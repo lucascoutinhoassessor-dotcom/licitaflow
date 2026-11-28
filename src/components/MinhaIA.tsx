@@ -9,7 +9,7 @@ import { useModulos } from '@/hooks/useModulos'
 import { cn } from '@/lib/utils'
 import { PROVEDORES_IA, type ChaveIA, type ProvedorIA } from '@/lib/minhaIA'
 import { useChavesIA } from '@/hooks/useMinhaIA'
-import { Aviso, Button, Campo, InputSenha, Select } from '@/components/ui'
+import { Aviso, Button, Campo, Input, InputSenha, Select } from '@/components/ui'
 import { RoboFlutuante, RoboIA } from '@/components/RoboIA'
 import { ChatMinhaIA, useConversa } from '@/components/ChatMinhaIA'
 
@@ -149,6 +149,8 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
 function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: ProvedorIA; org: string; aoSalvar: () => void; aoCancelar: () => void }) {
   const p = PROVEDORES_IA[provedor]
   const [chave, setChave] = useState('')
+  const [projeto, setProjeto] = useState('')
+  const [regiao, setRegiao] = useState('')
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
@@ -160,7 +162,7 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
       const r = await fetch(`/api/agentes?agente=chave&org=${org}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provedor, chave: chave.trim() }),
+        body: JSON.stringify({ provedor, chave: chave.trim(), ...(provedor === 'google' && projeto.trim() ? { projeto: projeto.trim(), regiao: regiao.trim() } : {}) }),
       })
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível salvar a chave.')
@@ -182,6 +184,20 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
       <Campo rotulo="Chave de API" htmlFor="ia-chave">
         <InputSenha id="ia-chave" value={chave} onChange={(e) => setChave(e.target.value)} placeholder={p.exemplo} autoComplete="off" spellCheck={false} />
       </Campo>
+      {provedor === 'google' && (
+        <div className="space-y-3 rounded-md bg-muted/40 p-3">
+          <p className="text-xs text-muted-foreground">
+            Chave que começa com <strong>AQ.</strong> é do Google Cloud (Vertex AI) e costuma precisar do <strong>ID do projeto</strong>. Ele aparece no topo do console do Google Cloud
+            (ex.: <code>meu-projeto-123</code>). Chave do Google AI Studio (AIza…) não precisa.
+          </p>
+          <Campo rotulo="ID do projeto do Google Cloud (opcional)" htmlFor="ia-projeto">
+            <Input id="ia-projeto" value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder="meu-projeto-123" autoComplete="off" spellCheck={false} />
+          </Campo>
+          <Campo rotulo="Região (opcional)" htmlFor="ia-regiao" ajuda="Em branco tenta global e us-central1. Ex.: southamerica-east1 (São Paulo).">
+            <Input id="ia-regiao" value={regiao} onChange={(e) => setRegiao(e.target.value)} placeholder="global" autoComplete="off" spellCheck={false} />
+          </Campo>
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">O modelo é escolhido sozinho: o LicitaForce pergunta à {p.empresa} quais modelos a sua chave pode usar e liga o mais completo. Dá para trocar depois.</p>
       {erro && <Aviso>{erro}</Aviso>}
       <div className="flex gap-2">

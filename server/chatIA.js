@@ -1,4 +1,5 @@
-import { conversarIA, lerAnexos, transcreverAudio } from './iaCliente.js'
+import { lerAnexos, transcreverAudio } from './iaCliente.js'
+import { FERRAMENTAS, INSTRUCOES_ASSISTENTE, executarFerramenta, rodarAssistente } from './assistente.js'
 // Chat "Minha IA": conversa com a IA do próprio cliente (Claude, Gemini ou ChatGPT) já sabendo da conta dele no
 // LicitaForce. O contexto (processos, prazos e, se houver, o processo aberto com itens e a leitura do edital) é lido
 // com o login do cliente (RLS), então a IA só vê o que o próprio usuário vê.
@@ -67,9 +68,19 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
       return res.status(200).json({ texto })
     } catch (e) { return res.status(e.status ?? 502).json({ error: e.message, semAudio: !!e.semAudio }) }
   }
+  // Ação confirmada pelo usuário na tela (arquivar/excluir): executa com o login dele.
+  if (corpo.acao === 'confirmar') {
+    const f = FERRAMENTAS.find((x) => x.nome === corpo.ferramenta && x.confirmar)
+    if (!f) return res.status(400).json({ error: 'Ação inválida.' })
+    try {
+      const r = await executarFerramenta(f.nome, corpo.args ?? {}, { org, usuario, comoUsuario, banco })
+      return res.status(200).json({ texto: r.texto ?? 'Feito.', acoes: [{ ferramenta: f.nome, ok: true }] })
+    } catch (e) { return res.status(e.status ?? 400).json({ error: e.message }) }
+  }
   const mensagens = (Array.isArray(corpo.mensagens) ? corpo.mensagens : []).slice(-20)
     .map((m) => ({ papel: m?.papel === 'ia' ? 'ia' : 'usuario', texto: String(m?.texto ?? '').slice(0, 8000) })).filter((m) => m.texto.trim())
   if (!mensagens.length || mensagens[mensagens.length - 1].papel !== 'usuario') return res.status(400).json({ error: 'Escreva a sua pergunta.' })
+
   let anexos
   try { anexos = lerAnexos(corpo.anexos) } catch (e) { return res.status(e.status ?? 400).json({ error: e.message }) }
   if (excedeuLimite?.('chat-ia', usuario, 20, 5 * 60_000)) return res.status(429).json({ error: 'Muitas mensagens em pouco tempo. Aguarde um pouco.' })
@@ -95,16 +106,17 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
     }
   }
 
-  const sistema = `${SISTEMA_CHAT}\n\n<conta>\n${montarContexto({ empresas, processos, prazos, foco })}\n</conta>`
-  const r = await conversarIA({ ...propria, sistema, mensagens, anexos, fetcher })
+  const sistema = `${SISTEMA_CHAT}\n${INSTRUCOES_ASSISTENTE}\n\n<conta>\n${montarContexto({ empresas, processos, prazos, foco })}\n</conta>`
+  const r = await rodarAssistente({ propria, sistema, mensagens, anexos, ctx: { org, usuario, comoUsuario, banco }, fetcher })
   if (r.trocouModelo) {
     await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: r.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
   }
-  if (!r.texto) return res.status(502).json({ error: 'A IA não respondeu nada. Tente reformular a pergunta.' })
+  if (!r.texto && !r.pendente && !r.acoes?.length) return res.status(502).json({ error: 'A IA não respondeu nada. Tente reformular a pergunta.' })
   await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: {
     org_id: org, user_id: usuario, agente: 'chat-ia', referencia: processoId || null, nova: true,
-    tokens_entrada: r.entrada, tokens_saida: r.saida, custo_usd: 0, provedor: propria.provedor,
+    tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.provedor,
   } }).catch(() => null)
-  return res.status(200).json({ texto: r.texto, ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco,
+  return res.status(200).json({ texto: r.texto || 'Feito.', ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco,
+    acoes: r.acoes ?? [], abrir: r.abrir ?? null, links: r.links ?? [], pendente: r.pendente ?? null,
     aviso: r.trocouModelo ? `O modelo ${propria.modelo} não respondeu (limite ou sobrecarga); a partir de agora uso o ${r.trocouModelo}, que respondeu.` : null })
 }

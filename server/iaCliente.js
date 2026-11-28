@@ -111,7 +111,8 @@ export async function testarChave({ provedor, chave, fetcher = fetch }) {
   if (!url) throw erro(400, 'Provedor inválido')
   if (provedor === 'google' && ehChaveVertex(chave)) {
     let daApi = []
-    try { const r0 = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(15000) }); if (r0.ok) daApi = modelosDa('google', await r0.json().catch(() => null)) } catch { /* só a Vertex */ }
+    const so = partesChaveGoogle(chave).chave
+    try { const r0 = await fetcher(url, { headers: { 'x-goog-api-key': so }, signal: AbortSignal.timeout(15000) }); if (r0.ok) daApi = modelosDa('google', await r0.json().catch(() => null)) } catch { /* só a Vertex */ }
     return [...new Set([...MODELOS_VERTEX, ...daApi])]
   }
   let r
@@ -134,7 +135,7 @@ function extrairJson(texto) {
   return null
 }
 
-async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nome) {
+export async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nome) {
   let r
   try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(tempoMs) }) } catch (e) {
     // Demorou demais: trata como sobrecarga para tentar outro modelo.
@@ -165,19 +166,36 @@ const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
 
 // Chaves "AQ." são da Vertex AI (Google Cloud, modo expresso); "AIza…" são da Gemini API (Google AI Studio).
 // Cada tipo responde num endereço; se o primeiro recusar, tenta o outro.
-const ENDERECO_GEMINI = {
-  vertex: (m, chave) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(chave)}`,
-  api: (m) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,
+// A chave do Google pode vir com o projeto e a região do Google Cloud: "CHAVE|projeto|região" (guardado cifrado).
+// Chaves "AQ." ligadas a uma conta de serviço só funcionam na Vertex AI com o projeto no endereço.
+export function partesChaveGoogle(c) {
+  const [chave, projeto = '', regiao = ''] = String(c ?? '').split('|')
+  return { chave, projeto, regiao }
 }
-export const ehChaveVertex = (chave) => String(chave).startsWith('AQ.')
+const vertexProjeto = (m, p, local) => `https://${local === 'global' ? '' : local + '-'}aiplatform.googleapis.com/v1/projects/${encodeURIComponent(p)}/locations/${local}/publishers/google/models/${encodeURIComponent(m)}:generateContent`
+export const ehChaveVertex = (chave) => partesChaveGoogle(chave).chave.startsWith('AQ.') || !!partesChaveGoogle(chave).projeto
+
+/** Endereços a tentar, na ordem, para uma chave do Google. */
+export function enderecosGemini(chaveCompleta, modelo) {
+  const { chave, projeto, regiao } = partesChaveGoogle(chaveCompleta)
+  const k = encodeURIComponent(chave)
+  const lista = []
+  if (projeto) {
+    const locais = [...new Set([regiao || 'global', 'global', 'us-central1'])]
+    for (const l of locais) lista.push({ url: `${vertexProjeto(modelo, projeto, l)}?key=${k}`, cabecalho: {} })
+  }
+  const expressa = { url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(modelo)}:generateContent?key=${k}`, cabecalho: {} }
+  const api = { url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, cabecalho: { 'x-goog-api-key': chave } }
+  return [...lista, ...(chave.startsWith('AQ.') ? [expressa, api] : [api, expressa])]
+}
 
 export async function geminiGerar(fetcher, chave, modelo, corpo, { tempoMs } = {}) {
   let primeiro
-  for (const e of ehChaveVertex(chave) ? ['vertex', 'api'] : ['api', 'vertex']) {
+  for (const e of enderecosGemini(chave, modelo)) {
     try {
-      return await chamar(fetcher, ENDERECO_GEMINI[e](modelo, chave), {
+      return await chamar(fetcher, e.url, {
         ...(tempoMs ? { tempoMs } : {}), method: 'POST',
-        headers: { ...(e === 'api' ? { 'x-goog-api-key': chave } : {}), 'Content-Type': 'application/json' },
+        headers: { ...e.cabecalho, 'Content-Type': 'application/json' },
         body: JSON.stringify(corpo),
       }, PROVEDORES.google.nome)
     } catch (err) {
@@ -345,21 +363,30 @@ export async function atenderChave({ req, res, org, usuario, banco, segredo, fet
     return res.status(200).json({ ok: true, modelo: novo })
   }
 
-  const chave = String(corpo.chave ?? '').trim()
-  if (!PROVEDORES[provedor].formato.test(chave)) return res.status(400).json({ error: `Isto não parece uma chave de API da ${PROVEDORES[provedor].nome}. Copie a chave inteira do painel do provedor.` })
+  const chaveDigitada = String(corpo.chave ?? '').trim()
+  if (!PROVEDORES[provedor].formato.test(chaveDigitada)) return res.status(400).json({ error: `Isto não parece uma chave de API da ${PROVEDORES[provedor].nome}. Copie a chave inteira do painel do provedor.` })
+  // Google Cloud: ID do projeto (ex.: meu-projeto-123) e região (ex.: us-central1), para chaves de conta de serviço.
+  const projeto = provedor === 'google' ? String(corpo.projeto ?? '').trim().toLowerCase() : ''
+  const regiao = provedor === 'google' ? String(corpo.regiao ?? '').trim().toLowerCase() : ''
+  if (projeto && !/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projeto)) return res.status(400).json({ error: 'ID do projeto inválido. Use o ID do Google Cloud (letras minúsculas, números e hífen), não o nome nem o número.' })
+  if (regiao && !/^(global|[a-z]+-[a-z]+\d)$/.test(regiao)) return res.status(400).json({ error: 'Região inválida. Exemplos: global, us-central1, southamerica-east1.' })
+  const chave = projeto ? `${chaveDigitada}|${projeto}|${regiao}` : chaveDigitada
   const pedido = String(corpo.modelo ?? '').trim()
   if (pedido && !MODELO_VALIDO.test(pedido)) return res.status(400).json({ error: 'Nome de modelo inválido.' })
 
   const modelos = await testarChave({ provedor, chave, fetcher })
   // Modelo: o primeiro que responde de verdade a um pedido mínimo (estáveis e "flash" primeiro).
   const achado = await encontrarModelo({ provedor, chave, lista: modelos.length ? modelos : [pedido || PROVEDORES[provedor].modeloPadrao], preferido: pedido, fetcher })
-  if (!achado.modelo && achado.resultados.some((r) => r.erro === 'chave recusada')) return res.status(400).json({ error: `A ${PROVEDORES[provedor].nome} recusou esta chave.`, teste: achado.resultados })
+  if (!achado.modelo && achado.resultados.some((r) => r.erro === 'chave recusada')) {
+    const dica = provedor === 'google' && chaveDigitada.startsWith('AQ.') && !projeto ? ' Chave que começa com AQ. costuma ser do Google Cloud: informe também o ID do projeto (e a região, se souber).' : ''
+    return res.status(400).json({ error: `A ${PROVEDORES[provedor].nome} recusou esta chave.${dica}`, teste: achado.resultados })
+  }
   const modelo = achado.modelo ?? (pedido && (!modelos.length || modelos.includes(pedido)) ? pedido : escolherModelo(provedor, modelos))
   await banco(`ia_chaves_cliente?org_id=eq.${org}&ativa=is.true`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() }, prefer: 'return=minimal' })
   await banco('ia_chaves_cliente?on_conflict=org_id,provedor', { metodo: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', corpo: {
-    org_id: org, provedor, modelo, cifrada: cifrar(chave, segredo), final: chave.slice(-4), ativa: true, created_by: usuario, updated_at: new Date().toISOString(),
+    org_id: org, provedor, modelo, cifrada: cifrar(chave, segredo), final: chaveDigitada.slice(-4), ativa: true, created_by: usuario, updated_at: new Date().toISOString(),
   } })
-  return res.status(200).json({ ok: true, provedor, modelo, final: chave.slice(-4), modelos, funcionou: !!achado.modelo, teste: achado.resultados })
+  return res.status(200).json({ ok: true, provedor, modelo, final: chaveDigitada.slice(-4), modelos, funcionou: !!achado.modelo, teste: achado.resultados, projeto: projeto || null })
 }
 
 // ---------- anexos do chat (PDF, imagem ou texto) ----------
@@ -376,21 +403,21 @@ export function lerAnexos(lista) {
 }
 const textoDoAnexo = (a) => `Arquivo anexado "${a.nome}":\n${Buffer.from(a.dados, 'base64').toString('utf8').slice(0, 60000)}`
 
-function partesAnthropic(texto, anexos) {
+export function partesAnthropic(texto, anexos) {
   return [
     ...anexos.map((a) => a.tipo === 'application/pdf' ? { type: 'document', title: a.nome, source: { type: 'base64', media_type: a.tipo, data: a.dados } }
       : a.tipo.startsWith('image/') ? { type: 'image', source: { type: 'base64', media_type: a.tipo, data: a.dados } } : { type: 'text', text: textoDoAnexo(a) }),
     { type: 'text', text: texto },
   ]
 }
-function partesOpenAI(texto, anexos) {
+export function partesOpenAI(texto, anexos) {
   return [
     ...anexos.map((a) => a.tipo === 'application/pdf' ? { type: 'file', file: { filename: a.nome, file_data: `data:${a.tipo};base64,${a.dados}` } }
       : a.tipo.startsWith('image/') ? { type: 'image_url', image_url: { url: `data:${a.tipo};base64,${a.dados}` } } : { type: 'text', text: textoDoAnexo(a) }),
     { type: 'text', text: texto },
   ]
 }
-function partesGemini(texto, anexos) {
+export function partesGemini(texto, anexos) {
   return [...anexos.map((a) => a.tipo.startsWith('text/') ? { text: textoDoAnexo(a) } : { inlineData: { mimeType: a.tipo, data: a.dados } }), { text: texto }]
 }
 

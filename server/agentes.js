@@ -359,8 +359,8 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       const clienteProprio = propria ? criarClienteIA({ ...propria, fetcher }) : null
 
       // Leituras com o login do cliente (respeitam o RLS da organização).
-      const comoUsuario = (caminho, { metodo = 'GET', corpo } = {}) => fetcher(`${base}/rest/v1/${caminho}`, {
-        method: metodo, headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' },
+      const comoUsuario = (caminho, { metodo = 'GET', corpo, prefer } = {}) => fetcher(`${base}/rest/v1/${caminho}`, {
+        method: metodo, headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
         body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(15000),
       })
       // Chat Minha IA: só com a IA do cliente.

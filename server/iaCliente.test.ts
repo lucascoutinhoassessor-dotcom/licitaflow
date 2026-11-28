@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { encontrarModelo, ordenarParaTeste, transcreverAudio, alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
+import { enderecosGemini, encontrarModelo, ordenarParaTeste, transcreverAudio, alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
 import { atenderJuridico } from './juridicoIA.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -362,5 +362,46 @@ describe('chave AQ. (Vertex AI) e erro detalhado', () => {
     const f = vi.fn(async (url: string) => url.includes('/models?') ? json({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] }) : json({ error: { message: 'Model gemini-x is not found for API version v1beta' } }, 404))
     await expect(conversarIA({ provedor: 'google', chave: 'AIza' + 'x'.repeat(35), modelo: 'gemini-x', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 }))
       .rejects.toThrow(/O que cada modelo respondeu: gemini-x: Model gemini-x is not found/)
+  })
+})
+
+describe('Google Cloud: chave com ID do projeto', () => {
+  it('com projeto, tenta primeiro a Vertex AI do projeto (região informada, global, us-central1)', () => {
+    const urls = enderecosGemini('AQ.chave123|meu-projeto-123|southamerica-east1', 'gemini-2.5-flash').map((e) => e.url.replace(/\?key=.*/, ''))
+    expect(urls[0]).toBe('https://southamerica-east1-aiplatform.googleapis.com/v1/projects/meu-projeto-123/locations/southamerica-east1/publishers/google/models/gemini-2.5-flash:generateContent')
+    expect(urls[1]).toBe('https://aiplatform.googleapis.com/v1/projects/meu-projeto-123/locations/global/publishers/google/models/gemini-2.5-flash:generateContent')
+    expect(urls[2]).toContain('us-central1-aiplatform.googleapis.com')
+    expect(urls.at(-1)).toContain('generativelanguage')
+  })
+
+  it('o projeto não vai junto na chave enviada ao Google', () => {
+    const e = enderecosGemini('AQ.chave123|meu-projeto-123|', 'gemini-2.5-flash')
+    expect(e[0].url).toContain('?key=AQ.chave123')
+    expect(e[0].url).not.toContain('meu-projeto-123|')
+    expect(e.find((x) => x.url.includes('generativelanguage'))!.cabecalho).toEqual({ 'x-goog-api-key': 'AQ.chave123' })
+  })
+
+  it('ao salvar, guarda chave + projeto cifrados e mostra só o final da chave', async () => {
+    const gravados: Record<string, unknown>[] = []
+    const banco = vi.fn(async (caminho: string, o: { corpo?: Record<string, unknown> } = {}) => {
+      if (caminho.startsWith('memberships?')) return json([{ papel: 'owner' }])
+      if (caminho.startsWith('ia_chaves_cliente?on_conflict')) gravados.push(o.corpo!)
+      return json(null, 201)
+    })
+    const f = vi.fn(async (url: string) => url.includes('/projects/meu-projeto-123/') ? json({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }) : json({ error: { message: 'denied' } }, 403))
+    const res = resposta()
+    await atenderChave({ req: { method: 'POST', body: { provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnopqrstuvwxyz', projeto: 'meu-projeto-123', regiao: 'us-central1' } }, res, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: f as unknown as typeof fetch })
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(decifrar(String(gravados[0].cifrada), SEGREDO)).toBe('AQ.Ab8RNabcdefghijklmnopqrstuvwxyz|meu-projeto-123|us-central1')
+    expect(gravados[0].final).toBe('wxyz')
+  })
+
+  it('chave AQ. recusada sem projeto pede o ID do projeto', async () => {
+    const banco = vi.fn(async (caminho: string) => caminho.startsWith('memberships?') ? json([{ papel: 'owner' }]) : json(null, 201))
+    const f = vi.fn(async () => json({ error: { message: 'denied' } }, 403))
+    const res = resposta()
+    await atenderChave({ req: { method: 'POST', body: { provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnopqrstuvwxyz' } }, res, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: f as unknown as typeof fetch })
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(String((res.json.mock.calls[0] as unknown[])[0] && ((res.json.mock.calls[0] as unknown[])[0] as { error: string }).error)).toContain('ID do projeto')
   })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowUp, RotateCcw, FileText, FolderOpen, History, Lightbulb, Loader2, Mic, Paperclip, Square, Trash2, X } from 'lucide-react'
 import { useVoz } from '@/hooks/useVoz'
 import { supabase } from '@/lib/supabase'
@@ -8,17 +8,38 @@ import { cn } from '@/lib/utils'
 import { RoboIA } from '@/components/RoboIA'
 import { TextoIA } from '@/components/TextoIA'
 
-export interface MensagemChat { papel: 'usuario' | 'ia'; texto: string; em: string; anexos?: string[] }
+interface AcaoFeita { ferramenta: string; ok: boolean; erro?: string }
+interface Pendente { ferramenta: string; args: Record<string, unknown>; descricao: string }
+export interface MensagemChat {
+  papel: 'usuario' | 'ia'; texto: string; em: string; anexos?: string[]
+  /** O que o assistente fez nesta resposta (ferramentas usadas). */
+  acoes?: AcaoFeita[]
+  /** Telas para abrir o que foi criado/encontrado. */
+  links?: string[]
+  /** Arquivar/excluir esperando a confirmação do usuário. */
+  pendente?: Pendente | null
+  resolvido?: 'confirmado' | 'cancelado'
+}
 interface Conversa { id: string; titulo: string; em: string; mensagens: MensagemChat[] }
 interface Anexo { nome: string; tipo: string; dados: string; tamanho: number }
+
+const ROTULO_ACAO: Record<string, string> = {
+  listar_processos: 'Consultou os processos', ver_processo: 'Abriu o processo', ler_edital: 'Leu o edital', listar_prazos: 'Consultou os prazos',
+  listar_tarefas: 'Consultou as tarefas', listar_empresas: 'Consultou as empresas', buscar_oportunidades: 'Prospectou oportunidades',
+  criar_processo: 'Criou o processo', atualizar_processo: 'Alterou o processo', anotar_processo: 'Anotou no processo', criar_prazo: 'Criou o prazo',
+  concluir_prazo: 'Concluiu o prazo', criar_tarefa: 'Criou a tarefa', concluir_tarefa: 'Concluiu a tarefa', abrir_tela: 'Abriu a tela',
+  arquivar_processo: 'Arquivou o processo', excluir_processo: 'Excluiu o processo', excluir_prazo: 'Excluiu o prazo', excluir_tarefa: 'Excluiu a tarefa',
+}
+const rotuloLink = (rota: string) => (/\/app\/processos\//.test(rota) ? 'Abrir processo' : /\/app\/oportunidades\//.test(rota) ? 'Abrir edital' : /\/app\/prazos/.test(rota) ? 'Abrir agenda' : 'Abrir')
 
 const SUGESTOES = [
   'Quais são os meus próximos prazos?',
   'Quais processos têm sessão nesta semana?',
+  'Prospecte editais abertos de papel A4 no Paraná.',
+  'Crie um prazo para eu enviar a proposta amanhã às 10h.',
   'Resuma os riscos do edital deste processo.',
-  'Quais documentos de habilitação este edital pede?',
-  'Me ajude a escrever um pedido de esclarecimento.',
-  'Monte um checklist para a proposta deste processo.',
+  'Crie as tarefas para preparar a habilitação deste processo.',
+  'Mude este processo para a etapa de disputa.',
   'Analise o edital que eu anexar e aponte o que pode ser impugnado.',
 ]
 const ACEITOS = 'application/pdf,image/png,image/jpeg,image/webp,text/plain,text/csv,text/markdown,.md,.csv,.txt'
@@ -72,6 +93,7 @@ const tipoDe = (f: File) => f.type || (/\.md$/i.test(f.name) ? 'text/markdown' :
 
 export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: ReturnType<typeof useConversa>; ia: ChaveIA }) {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const processoId = /^\/app\/processos\/([0-9a-f-]{36})/i.exec(pathname)?.[1] ?? null
   const [texto, setTexto] = useState('')
   const [anexos, setAnexos] = useState<Anexo[]>([])
@@ -130,10 +152,35 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
       })
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? (r.status === 413 ? 'Os anexos ficaram grandes demais para enviar.' : 'A IA não respondeu agora. Tente de novo.'))
-      salvar([...lista, { papel: 'ia', texto: corpo.texto, em: new Date().toISOString() }])
+      salvar([...lista, { papel: 'ia', texto: corpo.texto, em: new Date().toISOString(), acoes: corpo.acoes ?? [], links: corpo.links ?? [], pendente: corpo.pendente ?? null }])
       if (corpo.aviso) setAviso(corpo.aviso)
+      // O assistente pediu para abrir uma tela: leva o usuário até ela.
+      if (typeof corpo.abrir === 'string' && corpo.abrir.startsWith('/app')) navigate(corpo.abrir)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'A IA não respondeu agora. Tente de novo.')
+    } finally { setOcupado(false) }
+  }
+
+  /** Confirmar ou cancelar um arquivamento/exclusão pedido pelo assistente. */
+  async function decidir(indice: number, confirmar: boolean) {
+    const m = mensagens[indice]
+    if (!m?.pendente || m.resolvido) return
+    const marcadas = mensagens.map((x, i) => (i === indice ? { ...x, resolvido: confirmar ? 'confirmado' as const : 'cancelado' as const } : x))
+    if (!confirmar) { salvar([...marcadas, { papel: 'ia', texto: 'Cancelado. Nada foi alterado.', em: new Date().toISOString() }]); return }
+    setErro(''); setOcupado(true)
+    try {
+      const { data } = await supabase.auth.getSession()
+      if (!data.session) throw new Error('Entre na sua conta.')
+      const r = await fetch(`/api/agentes?agente=chat&org=${org}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'confirmar', ferramenta: m.pendente.ferramenta, args: m.pendente.args }),
+      })
+      const corpo = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível concluir a ação.')
+      salvar([...marcadas, { papel: 'ia', texto: corpo.texto ?? 'Feito.', em: new Date().toISOString(), acoes: corpo.acoes ?? [] }])
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não foi possível concluir a ação.')
     } finally { setOcupado(false) }
   }
   const podeRepetir = !ocupado && mensagens.length > 0 && mensagens[mensagens.length - 1].papel === 'usuario'
@@ -192,6 +239,29 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
             <div className={cn('max-w-[85%] rounded-2xl px-3.5 py-2.5', m.papel === 'usuario' ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm bg-muted/60')}>
               {m.anexos?.length ? <p className="mb-1 flex flex-wrap gap-1 text-xs opacity-90">{m.anexos.map((n) => <span key={n} className="inline-flex items-center gap-1 rounded bg-black/15 px-1.5 py-0.5"><FileText className="h-3 w-3" />{n}</span>)}</p> : null}
               {m.papel === 'usuario' ? <p className="whitespace-pre-wrap text-sm">{m.texto}</p> : <TextoIA texto={m.texto} />}
+              {m.papel === 'ia' && !!m.acoes?.length && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {m.acoes.map((a, j) => <span key={j} className={cn('rounded-md px-1.5 py-0.5 text-[11px]', a.ok ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-destructive/10 text-destructive')} title={a.erro}>{a.ok ? '✓' : '✗'} {ROTULO_ACAO[a.ferramenta] ?? a.ferramenta}</span>)}
+                </div>
+              )}
+              {m.papel === 'ia' && !!m.links?.length && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {m.links.map((l) => <button key={l} type="button" onClick={() => navigate(l)} className="rounded-md border px-2 py-1 text-xs font-medium text-primary hover:bg-muted">{rotuloLink(l)} →</button>)}
+                </div>
+              )}
+              {m.papel === 'ia' && m.pendente && (
+                <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-sm">
+                  <p className="font-medium">{m.pendente.descricao}?</p>
+                  {m.resolvido ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{m.resolvido === 'confirmado' ? 'Confirmado.' : 'Cancelado.'}</p>
+                  ) : (
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" disabled={ocupado} onClick={() => void decidir(i, true)} className="rounded-md bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Confirmar</button>
+                      <button type="button" disabled={ocupado} onClick={() => void decidir(i, false)} className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">Cancelar</button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         ))}
