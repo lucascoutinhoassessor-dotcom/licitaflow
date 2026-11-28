@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useLocation } from 'react-router-dom'
-import { AlertTriangle, FileText, FolderOpen, History, Lightbulb, Mic, MicOff, Paperclip, SendHorizontal, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUp, FileText, FolderOpen, History, Lightbulb, Mic, MicOff, Paperclip, Trash2, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { PROVEDORES_IA, type ChaveIA } from '@/lib/minhaIA'
 import { cn } from '@/lib/utils'
@@ -64,28 +64,46 @@ export function useConversa(org?: string) {
 type Reconhecimento = {
   lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void
   onresult: (e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void
-  onend: () => void; onerror: () => void
+  onend: () => void; onerror: (e: { error: string }) => void
 }
 
-/** Reconhecimento de voz do navegador (Chrome e Edge), em português. */
+const ERROS_VOZ: Record<string, string> = {
+  'not-allowed': 'O microfone está bloqueado. Clique no cadeado ao lado do endereço do site, permita o microfone e tente de novo.',
+  'service-not-allowed': 'O navegador não liberou o reconhecimento de voz. Use o Chrome ou o Edge e permita o microfone.',
+  'audio-capture': 'Nenhum microfone encontrado. Confira se ele está ligado ao computador.',
+  'no-speech': 'Não ouvi nada. Fale perto do microfone e tente de novo.',
+  network: 'O reconhecimento de voz do navegador precisa de internet. Confira a conexão.',
+}
+
+/** Reconhecimento de voz do navegador (Chrome e Edge), em português, mostrando o texto enquanto a pessoa fala. */
 function useMicrofone(aoFalar: (texto: string) => void) {
   const [ouvindo, setOuvindo] = useState(false)
+  const [provisorio, setProvisorio] = useState('')
+  const [erro, setErro] = useState('')
   const rec = useRef<Reconhecimento | null>(null)
   const w = window as unknown as { SpeechRecognition?: new () => Reconhecimento; webkitSpeechRecognition?: new () => Reconhecimento }
   const Classe = w.SpeechRecognition ?? w.webkitSpeechRecognition
   const alternar = () => {
+    setErro('')
     if (ouvindo) { rec.current?.stop(); return }
-    if (!Classe) return
+    if (!Classe) { setErro('Para falar, use o Chrome ou o Edge no computador ou no celular.'); return }
     const r = new Classe()
-    r.lang = 'pt-BR'; r.interimResults = false; r.continuous = true
-    r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) aoFalar(e.results[i][0].transcript.trim()) }
-    r.onend = () => setOuvindo(false)
-    r.onerror = () => setOuvindo(false)
+    r.lang = 'pt-BR'; r.interimResults = true; r.continuous = true
+    r.onresult = (e) => {
+      let parcial = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) aoFalar(e.results[i][0].transcript.trim())
+        else parcial += e.results[i][0].transcript
+      }
+      setProvisorio(parcial)
+    }
+    r.onend = () => { setOuvindo(false); setProvisorio('') }
+    r.onerror = (e) => { setOuvindo(false); setProvisorio(''); if (e.error !== 'aborted') setErro(ERROS_VOZ[e.error] ?? 'Não foi possível usar o microfone agora.') }
     rec.current = r
-    r.start(); setOuvindo(true)
+    try { r.start(); setOuvindo(true) } catch { setErro('Não foi possível ligar o microfone. Tente de novo.') }
   }
   useEffect(() => () => rec.current?.stop(), [])
-  return { disponivel: !!Classe, ouvindo, alternar }
+  return { disponivel: !!Classe, ouvindo, provisorio, erro, alternar }
 }
 
 const lerArquivo = (f: File) => new Promise<string>((ok, falha) => {
@@ -232,28 +250,40 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
             ))}
           </div>
         )}
-        <div className="flex items-end gap-2">
+        {mic.erro && <p className="mb-2 flex items-start gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{mic.erro}</p>}
+        {/* Caixa de mensagem: um campo só, com os botões dentro (como numa conversa). */}
+        <div className={cn('rounded-2xl border bg-background shadow-sm transition-colors focus-within:border-primary/60', mic.ouvindo && 'border-destructive/60 ring-2 ring-destructive/20')}>
           <textarea
-            value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclar} rows={2} maxLength={8000}
-            placeholder={mic.ouvindo ? 'Ouvindo… fale a sua pergunta' : 'Pergunte sobre seus processos, editais, prazos…'}
-            className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+            value={mic.ouvindo && mic.provisorio ? `${texto}${texto ? ' ' : ''}${mic.provisorio}` : texto}
+            onChange={(e) => setTexto(e.target.value)} onKeyDown={teclar} rows={2} maxLength={8000} readOnly={mic.ouvindo}
+            placeholder={mic.ouvindo ? 'Ouvindo… pode falar' : 'Pergunte sobre seus processos, editais e prazos'}
+            className="block max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-sm outline-none placeholder:text-muted-foreground/70"
             aria-label="Mensagem para a sua IA"
           />
-          <button type="button" onClick={() => void enviar(texto)} disabled={ocupado || (!texto.trim() && !anexos.length)} aria-label="Enviar"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40">
-            <SendHorizontal className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1 px-2 pb-2">
+            <input ref={arquivo} type="file" accept={ACEITOS} multiple className="hidden" onChange={anexar} />
+            <button type="button" onClick={() => arquivo.current?.click()} disabled={anexos.length >= 4}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              aria-label="Anexar arquivo" title="Anexar PDF, imagem ou texto (até 4 arquivos, 3 MB)"><Paperclip className="h-[18px] w-[18px]" /></button>
+            <button type="button" onClick={() => setSugestoes(!sugestoes)}
+              className={cn('flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted', sugestoes ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
+              aria-label="Sugestões de perguntas" title="Sugestões de perguntas"><Lightbulb className="h-[18px] w-[18px]" /></button>
+            <span className="ml-1 truncate text-[11px] text-muted-foreground">{PROVEDORES_IA[ia.provedor].nome} · {ia.modelo}</span>
+            <div className="ml-auto flex items-center gap-1.5">
+              <button type="button" onClick={mic.alternar}
+                className={cn('relative flex h-8 w-8 items-center justify-center rounded-lg', mic.ouvindo ? 'bg-destructive text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+                aria-label={mic.ouvindo ? 'Parar de ouvir' : 'Falar a pergunta'} title={mic.ouvindo ? 'Parar de ouvir' : 'Falar a pergunta'}>
+                {mic.ouvindo && <span className="absolute inset-0 animate-ping rounded-lg bg-destructive/40" />}
+                {mic.ouvindo ? <MicOff className="relative h-[18px] w-[18px]" /> : <Mic className="h-[18px] w-[18px]" />}
+              </button>
+              <button type="button" onClick={() => void enviar(texto)} disabled={ocupado || mic.ouvindo || (!texto.trim() && !anexos.length)} aria-label="Enviar"
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-30">
+                <ArrowUp className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="mt-2 flex items-center gap-1">
-          <input ref={arquivo} type="file" accept={ACEITOS} multiple className="hidden" onChange={anexar} />
-          <button type="button" onClick={() => arquivo.current?.click()} disabled={anexos.length >= 4} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40" title="Anexar PDF, imagem ou texto (até 4, 3 MB)"><Paperclip className="h-4 w-4" />Anexar</button>
-          <button type="button" onClick={mic.alternar} disabled={!mic.disponivel} className={cn('flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-muted disabled:opacity-40', mic.ouvindo ? 'text-destructive' : 'text-muted-foreground hover:text-foreground')}
-            title={mic.disponivel ? (mic.ouvindo ? 'Parar de ouvir' : 'Falar a pergunta') : 'O microfone funciona no Chrome e no Edge'}>
-            {mic.ouvindo ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}{mic.ouvindo ? 'Parar' : 'Falar'}
-          </button>
-          <button type="button" onClick={() => setSugestoes(!sugestoes)} className={cn('flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-muted', sugestoes ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}><Lightbulb className="h-4 w-4" />Sugestões</button>
-        </div>
-        <p className="mt-1 text-[11px] text-muted-foreground">Usa a sua conta da {PROVEDORES_IA[ia.provedor].empresa} ({ia.modelo}). Confira as respostas antes de protocolar ou enviar algo.</p>
+        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">Usa a sua conta da {PROVEDORES_IA[ia.provedor].empresa}. Confira as respostas antes de protocolar ou enviar algo.</p>
       </div>
     </div>
   )
