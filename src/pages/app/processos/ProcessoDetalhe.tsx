@@ -21,8 +21,10 @@ import { useOrg } from '@/providers/OrgProvider'
 import type { Documento, Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { ProcessoForm } from './ProcessoForm'
+import { TarefasProcesso } from '@/components/TarefasProcesso'
+import { TextoIA } from '@/components/TextoIA'
 
-type Aba = 'resumo' | 'itens' | 'prazos' | 'documentos' | 'historico' | 'sessao'
+type Aba = 'resumo' | 'itens' | 'prazos' | 'tarefas' | 'documentos' | 'historico' | 'sessao'
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
 const str = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','))
@@ -336,7 +338,9 @@ function Historico({ processoId, podeEditar }: { processoId: string; podeEditar:
                   ? `Etapa: ${ETAPAS[(ev.dados as { de: Etapa }).de] ?? '—'} → ${ETAPAS[(ev.dados as { para: Etapa }).para] ?? '—'}`
                   : ev.titulo}
               </div>
-              {ev.descricao && <p className="mt-0.5 whitespace-pre-wrap text-sm text-muted-foreground">{ev.descricao}</p>}
+              {ev.descricao && (ev.tipo === 'nota' && /(^|\n)(#|[-*] |\d+\. )|\*\*/.test(ev.descricao)
+                ? <div className="mt-1 rounded-lg border bg-muted/20 p-3"><TextoIA texto={ev.descricao} /></div>
+                : <p className="mt-0.5 whitespace-pre-wrap text-sm text-muted-foreground">{ev.descricao}</p>)}
               {ev.tipo === 'sentinela' && typeof (ev.dados as { url?: unknown })?.url === 'string' && /^https:\/\/pncp\.gov\.br\//.test((ev.dados as { url: string }).url) && (
                 <a href={(ev.dados as { url: string }).url} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary hover:underline">Abrir documento <ExternalLink className="h-3 w-3" /></a>
               )}
@@ -443,6 +447,7 @@ export default function ProcessoDetalhe() {
           { id: 'resumo', rotulo: 'Resumo' },
           { id: 'itens', rotulo: 'Itens e preços' },
           { id: 'prazos', rotulo: 'Prazos' },
+          { id: 'tarefas', rotulo: 'Tarefas' },
           { id: 'documentos', rotulo: 'Documentos' },
           { id: 'historico', rotulo: 'Histórico' },
           ...(estadoModulo('/app/pregao-ao-vivo') === 'liberado' ? [{ id: 'sessao' as const, rotulo: 'Sessão ao vivo' }] : []),
@@ -473,7 +478,8 @@ export default function ProcessoDetalhe() {
               <li>1. Cadastre os <button className="text-primary hover:underline" onClick={() => setAba('itens')}>itens com custo e margem</button> para saber seu preço-limite.</li>
               <li>2. Lance os <button className="text-primary hover:underline" onClick={() => setAba('prazos')}>prazos</button> (sessão, impugnação, recurso).</li>
               <li>3. Anexe o <button className="text-primary hover:underline" onClick={() => setAba('documentos')}>edital e documentos</button>.</li>
-              <li>4. Mova a etapa conforme a disputa avança.</li>
+              <li>4. Monte as <button className="text-primary hover:underline" onClick={() => setAba('tarefas')}>tarefas</button> com a checklist pronta ou com a sua IA.</li>
+              <li>5. Mova a etapa conforme a disputa avança.</li>
             </ul>
             {podeEditar && (
               <Button
@@ -495,6 +501,7 @@ export default function ProcessoDetalhe() {
       )}
       {aba === 'itens' && <Itens processoId={p.id} podeEditar={podeEditar} />}
       {aba === 'prazos' && <Prazos processo={p} podeEditar={podeEditar} />}
+      {aba === 'tarefas' && <TarefasProcesso processo={p} podeEditar={podeEditar} />}
       {aba === 'documentos' && <Documentos processo={p} podeEditar={podeEditar} />}
       {aba === 'historico' && <Historico processoId={p.id} podeEditar={podeEditar} />}
       {aba === 'sessao' && <SessaoDoProcesso processoId={p.id} />}

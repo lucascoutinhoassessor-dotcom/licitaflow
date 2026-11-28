@@ -1,5 +1,6 @@
 import { lerAnexos, transcreverAudio } from './iaCliente.js'
 import { FERRAMENTAS, INSTRUCOES_ASSISTENTE, executarFerramenta, rodarAssistente } from './assistente.js'
+import { planejarTarefas } from './planejarTarefas.js'
 // Chat "Minha IA": conversa com a IA do próprio cliente (Claude, Gemini ou ChatGPT) já sabendo da conta dele no
 // LicitaForce. O contexto (processos, prazos e, se houver, o processo aberto com itens e a leitura do edital) é lido
 // com o login do cliente (RLS), então a IA só vê o que o próprio usuário vê.
@@ -76,6 +77,31 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
       const r = await executarFerramenta(f.nome, corpo.args ?? {}, { org, usuario, comoUsuario, banco })
       return res.status(200).json({ texto: r.texto ?? 'Feito.', acoes: [{ ferramenta: f.nome, ok: true }] })
     } catch (e) { return res.status(e.status ?? 400).json({ error: e.message }) }
+  }
+  // "Planejar com IA" no processo: anotação + lista de tarefas/prazos para o usuário revisar (nada é gravado aqui).
+  if (corpo.acao === 'planejar') {
+    const id = String(corpo.processo_id ?? '')
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Processo inválido.' })
+    if (excedeuLimite?.('planejar-ia', usuario, 10, 5 * 60_000)) return res.status(429).json({ error: 'Muitos pedidos em pouco tempo. Aguarde um pouco.' })
+    const lerU = async (caminho) => { const r = await comoUsuario(caminho).catch(() => null); return r?.ok ? (await r.json().catch(() => [])) : [] }
+    const [p] = await lerU(`processos?id=eq.${id}&org_id=eq.${org}&select=numero,objeto,orgao_nome,uasg,modalidade,data_abertura,valor_estimado,portal,pncp_controle`)
+    if (!p) return res.status(404).json({ error: 'Processo não encontrado.' })
+    const [itens, tarefas, prazos] = await Promise.all([
+      lerU(`processo_itens?processo_id=eq.${id}&select=numero_item,descricao,quantidade,unidade&order=numero_item.asc&limit=30`),
+      lerU(`tarefas?processo_id=eq.${id}&select=titulo&limit=40`),
+      lerU(`prazos?processo_id=eq.${id}&select=titulo&limit=40`),
+    ])
+    let leitura = null
+    if (p.pncp_controle) {
+      const r = await banco(`ia_leituras_edital?controle=eq.${encodeURIComponent(p.pncp_controle)}&select=resultado`).catch(() => null)
+      leitura = r?.ok ? ((await r.json().catch(() => []))?.[0]?.resultado ?? null) : null
+    }
+    try {
+      const plano = await planejarTarefas({ propria, fetcher, dados: { processo: p, itens, leitura, existentes: [...tarefas, ...prazos].map((x) => x.titulo) } })
+      if (plano.trocouModelo) await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: plano.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
+      await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: { org_id: org, user_id: usuario, agente: 'planejar-ia', referencia: id, nova: true, tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.provedor } }).catch(() => null)
+      return res.status(200).json({ nota: plano.nota, tarefas: plano.tarefas, leu_edital: !!leitura, modelo: plano.modelo })
+    } catch (e) { return res.status(e.status ?? 502).json({ error: e.message }) }
   }
   const mensagens = (Array.isArray(corpo.mensagens) ? corpo.mensagens : []).slice(-20)
     .map((m) => ({ papel: m?.papel === 'ia' ? 'ia' : 'usuario', texto: String(m?.texto ?? '').slice(0, 8000) })).filter((m) => m.texto.trim())

@@ -154,6 +154,18 @@ export interface ProcessoEvento {
   created_at: string
 }
 
+export interface Tarefa {
+  id: string
+  org_id: string
+  processo_id: string | null
+  titulo: string
+  descricao: string | null
+  status: 'aberta' | 'em_andamento' | 'concluida'
+  vencimento: string | null
+  responsavel_id: string | null
+  created_at: string
+}
+
 export interface Prazo {
   id: string
   org_id: string
