@@ -5,17 +5,38 @@ import { cn } from '@/lib/utils'
 const POSICAO = 'licitaforce:robo-posicao'
 const VALIDADE_POSICAO = 60 * 60_000 // depois de 1 hora, o robô volta ao canto padrão
 
+type Caixa = { left: number; top: number; right: number; bottom: number }
+/** Quanto mover o robô para ele caber inteiro na área (a tela menos o menu de baixo do celular). */
+export function ajusteParaCaber(area: Caixa, robo: Caixa) {
+  const dx = robo.left < area.left ? area.left - robo.left : robo.right > area.right ? area.right - robo.right : 0
+  const dy = robo.top < area.top ? area.top - robo.top : robo.bottom > area.bottom ? area.bottom - robo.bottom : 0
+  return { dx, dy }
+}
+
 /** Posição do robô arrastado pelo usuário, guardada neste navegador por 1 hora. */
 function usePosicaoRobo() {
   const x = useMotionValue(0)
   const y = useMotionValue(0)
   const area = useRef<HTMLDivElement>(null)
+  const robo = useRef<HTMLDivElement>(null)
   const arrastando = useRef(false)
   useEffect(() => {
+    /** Traz o robô de volta para dentro da área visível (nunca atrás do menu de baixo do celular). */
+    const encaixar = () => {
+      const a = area.current?.getBoundingClientRect()
+      const r = robo.current?.getBoundingClientRect()
+      if (!a || !r || !a.width || !a.height) return
+      const { dx, dy } = ajusteParaCaber(a, r)
+      if (dx || dy) { x.set(x.get() + dx); y.set(y.get() + dy) }
+    }
     try {
       const p = JSON.parse(localStorage.getItem(POSICAO) ?? 'null')
-      if (p && Date.now() - p.em < VALIDADE_POSICAO && Math.abs(p.x) < window.innerWidth && Math.abs(p.y) < window.innerHeight) { x.set(p.x); y.set(p.y) }
+      if (p && Date.now() - p.em < VALIDADE_POSICAO) { x.set(p.x); y.set(p.y) }
     } catch { /* sem posição guardada */ }
+    // Depois de desenhar na posição guardada, confere se cabe (pode ter vindo de uma tela maior).
+    const quadro = window.requestAnimationFrame(() => window.requestAnimationFrame(encaixar))
+    // Girar o celular ou mudar o tamanho da janela também pode deixar o robô fora: encaixa de novo.
+    window.addEventListener('resize', encaixar)
     // Passada a validade com a tela aberta, volta ao canto.
     const t = window.setInterval(() => {
       try {
@@ -23,10 +44,10 @@ function usePosicaoRobo() {
         if (p && Date.now() - p.em >= VALIDADE_POSICAO) { localStorage.removeItem(POSICAO); x.set(0); y.set(0) }
       } catch { /* ignora */ }
     }, 60_000)
-    return () => window.clearInterval(t)
+    return () => { window.cancelAnimationFrame(quadro); window.removeEventListener('resize', encaixar); window.clearInterval(t) }
   }, [x, y])
   return {
-    x, y, area,
+    x, y, area, robo,
     comecou: () => { arrastando.current = true },
     terminou: () => {
       try { localStorage.setItem(POSICAO, JSON.stringify({ x: x.get(), y: y.get(), em: Date.now() })) } catch { /* navegador sem espaço */ }
@@ -45,9 +66,10 @@ export function RoboFlutuante({ ligado, escondido, aoAbrir, rotulo }: { ligado: 
   const posicao = usePosicaoRobo()
   return (
     <>
-      {/* Área onde o robô pode ser arrastado (a tela toda). */}
-      <div ref={posicao.area} className="pointer-events-none fixed inset-2 z-0" aria-hidden="true" />
+      {/* Área onde o robô pode ser arrastado: a tela toda, menos o menu de baixo do celular. */}
+      <div ref={posicao.area} className="pointer-events-none fixed inset-x-2 top-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-0 lg:bottom-2" aria-hidden="true" />
       <motion.div
+        ref={posicao.robo}
         drag
         dragMomentum={false}
         dragElastic={0}
@@ -58,7 +80,7 @@ export function RoboFlutuante({ ligado, escondido, aoAbrir, rotulo }: { ligado: 
         animate={{ opacity: escondido ? 0 : 1, scale: escondido ? 0.6 : 1 }}
         transition={{ duration: 0.2 }}
         data-robo-flutuante=""
-        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 touch-none lg:bottom-6 lg:right-6', escondido ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing')}
+        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-[45] touch-none lg:bottom-6 lg:right-6', escondido ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing')}
       >
         <button
           type="button"
