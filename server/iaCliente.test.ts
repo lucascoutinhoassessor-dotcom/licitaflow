@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { transcreverAudio, alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
+import { encontrarModelo, ordenarParaTeste, transcreverAudio, alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
 import { atenderJuridico } from './juridicoIA.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -266,5 +266,52 @@ describe('limite de pedidos (429) e transcrição de voz', () => {
     expect(await transcreverAudio({ provedor: 'openai', modelo: 'gpt-5', ...base })).toBe('quais meus prazos')
     await expect(transcreverAudio({ provedor: 'anthropic', modelo: 'claude-opus-5-5', ...base })).rejects.toMatchObject({ semAudio: true })
     await expect(transcreverAudio({ provedor: 'google', modelo: 'x', ...base, tipo: 'video/mp4' })).rejects.toMatchObject({ status: 400 })
+  })
+})
+
+describe('modelo que funciona de verdade', () => {
+  const lista = { models: ['gemini-3.8-flash-preview', 'gemini-3-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }
+  const geminiQueSoFlash25 = () => vi.fn(async (url: string) => {
+    if (url.includes('/models?')) return json(lista)
+    if (url.includes('gemini-2.5-flash:')) return json({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] })
+    return json({ error: { message: 'Quota exceeded, limit: 0' } }, 429)
+  })
+
+  it('testa estáveis e "flash" primeiro, prévias por último', () => {
+    expect(ordenarParaTeste('google', lista.models.map((m) => m.name.slice(7)))).toEqual(['gemini-2.5-flash', 'gemini-3-pro', 'gemini-2.5-flash-lite', 'gemini-3.8-flash-preview'])
+  })
+
+  it('fica com o primeiro modelo que responde e mostra o resultado de cada um', async () => {
+    const f = geminiQueSoFlash25()
+    const r = await encontrarModelo({ provedor: 'google', chave: 'k', lista: ['gemini-3-pro', 'gemini-2.5-flash'], preferido: 'gemini-3-pro', fetcher: f as unknown as typeof fetch })
+    expect(r.modelo).toBe('gemini-2.5-flash')
+    expect(r.resultados).toEqual([{ modelo: 'gemini-3-pro', ok: false, erro: 'limite de pedidos: Quota exceeded, limit: 0' }, { modelo: 'gemini-2.5-flash', ok: true }])
+  })
+
+  it('ao salvar a chave, guarda o modelo que respondeu', async () => {
+    const gravados: { url: string; corpo: Record<string, unknown> }[] = []
+    const banco = vi.fn(async (caminho: string, o: { corpo?: Record<string, unknown> } = {}) => {
+      if (caminho.startsWith('memberships?')) return json([{ papel: 'owner' }])
+      gravados.push({ url: caminho, corpo: o.corpo ?? {} }); return json(null, 201)
+    })
+    const res = resposta()
+    await atenderChave({ req: { method: 'POST', body: { provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnopqrstuvwxyz' } }, res, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: geminiQueSoFlash25() as unknown as typeof fetch })
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect((res.json.mock.calls[0] as unknown[])[0]).toMatchObject({ modelo: 'gemini-2.5-flash', funcionou: true })
+    expect(gravados.find((g) => g.url.startsWith('ia_chaves_cliente?on_conflict'))!.corpo).toMatchObject({ modelo: 'gemini-2.5-flash' })
+  })
+
+  it('o botão Testar conexão troca para um modelo que responde', async () => {
+    const cifrada = cifrar('AQ.Ab8RNabcdefghijklmnopqrstuvwxyz', SEGREDO)
+    const gravados: Record<string, unknown>[] = []
+    const banco = vi.fn(async (caminho: string, o: { metodo?: string; corpo?: Record<string, unknown> } = {}) => {
+      if (caminho.startsWith('memberships?')) return json([{ papel: 'owner' }])
+      if (!o.metodo) return json([{ cifrada, modelo: 'gemini-3.8-flash-preview' }])
+      gravados.push(o.corpo ?? {}); return json(null, 204)
+    })
+    const res = resposta()
+    await atenderChave({ req: { method: 'POST', body: { acao: 'diagnosticar', provedor: 'google' } }, res, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: geminiQueSoFlash25() as unknown as typeof fetch })
+    expect((res.json.mock.calls[0] as unknown[])[0]).toMatchObject({ ok: true, modelo: 'gemini-2.5-flash', trocou: true })
+    expect(gravados[0]).toMatchObject({ modelo: 'gemini-2.5-flash' })
   })
 })

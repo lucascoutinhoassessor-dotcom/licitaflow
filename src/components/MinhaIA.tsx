@@ -122,6 +122,7 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
               <p className="text-xs text-muted-foreground">{salva ? `Chave ••••${salva.final} · ${salva.modelo}` : 'Nenhuma chave cadastrada.'}</p>
               {salva?.ativa && <p className="flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" />Em uso</p>}
               {salva && podeAdministrar && <SeletorModelo org={org} provedor={id} atual={salva.modelo} aoMudar={aoMudar} />}
+              {salva && podeAdministrar && <TestarConexao org={org} provedor={id} aoMudar={aoMudar} />}
               {podeAdministrar && (
                 <div className="mt-auto flex flex-wrap gap-2">
                   {salva && !salva.ativa && <Button tamanho="sm" carregando={ocupado === 'ia_ativar_chave' + id} onClick={() => rpc('ia_ativar_chave', id, `${p.curto} ativado.`)}>Usar</Button>}
@@ -164,7 +165,8 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível salvar a chave.')
       setChave('')
-      toast.success(`${p.nome} ligado com o modelo ${corpo?.modelo ?? ''}. Já pode conversar com o robô.`)
+      if (corpo?.funcionou === false) toast.warning(`${p.nome} ligado, mas nenhum modelo respondeu ao teste agora (limite de pedidos do provedor). Use "Testar conexão" daqui a pouco.`, { duration: 10_000 })
+      else toast.success(`${p.nome} ligado com o modelo ${corpo?.modelo ?? ''}, que respondeu ao teste. Já pode conversar com o robô.`)
       aoSalvar()
     } catch (e) { setErro(e instanceof Error ? e.message : 'Não foi possível salvar a chave.') } finally { setOcupado(false) }
   }
@@ -215,5 +217,44 @@ function SeletorModelo({ org, provedor, atual, aoMudar }: { org: string; provedo
     <Select value={atual} disabled={ocupado} onChange={(e) => void trocar(e.target.value)} className="h-8 text-xs" aria-label="Modelo da IA">
       {(modelos.includes(atual) ? modelos : [atual, ...modelos]).map((m) => <option key={m} value={m}>{m}</option>)}
     </Select>
+  )
+}
+
+interface ResultadoTeste { modelo: string; ok: boolean; erro?: string }
+
+/** Testa de verdade os modelos da chave salva e passa a usar o primeiro que responde. */
+function TestarConexao({ org, provedor, aoMudar }: { org: string; provedor: ProvedorIA; aoMudar: () => void }) {
+  const [ocupado, setOcupado] = useState(false)
+  const [resultados, setResultados] = useState<ResultadoTeste[] | null>(null)
+  const [resumo, setResumo] = useState('')
+  async function testar() {
+    setOcupado(true); setResultados(null); setResumo('')
+    try {
+      const { data } = await supabase.auth.getSession()
+      if (!data.session) throw new Error('Entre na sua conta.')
+      const r = await fetch(`/api/agentes?agente=chave&org=${org}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'diagnosticar', provedor }),
+      })
+      const j = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(j?.error ?? 'Não foi possível testar agora.')
+      setResultados(j.resultados ?? [])
+      setResumo(j.ok ? (j.trocou ? `Funcionando. Passei a usar o ${j.modelo}, que respondeu.` : `Funcionando com o ${j.modelo}.`) : 'Nenhum modelo respondeu agora. Veja o motivo abaixo.')
+      if (j.trocou) aoMudar()
+    } catch (e) { setResumo(e instanceof Error ? e.message : 'Não foi possível testar agora.') } finally { setOcupado(false) }
+  }
+  return (
+    <div className="space-y-1.5">
+      <button type="button" onClick={testar} disabled={ocupado} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">{ocupado ? 'Testando os modelos…' : 'Testar conexão'}</button>
+      {resumo && <p className="text-xs">{resumo}</p>}
+      {resultados && resultados.length > 0 && (
+        <ul className="space-y-0.5 text-[11px]">
+          {resultados.map((r) => (
+            <li key={r.modelo} className={r.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}>{r.ok ? '✓' : '✗'} {r.modelo}{r.erro ? ` — ${r.erro}` : ''}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

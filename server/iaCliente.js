@@ -61,6 +61,45 @@ export function escolherModelo(provedor, lista) {
   return [...lista].sort((a, b) => nota(b) - nota(a))[0]
 }
 
+/**
+ * Ordem para testar os modelos de uma chave: estáveis antes de prévias/experimentais e, no Google, "flash" antes de
+ * "pro" (os limites gratuitos e por minuto do "flash" costumam ser bem maiores).
+ */
+export function ordenarParaTeste(provedor, lista) {
+  const versao = (id) => (String(id).match(/\d+(\.\d+)?/g) ?? ['0']).map(Number).reduce((a, n, i) => a + n / 1000 ** i, 0)
+  const nota = (id) => {
+    let n = versao(id) * 10
+    if (provedor === 'google') n += /flash/.test(id) && !/lite/.test(id) ? 10 : /pro/.test(id) ? 4 : /lite/.test(id) ? 2 : 0
+    if (provedor === 'anthropic') n += /opus/.test(id) ? 5 : /sonnet/.test(id) ? 4 : /haiku/.test(id) ? 2 : 0
+    if (provedor === 'openai') n += /^gpt-\d/.test(id) ? 3 : 0
+    if (/preview|exp|\d{4}-\d{2}-\d{2}|-\d{8}$|-\d{2}-\d{2}$/.test(id)) n -= 100
+    if (/latest/.test(id)) n -= 1
+    return n
+  }
+  return [...lista].sort((a, b) => nota(b) - nota(a))
+}
+
+/**
+ * Testa de verdade (pedido mínimo, poucas palavras) os modelos da chave e devolve o primeiro que responde.
+ * É o que garante que o LicitaForce use um modelo que funciona para aquela chave, como os outros aplicativos.
+ */
+export async function encontrarModelo({ provedor, chave, lista, preferido, fetcher = fetch, maximo = 6 }) {
+  const ordem = [...new Set([...(preferido && (!lista.length || lista.includes(preferido)) ? [preferido] : []), ...ordenarParaTeste(provedor, lista)])].slice(0, maximo)
+  const resultados = []
+  for (const m of ordem) {
+    try {
+      await conversarUmaVez({ provedor, chave, modelo: m, sistema: 'Responda apenas: OK', mensagens: [{ papel: 'usuario', texto: 'Teste de conexão' }], fetcher, maxTokens: 64 })
+      resultados.push({ modelo: m, ok: true })
+      return { modelo: m, resultados }
+    } catch (e) {
+      const recusada = /recusou a chave/.test(e.message)
+      resultados.push({ modelo: m, ok: false, erro: recusada ? 'chave recusada' : e.cota ? `limite de pedidos${e.detalhe ? ': ' + e.detalhe.slice(0, 160) : ''}` : e.sobrecarga ? 'sobrecarregado ou indisponível' : String(e.message).slice(0, 160) })
+      if (recusada) break
+    }
+  }
+  return { modelo: null, resultados }
+}
+
 /** Confere a chave listando os modelos (não gasta tokens) e devolve os modelos que ela pode usar. */
 export async function testarChave({ provedor, chave, fetcher = fetch }) {
   const pedidos = {
@@ -251,12 +290,19 @@ export async function atenderChave({ req, res, org, usuario, banco, segredo, fet
   if (papel !== 'owner' && papel !== 'admin') return res.status(403).json({ error: 'Só o dono ou um administrador muda a IA da organização.' })
 
   // Modelos disponíveis para a chave já salva (para trocar o modelo sem colar a chave de novo).
-  if (acao === 'modelos' || acao === 'modelo') {
+  if (acao === 'modelos' || acao === 'modelo' || acao === 'diagnosticar') {
     const linha = (await (await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${provedor}&select=cifrada,modelo`)).json())?.[0]
     if (!linha) return res.status(404).json({ error: 'Chave não cadastrada para este provedor.' })
     let chaveSalva
     try { chaveSalva = decifrar(linha.cifrada, segredo) } catch { return res.status(400).json({ error: 'Cadastre a chave de novo.' }) }
     const modelos = await testarChave({ provedor, chave: chaveSalva, fetcher })
+    if (acao === 'diagnosticar') {
+      const achado = await encontrarModelo({ provedor, chave: chaveSalva, lista: modelos, preferido: linha.modelo, fetcher })
+      if (achado.modelo && achado.modelo !== linha.modelo) {
+        await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${provedor}`, { metodo: 'PATCH', corpo: { modelo: achado.modelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' })
+      }
+      return res.status(200).json({ ok: !!achado.modelo, modelo: achado.modelo ?? linha.modelo, trocou: !!achado.modelo && achado.modelo !== linha.modelo, resultados: achado.resultados })
+    }
     if (acao === 'modelos') return res.status(200).json({ modelos, atual: linha.modelo, sugerido: escolherModelo(provedor, modelos) })
     const novo = String(corpo.modelo ?? '').trim()
     if (!MODELO_VALIDO.test(novo) || (modelos.length && !modelos.includes(novo))) return res.status(400).json({ error: 'Escolha um modelo da lista.' })
@@ -270,13 +316,15 @@ export async function atenderChave({ req, res, org, usuario, banco, segredo, fet
   if (pedido && !MODELO_VALIDO.test(pedido)) return res.status(400).json({ error: 'Nome de modelo inválido.' })
 
   const modelos = await testarChave({ provedor, chave, fetcher })
-  // Modelo: o pedido (se a chave puder usá-lo) ou o melhor da lista do próprio provedor.
-  const modelo = pedido && (!modelos.length || modelos.includes(pedido)) ? pedido : escolherModelo(provedor, modelos)
+  // Modelo: o primeiro que responde de verdade a um pedido mínimo (estáveis e "flash" primeiro).
+  const achado = await encontrarModelo({ provedor, chave, lista: modelos.length ? modelos : [pedido || PROVEDORES[provedor].modeloPadrao], preferido: pedido, fetcher })
+  if (!achado.modelo && achado.resultados.some((r) => r.erro === 'chave recusada')) return res.status(400).json({ error: `A ${PROVEDORES[provedor].nome} recusou esta chave.`, teste: achado.resultados })
+  const modelo = achado.modelo ?? (pedido && (!modelos.length || modelos.includes(pedido)) ? pedido : escolherModelo(provedor, modelos))
   await banco(`ia_chaves_cliente?org_id=eq.${org}&ativa=is.true`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() }, prefer: 'return=minimal' })
   await banco('ia_chaves_cliente?on_conflict=org_id,provedor', { metodo: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', corpo: {
     org_id: org, provedor, modelo, cifrada: cifrar(chave, segredo), final: chave.slice(-4), ativa: true, created_by: usuario, updated_at: new Date().toISOString(),
   } })
-  return res.status(200).json({ ok: true, provedor, modelo, final: chave.slice(-4), modelos })
+  return res.status(200).json({ ok: true, provedor, modelo, final: chave.slice(-4), modelos, funcionou: !!achado.modelo, teste: achado.resultados })
 }
 
 // ---------- anexos do chat (PDF, imagem ou texto) ----------

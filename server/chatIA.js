@@ -97,11 +97,14 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
 
   const sistema = `${SISTEMA_CHAT}\n\n<conta>\n${montarContexto({ empresas, processos, prazos, foco })}\n</conta>`
   const r = await conversarIA({ ...propria, sistema, mensagens, anexos, fetcher })
+  if (r.trocouModelo) {
+    await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: r.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
+  }
   if (!r.texto) return res.status(502).json({ error: 'A IA não respondeu nada. Tente reformular a pergunta.' })
   await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: {
     org_id: org, user_id: usuario, agente: 'chat-ia', referencia: processoId || null, nova: true,
     tokens_entrada: r.entrada, tokens_saida: r.saida, custo_usd: 0, provedor: propria.provedor,
   } }).catch(() => null)
   return res.status(200).json({ texto: r.texto, ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco,
-    aviso: r.trocouModelo ? `O modelo ${propria.modelo} estava sobrecarregado; esta resposta veio do ${r.trocouModelo}.` : null })
+    aviso: r.trocouModelo ? `O modelo ${propria.modelo} não respondeu (limite ou sobrecarga); a partir de agora uso o ${r.trocouModelo}, que respondeu.` : null })
 }
