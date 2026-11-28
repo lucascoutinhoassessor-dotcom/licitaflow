@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
+import { transcreverAudio, alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
 import { atenderJuridico } from './juridicoIA.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -229,5 +229,42 @@ describe('provedor sobrecarregado', () => {
   it('junta perguntas repetidas seguidas numa mensagem só', () => {
     expect(alternar([{ papel: 'ia', texto: 'oi' }, { papel: 'usuario', texto: 'a' }, { papel: 'usuario', texto: 'b' }, { papel: 'ia', texto: 'c' }]))
       .toEqual([{ papel: 'usuario', texto: 'a\n\nb' }, { papel: 'ia', texto: 'c' }])
+  })
+})
+
+describe('limite de pedidos (429) e transcrição de voz', () => {
+  it('429 do Gemini não é falta de crédito: vai direto para outro modelo, sem repetir o mesmo', async () => {
+    const chamados: string[] = []
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('/models?')) return json({ models: [{ name: 'models/gemini-3-pro', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3-flash', supportedGenerationMethods: ['generateContent'] }] })
+      chamados.push(url.match(/models\/([^:]+):/)?.[1] ?? '')
+      return url.includes('flash') ? json({ candidates: [{ content: { parts: [{ text: 'Oi' }] } }] }) : json({ error: { message: 'Quota exceeded for metric generate_content_free_tier_requests, limit: 0, model: gemini-3-pro', status: 'RESOURCE_EXHAUSTED' } }, 429)
+    })
+    const r = await conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3-pro', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
+    expect(chamados).toEqual(['gemini-3-pro', 'gemini-3-flash'])
+    expect(r).toMatchObject({ texto: 'Oi', trocouModelo: 'gemini-3-flash' })
+  })
+
+  it('sem outro modelo, explica que é limite do Google e mostra a mensagem dele', async () => {
+    const f = vi.fn(async (url: string) => url.includes('/models?') ? json({ models: [] }) : json({ error: { message: 'Quota exceeded, limit: 0' } }, 429))
+    await expect(conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3-pro', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 }))
+      .rejects.toThrow(/Não é falta de crédito.*Quota exceeded/)
+  })
+
+  it('crédito esgotado de verdade (OpenAI) avisa sem ficar tentando', async () => {
+    const f = vi.fn(async () => json({ error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } }, 429))
+    await expect(conversarIA({ provedor: 'openai', chave: 'k', modelo: 'gpt-5', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })).rejects.toThrow(/sem crédito/)
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('transcreve áudio com o Gemini e com o ChatGPT; o Claude usa a voz do navegador', async () => {
+    const f = vi.fn(async (url: string) => url.includes('openai') ? json({ text: ' quais meus prazos ' }) : json({ candidates: [{ content: { parts: [{ text: 'Quais são os meus prazos' }] } }] }))
+    const base = { chave: 'k', audio: 'QUJD', tipo: 'audio/webm;codecs=opus', fetcher: f as unknown as typeof fetch, pausa: 0 }
+    expect(await transcreverAudio({ provedor: 'google', modelo: 'gemini-3-flash', ...base })).toBe('Quais são os meus prazos')
+    const corpo = JSON.parse(String(((f.mock.calls[0] as unknown[])[1] as RequestInit).body))
+    expect(corpo.contents[0].parts[0]).toEqual({ inlineData: { mimeType: 'audio/webm', data: 'QUJD' } })
+    expect(await transcreverAudio({ provedor: 'openai', modelo: 'gpt-5', ...base })).toBe('quais meus prazos')
+    await expect(transcreverAudio({ provedor: 'anthropic', modelo: 'claude-opus-5-5', ...base })).rejects.toMatchObject({ semAudio: true })
+    await expect(transcreverAudio({ provedor: 'google', modelo: 'x', ...base, tipo: 'video/mp4' })).rejects.toMatchObject({ status: 400 })
   })
 })

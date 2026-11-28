@@ -1,4 +1,4 @@
-import { conversarIA, lerAnexos } from './iaCliente.js'
+import { conversarIA, lerAnexos, transcreverAudio } from './iaCliente.js'
 // Chat "Minha IA": conversa com a IA do próprio cliente (Claude, Gemini ou ChatGPT) já sabendo da conta dele no
 // LicitaForce. O contexto (processos, prazos e, se houver, o processo aberto com itens e a leitura do edital) é lido
 // com o login do cliente (RLS), então a IA só vê o que o próprio usuário vê.
@@ -59,6 +59,14 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' })
   if (!propria) return res.status(400).json({ error: 'Ligue a sua IA (Claude, Gemini ou ChatGPT) no robô para conversar.' })
   const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {})
+  // Microfone: transcreve o áudio gravado (Gemini ou ChatGPT do cliente).
+  if (corpo.acao === 'transcrever') {
+    if (excedeuLimite?.('voz-ia', usuario, 30, 5 * 60_000)) return res.status(429).json({ error: 'Muitos áudios em pouco tempo. Aguarde um pouco.' })
+    try {
+      const texto = await transcreverAudio({ ...propria, audio: String(corpo.audio ?? ''), tipo: String(corpo.tipo ?? ''), fetcher })
+      return res.status(200).json({ texto })
+    } catch (e) { return res.status(e.status ?? 502).json({ error: e.message, semAudio: !!e.semAudio }) }
+  }
   const mensagens = (Array.isArray(corpo.mensagens) ? corpo.mensagens : []).slice(-20)
     .map((m) => ({ papel: m?.papel === 'ia' ? 'ia' : 'usuario', texto: String(m?.texto ?? '').slice(0, 8000) })).filter((m) => m.texto.trim())
   if (!mensagens.length || mensagens[mensagens.length - 1].papel !== 'usuario') return res.status(400).json({ error: 'Escreva a sua pergunta.' })

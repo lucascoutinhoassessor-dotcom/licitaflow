@@ -103,7 +103,14 @@ async function chamar(fetcher, url, opcoes, nome) {
   if ([500, 502, 503, 504, 529].includes(r.status) || /high demand|overload|unavailable|try again later/i.test(msg)) {
     throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tente de novo em instantes.`), { sobrecarga: true })
   }
-  if (r.status === 429) throw erro(429, `A sua conta na ${nome} atingiu o limite de uso ou ficou sem crédito. Confira o painel da ${nome}.`)
+  if (r.status === 429) {
+    // Crédito acabou de verdade (OpenAI) ou limite de pedidos por minuto/dia do modelo (o caso comum no Gemini,
+    // mesmo com crédito): no segundo caso, outro modelo da mesma chave costuma responder.
+    if (j?.error?.code === 'insufficient_quota' || /insufficient[_ ]quota|billing|credit balance/i.test(msg)) {
+      throw erro(429, `A sua conta na ${nome} ficou sem crédito. Confira o faturamento no painel da ${nome}.`)
+    }
+    throw Object.assign(erro(429, `A ${nome} limitou os pedidos deste modelo agora (limite por minuto ou por dia).`), { sobrecarga: true, cota: true, detalhe: msg.slice(0, 300) })
+  }
   if (r.status === 404 && /model/i.test(msg)) throw Object.assign(erro(400, `O modelo escolhido não está disponível na sua conta da ${nome}.`), { sobrecarga: true })
   if (!r.ok) throw erro(502, `A ${nome} respondeu com erro: ${msg.slice(0, 200) || r.status}`)
   return j
@@ -120,6 +127,8 @@ export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch,
   let ultimo
   for (const m of [modelo, modelo]) {
     try { return { ...(await fazer(m)), modeloUsado: m } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
+    // Limite de pedidos do modelo: repetir o mesmo não adianta; vai direto para outro modelo.
+    if (ultimo?.cota) break
     await espera(pausa)
   }
   let lista = []
@@ -131,7 +140,11 @@ export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch,
     tentados.push(alt)
     try { return { ...(await fazer(alt)), modeloUsado: alt } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
   }
-  throw Object.assign(erro(503, `A ${PROVEDORES[provedor]?.nome ?? 'IA'} está sobrecarregada agora (alta demanda). Tentamos de novo e com outro modelo da sua conta, sem sucesso. Tente em alguns instantes.`), { sobrecarga: true, causa: ultimo })
+  const nome = PROVEDORES[provedor]?.nome ?? 'IA'
+  if (ultimo?.cota) {
+    throw Object.assign(erro(429, `A ${nome} limitou os pedidos da sua chave nos modelos ${tentados.join(', ')}. Não é falta de crédito: é o limite de pedidos por minuto ou por dia do Google para o nível da sua conta. Aguarde um minuto e tente de novo, ou aumente o nível (faturamento) no Google AI Studio.${ultimo.detalhe ? ` Mensagem do provedor: ${ultimo.detalhe}` : ''}`), { cota: true })
+  }
+  throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tentamos de novo e com outro modelo da sua conta, sem sucesso. Tente em alguns instantes.`), { sobrecarga: true, causa: ultimo })
 }
 
 /** Junta mensagens seguidas do mesmo lado (alguns provedores exigem usuário e IA alternados). */
@@ -341,4 +354,41 @@ async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, an
     return { texto: (c?.content?.parts ?? []).map((p) => p.text ?? '').join('').trim(), modelo: j?.modelVersion ?? m, entrada: j?.usageMetadata?.promptTokenCount ?? 0, saida: j?.usageMetadata?.candidatesTokenCount ?? 0 }
   }
   throw erro(400, 'Provedor inválido')
+}
+
+/**
+ * Transcreve o áudio gravado no navegador com a IA do cliente (Gemini ou ChatGPT). O Claude não recebe áudio:
+ * nesse caso a tela usa o reconhecimento de voz do próprio navegador.
+ */
+export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, fetcher = fetch, pausa }) {
+  if (!/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a|aac)(;.*)?$/.test(String(tipo))) throw erro(400, 'Formato de áudio não aceito.')
+  if (!/^[A-Za-z0-9+/=]+$/.test(String(audio)) || audio.length * 0.75 > 3 * 1024 * 1024) throw erro(400, 'Áudio inválido ou longo demais (até cerca de 2 minutos).')
+  const mime = String(tipo).split(';')[0]
+  if (provedor === 'google') {
+    const m0 = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES.google.modeloPadrao
+    const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa }, async (mm) => {
+      const j = await chamar(fetcher, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mm)}:generateContent`, {
+        method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: audio } }, { text: 'Transcreva fielmente o que foi falado neste áudio, em português do Brasil. Responda somente com o texto falado, sem comentários, sem aspas e sem descrever sons. Se não houver fala, responda vazio.' }] }],
+          generationConfig: { maxOutputTokens: 2000, temperature: 0 },
+        }),
+      }, PROVEDORES.google.nome)
+      return { texto: (j?.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('').trim() }
+    })
+    return r.texto
+  }
+  if (provedor === 'openai') {
+    for (const m of ['gpt-4o-mini-transcribe', 'whisper-1']) {
+      const form = new FormData()
+      form.append('file', new Blob([Buffer.from(audio, 'base64')], { type: mime }), `fala.${mime.split('/')[1] === 'mp4' ? 'm4a' : mime.split('/')[1]}`)
+      form.append('model', m)
+      form.append('language', 'pt')
+      try {
+        const j = await chamar(fetcher, 'https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${chave}` }, body: form }, PROVEDORES.openai.nome)
+        return String(j?.text ?? '').trim()
+      } catch (e) { if (!e.sobrecarga || m === 'whisper-1') throw e }
+    }
+  }
+  throw Object.assign(erro(400, 'A sua IA não transcreve áudio. Usando o microfone do navegador.'), { semAudio: true })
 }

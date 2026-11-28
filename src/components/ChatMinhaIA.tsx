@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useLocation } from 'react-router-dom'
-import { AlertTriangle, ArrowUp, RotateCcw, FileText, FolderOpen, History, Lightbulb, Mic, MicOff, Paperclip, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUp, RotateCcw, FileText, FolderOpen, History, Lightbulb, Loader2, Mic, Paperclip, Square, Trash2, X } from 'lucide-react'
+import { useVoz } from '@/hooks/useVoz'
 import { supabase } from '@/lib/supabase'
 import { PROVEDORES_IA, type ChaveIA } from '@/lib/minhaIA'
 import { cn } from '@/lib/utils'
@@ -61,51 +62,6 @@ export function useConversa(org?: string) {
   }
 }
 
-type Reconhecimento = {
-  lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void
-  onresult: (e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void
-  onend: () => void; onerror: (e: { error: string }) => void
-}
-
-const ERROS_VOZ: Record<string, string> = {
-  'not-allowed': 'O microfone está bloqueado. Clique no cadeado ao lado do endereço do site, permita o microfone e tente de novo.',
-  'service-not-allowed': 'O navegador não liberou o reconhecimento de voz. Use o Chrome ou o Edge e permita o microfone.',
-  'audio-capture': 'Nenhum microfone encontrado. Confira se ele está ligado ao computador.',
-  'no-speech': 'Não ouvi nada. Fale perto do microfone e tente de novo.',
-  network: 'O reconhecimento de voz do navegador precisa de internet. Confira a conexão.',
-}
-
-/** Reconhecimento de voz do navegador (Chrome e Edge), em português, mostrando o texto enquanto a pessoa fala. */
-function useMicrofone(aoFalar: (texto: string) => void) {
-  const [ouvindo, setOuvindo] = useState(false)
-  const [provisorio, setProvisorio] = useState('')
-  const [erro, setErro] = useState('')
-  const rec = useRef<Reconhecimento | null>(null)
-  const w = window as unknown as { SpeechRecognition?: new () => Reconhecimento; webkitSpeechRecognition?: new () => Reconhecimento }
-  const Classe = w.SpeechRecognition ?? w.webkitSpeechRecognition
-  const alternar = () => {
-    setErro('')
-    if (ouvindo) { rec.current?.stop(); return }
-    if (!Classe) { setErro('Para falar, use o Chrome ou o Edge no computador ou no celular.'); return }
-    const r = new Classe()
-    r.lang = 'pt-BR'; r.interimResults = true; r.continuous = true
-    r.onresult = (e) => {
-      let parcial = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) aoFalar(e.results[i][0].transcript.trim())
-        else parcial += e.results[i][0].transcript
-      }
-      setProvisorio(parcial)
-    }
-    r.onend = () => { setOuvindo(false); setProvisorio('') }
-    r.onerror = (e) => { setOuvindo(false); setProvisorio(''); if (e.error !== 'aborted') setErro(ERROS_VOZ[e.error] ?? 'Não foi possível usar o microfone agora.') }
-    rec.current = r
-    try { r.start(); setOuvindo(true) } catch { setErro('Não foi possível ligar o microfone. Tente de novo.') }
-  }
-  useEffect(() => () => rec.current?.stop(), [])
-  return { disponivel: !!Classe, ouvindo, provisorio, erro, alternar }
-}
-
 const lerArquivo = (f: File) => new Promise<string>((ok, falha) => {
   const r = new FileReader()
   r.onload = () => ok(String(r.result).split(',')[1] ?? '')
@@ -127,7 +83,11 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
   const fim = useRef<HTMLDivElement>(null)
   const arquivo = useRef<HTMLInputElement>(null)
   const { mensagens, salvar } = conversa
-  const mic = useMicrofone((falado) => setTexto((t) => (t ? t.trimEnd() + ' ' : '') + falado))
+  // Microfone: depois de 4,2 s sem fala, o texto transcrito é enviado sozinho.
+  const enviarRef = useRef<(t: string) => void>(() => {})
+  const voz = useVoz({ org, provedor: ia.provedor, aoTexto: (t) => enviarRef.current((texto ? texto.trimEnd() + ' ' : '') + t) })
+  const ouvindo = voz.estado === 'ouvindo'
+  const transcrevendo = voz.estado === 'transcrevendo'
 
   useEffect(() => { fim.current?.scrollIntoView({ behavior: 'smooth' }) }, [mensagens.length, ocupado])
 
@@ -177,6 +137,8 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
     } finally { setOcupado(false) }
   }
   const podeRepetir = !ocupado && mensagens.length > 0 && mensagens[mensagens.length - 1].papel === 'usuario'
+
+  enviarRef.current = (t) => { setTexto(''); void enviar(t) }
 
   const teclar = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(texto) }
@@ -265,13 +227,13 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
             ))}
           </div>
         )}
-        {mic.erro && <p className="mb-2 flex items-start gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{mic.erro}</p>}
+        {voz.erro && <p className="mb-2 flex items-start gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{voz.erro}</p>}
         {/* Caixa de mensagem: um campo só, com os botões dentro (como numa conversa). */}
-        <div className={cn('rounded-2xl border bg-background shadow-sm transition-colors focus-within:border-primary/60', mic.ouvindo && 'border-destructive/60 ring-2 ring-destructive/20')}>
+        <div className={cn('rounded-2xl border bg-background shadow-sm transition-colors focus-within:border-primary/60', ouvindo && 'border-destructive/60 ring-2 ring-destructive/20')}>
           <textarea
-            value={mic.ouvindo && mic.provisorio ? `${texto}${texto ? ' ' : ''}${mic.provisorio}` : texto}
-            onChange={(e) => setTexto(e.target.value)} onKeyDown={teclar} rows={2} maxLength={8000} readOnly={mic.ouvindo}
-            placeholder={mic.ouvindo ? 'Ouvindo… pode falar' : 'Pergunte sobre seus processos, editais e prazos'}
+            value={ouvindo && voz.provisorio ? `${texto}${texto ? ' ' : ''}${voz.provisorio}` : texto}
+            onChange={(e) => setTexto(e.target.value)} onKeyDown={teclar} rows={2} maxLength={8000} readOnly={ouvindo || transcrevendo}
+            placeholder={ouvindo ? 'Ouvindo… quando você parar de falar, eu envio sozinho' : transcrevendo ? 'Transcrevendo o que você falou…' : 'Pergunte sobre seus processos, editais e prazos'}
             className="block max-h-48 min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-sm outline-none placeholder:text-muted-foreground/70"
             aria-label="Mensagem para a sua IA"
           />
@@ -285,13 +247,13 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
               aria-label="Sugestões de perguntas" title="Sugestões de perguntas"><Lightbulb className="h-[18px] w-[18px]" /></button>
             <span className="ml-1 truncate text-[11px] text-muted-foreground">{PROVEDORES_IA[ia.provedor].nome} · {ia.modelo}</span>
             <div className="ml-auto flex items-center gap-1.5">
-              <button type="button" onClick={mic.alternar}
-                className={cn('relative flex h-8 w-8 items-center justify-center rounded-lg', mic.ouvindo ? 'bg-destructive text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
-                aria-label={mic.ouvindo ? 'Parar de ouvir' : 'Falar a pergunta'} title={mic.ouvindo ? 'Parar de ouvir' : 'Falar a pergunta'}>
-                {mic.ouvindo && <span className="absolute inset-0 animate-ping rounded-lg bg-destructive/40" />}
-                {mic.ouvindo ? <MicOff className="relative h-[18px] w-[18px]" /> : <Mic className="h-[18px] w-[18px]" />}
+              <button type="button" onClick={voz.alternar} disabled={transcrevendo}
+                className={cn('relative flex h-8 w-8 items-center justify-center rounded-lg', ouvindo ? 'bg-destructive text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+                aria-label={ouvindo ? 'Terminar e enviar' : 'Falar a pergunta'} title={ouvindo ? 'Terminar e enviar agora' : 'Falar a pergunta (envia sozinho depois de 4 segundos em silêncio)'}>
+                {ouvindo && <span className="absolute inset-0 animate-ping rounded-lg bg-destructive/40" />}
+                {transcrevendo ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : ouvindo ? <Square className="relative h-4 w-4 fill-current" /> : <Mic className="h-[18px] w-[18px]" />}
               </button>
-              <button type="button" onClick={() => void enviar(texto)} disabled={ocupado || mic.ouvindo || (!texto.trim() && !anexos.length)} aria-label="Enviar"
+              <button type="button" onClick={() => void enviar(texto)} disabled={ocupado || ouvindo || transcrevendo || (!texto.trim() && !anexos.length)} aria-label="Enviar"
                 className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-30">
                 <ArrowUp className="h-[18px] w-[18px]" />
               </button>
