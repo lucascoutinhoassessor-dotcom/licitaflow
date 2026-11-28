@@ -9,7 +9,8 @@ import Anthropic from '@anthropic-ai/sdk'
 
 export const PROVEDORES = {
   anthropic: { nome: 'Claude (Anthropic)', modeloPadrao: 'claude-opus-5-5', formato: /^sk-ant-[A-Za-z0-9_-]{20,}$/ },
-  google: { nome: 'Gemini (Google)', modeloPadrao: 'gemini-2.5-pro', formato: /^[A-Za-z0-9_-]{30,60}$/ },
+  // Chave antiga (AIza…) ou a do formato novo do Google AI Studio (AQ.…).
+  google: { nome: 'Gemini (Google)', modeloPadrao: 'gemini-2.5-pro', formato: /^([A-Za-z0-9_-]{30,60}|AQ\.[A-Za-z0-9_.-]{20,400})$/ },
   openai: { nome: 'ChatGPT (OpenAI)', modeloPadrao: 'gpt-5', formato: /^sk-[A-Za-z0-9_-]{20,}$/ },
 }
 export const MODELO_VALIDO = /^[A-Za-z0-9._:-]{2,80}$/
@@ -33,11 +34,38 @@ export function decifrar(cifrada, segredo) {
 
 const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status })
 
-/** Confere a chave listando os modelos (não gasta tokens). */
+/** Modelos de conversa que a chave pode usar, lidos do próprio provedor (lista vazia se o formato mudar). */
+export function modelosDa(provedor, j) {
+  if (provedor === 'google') {
+    return (j?.models ?? [])
+      .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent') && /gemini/i.test(m.name ?? '') && !/embedding|aqa|imagen|tts|image|audio|live|vision/i.test(m.name))
+      .map((m) => String(m.name).replace(/^models\//, ''))
+  }
+  if (provedor === 'openai') return (j?.data ?? []).map((m) => m.id).filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/audio|realtime|transcribe|tts|image|search|embedding|instruct/i.test(id))
+  if (provedor === 'anthropic') return (j?.data ?? []).map((m) => m.id).filter((id) => /^claude-/.test(id))
+  return []
+}
+
+/** Melhor modelo da lista: o mais novo, de preferência "pro"/"opus" e estável (sem preview/experimental). */
+export function escolherModelo(provedor, lista) {
+  if (!lista?.length) return PROVEDORES[provedor]?.modeloPadrao
+  const versao = (id) => (String(id).match(/\d+(\.\d+)?/g) ?? ['0']).map(Number).reduce((a, n, i) => a + n / 1000 ** i, 0)
+  const nota = (id) => {
+    let n = versao(id) * 10
+    if (provedor === 'google') n += /pro/.test(id) ? 5 : /flash/.test(id) && !/lite/.test(id) ? 2 : 0
+    if (provedor === 'anthropic') n += /opus/.test(id) ? 5 : /sonnet/.test(id) ? 3 : 0
+    if (provedor === 'openai') n += /^gpt-\d/.test(id) ? 3 : 0
+    if (/preview|exp|latest|mini|nano|lite|\d{4}-\d{2}-\d{2}|-\d{8}$/.test(id)) n -= 4
+    return n
+  }
+  return [...lista].sort((a, b) => nota(b) - nota(a))[0]
+}
+
+/** Confere a chave listando os modelos (não gasta tokens) e devolve os modelos que ela pode usar. */
 export async function testarChave({ provedor, chave, fetcher = fetch }) {
   const pedidos = {
-    anthropic: ['https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01' } }],
-    google: ['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': chave } }],
+    anthropic: ['https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01' } }],
+    google: ['https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': chave } }],
     openai: ['https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${chave}` } }],
   }
   const [url, opcoes] = pedidos[provedor] ?? []
@@ -46,7 +74,7 @@ export async function testarChave({ provedor, chave, fetcher = fetch }) {
   try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(15000) }) } catch { throw erro(502, 'Não foi possível falar com o provedor agora. Tente de novo.') }
   if (r.status === 401 || r.status === 403 || r.status === 400) throw erro(400, `A ${PROVEDORES[provedor].nome} recusou esta chave. Confira se copiou a chave inteira e se ela está ativa.`)
   if (!r.ok) throw erro(502, `A ${PROVEDORES[provedor].nome} não respondeu agora (código ${r.status}). Tente de novo.`)
-  return true
+  return modelosDa(provedor, await r.json().catch(() => null))
 }
 
 // ---------- conversão do pedido no formato da Anthropic ----------
@@ -155,43 +183,95 @@ export async function chaveAtiva({ banco, org, segredo }) {
 export async function atenderChave({ req, res, org, usuario, banco, segredo, fetcher = fetch, excedeuLimite }) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' })
   const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {})
+  const acao = String(corpo.acao ?? 'salvar')
   const provedor = String(corpo.provedor ?? '')
-  const chave = String(corpo.chave ?? '').trim()
-  const modelo = String(corpo.modelo ?? '').trim() || PROVEDORES[provedor]?.modeloPadrao
   if (!PROVEDORES[provedor]) return res.status(400).json({ error: 'Escolha Claude, Gemini ou ChatGPT.' })
-  if (!PROVEDORES[provedor].formato.test(chave)) return res.status(400).json({ error: `Isto não parece uma chave de API da ${PROVEDORES[provedor].nome}. Copie a chave inteira do painel do provedor.` })
-  if (!MODELO_VALIDO.test(modelo)) return res.status(400).json({ error: 'Nome de modelo inválido.' })
-  if (excedeuLimite?.('ia-chave', usuario, 6, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
+  if (excedeuLimite?.('ia-chave', usuario, 20, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
 
   const papel = (await (await banco(`memberships?org_id=eq.${org}&user_id=eq.${usuario}&select=papel`)).json())?.[0]?.papel
-  if (papel !== 'owner' && papel !== 'admin') return res.status(403).json({ error: 'Só o dono ou um administrador liga a IA da organização.' })
+  if (papel !== 'owner' && papel !== 'admin') return res.status(403).json({ error: 'Só o dono ou um administrador muda a IA da organização.' })
 
-  await testarChave({ provedor, chave, fetcher })
+  // Modelos disponíveis para a chave já salva (para trocar o modelo sem colar a chave de novo).
+  if (acao === 'modelos' || acao === 'modelo') {
+    const linha = (await (await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${provedor}&select=cifrada,modelo`)).json())?.[0]
+    if (!linha) return res.status(404).json({ error: 'Chave não cadastrada para este provedor.' })
+    let chaveSalva
+    try { chaveSalva = decifrar(linha.cifrada, segredo) } catch { return res.status(400).json({ error: 'Cadastre a chave de novo.' }) }
+    const modelos = await testarChave({ provedor, chave: chaveSalva, fetcher })
+    if (acao === 'modelos') return res.status(200).json({ modelos, atual: linha.modelo, sugerido: escolherModelo(provedor, modelos) })
+    const novo = String(corpo.modelo ?? '').trim()
+    if (!MODELO_VALIDO.test(novo) || (modelos.length && !modelos.includes(novo))) return res.status(400).json({ error: 'Escolha um modelo da lista.' })
+    await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${provedor}`, { metodo: 'PATCH', corpo: { modelo: novo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' })
+    return res.status(200).json({ ok: true, modelo: novo })
+  }
+
+  const chave = String(corpo.chave ?? '').trim()
+  if (!PROVEDORES[provedor].formato.test(chave)) return res.status(400).json({ error: `Isto não parece uma chave de API da ${PROVEDORES[provedor].nome}. Copie a chave inteira do painel do provedor.` })
+  const pedido = String(corpo.modelo ?? '').trim()
+  if (pedido && !MODELO_VALIDO.test(pedido)) return res.status(400).json({ error: 'Nome de modelo inválido.' })
+
+  const modelos = await testarChave({ provedor, chave, fetcher })
+  // Modelo: o pedido (se a chave puder usá-lo) ou o melhor da lista do próprio provedor.
+  const modelo = pedido && (!modelos.length || modelos.includes(pedido)) ? pedido : escolherModelo(provedor, modelos)
   await banco(`ia_chaves_cliente?org_id=eq.${org}&ativa=is.true`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() }, prefer: 'return=minimal' })
   await banco('ia_chaves_cliente?on_conflict=org_id,provedor', { metodo: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', corpo: {
     org_id: org, provedor, modelo, cifrada: cifrar(chave, segredo), final: chave.slice(-4), ativa: true, created_by: usuario, updated_at: new Date().toISOString(),
   } })
-  return res.status(200).json({ ok: true, provedor, modelo, final: chave.slice(-4) })
+  return res.status(200).json({ ok: true, provedor, modelo, final: chave.slice(-4), modelos })
+}
+
+// ---------- anexos do chat (PDF, imagem ou texto) ----------
+const TIPOS_ANEXO = /^(application\/pdf|image\/(png|jpeg|webp|gif)|text\/(plain|csv|markdown))$/
+/** Valida e normaliza os anexos vindos do navegador: até 4 arquivos, 3 MB no total. */
+export function lerAnexos(lista) {
+  const anexos = (Array.isArray(lista) ? lista : []).slice(0, 4).map((a) => ({ nome: String(a?.nome ?? 'arquivo').slice(0, 120), tipo: String(a?.tipo ?? ''), dados: String(a?.dados ?? '') }))
+  for (const a of anexos) {
+    if (!TIPOS_ANEXO.test(a.tipo)) throw erro(400, `Tipo de arquivo não aceito: ${a.nome}. Envie PDF, imagem (PNG, JPG, WEBP) ou texto.`)
+    if (!/^[A-Za-z0-9+/=]+$/.test(a.dados)) throw erro(400, `Arquivo inválido: ${a.nome}.`)
+  }
+  if (anexos.reduce((t, a) => t + a.dados.length * 0.75, 0) > 3 * 1024 * 1024) throw erro(400, 'Os anexos passam de 3 MB. Envie arquivos menores.')
+  return anexos
+}
+const textoDoAnexo = (a) => `Arquivo anexado "${a.nome}":\n${Buffer.from(a.dados, 'base64').toString('utf8').slice(0, 60000)}`
+
+function partesAnthropic(texto, anexos) {
+  return [
+    ...anexos.map((a) => a.tipo === 'application/pdf' ? { type: 'document', title: a.nome, source: { type: 'base64', media_type: a.tipo, data: a.dados } }
+      : a.tipo.startsWith('image/') ? { type: 'image', source: { type: 'base64', media_type: a.tipo, data: a.dados } } : { type: 'text', text: textoDoAnexo(a) }),
+    { type: 'text', text: texto },
+  ]
+}
+function partesOpenAI(texto, anexos) {
+  return [
+    ...anexos.map((a) => a.tipo === 'application/pdf' ? { type: 'file', file: { filename: a.nome, file_data: `data:${a.tipo};base64,${a.dados}` } }
+      : a.tipo.startsWith('image/') ? { type: 'image_url', image_url: { url: `data:${a.tipo};base64,${a.dados}` } } : { type: 'text', text: textoDoAnexo(a) }),
+    { type: 'text', text: texto },
+  ]
+}
+function partesGemini(texto, anexos) {
+  return [...anexos.map((a) => a.tipo.startsWith('text/') ? { text: textoDoAnexo(a) } : { inlineData: { mimeType: a.tipo, data: a.dados } }), { text: texto }]
 }
 
 /**
  * Conversa (texto livre) com a IA do cliente, para o chat "Minha IA".
  * mensagens: [{ papel: 'usuario' | 'ia', texto }]. Devolve { texto, modelo, entrada, saida }.
  */
-export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, fetcher = fetch, maxTokens = 4000 }) {
+export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000 }) {
+  // Os anexos vão junto da última mensagem do usuário.
+  const ultima = mensagens.length - 1
   const m = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
   const lista = mensagens.map((x) => ({ papel: x.papel === 'ia' ? 'ia' : 'usuario', texto: String(x.texto ?? '') }))
   if (provedor === 'anthropic') {
     const j = await chamar(fetcher, 'https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: m, max_tokens: maxTokens, system: sistema, messages: lista.map((x) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: x.texto })) }),
+      body: JSON.stringify({ model: m, max_tokens: maxTokens, system: sistema, messages: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? partesAnthropic(x.texto, anexos) : x.texto })) }),
     }, PROVEDORES.anthropic.nome)
     return { texto: (j?.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim(), modelo: j?.model ?? m, entrada: j?.usage?.input_tokens ?? 0, saida: j?.usage?.output_tokens ?? 0 }
   }
   if (provedor === 'openai') {
     const j = await chamar(fetcher, 'https://api.openai.com/v1/chat/completions', {
       method: 'POST', headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: m, max_completion_tokens: maxTokens, messages: [{ role: 'system', content: sistema }, ...lista.map((x) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: x.texto }))] }),
+      body: JSON.stringify({ model: m, max_completion_tokens: maxTokens, messages: [{ role: 'system', content: sistema }, ...lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? partesOpenAI(x.texto, anexos) : x.texto }))] }),
     }, PROVEDORES.openai.nome)
     const msg = j?.choices?.[0]?.message ?? {}
     return { texto: String(msg.refusal ?? msg.content ?? '').trim(), modelo: j?.model ?? m, entrada: j?.usage?.prompt_tokens ?? 0, saida: j?.usage?.completion_tokens ?? 0 }
@@ -201,7 +281,7 @@ export async function conversarIA({ provedor, chave, modelo, sistema, mensagens,
       method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sistema }] },
-        contents: lista.map((x) => ({ role: x.papel === 'ia' ? 'model' : 'user', parts: [{ text: x.texto }] })),
+        contents: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'model' : 'user', parts: i === ultima && anexos.length ? partesGemini(x.texto, anexos) : [{ text: x.texto }] })),
         generationConfig: { maxOutputTokens: maxTokens },
       }),
     }, PROVEDORES.google.nome)

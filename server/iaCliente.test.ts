@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { atenderChave, chaveAtiva, cifrar, criarClienteIA, decifrar, testarChave } from './iaCliente.js'
+import { atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
 import { atenderJuridico } from './juridicoIA.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -30,7 +30,7 @@ describe('cifra da chave', () => {
 describe('provedores', () => {
   it('testa a chave sem gastar tokens e traduz a recusa', async () => {
     const ok = vi.fn(async () => json({ data: [] }))
-    await expect(testarChave({ provedor: 'openai', chave: 'sk-x', fetcher: ok as unknown as typeof fetch })).resolves.toBe(true)
+    await expect(testarChave({ provedor: 'openai', chave: 'sk-x', fetcher: ok as unknown as typeof fetch })).resolves.toEqual([])
     expect(String((ok.mock.calls[0] as unknown[])[0])).toBe('https://api.openai.com/v1/models')
     const recusa = vi.fn(async () => json({ error: {} }, 401))
     await expect(testarChave({ provedor: 'google', chave: 'x', fetcher: recusa as unknown as typeof fetch })).rejects.toMatchObject({ status: 400 })
@@ -127,5 +127,65 @@ describe('Jurídico com a IA do cliente', () => {
     expect(res.status).toHaveBeenCalledWith(200)
     expect(gravados[0]).toMatchObject({ provedor: 'openai', custo_usd: 0, agente: 'juridico' })
     expect((res.json.mock.calls[0] as unknown[])[0]).toMatchObject({ ia: 'openai' })
+  })
+})
+
+describe('chave do Gemini, modelos e anexos', () => {
+  it('aceita a chave antiga (AIza…) e a nova (AQ.…) do Google', () => {
+    expect(PROVEDORES.google.formato.test('AIza' + 'x'.repeat(35))).toBe(true)
+    expect(PROVEDORES.google.formato.test('AQ.Ab8RNabcdefghijklmnopqrstuvwxyz_-0123456789')).toBe(true)
+    expect(PROVEDORES.google.formato.test('minha senha')).toBe(false)
+  })
+
+  it('lê os modelos do provedor e escolhe o melhor estável', () => {
+    const google = modelosDa('google', { models: [
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3-pro', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3-pro-preview', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+    ] })
+    expect(google).toEqual(['gemini-2.5-flash', 'gemini-3-pro', 'gemini-3-pro-preview'])
+    expect(escolherModelo('google', google)).toBe('gemini-3-pro')
+    expect(escolherModelo('openai', modelosDa('openai', { data: [{ id: 'gpt-4o' }, { id: 'gpt-5' }, { id: 'gpt-5-mini' }, { id: 'whisper-1' }] }))).toBe('gpt-5')
+    expect(escolherModelo('anthropic', ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'])).toBe('claude-opus-5-5')
+    expect(escolherModelo('google', [])).toBe('gemini-2.5-pro')
+  })
+
+  it('valida anexos e manda PDF e imagem no formato de cada provedor', async () => {
+    const pdf = { nome: 'edital.pdf', tipo: 'application/pdf', dados: 'QUJD' }
+    expect(() => lerAnexos([{ nome: 'x.exe', tipo: 'application/x-msdownload', dados: 'QUJD' }])).toThrow()
+    expect(() => lerAnexos([{ nome: 'grande.pdf', tipo: 'application/pdf', dados: 'A'.repeat(5_000_000) }])).toThrow()
+    expect(lerAnexos([pdf])).toHaveLength(1)
+    const f = vi.fn(async (url: string) => url.includes('anthropic') ? json({ content: [{ type: 'text', text: 'ok' }] })
+      : url.includes('openai') ? json({ choices: [{ message: { content: 'ok' } }] }) : json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }))
+    const base = { chave: 'k', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'Resuma' }], anexos: [pdf, { nome: 'foto.png', tipo: 'image/png', dados: 'QUJD' }], fetcher: f as unknown as typeof fetch }
+    await conversarIA({ provedor: 'anthropic', modelo: 'claude-opus-5-5', ...base })
+    await conversarIA({ provedor: 'openai', modelo: 'gpt-5', ...base })
+    await conversarIA({ provedor: 'google', modelo: 'gemini-3-pro', ...base })
+    const corpo = (i: number) => JSON.parse(String(((f.mock.calls[i] as unknown[])[1] as RequestInit).body))
+    expect(corpo(0).messages[0].content.map((p: { type: string }) => p.type)).toEqual(['document', 'image', 'text'])
+    expect(corpo(1).messages[1].content.map((p: { type: string }) => p.type)).toEqual(['file', 'image_url', 'text'])
+    expect(corpo(2).contents[0].parts[0]).toEqual({ inlineData: { mimeType: 'application/pdf', data: 'QUJD' } })
+  })
+
+  it('troca o modelo de uma chave já salva, só para um da lista', async () => {
+    const cifrada = cifrar('sk-proj-abcdefghijklmnopqrstuvwxyz', SEGREDO)
+    const gravados: Record<string, unknown>[] = []
+    const banco = vi.fn(async (caminho: string, o: { metodo?: string; corpo?: Record<string, unknown> } = {}) => {
+      if (caminho.startsWith('memberships?')) return json([{ papel: 'owner' }])
+      if (caminho.startsWith('ia_chaves_cliente?') && !o.metodo) return json([{ cifrada, modelo: 'gpt-5' }])
+      gravados.push({ caminho, ...o }); return json(null, 204)
+    })
+    const provedor = vi.fn(async () => json({ data: [{ id: 'gpt-5' }, { id: 'gpt-5.1' }] }))
+    const r1 = resposta()
+    await atenderChave({ req: { method: 'POST', body: { acao: 'modelos', provedor: 'openai' } }, res: r1, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: provedor as unknown as typeof fetch })
+    expect((r1.json.mock.calls[0] as unknown[])[0]).toMatchObject({ modelos: ['gpt-5', 'gpt-5.1'], atual: 'gpt-5', sugerido: 'gpt-5.1' })
+    const r2 = resposta()
+    await atenderChave({ req: { method: 'POST', body: { acao: 'modelo', provedor: 'openai', modelo: 'inventado' } }, res: r2, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: provedor as unknown as typeof fetch })
+    expect(r2.status).toHaveBeenCalledWith(400)
+    const r3 = resposta()
+    await atenderChave({ req: { method: 'POST', body: { acao: 'modelo', provedor: 'openai', modelo: 'gpt-5.1' } }, res: r3, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: provedor as unknown as typeof fetch })
+    expect(r3.status).toHaveBeenCalledWith(200)
+    expect(gravados[0]).toMatchObject({ metodo: 'PATCH', corpo: { modelo: 'gpt-5.1' } })
   })
 })

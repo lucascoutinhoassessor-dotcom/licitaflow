@@ -9,8 +9,8 @@ import { useModulos } from '@/hooks/useModulos'
 import { cn } from '@/lib/utils'
 import { PROVEDORES_IA, type ChaveIA, type ProvedorIA } from '@/lib/minhaIA'
 import { useChavesIA } from '@/hooks/useMinhaIA'
-import { Aviso, Button, Campo, Input, InputSenha } from '@/components/ui'
-import { RoboIA } from '@/components/RoboIA'
+import { Aviso, Button, Campo, InputSenha, Select } from '@/components/ui'
+import { RoboFlutuante, RoboIA } from '@/components/RoboIA'
 import { ChatMinhaIA, useConversa } from '@/components/ChatMinhaIA'
 
 /**
@@ -33,30 +33,12 @@ export default function MinhaIA() {
 
   return (
     <>
-      <AnimatePresence>
-        {!aberto && (
-          <motion.button
-            type="button"
-            key="robo"
-            drag
-            dragMomentum={false}
-            dragElastic={0.1}
-            dragConstraints={{ top: -window.innerHeight + 140, left: -window.innerWidth + 90, right: 0, bottom: 0 }}
-            onTap={() => setAberto(true)}
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1, y: [0, -8, 0] }}
-            exit={{ opacity: 0, scale: 0.6 }}
-            transition={{ y: { duration: 3, repeat: Infinity, ease: 'easeInOut' }, default: { duration: 0.25 } }}
-            whileHover={{ scale: 1.08 }}
-            aria-label={ativa ? `Conversar com a sua IA (${PROVEDORES_IA[ativa.provedor].nome})` : 'Minha IA: ligar Claude, Gemini ou ChatGPT'}
-            title={ativa ? `Conversar com o seu ${PROVEDORES_IA[ativa.provedor].nome}` : 'Ligar a sua IA'}
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 cursor-grab touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary active:cursor-grabbing lg:bottom-6 lg:right-6"
-          >
-            {ativa && <motion.span className="absolute inset-1 rounded-full bg-emerald-400/40" animate={{ scale: [1, 1.35], opacity: [0.6, 0] }} transition={{ duration: 2, repeat: Infinity }} />}
-            <span className="relative block drop-shadow-[0_8px_16px_rgba(14,165,233,0.35)]"><RoboIA tamanho={60} ligado={!!ativa} /></span>
-          </motion.button>
-        )}
-      </AnimatePresence>
+      <RoboFlutuante
+        ligado={!!ativa}
+        escondido={aberto}
+        aoAbrir={() => setAberto(true)}
+        rotulo={ativa ? `Conversar com a sua IA (${PROVEDORES_IA[ativa.provedor].nome})` : 'Minha IA: ligar Claude, Gemini ou ChatGPT'}
+      />
 
       <AnimatePresence>
         {aberto && (
@@ -73,7 +55,7 @@ export default function MinhaIA() {
                 <p className="truncate text-xs text-muted-foreground">{ativa ? `${PROVEDORES_IA[ativa.provedor].nome} · ${ativa.modelo}` : 'Nenhuma IA conectada'}</p>
               </div>
               {ativa && !mostrarConexoes && conversa.mensagens.length > 0 && (
-                <button type="button" onClick={conversa.limpar} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Nova conversa" title="Nova conversa"><MessageSquarePlus className="h-5 w-5" /></button>
+                <button type="button" onClick={conversa.nova} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Nova conversa" title="Nova conversa"><MessageSquarePlus className="h-5 w-5" /></button>
               )}
               {ativa && (
                 <button type="button" onClick={() => setConexoes(!conexoes)} className={cn('rounded-md p-2 hover:bg-muted', conexoes ? 'text-primary' : 'text-muted-foreground hover:text-foreground')} aria-label="Conexões de IA" title="Conexões de IA"><KeyRound className="h-5 w-5" /></button>
@@ -130,7 +112,7 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3">
         {(Object.keys(PROVEDORES_IA) as ProvedorIA[]).map((id) => {
           const p = PROVEDORES_IA[id]
           const salva = chaves.find((c) => c.provedor === id)
@@ -139,6 +121,7 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
               <p className="font-semibold">{p.nome}</p>
               <p className="text-xs text-muted-foreground">{salva ? `Chave ••••${salva.final} · ${salva.modelo}` : 'Nenhuma chave cadastrada.'}</p>
               {salva?.ativa && <p className="flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" />Em uso</p>}
+              {salva && podeAdministrar && <SeletorModelo org={org} provedor={id} atual={salva.modelo} aoMudar={aoMudar} />}
               {podeAdministrar && (
                 <div className="mt-auto flex flex-wrap gap-2">
                   {salva && !salva.ativa && <Button tamanho="sm" carregando={ocupado === 'ia_ativar_chave' + id} onClick={() => rpc('ia_ativar_chave', id, `${p.curto} ativado.`)}>Usar</Button>}
@@ -165,7 +148,6 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
 function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: ProvedorIA; org: string; aoSalvar: () => void; aoCancelar: () => void }) {
   const p = PROVEDORES_IA[provedor]
   const [chave, setChave] = useState('')
-  const [modelo, setModelo] = useState('')
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
@@ -177,12 +159,12 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
       const r = await fetch(`/api/agentes?agente=chave&org=${org}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provedor, chave: chave.trim(), modelo: modelo.trim() || undefined }),
+        body: JSON.stringify({ provedor, chave: chave.trim() }),
       })
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível salvar a chave.')
       setChave('')
-      toast.success(`${p.nome} ligado. O Leitor e o Jurídico já usam a sua conta.`)
+      toast.success(`${p.nome} ligado com o modelo ${corpo?.modelo ?? ''}. Já pode conversar com o robô.`)
       aoSalvar()
     } catch (e) { setErro(e instanceof Error ? e.message : 'Não foi possível salvar a chave.') } finally { setOcupado(false) }
   }
@@ -193,19 +175,45 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
       <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
         <li>Abra o painel da {p.empresa} e crie uma chave de API: <a href={p.painel} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">{p.painelTexto}<ExternalLink className="h-3 w-3" /></a></li>
         <li>Coloque crédito ou um meio de pagamento na conta da {p.empresa}.</li>
-        <li>Cole a chave abaixo. Ela é testada antes de ser salva.</li>
+        <li>Cole a chave abaixo (nunca em conversas ou e-mails). Ela é testada antes de ser salva.</li>
       </ol>
       <Campo rotulo="Chave de API" htmlFor="ia-chave">
         <InputSenha id="ia-chave" value={chave} onChange={(e) => setChave(e.target.value)} placeholder={p.exemplo} autoComplete="off" spellCheck={false} />
       </Campo>
-      <Campo rotulo="Modelo (opcional)" htmlFor="ia-modelo" ajuda={`Em branco usa ${p.modeloPadrao}. Use o nome exato do modelo no painel da ${p.empresa}.`}>
-        <Input id="ia-modelo" value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder={p.modeloPadrao} autoComplete="off" spellCheck={false} />
-      </Campo>
+      <p className="text-xs text-muted-foreground">O modelo é escolhido sozinho: o LicitaForce pergunta à {p.empresa} quais modelos a sua chave pode usar e liga o mais completo. Dá para trocar depois.</p>
       {erro && <Aviso>{erro}</Aviso>}
       <div className="flex gap-2">
         <Button onClick={salvar} carregando={ocupado} disabled={chave.trim().length < 20}>Testar e salvar</Button>
         <Button variante="contorno" onClick={aoCancelar}>Cancelar</Button>
       </div>
     </div>
+  )
+}
+
+/** Trocar o modelo de uma chave já salva: a lista vem do próprio provedor. */
+function SeletorModelo({ org, provedor, atual, aoMudar }: { org: string; provedor: ProvedorIA; atual: string; aoMudar: () => void }) {
+  const [modelos, setModelos] = useState<string[] | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  async function chamar(corpo: Record<string, string>) {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) throw new Error('Entre na sua conta.')
+    const r = await fetch(`/api/agentes?agente=chave&org=${org}`, { method: 'POST', headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ provedor, ...corpo }) })
+    const j = await r.json().catch(() => null)
+    if (!r.ok) throw new Error(j?.error ?? 'Não foi possível falar com o provedor.')
+    return j
+  }
+  async function carregar() {
+    setOcupado(true)
+    try { const j = await chamar({ acao: 'modelos' }); setModelos(j.modelos?.length ? j.modelos : [atual]) } catch (e) { toast.error(e instanceof Error ? e.message : 'Erro') } finally { setOcupado(false) }
+  }
+  async function trocar(modelo: string) {
+    setOcupado(true)
+    try { await chamar({ acao: 'modelo', modelo }); toast.success(`Modelo trocado para ${modelo}.`); aoMudar() } catch (e) { toast.error(e instanceof Error ? e.message : 'Erro') } finally { setOcupado(false) }
+  }
+  if (!modelos) return <button type="button" onClick={carregar} disabled={ocupado} className="self-start text-xs font-medium text-primary hover:underline disabled:opacity-50">{ocupado ? 'Buscando modelos…' : 'Trocar modelo'}</button>
+  return (
+    <Select value={atual} disabled={ocupado} onChange={(e) => void trocar(e.target.value)} className="h-8 text-xs" aria-label="Modelo da IA">
+      {(modelos.includes(atual) ? modelos : [atual, ...modelos]).map((m) => <option key={m} value={m}>{m}</option>)}
+    </Select>
   )
 }

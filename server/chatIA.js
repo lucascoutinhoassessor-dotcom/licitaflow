@@ -1,4 +1,4 @@
-import { conversarIA } from './iaCliente.js'
+import { conversarIA, lerAnexos } from './iaCliente.js'
 // Chat "Minha IA": conversa com a IA do próprio cliente (Claude, Gemini ou ChatGPT) já sabendo da conta dele no
 // LicitaForce. O contexto (processos, prazos e, se houver, o processo aberto com itens e a leitura do edital) é lido
 // com o login do cliente (RLS), então a IA só vê o que o próprio usuário vê.
@@ -58,6 +58,8 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
   const mensagens = (Array.isArray(corpo.mensagens) ? corpo.mensagens : []).slice(-20)
     .map((m) => ({ papel: m?.papel === 'ia' ? 'ia' : 'usuario', texto: String(m?.texto ?? '').slice(0, 8000) })).filter((m) => m.texto.trim())
   if (!mensagens.length || mensagens[mensagens.length - 1].papel !== 'usuario') return res.status(400).json({ error: 'Escreva a sua pergunta.' })
+  let anexos
+  try { anexos = lerAnexos(corpo.anexos) } catch (e) { return res.status(e.status ?? 400).json({ error: e.message }) }
   if (excedeuLimite?.('chat-ia', usuario, 20, 5 * 60_000)) return res.status(429).json({ error: 'Muitas mensagens em pouco tempo. Aguarde um pouco.' })
 
   const ler = async (caminho) => { const r = await comoUsuario(caminho).catch(() => null); return r?.ok ? (await r.json().catch(() => [])) : [] }
@@ -81,7 +83,7 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
   }
 
   const sistema = `${SISTEMA_CHAT}\n\n<conta>\n${montarContexto({ processos, prazos, foco })}\n</conta>`
-  const r = await conversarIA({ ...propria, sistema, mensagens, fetcher })
+  const r = await conversarIA({ ...propria, sistema, mensagens, anexos, fetcher })
   if (!r.texto) return res.status(502).json({ error: 'A IA não respondeu nada. Tente reformular a pergunta.' })
   await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: {
     org_id: org, user_id: usuario, agente: 'chat-ia', referencia: processoId || null, nova: true,

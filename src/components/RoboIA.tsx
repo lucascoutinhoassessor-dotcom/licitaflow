@@ -1,4 +1,81 @@
-import { motion } from 'framer-motion'
+import { useEffect, useRef } from 'react'
+import { motion, useMotionValue } from 'framer-motion'
+import { cn } from '@/lib/utils'
+
+const POSICAO = 'licitaforce:robo-posicao'
+const VALIDADE_POSICAO = 60 * 60_000 // depois de 1 hora, o robô volta ao canto padrão
+
+/** Posição do robô arrastado pelo usuário, guardada neste navegador por 1 hora. */
+function usePosicaoRobo() {
+  const x = useMotionValue(0)
+  const y = useMotionValue(0)
+  const area = useRef<HTMLDivElement>(null)
+  const arrastando = useRef(false)
+  useEffect(() => {
+    try {
+      const p = JSON.parse(localStorage.getItem(POSICAO) ?? 'null')
+      if (p && Date.now() - p.em < VALIDADE_POSICAO && Math.abs(p.x) < window.innerWidth && Math.abs(p.y) < window.innerHeight) { x.set(p.x); y.set(p.y) }
+    } catch { /* sem posição guardada */ }
+    // Passada a validade com a tela aberta, volta ao canto.
+    const t = window.setInterval(() => {
+      try {
+        const p = JSON.parse(localStorage.getItem(POSICAO) ?? 'null')
+        if (p && Date.now() - p.em >= VALIDADE_POSICAO) { localStorage.removeItem(POSICAO); x.set(0); y.set(0) }
+      } catch { /* ignora */ }
+    }, 60_000)
+    return () => window.clearInterval(t)
+  }, [x, y])
+  return {
+    x, y, area,
+    comecou: () => { arrastando.current = true },
+    terminou: () => {
+      try { localStorage.setItem(POSICAO, JSON.stringify({ x: x.get(), y: y.get(), em: Date.now() })) } catch { /* navegador sem espaço */ }
+      // O clique que vem logo depois de soltar não abre o painel.
+      window.setTimeout(() => { arrastando.current = false }, 120)
+    },
+    arrastou: () => arrastando.current,
+  }
+}
+
+/**
+ * Robô flutuante: arrastar só muda de lugar (a posição fica guardada por 1 hora); clicar sem arrastar abre.
+ * A figura sobe e desce numa camada própria, para a animação não mexer na posição escolhida.
+ */
+export function RoboFlutuante({ ligado, escondido, aoAbrir, rotulo }: { ligado: boolean; escondido: boolean; aoAbrir: () => void; rotulo: string }) {
+  const posicao = usePosicaoRobo()
+  return (
+    <>
+      {/* Área onde o robô pode ser arrastado (a tela toda). */}
+      <div ref={posicao.area} className="pointer-events-none fixed inset-2 z-0" aria-hidden="true" />
+      <motion.div
+        drag
+        dragMomentum={false}
+        dragElastic={0}
+        dragConstraints={posicao.area}
+        onDragStart={posicao.comecou}
+        onDragEnd={posicao.terminou}
+        style={{ x: posicao.x, y: posicao.y }}
+        animate={{ opacity: escondido ? 0 : 1, scale: escondido ? 0.6 : 1 }}
+        transition={{ duration: 0.2 }}
+        data-robo-flutuante=""
+        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 touch-none lg:bottom-6 lg:right-6', escondido ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing')}
+      >
+        <button
+          type="button"
+          onClick={() => { if (!posicao.arrastou()) aoAbrir() }}
+          aria-label={rotulo}
+          title={`${rotulo} · arraste para mudar de lugar`}
+          className="relative block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <motion.span className="relative block" animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }} whileHover={{ scale: 1.08 }}>
+            {ligado && <motion.span className="absolute inset-1 rounded-full bg-emerald-400/40" animate={{ scale: [1, 1.35], opacity: [0.6, 0] }} transition={{ duration: 2, repeat: Infinity }} />}
+            <span className="relative block drop-shadow-[0_8px_16px_rgba(14,165,233,0.35)]"><RoboIA tamanho={60} ligado={ligado} /></span>
+          </motion.span>
+        </button>
+      </motion.div>
+    </>
+  )
+}
 
 /** Robozinho do "Minha IA": cabeça com antena que pisca, olhos que piscam e sorriso. `ligado` = IA do cliente conectada. */
 export function RoboIA({ tamanho = 56, ligado = false, animado = true }: { tamanho?: number; ligado?: boolean; animado?: boolean }) {
