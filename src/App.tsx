@@ -21,6 +21,7 @@ const RecuperarSenha = lazy(() => import('@/pages/auth/RecuperarSenha'))
 const RedefinirSenha = lazy(() => import('@/pages/auth/RedefinirSenha'))
 const ConfirmarEmail = lazy(() => import('@/pages/auth/ConfirmarEmail'))
 const Convite = lazy(() => import('@/pages/Convite'))
+const OportunidadePublica = lazy(() => import('@/pages/OportunidadePublica'))
 const Onboarding = lazy(() => import('@/pages/Onboarding'))
 const Painel = lazy(() => import('@/pages/app/Painel'))
 const Empresas = lazy(() => import('@/pages/app/Empresas'))
@@ -50,11 +51,11 @@ const RadarAgente = lazy(() => import('@/pages/app/Radar'))
 const CotadorInicio = lazy(() => import('@/pages/app/CotadorInicio'))
 const Cotador = lazy(() => import('@/pages/app/Cotador'))
 const TermometroPagamento = lazy(() => import('@/pages/app/TermometroPagamento'))
+const PregaoAoVivo = lazy(() => import('@/pages/app/PregaoAoVivo'))
 const MasterEntrar = lazy(() => import('@/pages/master/MasterEntrar'))
 const MasterLayout = lazy(() => import('@/pages/master/MasterLayout'))
 const MasterVisaoGeral = lazy(() => import('@/pages/master/VisaoGeral'))
-const MasterOrganizacoes = lazy(() => import('@/pages/master/Organizacoes'))
-const MasterUsuarios = lazy(() => import('@/pages/master/Usuarios'))
+const MasterClientes = lazy(() => import('@/pages/master/Clientes'))
 const MasterConteudo = lazy(() => import('@/pages/master/Conteudo'))
 const MasterCliente = lazy(() => import('@/pages/master/ClienteDetalhe'))
 const MasterAuditoria = lazy(() => import('@/pages/master/Auditoria'))
@@ -75,6 +76,10 @@ const MasterModulos = lazy(() => import('@/pages/master/Modulos'))
 const MasterConsumoIA = lazy(() => import('@/pages/master/ConsumoIA'))
 const MasterCupons = lazy(() => import('@/pages/master/Cupons'))
 const MasterLogs = lazy(() => import('@/pages/master/Logs'))
+const QuadroInformativo = lazy(() => import('@/components/QuadroInformativo'))
+const MasterQuadro = lazy(() => import('@/pages/master/Quadro'))
+const MasterSugestoes = lazy(() => import('@/pages/master/Sugestoes'))
+const SugestoesCliente = lazy(() => import('@/pages/relacionamento/SugestoesCliente'))
 const MasterSomAviso = lazy(() => import('@/pages/master/SomAviso'))
 const MasterNotificacoes = lazy(() => import('@/pages/master/Notificacoes'))
 const NaoEncontrada = lazy(() => import('@/pages/NaoEncontrada'))
@@ -84,6 +89,11 @@ function ExigeLogin({ children }: { children: ReactNode }) {
   const loc = useLocation()
   if (carregando) return <Carregando telaCheia />
   if (recuperandoSenha) return <Navigate to="/redefinir-senha" replace />
+  if (!user) {
+    // Link de oportunidade compartilhado: quem não tem conta vê a vitrine pública em vez do login.
+    const oportunidade = /^\/app\/oportunidades\/(\d{14})\/(\d{4})\/(\d+)\/?$/.exec(loc.pathname)
+    if (oportunidade) return <Navigate to={`/oportunidade/${oportunidade[1]}/${oportunidade[2]}/${oportunidade[3]}`} replace />
+  }
   if (!user) return <Navigate to={`/entrar?voltar=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   return <OrgProvider>{children}</OrgProvider>
 }
@@ -166,6 +176,7 @@ export default function App() {
           <Route path="/redefinir-senha" element={<RedefinirSenha />} />
           <Route path="/confirmar-email" element={<ConfirmarEmail />} />
           <Route path="/convite/:token" element={<Convite />} />
+          <Route path="/oportunidade/:cnpj/:ano/:seq" element={<OportunidadePublica />} />
           <Route path="/cobrancas" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Cobrancas /></div></ExigeLogin>} />
           <Route path="/suporte" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Suporte /></div></ExigeLogin>} />
           <Route path="/onboarding" element={<ExigeLogin><Onboarding /></ExigeLogin>} />
@@ -199,7 +210,10 @@ export default function App() {
             <Route path="agentes/cotador" element={<CotadorInicio />} />
             <Route path="agentes/cotador/:processoId" element={<Cotador />} />
             <Route path="agentes/termometro" element={<TermometroPagamento />} />
+            <Route path="pregao-ao-vivo" element={<PregaoAoVivo />} />
             <Route path="avisos" element={<Avisos />} />
+            <Route path="quadro" element={<QuadroInformativo />} />
+            <Route path="sugestoes" element={<SugestoesCliente />} />
             <Route path="relatorios" element={<RelatoriosCliente />} />
             <Route path="plano" element={<MeuPlano />} />
             <Route path=":modulo" element={<EmBreve />} />
@@ -208,13 +222,18 @@ export default function App() {
           <Route path="/master/entrar" element={<MasterEntrar />} />
           <Route path="/master" element={<ExigeMaster />}>
             <Route index element={<MasterVisaoGeral />} />
-            <Route path="organizacoes" element={<MasterOrganizacoes />} />
-            <Route path="usuarios" element={<MasterUsuarios />} />
+            <Route path="clientes" element={<MasterClientes />} />
+            <Route path="clientes/:id" element={<MasterCliente />} />
+            {/* Abas antigas (Organizações e Usuários) viraram a aba única Clientes. */}
+            <Route path="organizacoes" element={<Navigate to="/master/clientes" replace />} />
+            <Route path="usuarios" element={<Navigate to="/master/clientes" replace />} />
             <Route path="organizacoes/:id" element={<MasterCliente />} />
             <Route path="conteudo" element={<MasterConteudo />} />
             <Route path="auditoria" element={<MasterAuditoria />} />
             <Route path="suporte" element={<Suporte master />} />
             <Route path="avisos" element={<Avisos master />} />
+            <Route path="quadro" element={<MasterQuadro />} />
+            <Route path="sugestoes" element={<MasterSugestoes />} />
             <Route path="relatorios" element={<RelatoriosMaster />} />
             <Route path="planos" element={<Planos />} />
             <Route path="financeiro" element={<MasterFinanceiro />} />

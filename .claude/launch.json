@@ -32,6 +32,24 @@
         "3120"
       ],
       "port": 3120
+    },
+    {
+      "name": "mercados-worktree-3130",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d .claude\\worktrees\\mercados-modulo && node --use-system-ca node_modules/vite/bin/vite.js --port 3130"
+      ],
+      "port": 3130
+    },
+    {
+      "name": "importar-worktree-3140",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d ../Licitaflow-importar && node --use-system-ca node_modules/vite/bin/vite.js --port 3140 --strictPort"
+      ],
+      "port": 3140
     }
   ]
 }

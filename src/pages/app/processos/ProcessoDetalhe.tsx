@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useModulos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { SeloTermometroAuto } from '@/components/Termometro'
+import { SessaoDoProcesso } from '@/components/PregaoAoVivo'
 import { alvoPeloNome } from '@/lib/termometro'
 import { ArrowLeft, Calculator, Check, ExternalLink, FileSearch, FileSignature, FileText, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -12,15 +13,17 @@ import { Abas, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Tex
 import { BadgeEtapa, BadgePrazo, BadgeValidade } from '@/components/Situacoes'
 import { PrazoForm } from '@/components/PrazoForm'
 import { DocumentoForm, abrirArquivo } from '@/components/DocumentoForm'
-import { CATEGORIAS_DOC, ETAPAS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
+import { CATEGORIAS_DOC, ETAPAS, ETAPAS_FINAIS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
 import { formatarData, formatarDataHora, formatarMoeda } from '@/lib/format'
 import { useLista, useNomeEmpresa, useRegistro, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
 import type { Documento, Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { ProcessoForm } from './ProcessoForm'
+import { PuxarDadosEdital, SeletorEtapa, Tarefas } from './ProcessoExtras'
+import { partesControle } from '@/lib/importarOportunidade'
 
-type Aba = 'resumo' | 'itens' | 'prazos' | 'documentos' | 'historico'
+type Aba = 'resumo' | 'itens' | 'prazos' | 'tarefas' | 'documentos' | 'historico' | 'sessao'
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
 const str = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','))
@@ -266,10 +269,40 @@ function Prazos({ processo, podeEditar }: { processo: Processo; podeEditar: bool
 
 function Documentos({ processo, podeEditar }: { processo: Processo; podeEditar: boolean }) {
   const q = useLista<Documento>('documentos', { porEmpresa: false, chave: ['proc', processo.id], filtro: (x) => x.eq('processo_id', processo.id), ordem: ['created_at', false] })
+  // Certidões e documentos gerais da empresa (sem processo): o que vai para a habilitação deste edital.
+  const daEmpresa = useLista<Documento>('documentos', { porEmpresa: false, chave: ['empresa', processo.empresa_id], filtro: (x) => x.eq('empresa_id', processo.empresa_id).is('processo_id', null), ordem: ['validade', true] })
   const [novo, setNovo] = useState(false)
+  const edital = partesControle(processo.pncp_controle)
   if (q.isLoading) return <Carregando />
+  const sessao = processo.data_limite_proposta ?? processo.data_abertura
   return (
     <>
+      {/* Edital vindo do PNCP: arquivos (edital, TR, ETP, anexos) abertos aqui dentro. */}
+      {edital && <ArquivosEdital cnpj={edital.cnpj} ano={edital.ano} seq={edital.seq} linkFonte={processo.link_edital ?? undefined} />}
+      <Card className="mb-5 p-5">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Certidões e documentos da empresa</h2>
+          <Link to="/app/documentos" className="text-sm text-primary hover:underline">Gerenciar documentos</Link>
+        </div>
+        {daEmpresa.isLoading ? <Carregando /> : !daEmpresa.data?.length ? (
+          <p className="text-sm text-muted-foreground">Nenhuma certidão cadastrada para esta empresa. Cadastre em Documentos para conferir a validade de cada uma até a sessão.</p>
+        ) : (
+          <ul className="divide-y">
+            {daEmpresa.data.map((d) => {
+              const venceAntes = !!(d.validade && sessao && new Date(`${d.validade}T23:59:59-03:00`) < new Date(sessao))
+              return (
+                <li key={d.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                  <span className="min-w-0 flex-1 truncate">{d.tipo || d.nome}</span>
+                  {venceAntes && <Badge cor="vermelho">Vence antes da sessão</Badge>}
+                  {d.validade ? <BadgeValidade validade={d.validade} /> : <span className="text-xs text-muted-foreground">sem validade</span>}
+                  {d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!)}>Abrir</Button>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Card>
+      <h2 className="mb-2 font-semibold">Anexos deste processo</h2>
       {podeEditar && (
         <div className="mb-3 flex justify-end">
           <Button tamanho="sm" onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Anexar documento</Button>
@@ -361,9 +394,12 @@ export default function ProcessoDetalhe() {
   const p = q.data
   if (!p) return <NaoEncontrada embutida />
 
-  const mudarEtapa = async (etapa: Etapa) => {
-    await salvar.mutateAsync({ id: p.id, dados: { etapa, coluna_id: null } }) // mudar a etapa tira o cartão da coluna personalizada do Kanban
-    toast.success(`Etapa: ${ETAPAS[etapa]}`)
+  // Etapa oficial tira o cartão da coluna personalizada; coluna personalizada mantém a etapa (igual ao arrastar no Kanban).
+  const mudarEtapa = async (dados: { etapa?: Etapa; coluna_id: string | null }, nome: string) => {
+    await salvar.mutateAsync({ id: p.id, dados })
+    toast.success(dados.etapa && (ETAPAS_FINAIS as readonly Etapa[]).includes(dados.etapa)
+      ? `Etapa: ${nome}. No Kanban, aparece com "Mostrar ganhos, concluídos, perdidos e desistências".`
+      : `Movido para ${nome}.`)
   }
 
   const campos: [string, string | null][] = [
@@ -398,12 +434,9 @@ export default function ProcessoDetalhe() {
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {podeEditar && (
-            <Select value={p.etapa} onChange={(e) => mudarEtapa(e.target.value as Etapa)} className="h-9 w-44" aria-label="Mudar etapa">
-              {Object.entries(ETAPAS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
-              ))}
-            </Select>
+            <SeletorEtapa processo={p} aoMudar={mudarEtapa} />
           )}
+          {podeEditar && <PuxarDadosEdital processo={p} className="h-9" />}
           {p.link_edital && (
             <a href={p.link_edital} target="_blank" rel="noopener noreferrer">
               <Button variante="contorno" tamanho="sm" className="h-9"><ExternalLink className="h-4 w-4" /> Edital</Button>
@@ -415,12 +448,6 @@ export default function ProcessoDetalhe() {
           {podeEditar && <Button variante="contorno" tamanho="sm" className="h-9" onClick={() => setEditando(true)}><Pencil className="h-4 w-4" /> Editar</Button>}
         </div>
       </div>
-
-      {(() => {
-        // Edital vindo do PNCP: arquivos (edital, TR, ETP, anexos) abertos aqui dentro.
-        const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(p.pncp_controle ?? '')
-        return m && <ArquivosEdital cnpj={m[1]} ano={m[3]} seq={m[2]} linkFonte={p.link_edital ?? undefined} />
-      })()}
 
       {p.etapa === 'homologado' && (
         <Card className="mb-6 flex flex-col gap-3 border-success/30 bg-success/5 p-4 sm:flex-row sm:items-center">
@@ -437,8 +464,10 @@ export default function ProcessoDetalhe() {
           { id: 'resumo', rotulo: 'Resumo' },
           { id: 'itens', rotulo: 'Itens e preços' },
           { id: 'prazos', rotulo: 'Prazos' },
+          { id: 'tarefas', rotulo: 'Tarefas' },
           { id: 'documentos', rotulo: 'Documentos' },
           { id: 'historico', rotulo: 'Histórico' },
+          ...(estadoModulo('/app/pregao-ao-vivo') === 'liberado' ? [{ id: 'sessao' as const, rotulo: 'Sessão ao vivo' }] : []),
         ]}
       />
 
@@ -488,8 +517,10 @@ export default function ProcessoDetalhe() {
       )}
       {aba === 'itens' && <Itens processoId={p.id} podeEditar={podeEditar} />}
       {aba === 'prazos' && <Prazos processo={p} podeEditar={podeEditar} />}
+      {aba === 'tarefas' && <Tarefas processoId={p.id} podeEditar={podeEditar} />}
       {aba === 'documentos' && <Documentos processo={p} podeEditar={podeEditar} />}
       {aba === 'historico' && <Historico processoId={p.id} podeEditar={podeEditar} />}
+      {aba === 'sessao' && <SessaoDoProcesso processoId={p.id} />}
 
       <Modal aberto={editando} aoFechar={() => setEditando(false)} titulo="Editar processo">
         <ProcessoForm processo={p} aoSalvar={() => setEditando(false)} />

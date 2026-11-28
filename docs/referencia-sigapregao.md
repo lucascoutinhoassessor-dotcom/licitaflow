@@ -65,7 +65,7 @@ Legenda: ✅ temos · 🟡 temos parcialmente · ❌ não temos · ⛔ fora do e
 ### Disputa e Jurídico
 | Item | LicitaFlow |
 |---|---|
-| Robô de lances | ⛔ fora do escopo por decisão do produto |
+| Robô de lances | ❌ planejado desde 23/11/2026 como app instalável, com login e captcha feitos pelo próprio usuário. Ver [maquina-de-lances.md](maquina-de-lances.md) |
 | Peças jurídicas: busca em impugnações, esclarecimentos, intenções de recurso, recursos e contrarrazões, filtro por órgão e "somente nova lei" | 🟡 desde 21/11/2026, com peças do Portal de Compras Públicas (municípios); as federais ficam atrás de captcha. Ver [pecas-juridicas.md](pecas-juridicas.md) |
 
 ### Menu da conta

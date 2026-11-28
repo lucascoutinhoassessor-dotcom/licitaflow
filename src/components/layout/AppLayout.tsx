@@ -311,7 +311,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
         )}
         <div className="painel-conteudo mx-auto w-full min-w-0 max-w-6xl p-4 lg:p-8">{children}</div>
         <PedirNotificacoes />
-
         <RastreioAparelho />
       </main>
 

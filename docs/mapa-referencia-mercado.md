@@ -19,7 +19,7 @@ Implementação própria: nomes, textos e visual do LicitaFlow; só dados públi
 | **Converse com o edital** | IA baixa todos os arquivos, indexa e responde perguntas | ❌ (agente Leitor planejado) | PNCP arquivos + Claude API | Alta |
 | **Chat de IA geral** | Assistente que consulta os dados da conta | ❌ | Claude API | Média |
 | **Monitor de sessões** | Avisa mudanças no portal (e-mail, app, som), com agente desktop para sites com login/captcha | ❌ | Partes públicas: PNCP e Compras.gov. **Não** automatizamos login de terceiros nem captcha | Média (só fontes públicas) |
-| **Máquina de lances** | Robô de lances (Compras.gov) | ❌ — **fora do escopo** (burla proteções dos portais) | — | Assistente de lances no lugar |
+| **Máquina de lances** | Robô de lances (Compras.gov) | ❌ — planejada desde 23/11/2026: app instalado no computador do cliente; ele mesmo loga e resolve o captcha | Sala de disputa do portal, com a sessão do usuário | Alta — ver [maquina-de-lances.md](maquina-de-lances.md) |
 | **Modelos de tarefas** | Checklists reutilizáveis por tipo de negócio | ❌ | — | Junto com checklists |
 
 ## Cobertura de fontes (além do PNCP)
