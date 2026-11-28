@@ -71,6 +71,7 @@ const Cobrancas = lazy(() => import('@/pages/app/Cobrancas'))
 const Integracoes = lazy(() => import('@/pages/master/Integracoes'))
 const ConfiguracoesMaster = lazy(() => import('@/pages/master/Configuracoes'))
 const MasterAtividade = lazy(() => import('@/pages/master/Atividade'))
+const MasterPregaoAoVivo = lazy(() => import('@/pages/master/PregaoAoVivo'))
 const MasterFinanceiro = lazy(() => import('@/pages/master/Financeiro'))
 const MasterAssinaturas = lazy(() => import('@/pages/master/Assinaturas'))
 const MasterRanking = lazy(() => import('@/pages/master/Ranking'))
@@ -246,6 +247,7 @@ export default function App() {
             <Route path="integracoes" element={<Integracoes />} />
             <Route path="configuracoes" element={<ConfiguracoesMaster />} />
             <Route path="atividade" element={<MasterAtividade />} />
+            <Route path="pregao-ao-vivo" element={<MasterPregaoAoVivo />} />
             <Route path="cupons" element={<MasterCupons />} />
             <Route path="logs" element={<MasterLogs />} />
             <Route path="som-aviso" element={<MasterSomAviso />} />

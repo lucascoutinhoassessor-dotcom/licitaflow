@@ -2,7 +2,7 @@ import { Suspense, useEffect, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LimiteDeErro } from '@/components/LimiteDeErro'
 import { Carregando } from '@/components/ui'
-import { Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen } from 'lucide-react'
+import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useFinanceiro } from './Financeiro'
@@ -31,6 +31,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/funcionalidades', rotulo: 'Funcionalidades', icone: ToggleRight },
     { rota: '/master/integracoes', rotulo: 'Asaas e integrações', icone: Plug },
     { rota: '/master/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
+    { rota: '/master/pregao-ao-vivo', rotulo: 'Pregão ao Vivo (uso agora)', icone: Radio },
     { rota: '/master/atividade', rotulo: 'Atividade', icone: Activity },
     { rota: '/master/logs', rotulo: 'Logs', icone: ScrollText },
   ] },

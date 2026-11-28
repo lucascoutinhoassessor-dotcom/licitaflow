@@ -79,4 +79,15 @@ ok((await como(U1, 'select ultimo_evento_em from public.pav_sessoes where id = $
 const resumo = (await como(U1, 'select public.ia_uso_resumo($1) r', [o1]))[0].r['pregao-ao-vivo']
 ok(resumo.limite === 2 && resumo.usadas === 2, 'Meu plano mostra as sessões acompanhadas e o limite')
 
+// Master: quem está usando o Pregão ao Vivo agora
+const ADM = '99999999-9999-9999-9999-999999999999'
+await db.exec(`insert into auth.users (id, email) values ('${ADM}', 'm@t.com'); insert into public.platform_admins (user_id) values ('${ADM}');`)
+await como(U1, `update public.pav_computadores set estado = '{"simulacao": false, "itens_ligados": [{"chave": "15841905900122026", "item": "1", "minimo": 3.99}]}' where id = $1`, [pc.id])
+await como(U1, `insert into public.pav_eventos (sessao_id, org_id, tipo, autor, texto, impressao) values ($1, $2, 'lance', 'Máquina de lances', 'Lance enviado pela máquina', 'maquina-00001')`, [s1.id, o1])
+const painel = (await como(ADM, 'select public.admin_pregao_ao_vivo() r'))[0].r
+const comp = painel.computadores.find((c) => c.id === pc.id)
+ok(comp && comp.usuario === 'a@t.com' && comp.org_nome === 'Org Ana' && comp.conectado && comp.estado.itens_ligados.length === 1, 'master vê o computador, o usuário e os itens ligados na máquina')
+ok(painel.sessoes.find((x) => x.id === s1.id)?.lances_maquina_hoje === 1, 'master vê os lances da máquina hoje em cada sessão')
+ok(await falha(U1, 'select public.admin_pregao_ao_vivo()'), 'cliente não vê o painel do master')
+
 console.log(`\n${n} verificações do Pregão ao Vivo ok`)
