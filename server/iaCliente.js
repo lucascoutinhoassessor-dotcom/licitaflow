@@ -109,6 +109,11 @@ export async function testarChave({ provedor, chave, fetcher = fetch }) {
   }
   const [url, opcoes] = pedidos[provedor] ?? []
   if (!url) throw erro(400, 'Provedor inválido')
+  if (provedor === 'google' && ehChaveVertex(chave)) {
+    let daApi = []
+    try { const r0 = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(15000) }); if (r0.ok) daApi = modelosDa('google', await r0.json().catch(() => null)) } catch { /* só a Vertex */ }
+    return [...new Set([...MODELOS_VERTEX, ...daApi])]
+  }
   let r
   try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(15000) }) } catch { throw erro(502, 'Não foi possível falar com o provedor agora. Tente de novo.') }
   if (r.status === 401 || r.status === 403 || r.status === 400) throw erro(400, `A ${PROVEDORES[provedor].nome} recusou esta chave. Confira se copiou a chave inteira e se ela está ativa.`)
@@ -138,10 +143,10 @@ async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nome) {
   }
   const j = await r.json().catch(() => null)
   const msg = String(j?.error?.message ?? '')
-  if (r.status === 401 || r.status === 403) throw erro(400, `A ${nome} recusou a chave cadastrada. Atualize a chave no botão "Minha IA".`)
+  if (r.status === 401 || r.status === 403) throw Object.assign(erro(400, `A ${nome} recusou a chave cadastrada. Atualize a chave no botão "Minha IA".`), { recusada: true, detalhe: msg.slice(0, 300) })
   // Provedor ocupado (alta demanda, sobrecarga, fora do ar por instantes): dá para repetir ou trocar de modelo.
   if ([500, 502, 503, 504, 529].includes(r.status) || /high demand|overload|unavailable|try again later/i.test(msg)) {
-    throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tente de novo em instantes.`), { sobrecarga: true })
+    throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tente de novo em instantes.`), { sobrecarga: true, detalhe: msg.slice(0, 300) || `código ${r.status}` })
   }
   if (r.status === 429) {
     // Crédito acabou de verdade (OpenAI) ou limite de pedidos por minuto/dia do modelo (o caso comum no Gemini,
@@ -151,12 +156,42 @@ async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nome) {
     }
     throw Object.assign(erro(429, `A ${nome} limitou os pedidos deste modelo agora (limite por minuto ou por dia).`), { sobrecarga: true, cota: true, detalhe: msg.slice(0, 300) })
   }
-  if (r.status === 404 && /model/i.test(msg)) throw Object.assign(erro(400, `O modelo escolhido não está disponível na sua conta da ${nome}.`), { sobrecarga: true })
+  if (r.status === 404) throw Object.assign(erro(400, `O modelo escolhido não está disponível na sua conta da ${nome}.`), { sobrecarga: true, indisponivel: true, detalhe: msg.slice(0, 300) || 'não encontrado (404)' })
   if (!r.ok) throw erro(502, `A ${nome} respondeu com erro: ${msg.slice(0, 200) || r.status}`)
   return j
 }
 
 const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
+
+// Chaves "AQ." são da Vertex AI (Google Cloud, modo expresso); "AIza…" são da Gemini API (Google AI Studio).
+// Cada tipo responde num endereço; se o primeiro recusar, tenta o outro.
+const ENDERECO_GEMINI = {
+  vertex: (m, chave) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(chave)}`,
+  api: (m) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,
+}
+export const ehChaveVertex = (chave) => String(chave).startsWith('AQ.')
+
+export async function geminiGerar(fetcher, chave, modelo, corpo, { tempoMs } = {}) {
+  let primeiro
+  for (const e of ehChaveVertex(chave) ? ['vertex', 'api'] : ['api', 'vertex']) {
+    try {
+      return await chamar(fetcher, ENDERECO_GEMINI[e](modelo, chave), {
+        ...(tempoMs ? { tempoMs } : {}), method: 'POST',
+        headers: { ...(e === 'api' ? { 'x-goog-api-key': chave } : {}), 'Content-Type': 'application/json' },
+        body: JSON.stringify(corpo),
+      }, PROVEDORES.google.nome)
+    } catch (err) {
+      // Limite de pedidos ou demora valem para o modelo, não para o endereço: não adianta trocar de endereço.
+      // Sobrecarga do modelo também não muda trocando de endereço; chave recusada ou modelo inexistente, sim.
+      if (err.cota || err.tempo || (err.sobrecarga && !err.indisponivel)) throw err
+      primeiro ??= err
+    }
+  }
+  throw primeiro
+}
+
+/** Modelos estáveis do Gemini que a Vertex AI oferece (a lista da Gemini API nem sempre vale para chave AQ.). */
+const MODELOS_VERTEX = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
 
 /**
  * Com o provedor sobrecarregado: repete uma vez e, se continuar, tenta até dois outros modelos da própria
@@ -165,9 +200,10 @@ const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
 export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch, pausa = 1200, prazoTotal = 170_000 }, fazer) {
   const fim = Date.now() + prazoTotal
   const tentados = [modelo]
+  const falhas = []
   let ultimo
   for (const m of [modelo, modelo]) {
-    try { return { ...(await fazer(m)), modeloUsado: m } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
+    try { return { ...(await fazer(m)), modeloUsado: m } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e; falhas.push(`${m}: ${e.detalhe || e.message}`) }
     // Limite de pedidos do modelo: repetir o mesmo não adianta; vai direto para outro modelo.
     // Limite de pedidos ou demora: repetir o mesmo modelo não adianta; vai direto para outro.
     if (ultimo?.cota || ultimo?.tempo || Date.now() > fim) break
@@ -178,13 +214,14 @@ export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch,
   for (const alt of ordenarParaTeste(provedor, lista.filter((x) => !tentados.includes(x))).slice(0, 4)) {
     if (Date.now() > fim) break
     tentados.push(alt)
-    try { return { ...(await fazer(alt)), modeloUsado: alt } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
+    try { return { ...(await fazer(alt)), modeloUsado: alt } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e; falhas.push(`${alt}: ${e.detalhe || e.message}`) }
   }
   const nome = PROVEDORES[provedor]?.nome ?? 'IA'
-  if (ultimo?.cota) {
-    throw Object.assign(erro(429, `A ${nome} limitou os pedidos da sua chave nos modelos ${tentados.join(', ')}. Não é falta de crédito: é o limite de pedidos por minuto ou por dia do Google para o nível da sua conta. Aguarde um minuto e tente de novo, ou aumente o nível (faturamento) no Google AI Studio.${ultimo.detalhe ? ` Mensagem do provedor: ${ultimo.detalhe}` : ''}`), { cota: true })
+  const detalhes = falhas.length ? ` O que cada modelo respondeu: ${[...new Set(falhas)].slice(0, 5).join(' | ')}` : ''
+  if (ultimo?.cota && falhas.every((x) => /quota|limit|exhaust|rate/i.test(x))) {
+    throw Object.assign(erro(429, `A ${nome} limitou os pedidos da sua chave nos modelos ${tentados.join(', ')}. Não é falta de crédito: é o limite de pedidos por minuto ou por dia do Google para o nível da sua conta. Aguarde um minuto e tente de novo, ou aumente o nível (faturamento) no Google AI Studio.${detalhes}`), { cota: true })
   }
-  throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tentamos de novo e com outro modelo da sua conta, sem sucesso. Tente em alguns instantes.`), { sobrecarga: true, causa: ultimo })
+  throw Object.assign(erro(503, `A ${nome} não respondeu com nenhum modelo da sua chave.${detalhes}`), { sobrecarga: true, causa: ultimo })
 }
 
 /** Junta mensagens seguidas do mesmo lado (alguns provedores exigem usuário e IA alternados). */
@@ -231,14 +268,11 @@ function clienteGemini({ chave, modelo, fetcher }) {
     const partes = p.messages.flatMap((m) => blocosDe(m.content)).map((b) => b.type === 'document' && b.source?.type === 'base64'
       ? { inlineData: { mimeType: b.source.media_type, data: b.source.data } }
       : { text: String(b.text ?? '') })
-    const j = await chamar(fetcher, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
-      method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: String(p.system ?? '') + (esquema ? instrucaoJson(esquema) : '') }] },
-        contents: [{ role: 'user', parts: partes }],
-        generationConfig: { maxOutputTokens: p.max_tokens, ...(esquema ? { responseMimeType: 'application/json' } : {}) },
-      }),
-    }, PROVEDORES.google.nome)
+    const j = await geminiGerar(fetcher, chave, modelo, {
+      systemInstruction: { parts: [{ text: String(p.system ?? '') + (esquema ? instrucaoJson(esquema) : '') }] },
+      contents: [{ role: 'user', parts: partes }],
+      generationConfig: { maxOutputTokens: p.max_tokens, ...(esquema ? { responseMimeType: 'application/json' } : {}) },
+    })
     const c = j?.candidates?.[0]
     const texto = (c?.content?.parts ?? []).map((x) => x.text ?? '').join('')
     const bloqueado = !c || c.finishReason === 'SAFETY' || c.finishReason === 'PROHIBITED_CONTENT' || j?.promptFeedback?.blockReason
@@ -391,14 +425,11 @@ async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, an
     return { texto: String(msg.refusal ?? msg.content ?? '').trim(), modelo: j?.model ?? m, entrada: j?.usage?.prompt_tokens ?? 0, saida: j?.usage?.completion_tokens ?? 0 }
   }
   if (provedor === 'google') {
-    const j = await chamar(fetcher, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-      method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sistema }] },
-        contents: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'model' : 'user', parts: i === ultima && anexos.length ? partesGemini(x.texto, anexos) : [{ text: x.texto }] })),
-        generationConfig: { maxOutputTokens: maxTokens },
-      }),
-    }, PROVEDORES.google.nome)
+    const j = await geminiGerar(fetcher, chave, m, {
+      systemInstruction: { parts: [{ text: sistema }] },
+      contents: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'model' : 'user', parts: i === ultima && anexos.length ? partesGemini(x.texto, anexos) : [{ text: x.texto }] })),
+      generationConfig: { maxOutputTokens: maxTokens },
+    }, { tempoMs: maxTokens <= 64 ? 20_000 : undefined })
     const c = j?.candidates?.[0]
     return { texto: (c?.content?.parts ?? []).map((p) => p.text ?? '').join('').trim(), modelo: j?.modelVersion ?? m, entrada: j?.usageMetadata?.promptTokenCount ?? 0, saida: j?.usageMetadata?.candidatesTokenCount ?? 0 }
   }
@@ -417,14 +448,10 @@ export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, f
     // Voz precisa ser rápida: começa num "flash" estável (não no modelo da conversa) e desiste em ~45 s.
     const m0 = /flash/.test(modelo ?? '') && !/preview|exp|-\d+\.\d+-flash/.test(modelo) ? modelo : 'gemini-2.5-flash'
     const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa: pausa ?? 0, prazoTotal: 40_000 }, async (mm) => {
-      const j = await chamar(fetcher, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mm)}:generateContent`, {
-        tempoMs: 20_000,
-        method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: audio } }, { text: 'Transcreva fielmente o que foi falado neste áudio, em português do Brasil. Responda somente com o texto falado, sem comentários, sem aspas e sem descrever sons. Se não houver fala, responda vazio.' }] }],
-          generationConfig: { maxOutputTokens: 2000, temperature: 0 },
-        }),
-      }, PROVEDORES.google.nome)
+      const j = await geminiGerar(fetcher, chave, mm, {
+        contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: audio } }, { text: 'Transcreva fielmente o que foi falado neste áudio, em português do Brasil. Responda somente com o texto falado, sem comentários, sem aspas e sem descrever sons. Se não houver fala, responda vazio.' }] }],
+        generationConfig: { maxOutputTokens: 2000, temperature: 0 },
+      }, { tempoMs: 20_000 })
       return { texto: (j?.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('').trim() }
     })
     return r.texto

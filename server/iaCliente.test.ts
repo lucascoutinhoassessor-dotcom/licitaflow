@@ -210,10 +210,10 @@ describe('provedor sobrecarregado', () => {
       .rejects.toMatchObject({ status: 503, sobrecarga: true })
   })
 
-  it('chave recusada não fica repetindo', async () => {
+  it('chave recusada tenta os dois endereços do Google (Gemini API e Vertex) e não fica repetindo', async () => {
     const f = vi.fn(async () => json({ error: { message: 'API key not valid' } }, 403))
     await expect(conversarIA({ provedor: 'google', chave: 'k', modelo: 'g', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })).rejects.toMatchObject({ status: 400 })
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(f).toHaveBeenCalledTimes(2)
   })
 
   it('o Leitor e o Jurídico com Gemini também trocam de modelo', async () => {
@@ -332,5 +332,35 @@ describe('voz rápida e alternativas na ordem certa', () => {
   it('a voz começa no flash estável, não no modelo em prévia da conversa', async () => {
     const f = vi.fn(async (url: string) => json({ candidates: [{ content: { parts: [{ text: url.includes('gemini-2.5-flash:') ? 'certo' : 'errado' } ] } }] }))
     expect(await transcreverAudio({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', audio: 'QUJD', tipo: 'audio/webm', fetcher: f as unknown as typeof fetch, pausa: 0 })).toBe('certo')
+  })
+})
+
+describe('chave AQ. (Vertex AI) e erro detalhado', () => {
+  it('chave AQ. vai primeiro ao endereço da Vertex AI e lista os modelos estáveis', async () => {
+    const urls: string[] = []
+    const f = vi.fn(async (url: string) => {
+      urls.push(url)
+      if (url.includes('/models?')) return json({ error: { message: 'API key not valid' } }, 400)
+      return url.includes('aiplatform.googleapis.com') ? json({ candidates: [{ content: { parts: [{ text: 'Oi da Vertex' }] } }] }) : json({ error: { message: 'API key not valid' } }, 403)
+    })
+    const lista = await testarChave({ provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnop', fetcher: f as unknown as typeof fetch })
+    expect(lista).toContain('gemini-2.5-flash')
+    const r = await conversarIA({ provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnop', modelo: 'gemini-2.5-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
+    expect(r.texto).toBe('Oi da Vertex')
+    expect(urls.find((u) => u.includes(':generateContent'))).toContain('aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent')
+  })
+
+  it('chave AIza continua na Gemini API e, se ela recusar, tenta a Vertex', async () => {
+    const urls: string[] = []
+    const f = vi.fn(async (url: string) => { urls.push(url); return url.includes('generativelanguage') ? json({ error: { message: 'denied' } }, 403) : json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }) })
+    const r = await conversarIA({ provedor: 'google', chave: 'AIza' + 'x'.repeat(35), modelo: 'gemini-2.5-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
+    expect(r.texto).toBe('ok')
+    expect(urls[0]).toContain('generativelanguage')
+  })
+
+  it('quando nada responde, a mensagem mostra o que cada modelo respondeu', async () => {
+    const f = vi.fn(async (url: string) => url.includes('/models?') ? json({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] }) : json({ error: { message: 'Model gemini-x is not found for API version v1beta' } }, 404))
+    await expect(conversarIA({ provedor: 'google', chave: 'AIza' + 'x'.repeat(35), modelo: 'gemini-x', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 }))
+      .rejects.toThrow(/O que cada modelo respondeu: gemini-x: Model gemini-x is not found/)
   })
 })
