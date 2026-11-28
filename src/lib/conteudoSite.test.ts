@@ -56,6 +56,8 @@ describe('oferta desativada na landing', () => {
     expect(comDias('Preciso de cartão de crédito para testar?',0)).toBe('Como começo a usar?')
     expect(comDias('Sem cartão de crédito',0)).not.toMatch(/sem cartão/i)
     expect(comDias('Conheça os planos',0)).toBe('Conheça os planos')
+    expect(comDias('Criar conta grátis',0)).toBe('Criar conta')
+    expect(comDias('Criar conta grátis',7)).toBe('Criar conta grátis')
   })
 })
 

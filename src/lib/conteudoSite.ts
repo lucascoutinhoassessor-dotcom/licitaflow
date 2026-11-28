@@ -308,6 +308,8 @@ export function validarConteudo(c: ConteudoSite): string | null {
 export const comDias = (t: string, dias: number) => {
   if (dias <= 0) {
     if (/^(testar|começar .*dias gr[aá]tis|criar minha conta gr[aá]tis)/i.test(t)) return 'Criar minha conta'
+    // Convites curtos como "Criar conta grátis" (tela de login) perdem só o "grátis"
+    if (/^(criar|abrir|fazer) (sua |minha )?conta gr[aá]tis!?$/i.test(t.trim())) return t.trim().replace(/\s+gr[aá]tis!?$/i, '')
     if (/preciso de cartão.*testar/i.test(t)) return 'Como começo a usar?'
     if (/\{dias\}|sem (informar )?cartão( de crédito)?/i.test(t)) return 'Escolha um plano e conclua o pagamento no checkout do LicitaForce.'
     if (/teste gr[aá]tis/i.test(t)) return t.replace(/teste gr[aá]tis/gi, 'contratação de plano')
