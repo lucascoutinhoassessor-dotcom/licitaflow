@@ -60,6 +60,7 @@ function estadoUi() {
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
+    atualizacao,
     guia: guiaUi(),
     demo: !!demo,
     simulacao: estrategias?.simulacao ?? true,
@@ -319,19 +320,52 @@ function registrarIpc() {
   })
   ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi() })
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
+  ipcMain.handle('atualizarAgora', () => { if (!instalarAtualizacao(true)) throw new Error('Nenhuma atualização pronta.') })
   ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi() })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
+}
+
+// ---------- atualização automática ----------
+// Procura versão nova ao abrir e a cada 30 minutos, baixa em segundo plano e reinicia sozinho para instalar
+// quando a máquina de lances está parada. Com itens ligados, espera a disputa acabar (ou o botão "Atualizar agora").
+const atualizacao = { estado: 'nenhuma', versao: null, progresso: 0 }
+let atualizador = null
+
+const maquinaOcupada = () => (estrategias?.ligados() ?? []).some((k) => !k.startsWith('demo:'))
+
+function instalarAtualizacao(forcar = false) {
+  if (!atualizador || atualizacao.estado !== 'pronta') return false
+  if (!forcar && maquinaOcupada()) return false
+  registrar('atualizando para', atualizacao.versao)
+  saindo = true
+  setImmediate(() => atualizador.quitAndInstall(true, true)) // instala em silêncio e abre de novo
+  return true
 }
 
 function atualizacoes() {
   if (!app.isPackaged) return
   try {
     const { autoUpdater } = require('electron-updater')
+    atualizador = autoUpdater
+    autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
-    // Baixa em segundo plano e instala ao sair; nunca reinicia no meio de uma sessão.
-    autoUpdater.checkForUpdates().catch(() => {})
-    setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 6 * 3600e3)
-  } catch { /* sem atualizador */ }
+    autoUpdater.on('update-available', (i) => { Object.assign(atualizacao, { estado: 'baixando', versao: i?.version ?? null, progresso: 0 }); atualizarUi() })
+    autoUpdater.on('download-progress', (p) => { atualizacao.progresso = Math.round(p?.percent ?? 0); atualizarUi() })
+    autoUpdater.on('update-downloaded', (i) => {
+      Object.assign(atualizacao, { estado: 'pronta', versao: i?.version ?? atualizacao.versao, progresso: 100 })
+      atualizarUi()
+      if (Notification.isSupported()) {
+        new Notification({ title: `Pregão ao Vivo ${atualizacao.versao ?? ''} pronto`, body: maquinaOcupada() ? 'A atualização entra quando a máquina de lances estiver parada.' : 'O programa vai reiniciar em 1 minuto para atualizar.', icon: icone, silent: true }).show()
+      }
+      setTimeout(() => instalarAtualizacao(false), 60_000)
+    })
+    autoUpdater.on('error', (e) => registrar('atualizacao', e))
+    const procurar = () => { if (atualizacao.estado === 'nenhuma') autoUpdater.checkForUpdates().catch((e) => registrar('atualizacao', e)) }
+    procurar()
+    setInterval(procurar, 30 * 60_000)
+    // Atualização baixada esperando a máquina parar: confere a cada 2 minutos.
+    setInterval(() => instalarAtualizacao(false), 2 * 60_000)
+  } catch (e) { registrar('atualizador', e) }
 }
 
 app.on('second-instance', () => { if (principal) { principal.show(); principal.focus() } })

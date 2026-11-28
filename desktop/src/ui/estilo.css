@@ -89,3 +89,5 @@ button.play.ligado { background: #7f1d1d; border-color: #b91c1c; }
 
 .barra-demo { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--ambar); background: rgba(245,158,11,.08); color: #fcd34d; font-size: 13px; }
 .vazio p { margin: 0 0 8px; }
+
+.faixa-atualizacao { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(14,165,233,.35); background: rgba(14,165,233,.08); color: #7dd3fc; font-size: 13px; }

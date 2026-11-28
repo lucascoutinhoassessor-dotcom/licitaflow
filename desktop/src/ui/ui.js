@@ -68,6 +68,12 @@ function desenhar(s) {
   }
 
   window.desenharGuia?.(s)
+  const a = s.atualizacao ?? {}
+  $('faixaAtualizacao').classList.toggle('oculto', a.estado !== 'baixando' && a.estado !== 'pronta')
+  $('textoAtualizacao').textContent = a.estado === 'pronta'
+    ? `Versão ${a.versao ?? 'nova'} baixada. O programa reinicia sozinho para atualizar quando a máquina de lances estiver parada.`
+    : `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`
+  $('botaoAtualizar').classList.toggle('oculto', a.estado !== 'pronta')
   window.desenharDisputa?.(s)
 
   $('rodape').textContent = `Computador ${s.computador} · versão ${s.versao}` + (s.pendentes ? ` · ${s.pendentes} evento(s) aguardando envio` : '') +
@@ -83,6 +89,9 @@ $('formEntrar').addEventListener('submit', async (ev) => {
   } finally { $('botaoEntrar').disabled = false }
 })
 $('verSite').addEventListener('click', () => window.pav.abrirSite('/app/pregao-ao-vivo'))
+$('botaoAtualizar').addEventListener('click', () => {
+  if (window.confirm('Reiniciar agora para atualizar? A máquina de lances para durante a atualização (menos de 1 minuto).')) agir(() => window.pav.atualizarAgora())
+})
 
 window.pav.aoEstado(desenhar)
 window.pav.aoTocar(({ forte }) => {
