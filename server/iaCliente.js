@@ -97,10 +97,54 @@ async function chamar(fetcher, url, opcoes, nome) {
     throw erro(502, `Não foi possível falar com a ${nome} agora.`)
   }
   const j = await r.json().catch(() => null)
+  const msg = String(j?.error?.message ?? '')
   if (r.status === 401 || r.status === 403) throw erro(400, `A ${nome} recusou a chave cadastrada. Atualize a chave no botão "Minha IA".`)
+  // Provedor ocupado (alta demanda, sobrecarga, fora do ar por instantes): dá para repetir ou trocar de modelo.
+  if ([500, 502, 503, 504, 529].includes(r.status) || /high demand|overload|unavailable|try again later/i.test(msg)) {
+    throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tente de novo em instantes.`), { sobrecarga: true })
+  }
   if (r.status === 429) throw erro(429, `A sua conta na ${nome} atingiu o limite de uso ou ficou sem crédito. Confira o painel da ${nome}.`)
-  if (!r.ok) throw erro(502, `A ${nome} respondeu com erro: ${String(j?.error?.message ?? r.status).slice(0, 200)}`)
+  if (r.status === 404 && /model/i.test(msg)) throw Object.assign(erro(400, `O modelo escolhido não está disponível na sua conta da ${nome}.`), { sobrecarga: true })
+  if (!r.ok) throw erro(502, `A ${nome} respondeu com erro: ${msg.slice(0, 200) || r.status}`)
   return j
+}
+
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
+
+/**
+ * Com o provedor sobrecarregado: repete uma vez e, se continuar, tenta até dois outros modelos da própria
+ * lista da chave (o melhor disponível primeiro). Devolve o resultado com `modeloUsado`.
+ */
+export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch, pausa = 1200 }, fazer) {
+  const tentados = [modelo]
+  let ultimo
+  for (const m of [modelo, modelo]) {
+    try { return { ...(await fazer(m)), modeloUsado: m } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
+    await espera(pausa)
+  }
+  let lista = []
+  try { lista = await testarChave({ provedor, chave, fetcher }) } catch { /* sem lista: fica no erro */ }
+  for (let i = 0; i < 2; i++) {
+    const restantes = lista.filter((x) => !tentados.includes(x))
+    if (!restantes.length) break
+    const alt = escolherModelo(provedor, restantes)
+    tentados.push(alt)
+    try { return { ...(await fazer(alt)), modeloUsado: alt } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
+  }
+  throw Object.assign(erro(503, `A ${PROVEDORES[provedor]?.nome ?? 'IA'} está sobrecarregada agora (alta demanda). Tentamos de novo e com outro modelo da sua conta, sem sucesso. Tente em alguns instantes.`), { sobrecarga: true, causa: ultimo })
+}
+
+/** Junta mensagens seguidas do mesmo lado (alguns provedores exigem usuário e IA alternados). */
+export function alternar(mensagens) {
+  const saida = []
+  for (const m of mensagens) {
+    const papel = m.papel === 'ia' ? 'ia' : 'usuario'
+    const texto = String(m.texto ?? '')
+    if (saida.length && saida[saida.length - 1].papel === papel) saida[saida.length - 1].texto += '\n\n' + texto
+    else saida.push({ papel, texto })
+  }
+  while (saida.length && saida[0].papel === 'ia') saida.shift()
+  return saida
 }
 
 function clienteOpenAI({ chave, modelo, fetcher }) {
@@ -155,10 +199,12 @@ function clienteGemini({ chave, modelo, fetcher }) {
 }
 
 /** Cliente com a interface `beta.messages.parse` para o provedor do cliente. O modelo do cliente substitui o nosso. */
-export function criarClienteIA({ provedor, chave, modelo, fetcher = fetch }) {
+export function criarClienteIA({ provedor, chave, modelo, fetcher = fetch, pausa }) {
   const m = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
-  if (provedor === 'openai') return clienteOpenAI({ chave, modelo: m, fetcher })
-  if (provedor === 'google') return clienteGemini({ chave, modelo: m, fetcher })
+  if (provedor === 'openai' || provedor === 'google') {
+    const criar = (mm) => (provedor === 'openai' ? clienteOpenAI : clienteGemini)({ chave, modelo: mm, fetcher })
+    return { beta: { messages: { parse: (p) => comAlternativa({ provedor, chave, modelo: m, fetcher, pausa }, (mm) => criar(mm).beta.messages.parse(p)) } } }
+  }
   if (provedor === 'anthropic') {
     const sdk = new Anthropic({ apiKey: chave, timeout: 270_000, maxRetries: 1 })
     return { beta: { messages: { parse: (p) => sdk.beta.messages.parse({ ...p, model: m }) } } }
@@ -256,7 +302,13 @@ function partesGemini(texto, anexos) {
  * Conversa (texto livre) com a IA do cliente, para o chat "Minha IA".
  * mensagens: [{ papel: 'usuario' | 'ia', texto }]. Devolve { texto, modelo, entrada, saida }.
  */
-export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000 }) {
+export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, pausa }) {
+  const m0 = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
+  const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa }, (mm) => conversarUmaVez({ provedor, chave, modelo: mm, sistema, mensagens: alternar(mensagens), anexos, fetcher, maxTokens }))
+  return { ...r, modelo: r.modelo ?? r.modeloUsado, trocouModelo: r.modeloUsado !== m0 ? r.modeloUsado : null }
+}
+
+async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000 }) {
   // Os anexos vão junto da última mensagem do usuário.
   const ultima = mensagens.length - 1
   const m = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao

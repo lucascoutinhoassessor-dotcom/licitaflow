@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
+import { alternar, atenderChave, chaveAtiva, cifrar, conversarIA, criarClienteIA, decifrar, escolherModelo, lerAnexos, modelosDa, PROVEDORES, testarChave } from './iaCliente.js'
 import { atenderJuridico } from './juridicoIA.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -187,5 +187,47 @@ describe('chave do Gemini, modelos e anexos', () => {
     await atenderChave({ req: { method: 'POST', body: { acao: 'modelo', provedor: 'openai', modelo: 'gpt-5.1' } }, res: r3, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: provedor as unknown as typeof fetch })
     expect(r3.status).toHaveBeenCalledWith(200)
     expect(gravados[0]).toMatchObject({ metodo: 'PATCH', corpo: { modelo: 'gpt-5.1' } })
+  })
+})
+
+describe('provedor sobrecarregado', () => {
+  const sobrecarga = () => json({ error: { message: 'This model is currently experiencing high demand. Please try again later.' } }, 503)
+  it('repete e, se continuar ocupado, responde com outro modelo da conta', async () => {
+    const chamados: string[] = []
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('/models?')) return json({ models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3-pro', supportedGenerationMethods: ['generateContent'] }] })
+      chamados.push(url.match(/models\/([^:]+):/)?.[1] ?? '')
+      return url.includes('gemini-3-pro') ? json({ candidates: [{ content: { parts: [{ text: 'Resposta' }] } }] }) : sobrecarga()
+    })
+    const r = await conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
+    expect(chamados).toEqual(['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3-pro'])
+    expect(r).toMatchObject({ texto: 'Resposta', trocouModelo: 'gemini-3-pro' })
+  })
+
+  it('sem alternativa, avisa que está sobrecarregado (sem culpar a chave)', async () => {
+    const f = vi.fn(async (url: string) => url.includes('/models?') ? json({ models: [] }) : sobrecarga())
+    await expect(conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 }))
+      .rejects.toMatchObject({ status: 503, sobrecarga: true })
+  })
+
+  it('chave recusada não fica repetindo', async () => {
+    const f = vi.fn(async () => json({ error: { message: 'API key not valid' } }, 403))
+    await expect(conversarIA({ provedor: 'google', chave: 'k', modelo: 'g', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })).rejects.toMatchObject({ status: 400 })
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('o Leitor e o Jurídico com Gemini também trocam de modelo', async () => {
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('/models?')) return json({ models: [{ name: 'models/gemini-3-pro', supportedGenerationMethods: ['generateContent'] }] })
+      return url.includes('gemini-3-pro') ? json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"a":1}' }] } }] }) : sobrecarga()
+    })
+    const c = criarClienteIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', fetcher: f as unknown as typeof fetch, pausa: 0 })
+    const r = await c.beta.messages.parse({ max_tokens: 10, output_config: { format: { schema: { type: 'object' } } }, messages: [{ role: 'user', content: 'x' }] })
+    expect(r.parsed_output).toEqual({ a: 1 })
+  })
+
+  it('junta perguntas repetidas seguidas numa mensagem só', () => {
+    expect(alternar([{ papel: 'ia', texto: 'oi' }, { papel: 'usuario', texto: 'a' }, { papel: 'usuario', texto: 'b' }, { papel: 'ia', texto: 'c' }]))
+      .toEqual([{ papel: 'usuario', texto: 'a\n\nb' }, { papel: 'ia', texto: 'c' }])
   })
 })

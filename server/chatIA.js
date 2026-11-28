@@ -16,8 +16,12 @@ const moeda = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { style
 const data = (v) => (v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '')
 
 /** Texto do contexto da conta, com limite de tamanho. */
-export function montarContexto({ processos = [], prazos = [], foco = null, agora = new Date() }) {
+export function montarContexto({ empresas = [], processos = [], prazos = [], foco = null, agora = new Date() }) {
   const linhas = [`Data e hora atual (Brasília): ${data(agora)}`]
+  if (empresas.length) {
+    linhas.push('', 'Empresas cadastradas na conta:')
+    for (const e of empresas.slice(0, 20)) linhas.push(`- ${limpar(e.razao_social, 160)}${e.nome_fantasia ? ` (${limpar(e.nome_fantasia, 80)})` : ''} · CNPJ ${String(e.cnpj ?? '').replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}${e.porte ? ` · ${e.porte}` : ''}${e.municipio ? ` · ${e.municipio}${e.uf ? '/' + e.uf : ''}` : ''}`)
+  } else linhas.push('', 'Nenhuma empresa cadastrada na conta.')
   if (processos.length) {
     linhas.push('', 'Processos em andamento (mais recentes primeiro):')
     for (const p of processos.slice(0, 25)) {
@@ -63,7 +67,8 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
   if (excedeuLimite?.('chat-ia', usuario, 20, 5 * 60_000)) return res.status(429).json({ error: 'Muitas mensagens em pouco tempo. Aguarde um pouco.' })
 
   const ler = async (caminho) => { const r = await comoUsuario(caminho).catch(() => null); return r?.ok ? (await r.json().catch(() => [])) : [] }
-  const [processos, prazos] = await Promise.all([
+  const [empresas, processos, prazos] = await Promise.all([
+    ler(`empresas?org_id=eq.${org}&select=razao_social,nome_fantasia,cnpj,porte,municipio,uf&order=razao_social.asc&limit=20`),
     ler(`processos?org_id=eq.${org}&arquivado_em=is.null&etapa=not.in.(homologado,perdido,desistencia)&select=id,numero,objeto,orgao_nome,uasg,modalidade,etapa,data_abertura,valor_estimado,portal,pncp_controle&order=updated_at.desc&limit=25`),
     ler(`prazos?org_id=eq.${org}&concluido=is.false&data_hora=gte.${new Date().toISOString()}&select=titulo,tipo,data_hora&order=data_hora.asc&limit=20`),
   ])
@@ -82,12 +87,13 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
     }
   }
 
-  const sistema = `${SISTEMA_CHAT}\n\n<conta>\n${montarContexto({ processos, prazos, foco })}\n</conta>`
+  const sistema = `${SISTEMA_CHAT}\n\n<conta>\n${montarContexto({ empresas, processos, prazos, foco })}\n</conta>`
   const r = await conversarIA({ ...propria, sistema, mensagens, anexos, fetcher })
   if (!r.texto) return res.status(502).json({ error: 'A IA não respondeu nada. Tente reformular a pergunta.' })
   await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: {
     org_id: org, user_id: usuario, agente: 'chat-ia', referencia: processoId || null, nova: true,
     tokens_entrada: r.entrada, tokens_saida: r.saida, custo_usd: 0, provedor: propria.provedor,
   } }).catch(() => null)
-  return res.status(200).json({ texto: r.texto, ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco })
+  return res.status(200).json({ texto: r.texto, ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco,
+    aviso: r.trocouModelo ? `O modelo ${propria.modelo} estava sobrecarregado; esta resposta veio do ${r.trocouModelo}.` : null })
 }

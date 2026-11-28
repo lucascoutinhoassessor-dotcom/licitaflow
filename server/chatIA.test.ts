@@ -85,3 +85,11 @@ describe('rota do chat', () => {
     expect(res.status).toHaveBeenCalledWith(400)
   })
 })
+
+describe('empresas no contexto', () => {
+  it('lista as empresas cadastradas com CNPJ formatado', () => {
+    const t = montarContexto({ empresas: [{ razao_social: 'Ana Comércio LTDA', cnpj: '12345678000190', porte: 'ME', municipio: 'Curitiba', uf: 'PR' }] })
+    expect(t).toContain('Empresas cadastradas na conta:')
+    expect(t).toContain('Ana Comércio LTDA · CNPJ 12.345.678/0001-90 · ME · Curitiba/PR')
+  })
+})

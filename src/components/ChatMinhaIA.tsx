@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useLocation } from 'react-router-dom'
-import { AlertTriangle, ArrowUp, FileText, FolderOpen, History, Lightbulb, Mic, MicOff, Paperclip, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUp, RotateCcw, FileText, FolderOpen, History, Lightbulb, Mic, MicOff, Paperclip, Trash2, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { PROVEDORES_IA, type ChaveIA } from '@/lib/minhaIA'
 import { cn } from '@/lib/utils'
@@ -121,6 +121,7 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
   const [anexos, setAnexos] = useState<Anexo[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
   const [historico, setHistorico] = useState(false)
   const [sugestoes, setSugestoes] = useState(false)
   const fim = useRef<HTMLDivElement>(null)
@@ -149,7 +150,13 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
     if (!p || ocupado) return
     const enviados = anexos
     const lista: MensagemChat[] = [...mensagens, { papel: 'usuario', texto: p, em: new Date().toISOString(), ...(enviados.length ? { anexos: enviados.map((a) => a.nome) } : {}) }]
-    salvar(lista); setTexto(''); setAnexos([]); setErro(''); setOcupado(true); setSugestoes(false)
+    salvar(lista); setTexto(''); setAnexos([]); setSugestoes(false)
+    await pedir(lista, enviados)
+  }
+
+  /** Manda a conversa para a IA (também usado pelo "Tentar de novo", sem repetir a pergunta). */
+  async function pedir(lista: MensagemChat[], enviados: Anexo[] = []) {
+    setErro(''); setAviso(''); setOcupado(true)
     try {
       const { data } = await supabase.auth.getSession()
       if (!data.session) throw new Error('Entre na sua conta.')
@@ -164,10 +171,12 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? (r.status === 413 ? 'Os anexos ficaram grandes demais para enviar.' : 'A IA não respondeu agora. Tente de novo.'))
       salvar([...lista, { papel: 'ia', texto: corpo.texto, em: new Date().toISOString() }])
+      if (corpo.aviso) setAviso(corpo.aviso)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'A IA não respondeu agora. Tente de novo.')
     } finally { setOcupado(false) }
   }
+  const podeRepetir = !ocupado && mensagens.length > 0 && mensagens[mensagens.length - 1].papel === 'usuario'
 
   const teclar = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(texto) }
@@ -230,7 +239,13 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
             <span className="animate-pulse">Pensando…</span>
           </div>
         )}
-        {erro && <p className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{erro}</p>}
+        {erro && (
+          <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+            <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{erro}</p>
+            {podeRepetir && <button type="button" onClick={() => void pedir(mensagens)} className="mt-2 flex items-center gap-1.5 rounded-md border border-destructive/40 px-2.5 py-1 text-xs font-medium hover:bg-destructive/10"><RotateCcw className="h-3.5 w-3.5" />Tentar de novo</button>}
+          </div>
+        )}
+        {aviso && <p className="text-xs text-muted-foreground">{aviso}</p>}
         <div ref={fim} />
       </div>
       <div className="sticky bottom-0 border-t bg-card p-3">
