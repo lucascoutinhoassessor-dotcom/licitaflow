@@ -230,6 +230,24 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
         {voz.erro && <p className="mb-2 flex items-start gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{voz.erro}</p>}
         {/* Caixa de mensagem: um campo só, com os botões dentro (como numa conversa). */}
         <div className={cn('rounded-2xl border bg-background shadow-sm transition-colors focus-within:border-primary/60', ouvindo && 'border-destructive/60 ring-2 ring-destructive/20')}>
+          {(ouvindo || transcrevendo) && voz.gravandoAudio && (
+            <div className="flex items-center gap-2 px-4 pt-3 text-xs" aria-live="polite">
+              {ouvindo ? (
+                <>
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" />
+                  <span className="font-medium tabular-nums">Gravando {Math.floor(voz.segundos / 60)}:{String(voz.segundos % 60).padStart(2, '0')}</span>
+                  <span className="flex h-3 flex-1 items-end gap-0.5" aria-hidden="true">
+                    {Array.from({ length: 16 }, (_, i) => (
+                      <span key={i} className="w-1 rounded-sm bg-destructive/70 transition-all" style={{ height: `${Math.max(15, Math.min(100, voz.nivel * 100 * (0.6 + 0.4 * Math.sin(i + voz.segundos))))}%` }} />
+                    ))}
+                  </span>
+                  <span className="text-muted-foreground">envia sozinho ao parar de falar</span>
+                </>
+              ) : (
+                <><Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /><span className="text-muted-foreground">Transcrevendo com o seu {PROVEDORES_IA[ia.provedor].nome}…</span></>
+              )}
+            </div>
+          )}
           <textarea
             value={ouvindo && voz.provisorio ? `${texto}${texto ? ' ' : ''}${voz.provisorio}` : texto}
             onChange={(e) => setTexto(e.target.value)} onKeyDown={teclar} rows={2} maxLength={8000} readOnly={ouvindo || transcrevendo}

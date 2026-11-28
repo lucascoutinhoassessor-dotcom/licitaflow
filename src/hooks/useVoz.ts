@@ -49,6 +49,8 @@ export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: Prov
   const [estado, setEstado] = useState<Estado>('parado')
   const [erro, setErro] = useState('')
   const [provisorio, setProvisorio] = useState('')
+  const [nivel, setNivel] = useState(0)
+  const [segundos, setSegundos] = useState(0)
   const parar = useRef<(enviar: boolean) => void>(() => {})
   const entregar = useRef(aoTexto)
   entregar.current = aoTexto
@@ -80,6 +82,8 @@ export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: Prov
       analisador.getFloatTimeDomainData(amostras)
       const rms = Math.sqrt(amostras.reduce((t, v) => t + v * v, 0) / amostras.length)
       if (rms > LIMIAR_FALA) ultimaFala = Date.now()
+      setNivel(Math.min(1, rms * 12))
+      setSegundos(Math.floor((Date.now() - inicio) / 1000))
       const fim = falaTerminou({ agora: Date.now(), inicio, ultimaFala })
       if (fim === 'sem-fala') { enviar = false; setErro('Não ouvi nada. Fale perto do microfone e tente de novo.'); gravador.stop() }
       else if (fim) gravador.stop()
@@ -87,6 +91,7 @@ export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: Prov
     parar.current = (e) => { enviar = e; if (gravador.state !== 'inactive') gravador.stop() }
     gravador.onstop = async () => {
       window.clearInterval(relogio)
+      setNivel(0); setSegundos(0)
       fluxo.getTracks().forEach((t) => t.stop())
       void ctx.close()
       parar.current = () => {}
@@ -96,17 +101,24 @@ export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: Prov
         const blob = new Blob(pedacos, { type: gravador.mimeType || tipo || 'audio/webm' })
         const { data } = await supabase.auth.getSession()
         if (!data.session) throw new Error('Entre na sua conta.')
+        // Transcrição não pode prender a tela: desiste em 50 s.
+        const corte = new AbortController()
+        const limite = window.setTimeout(() => corte.abort(), 50_000)
         const r = await fetch(`/api/agentes?agente=chat&org=${org}`, {
+          signal: corte.signal,
           method: 'POST',
           headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ acao: 'transcrever', audio: await paraBase64(blob), tipo: blob.type }),
         })
+        window.clearTimeout(limite)
         const corpo = await r.json().catch(() => null)
         if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível transcrever o áudio.')
         const texto = String(corpo?.texto ?? '').trim()
         if (texto) entregar.current(texto)
         else setErro('Não entendi o que foi falado. Tente de novo, mais perto do microfone.')
-      } catch (e) { setErro(e instanceof Error ? e.message : 'Não foi possível transcrever o áudio.') } finally { setEstado('parado') }
+      } catch (e) {
+        setErro((e as Error)?.name === 'AbortError' ? 'A transcrição demorou demais. Tente de novo ou digite a pergunta.' : e instanceof Error ? e.message : 'Não foi possível transcrever o áudio.')
+      } finally { setEstado('parado') }
     }
     gravador.start(250)
     setEstado('ouvindo')
@@ -139,7 +151,7 @@ export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: Prov
   }
 
   return {
-    estado, erro, provisorio,
+    estado, erro, provisorio, nivel, segundos,
     gravandoAudio: podeGravar,
     /** Liga o microfone; tocar de novo enquanto ouve termina na hora e envia. */
     alternar: () => {

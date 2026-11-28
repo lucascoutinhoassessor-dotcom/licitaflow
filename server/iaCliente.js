@@ -129,10 +129,11 @@ function extrairJson(texto) {
   return null
 }
 
-async function chamar(fetcher, url, opcoes, nome) {
+async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nome) {
   let r
-  try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(250_000) }) } catch (e) {
-    if (e?.name === 'TimeoutError') throw erro(504, 'A IA demorou demais para responder. Tente de novo.')
+  try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(tempoMs) }) } catch (e) {
+    // Demorou demais: trata como sobrecarga para tentar outro modelo.
+    if (e?.name === 'TimeoutError') throw Object.assign(erro(504, 'A IA demorou demais para responder. Tente de novo.'), { sobrecarga: true, tempo: true })
     throw erro(502, `Não foi possível falar com a ${nome} agora.`)
   }
   const j = await r.json().catch(() => null)
@@ -161,21 +162,21 @@ const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
  * Com o provedor sobrecarregado: repete uma vez e, se continuar, tenta até dois outros modelos da própria
  * lista da chave (o melhor disponível primeiro). Devolve o resultado com `modeloUsado`.
  */
-export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch, pausa = 1200 }, fazer) {
+export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch, pausa = 1200, prazoTotal = 170_000 }, fazer) {
+  const fim = Date.now() + prazoTotal
   const tentados = [modelo]
   let ultimo
   for (const m of [modelo, modelo]) {
     try { return { ...(await fazer(m)), modeloUsado: m } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
     // Limite de pedidos do modelo: repetir o mesmo não adianta; vai direto para outro modelo.
-    if (ultimo?.cota) break
+    // Limite de pedidos ou demora: repetir o mesmo modelo não adianta; vai direto para outro.
+    if (ultimo?.cota || ultimo?.tempo || Date.now() > fim) break
     await espera(pausa)
   }
   let lista = []
   try { lista = await testarChave({ provedor, chave, fetcher }) } catch { /* sem lista: fica no erro */ }
-  for (let i = 0; i < 2; i++) {
-    const restantes = lista.filter((x) => !tentados.includes(x))
-    if (!restantes.length) break
-    const alt = escolherModelo(provedor, restantes)
+  for (const alt of ordenarParaTeste(provedor, lista.filter((x) => !tentados.includes(x))).slice(0, 4)) {
+    if (Date.now() > fim) break
     tentados.push(alt)
     try { return { ...(await fazer(alt)), modeloUsado: alt } } catch (e) { if (!e.sobrecarga) throw e; ultimo = e }
   }
@@ -413,9 +414,11 @@ export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, f
   if (!/^[A-Za-z0-9+/=]+$/.test(String(audio)) || audio.length * 0.75 > 3 * 1024 * 1024) throw erro(400, 'Áudio inválido ou longo demais (até cerca de 2 minutos).')
   const mime = String(tipo).split(';')[0]
   if (provedor === 'google') {
-    const m0 = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES.google.modeloPadrao
-    const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa }, async (mm) => {
+    // Voz precisa ser rápida: começa num "flash" estável (não no modelo da conversa) e desiste em ~45 s.
+    const m0 = /flash/.test(modelo ?? '') && !/preview|exp|-\d+\.\d+-flash/.test(modelo) ? modelo : 'gemini-2.5-flash'
+    const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa: pausa ?? 0, prazoTotal: 40_000 }, async (mm) => {
       const j = await chamar(fetcher, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mm)}:generateContent`, {
+        tempoMs: 20_000,
         method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: audio } }, { text: 'Transcreva fielmente o que foi falado neste áudio, em português do Brasil. Responda somente com o texto falado, sem comentários, sem aspas e sem descrever sons. Se não houver fala, responda vazio.' }] }],

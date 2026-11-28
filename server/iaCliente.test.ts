@@ -315,3 +315,22 @@ describe('modelo que funciona de verdade', () => {
     expect(gravados[0]).toMatchObject({ modelo: 'gemini-2.5-flash' })
   })
 })
+
+describe('voz rápida e alternativas na ordem certa', () => {
+  it('modelo da conversa em prévia com limite: a conversa passa para o flash estável', async () => {
+    const chamados: string[] = []
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('/models?')) return json({ models: ['gemini-3.8-flash', 'gemini-3-pro', 'gemini-2.5-flash'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) })
+      chamados.push(url.match(/models\/([^:]+):/)?.[1] ?? '')
+      return url.includes('gemini-2.5-flash:') ? json({ candidates: [{ content: { parts: [{ text: 'Oi' }] } }] }) : json({ error: { message: 'Quota exceeded' } }, 429)
+    })
+    const r = await conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
+    expect(r.trocouModelo).toBe('gemini-2.5-flash')
+    expect(chamados).toEqual(['gemini-3.8-flash', 'gemini-2.5-flash'])
+  })
+
+  it('a voz começa no flash estável, não no modelo em prévia da conversa', async () => {
+    const f = vi.fn(async (url: string) => json({ candidates: [{ content: { parts: [{ text: url.includes('gemini-2.5-flash:') ? 'certo' : 'errado' } ] } }] }))
+    expect(await transcreverAudio({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', audio: 'QUJD', tipo: 'audio/webm', fetcher: f as unknown as typeof fetch, pausa: 0 })).toBe('certo')
+  })
+})
