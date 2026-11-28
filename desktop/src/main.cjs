@@ -206,12 +206,25 @@ function falha(e) {
   atualizarUi()
 }
 
+/** Estado da máquina mandado com o sinal de vida (o master vê quem está dando lances agora). */
+function estadoMaquina() {
+  const itens = []
+  for (const [id, reg] of portais) {
+    for (const it of reg.ctx.estado.values()) {
+      if (!it.chave) continue
+      const e = estrategias.de(id, it.chave, it.item)
+      if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
+    }
+  }
+  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id) }
+}
+
 // ---------- ciclo ----------
 async function ciclo() {
   if (!nuvem) return
   try {
     if (nuvem.org) {
-      await nuvem.sinalDeVida()
+      await nuvem.sinalDeVida(estadoMaquina())
       const n = await nuvem.enviarFila()
       status.conectado = true
       if (n) status.ultimoEnvio = new Date().toISOString()
@@ -308,7 +321,7 @@ function registrarIpc() {
   ipcMain.handle('estrategia', (_e, { portal, chave, item, parcial }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
     const r = estrategias.mudar(portal, String(chave), String(item), parcial ?? {})
-    avaliar(portal); atualizarUi()
+    avaliar(portal); atualizarUi(); void ciclo()
     return r
   })
   ipcMain.handle('irParaDisputas', (_e, id) => {
@@ -318,10 +331,10 @@ function registrarIpc() {
     reg.janela.loadURL(conector.disputas[reg.ambiente] ?? conector.disputas.producao)
     reg.janela.show(); reg.janela.focus()
   })
-  ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi() })
+  ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi(); void ciclo() })
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
   ipcMain.handle('atualizarAgora', () => { if (!instalarAtualizacao(true)) throw new Error('Nenhuma atualização pronta.') })
-  ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi() })
+  ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
 }
 

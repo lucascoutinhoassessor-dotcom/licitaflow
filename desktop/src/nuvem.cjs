@@ -75,12 +75,12 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   }
 
   /** Registra o computador e renova o sinal de vida (o site mostra "computador conectado"). */
-  async function sinalDeVida() {
+  async function sinalDeVida(estado) {
     if (!org) return
     const u = await usuario()
     if (!u) return
     const { data, error } = await sb.from('pav_computadores')
-      .upsert({ org_id: org.id, user_id: u.id, nome: nomeComputador, versao, sinal_em: new Date().toISOString() }, { onConflict: 'org_id,user_id,nome' })
+      .upsert({ org_id: org.id, user_id: u.id, nome: nomeComputador, versao, sinal_em: new Date().toISOString(), ...(estado ? { estado } : {}) }, { onConflict: 'org_id,user_id,nome' })
       .select('id').single()
     if (error) throw new Error(erroAmigavel(error))
     computadorId = data.id
