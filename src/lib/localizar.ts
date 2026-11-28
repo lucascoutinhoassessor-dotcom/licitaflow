@@ -32,6 +32,42 @@ export function validarLocalizar(texto: string): string | null {
 
 export interface ResultadoLocalizar { data: CompraPNCP[]; total: number }
 
+/** Até quantos termos combinados (o banco aceita 6). */
+export const MAX_TERMOS = 6
+
+/** Separa o que foi digitado ou colado em termos: ";", "," e quebra de linha dividem ("96/2026; 160122" → 2 termos). */
+export function separarTermos(texto: string): string[] {
+  return texto.split(/[;,\n]+/).map((t) => t.trim().replace(/\s+/g, ' ')).filter(Boolean)
+}
+
+/** Como o termo será procurado, para a etiqueta do campo. */
+export function tipoTermo(t: string): string {
+  if (editalDireto(t)) return 'Edital PNCP'
+  const d = t.replace(/\D/g, '')
+  if (/\/\s*\d{4}\s*$/.test(t)) return 'Nº da compra'
+  if (d.length === 17) return 'Código Compras.gov'
+  if (d.length === 14) return 'CNPJ'
+  if (d.length === 6) return /uasg/i.test(t) ? 'UASG' : 'UASG ou nº'
+  return 'Nº'
+}
+
+/** Vários termos ao mesmo tempo: o edital precisa casar com todos (ex.: número 96/2026 da UASG 160122). */
+export async function localizarEditais(termos: string[], uf: string, signal?: AbortSignal): Promise<ResultadoLocalizar> {
+  if (!termos.length) throw new Error(validarLocalizar('') ?? 'Informe um número.')
+  for (const t of termos) { const erro = validarLocalizar(t); if (erro) throw new Error(`"${t}": ${erro}`) }
+  if (termos.length > MAX_TERMOS) throw new Error(`Use no máximo ${MAX_TERMOS} termos.`)
+  const pedido = supabase.rpc('localizar_editais', { p_termos: termos, p_uf: uf })
+  const { data, error } = await (signal ? pedido.abortSignal(signal) : pedido)
+  if (error) {
+    if (signal?.aborted) throw signal.reason
+    // Função nova ainda não aplicada no banco: um termo só continua pela função antiga.
+    if (['PGRST202', 'PGRST205', '42883'].includes(error.code) && termos.length === 1) return localizarEdital(termos[0], uf, signal)
+    throw new Error('Não foi possível localizar o edital. Tente novamente.')
+  }
+  if (!data || !Array.isArray(data.data) || !Number.isInteger(data.total)) throw new Error('A busca retornou uma resposta inesperada.')
+  return data as ResultadoLocalizar
+}
+
 /** Procura no catálogo do LicitaForce por número da compra, processo, UASG, código do Compras.gov ou CNPJ do órgão. */
 export async function localizarEdital(texto: string, uf: string, signal?: AbortSignal): Promise<ResultadoLocalizar> {
   const erro = validarLocalizar(texto)

@@ -1,45 +1,84 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { Hash, Info, Package, SearchX } from 'lucide-react'
+import { Hash, Info, Package, SearchX, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge, Button, Card, Input, Select, Vazio } from '@/components/ui'
+import { Badge, Button, Card, Select, Vazio } from '@/components/ui'
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { codigoComprasnet, portalCompra } from '@/lib/portais'
 import { rotaOportunidade } from '@/lib/pncp'
 import { formatarMoeda } from '@/lib/format'
-import { editalDireto, localizarEdital, rotaEditalDireto, validarLocalizar } from '@/lib/localizar'
+import { editalDireto, localizarEditais, MAX_TERMOS, rotaEditalDireto, separarTermos, tipoTermo, validarLocalizar } from '@/lib/localizar'
 import ContagemDisputa from '@/components/ContagemDisputa'
 
 const CHAVE = 'lf-localizar-edital'
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
-function lerSalvo(): { termo: string; uf: string } {
+type Consulta = { termos: string[]; uf: string }
+function lerSalvo(): Consulta {
   try {
     const s = JSON.parse(sessionStorage.getItem(CHAVE) ?? 'null')
-    if (s && typeof s.termo === 'string' && typeof s.uf === 'string') return s
+    if (s && Array.isArray(s.termos) && typeof s.uf === 'string') return { termos: s.termos.filter((t: unknown) => typeof t === 'string').slice(0, MAX_TERMOS), uf: s.uf }
+    // Formato antigo (um termo só).
+    if (s && typeof s.termo === 'string' && typeof s.uf === 'string') return { termos: separarTermos(s.termo), uf: s.uf }
   } catch { /* armazenamento indisponível */ }
-  return { termo: '', uf: '' }
+  return { termos: [], uf: '' }
 }
 
-/** Acha um edital pelo número que o cliente já tem em mãos (número da compra, UASG, código do Compras.gov, CNPJ ou link). */
+/**
+ * Acha um edital pelo que o cliente já tem em mãos: número da compra, UASG, código do Compras.gov, CNPJ ou link.
+ * Vários termos viram etiquetas no campo e a busca cruza todos (ex.: número 96/2026 + UASG 160122).
+ */
 export default function LocalizarEdital() {
   const navigate = useNavigate()
   const [inicial] = useState(lerSalvo)
-  const [termo, setTermo] = useState(inicial.termo), [uf, setUf] = useState(inicial.uf)
-  const [consulta, setConsulta] = useState<{ termo: string; uf: string } | null>(inicial.termo ? inicial : null)
+  const [termos, setTermos] = useState<string[]>(inicial.termos), [rascunho, setRascunho] = useState(''), [uf, setUf] = useState(inicial.uf)
+  const [consulta, setConsulta] = useState<Consulta | null>(inicial.termos.length ? inicial : null)
+  const campo = useRef<HTMLInputElement>(null)
   const q = useQuery({
     queryKey: ['localizar-edital', consulta], enabled: !!consulta, retry: 1, staleTime: 5 * 60_000,
-    queryFn: ({ signal }) => localizarEdital(consulta!.termo, consulta!.uf, signal),
+    queryFn: ({ signal }) => localizarEditais(consulta!.termos, consulta!.uf, signal),
   })
+  /** Transforma o texto em etiquetas (validando cada uma) e devolve a lista nova. */
+  function oficializar(texto: string, atuais = termos): string[] {
+    const novos = separarTermos(texto)
+    const validos: string[] = []
+    for (const t of novos) {
+      const erro = validarLocalizar(t)
+      if (erro) { toast.error(`"${t}": ${erro}`); continue }
+      if (!atuais.includes(t) && !validos.includes(t)) validos.push(t)
+    }
+    const lista = [...atuais, ...validos]
+    if (lista.length > MAX_TERMOS) toast.error(`Use no máximo ${MAX_TERMOS} termos.`)
+    return lista.slice(0, MAX_TERMOS)
+  }
+  function digitar(valor: string) {
+    // Ao digitar ";" ou "," o que veio antes vira etiqueta; o resto continua no campo.
+    if (/[;,\n]/.test(valor)) {
+      const partes = valor.split(/[;,\n]/)
+      const resto = partes.pop() ?? ''
+      setTermos(oficializar(partes.join(';')))
+      setRascunho(resto.trimStart())
+    } else setRascunho(valor)
+  }
+  function teclar(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Backspace' && !rascunho && termos.length) { e.preventDefault(); setTermos((t) => t.slice(0, -1)) }
+  }
+  function colar(e: ClipboardEvent<HTMLInputElement>) {
+    const texto = e.clipboardData.getData('text')
+    if (!/[;,\n]/.test(texto)) return
+    e.preventDefault()
+    setTermos(oficializar(texto))
+  }
   function localizar(e: FormEvent) {
     e.preventDefault()
-    const erro = validarLocalizar(termo)
-    if (erro) { toast.error(erro); return }
-    // Nº de controle ou link do PNCP abre o edital direto, mesmo que ainda não esteja no catálogo.
-    const direto = editalDireto(termo)
+    const lista = rascunho.trim() ? oficializar(rascunho) : termos
+    setTermos(lista); setRascunho('')
+    if (!lista.length) { toast.error(validarLocalizar('') ?? 'Informe um número.'); return }
+    // Nº de controle ou link do PNCP sozinho abre o edital direto, mesmo que ainda não esteja no catálogo.
+    const direto = lista.length === 1 ? editalDireto(lista[0]) : null
     if (direto) { navigate(rotaEditalDireto(direto)); return }
-    const nova = { termo: termo.trim(), uf }
+    const nova = { termos: lista, uf }
     try { sessionStorage.setItem(CHAVE, JSON.stringify(nova)) } catch { /* armazenamento indisponível */ }
     if (JSON.stringify(nova) === JSON.stringify(consulta)) void q.refetch(); else setConsulta(nova)
   }
@@ -48,8 +87,16 @@ export default function LocalizarEdital() {
     <Card className="mb-5 p-4">
       <form onSubmit={localizar} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative min-w-0 flex-1"><Hash className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-            <Input className="pl-9" aria-label="Número do edital" placeholder="Ex.: 90012/2026, UASG 160000, CNPJ do órgão ou link do PNCP" value={termo} onChange={(e) => setTermo(e.target.value)} maxLength={200} /></div>
+          <div onClick={() => campo.current?.focus()} className="flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-3 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+            <Hash className="h-4 w-4 shrink-0 text-muted-foreground" />
+            {termos.map((t) => <span key={t} className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/15 py-0.5 pl-2.5 pr-1 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="text-[10px] font-medium uppercase tracking-wide opacity-70">{tipoTermo(t)}</span>
+              <span className="truncate">{t}</span>
+              <button type="button" aria-label={`Tirar ${t}`} onClick={(e) => { e.stopPropagation(); setTermos((x) => x.filter((y) => y !== t)) }} className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-emerald-500/25"><X className="h-3.5 w-3.5" /></button>
+            </span>)}
+            <input ref={campo} aria-label="Número do edital" className="min-w-[8rem] flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-muted-foreground"
+              placeholder={termos.length ? 'Mais um termo (opcional)' : 'Ex.: 90012/2026; UASG 160000; CNPJ do órgão ou link do PNCP'}
+              value={rascunho} maxLength={200} onChange={(e) => digitar(e.target.value)} onKeyDown={teclar} onPaste={colar} /></div>
           <Select className="sm:w-44" aria-label="UF" value={uf} onChange={(e) => setUf(e.target.value)}><option value="">Todas as UFs</option>{UFS.map((u) => <option key={u}>{u}</option>)}</Select>
           <Button type="submit" carregando={q.isFetching}>Localizar</Button>
         </div>
@@ -57,7 +104,7 @@ export default function LocalizarEdital() {
     </Card>
     <div className="mb-4 flex gap-2.5 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
       <Info className="mt-0.5 h-4 w-4 shrink-0" />
-      <p>Aceita o <strong>número da compra</strong> (com ou sem o ano, ex.: 90012/2026), a <strong>UASG</strong> (6 dígitos), o <strong>código completo do Compras.gov</strong> (17 dígitos), o <strong>CNPJ do órgão</strong> e o <strong>número de controle ou link do PNCP</strong>, que abre o edital direto. A busca cobre os editais abertos e os encerrados há até 30 dias.</p>
+      <p>Aceita o <strong>número da compra</strong> (com ou sem o ano, ex.: 90012/2026), a <strong>UASG</strong> (6 dígitos), o <strong>código completo do Compras.gov</strong> (17 dígitos), o <strong>CNPJ do órgão</strong> e o <strong>número de controle ou link do PNCP</strong>, que abre o edital direto. <strong>Combine termos</strong> separando por ";" ou "," (ex.: 96/2026; 160122): cada um vira uma etiqueta e a busca traz só os editais que batem com todos. Cobre os editais abertos e os encerrados há até 30 dias.</p>
     </div>
     {consulta && <div role="status" aria-live="polite" className="mb-4">
       {q.isFetching ? <p className="text-sm text-muted-foreground">Localizando...</p>

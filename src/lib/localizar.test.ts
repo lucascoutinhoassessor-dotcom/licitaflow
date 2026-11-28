@@ -48,3 +48,21 @@ describe('estadoRecurso', () => {
     for (const id of ids) expect(id).toMatch(/^[a-z0-9-]{2,40}$/)
   })
 })
+
+describe('vários termos no Localizar edital', async () => {
+  const { separarTermos, tipoTermo } = await import('./localizar')
+  it('separa por ";", "," e quebra de linha e mantém "UASG 160122" inteiro', () => {
+    expect(separarTermos('96/2026; 160122')).toEqual(['96/2026', '160122'])
+    expect(separarTermos(' UASG  160122 ,00394452000103\n')).toEqual(['UASG 160122', '00394452000103'])
+    expect(separarTermos(';;')).toEqual([])
+  })
+  it('mostra na etiqueta como cada termo será procurado', () => {
+    expect(tipoTermo('96/2026')).toBe('Nº da compra')
+    expect(tipoTermo('UASG 160122')).toBe('UASG')
+    expect(tipoTermo('160122')).toBe('UASG ou nº')
+    expect(tipoTermo('00394452000103')).toBe('CNPJ')
+    expect(tipoTermo('16011306001082026')).toBe('Código Compras.gov')
+    expect(tipoTermo('00394452000103-1-025108/2026')).toBe('Edital PNCP')
+    expect(tipoTermo('108')).toBe('Nº')
+  })
+})
