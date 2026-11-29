@@ -6,6 +6,7 @@ import { AGENTES_IA, type LimiteIA } from '@/lib/agentesIA'
 import { Card } from '@/components/ui'
 
 const AJUDA: Record<string, string> = {
+  'assistente-ia': 'Franquia do robô usando a IA do LicitaForce. Saldo e pacotes adicionais aparecem na seção do assistente. Sua chave própria não consome créditos da plataforma.',
   'leitor-editais': 'Conta só o que é novo: editais já lidos na plataforma abrem sem gastar o limite. Renova no dia 1º.',
   sentinela: 'Processos em andamento com edital no PNCP, vigiados ao mesmo tempo.',
   radar: 'Empresas com palavras-chave e Radar ligado, monitoradas ao mesmo tempo.',

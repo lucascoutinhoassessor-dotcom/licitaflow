@@ -11,6 +11,7 @@ import { useChavesIA } from '@/hooks/useMinhaIA'
 import { Aviso, Button, Campo, Input, InputSenha, Select } from '@/components/ui'
 import { RoboFlutuante, RoboIA } from '@/components/RoboIA'
 import { ChatMinhaIA, useConversa } from '@/components/ChatMinhaIA'
+import { CreditosAssistente } from '@/components/AssistenteComercial'
 
 /**
  * Robozinho flutuante "Minha IA". Sem a IA do cliente ligada, abre a tela de conexão (Claude, Gemini ou ChatGPT);
@@ -66,6 +67,7 @@ export default function MinhaIA() {
                   {!ativa && <p className="mb-4 text-sm text-muted-foreground">Ligue a sua conta do Claude, do Gemini ou do ChatGPT. Assim que conectar, esta tela vira uma conversa com a sua IA, já sabendo dos seus processos, prazos e editais no LicitaForce.</p>}
                   <PainelMinhaIA chaves={chaves.data ?? []} podeAdministrar={podeAdministrar} org={org.id}
                     aoMudar={async () => { await qc.invalidateQueries({ queryKey: ['ia-chaves', org.id] }); setConexoes(false) }} />
+                  <CreditosAssistente org={org.id} podeAdministrar={podeAdministrar} />
                 </div>
               ) : (
                 <ChatMinhaIA org={org.id} conversa={conversa} ia={ativa!} />
@@ -98,13 +100,13 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
         <div>
           <p className="font-medium">{ativa ? `Usando ${PROVEDORES_IA[ativa.provedor].nome} · ${ativa.origem === 'plataforma' ? 'fornecido pelo LicitaForce' : 'sua chave'}` : 'Escolha uma conexão abaixo'}</p>
           <p className="text-muted-foreground">
-            {ativa?.origem === 'plataforma' ? `Modelo ${ativa.modelo}. Uso fornecido pelo LicitaForce: ${ativa.usadas ?? 0} de ${ativa.limite_mensal ?? 0} solicitações no mês, além dos limites dos recursos do seu plano.` : ativa
-              ? `Modelo ${ativa.modelo}, chave terminada em ${ativa.final}. O Leitor de editais e o Jurídico com IA usam a sua conta: o custo é cobrado pelo provedor e não conta no limite do seu plano.`
-              : 'O Leitor de editais e o Jurídico com IA usam a IA do LicitaForce, dentro do limite do seu plano. Ligue a sua conta para usar sem esse limite.'}
+            {ativa?.origem === 'plataforma' ? `Modelo ${ativa.modelo}. Assistente fornecido pelo LicitaForce, usando a franquia do plano e depois os créditos extras pagos. Os agentes da plataforma têm configuração e limites separados.` : ativa
+              ? `Modelo ${ativa.modelo}, chave terminada em ${ativa.final}. O assistente usa sua conta no provedor, sem consumir créditos do LicitaForce. Leitor e Jurídico usam a conexão dos agentes da plataforma e os limites do plano.`
+              : 'Conecte sua chave para usar o assistente ou escolha uma conexão oferecida pelo LicitaForce. Os agentes da plataforma têm configuração separada.'}
           </p>
           {ativa && ativa.origem !== 'plataforma' && podeAdministrar && (
             <button type="button" className="mt-1 text-xs font-semibold text-primary hover:underline" disabled={!!ocupado} onClick={() => rpc('ia_ativar_chave', null, 'Voltou para a IA do LicitaForce.')}>
-              Voltar para a IA do LicitaForce
+              Desativar minha chave no assistente
             </button>
           )}
         </div>
@@ -257,7 +259,7 @@ function ConexaoPlataforma({ conexao: c, org, podeAdministrar, aoMudar }: { cone
   }
   return <div className={cn('space-y-2 rounded-lg border p-3', c.ativa && 'border-emerald-500/60')}>
     <p className="font-bold">{PROVEDORES_IA[c.provedor].nome} · LicitaForce {c.ativa && <span className="text-emerald-600">· em uso</span>}</p>
-    <p className="text-xs">{c.usadas ?? 0} de {c.limite_mensal} solicitações por organização neste mês.</p>
+      <p className="text-xs">{c.usadas ?? 0} de {c.limite_mensal ?? 'sem limite'} créditos da franquia mensal. Créditos extras: {c.saldo_extra ?? 0}.</p>
     <Select value={modelo} onChange={(e) => setModelo(e.target.value)} disabled={!podeAdministrar || ocupado} aria-label={`Modelo ${PROVEDORES_IA[c.provedor].nome} do LicitaForce`}>
       {(c.modelos ?? []).map((m) => <option key={m} value={m}>{m}</option>)}
     </Select>

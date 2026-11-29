@@ -11,17 +11,19 @@ const publico = (c) => ({ provedor: c.provedor, modelo: c.modelo, modelos: c.mod
 /** A autorização master é conferida com o JWT do chamador, antes de acessar qualquer chave. */
 export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segredo, fetcher = fetch, usuario, excedeuLimite }) {
   if ((await json(await comoUsuario('rpc/is_platform_admin', { metodo: 'POST', corpo: {} }))) !== true) return res.status(403).json({ error: 'Acesso restrito ao master.' })
+  const destino = req.query?.destino === 'agentes' ? 'agentes' : 'assistente'
+  const tabela = destino === 'agentes' ? 'ia_chaves_agentes' : 'ia_chaves_plataforma'
   if (req.method === 'GET') {
-    const lista = await json(await banco('ia_chaves_plataforma?select=provedor,modelo,modelos,disponiveis,final,ativa,limite_mensal,updated_at'))
+    const lista = await json(await banco(`${tabela}?select=provedor,modelo,modelos,disponiveis,final,ativa,limite_mensal,updated_at`))
     return res.status(200).json({ conexoes: lista.map(publico) })
   }
   if (excedeuLimite?.('ia-plataforma', usuario, 20, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
   const c = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
   const provedor = String(c.provedor ?? '')
   if (!PROVEDORES[provedor]) throw erro(400, 'Escolha Gemini, ChatGPT ou Claude.')
-  const [salva] = await json(await banco(`ia_chaves_plataforma?provedor=eq.${provedor}&select=*`))
+  const [salva] = await json(await banco(`${tabela}?provedor=eq.${provedor}&select=*`))
   if (c.acao === 'desativar') {
-    await banco(`ia_chaves_plataforma?provedor=eq.${provedor}`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() } })
+    await banco(`${tabela}?provedor=eq.${provedor}`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() } })
     return res.status(200).json({ ok: true })
   }
   const digitada = String(c.chave ?? '').trim()
@@ -49,7 +51,8 @@ export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segred
     if (!teste.modelo) return res.status(400).json({ error: 'O modelo padrão não respondeu. Confira o diagnóstico antes de disponibilizar esta IA.', resultados: teste.resultados })
   }
   const dados = { provedor, modelo, modelos, disponiveis, limite_mensal: limite, ativa, cifrada: cifrar(chave, segredo), final: digitada ? digitada.slice(-4) : salva.final, updated_at: new Date().toISOString() }
-  await banco('ia_chaves_plataforma?on_conflict=provedor', { metodo: 'POST', prefer: 'resolution=merge-duplicates', corpo: dados })
+  if (destino === 'agentes' && ativa) await banco(`ia_chaves_agentes?provedor=neq.${provedor}&ativa=is.true`, { metodo: 'PATCH', corpo: { ativa: false } })
+  await banco(`${tabela}?on_conflict=provedor`, { metodo: 'POST', prefer: 'resolution=merge-duplicates', corpo: dados })
   return res.status(200).json({ ok: true, conexao: publico(dados) })
 }
 
@@ -61,6 +64,11 @@ export async function chaveDaPlataforma({ banco, org, segredo }) {
   return { provedor: c.provedor, modelo: c.modelos.includes(p.modelo) ? p.modelo : c.modelo, chave: decifrar(c.cifrada, segredo), origem: 'plataforma', modelosPermitidos: c.modelos }
 }
 
+export async function chaveDosAgentes({ banco, segredo }) {
+  const [c] = await json(await banco('ia_chaves_agentes?ativa=is.true&select=*&limit=1'))
+  return c ? { provedor: c.provedor, modelo: c.modelo, chave: decifrar(c.cifrada, segredo), origem: 'agentes', modelosPermitidos: c.modelos } : null
+}
+
 /** Reserva atômica antes de chamar o provedor. Falhas devolvem a vaga, sem permitir corrida de cota. */
 export async function comCotaPlataforma({ banco, org, usuario, propria, res }, fazer) {
   if (propria?.origem !== 'plataforma') return fazer(res)
@@ -70,7 +78,7 @@ export async function comCotaPlataforma({ banco, org, usuario, propria, res }, f
   let finalizada = false
   const terminar = async (estado) => {
     if (finalizada) return
-    await banco(`ia_plataforma_reservas?id=eq.${id}`, { metodo: 'PATCH', corpo: { estado } })
+    await banco('rpc/ia_assistente_finalizar', { metodo: 'POST', corpo: { p_id: id, p_estado: estado } })
     finalizada = true
   }
   const resposta = Object.create(res)

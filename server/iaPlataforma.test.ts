@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { atenderIAPlataforma, chaveDaPlataforma, comCotaPlataforma } from './iaPlataforma.js'
+import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { cifrar, decifrar, comAlternativa, testarChave, transcreverAudio } from './iaCliente.js'
 
 const segredo = 'segredo-teste-plataforma'
@@ -8,6 +8,16 @@ const resposta = () => { const r = { status: vi.fn(() => r), json: vi.fn(() => r
 const config = { provedor: 'openai', cifrada: cifrar('sk-proj-chave-privada-abcdefghijklmnopqrstuvwxyz', segredo), final: 'wxyz', modelo: 'gpt-5', modelos: ['gpt-5', 'gpt-4.1'], disponiveis: ['gpt-5', 'gpt-4.1'], ativa: true, limite_mensal: 2 }
 
 describe('IAs da plataforma', () => {
+  it('agentes usam credenciais próprias e nunca consultam a preferência do assistente', async () => {
+    const banco = vi.fn(async () => json([config]))
+    expect(await chaveDosAgentes({ banco, segredo })).toMatchObject({ origem: 'agentes', modelo: 'gpt-5' })
+    expect(banco.mock.calls).toEqual([['ia_chaves_agentes?ativa=is.true&select=*&limit=1']])
+  })
+  it('cadastro dos agentes fica separado do cadastro oferecido no robô', async () => {
+    const banco = vi.fn(async () => json([config]))
+    await atenderIAPlataforma({ req: { method: 'GET', query: { destino: 'agentes' } }, res: resposta(), banco, comoUsuario: async () => json(true), segredo, usuario: 'u' })
+    expect(banco.mock.calls[0][0]).toContain('ia_chaves_agentes?')
+  })
   it('nega acesso antes de ler qualquer chave quando não é master', async () => {
     const banco = vi.fn(); const res = resposta()
     await atenderIAPlataforma({ req: { method: 'GET' }, res, banco, comoUsuario: async () => json(false), segredo, usuario: 'u' })
@@ -43,7 +53,7 @@ describe('IAs da plataforma', () => {
         expect(banco.mock.calls.at(-1)?.[0]).toBe('rpc/ia_plataforma_reservar')
         return r.status(codigo).json({ ok: codigo === 200 })
       })
-      expect(banco.mock.calls.at(-1)).toEqual(['ia_plataforma_reservas?id=eq.reserva-id', { metodo: 'PATCH', corpo: { estado: codigo === 200 ? 'concluida' : 'falha' } }])
+      expect(banco.mock.calls.at(-1)).toEqual(['rpc/ia_assistente_finalizar', { metodo: 'POST', corpo: { p_id: 'reserva-id', p_estado: codigo === 200 ? 'concluida' : 'falha' } }])
       expect(res.status).toHaveBeenCalledWith(codigo)
     }
   })

@@ -10,6 +10,7 @@
  */
 export interface AgenteIA { id: string; nome: string; unidade: string; tipo: 'mensal' | 'simultaneo'; semContagem?: boolean }
 export const AGENTES_IA: AgenteIA[] = [
+  { id: 'assistente-ia', nome: 'Assistente com IA do LicitaForce', unidade: 'créditos', tipo: 'mensal' },
   { id: 'leitor-editais', nome: 'Leitor de editais', unidade: 'leituras', tipo: 'mensal' },
   { id: 'sentinela', nome: 'Sentinela', unidade: 'processos vigiados', tipo: 'simultaneo' },
   { id: 'radar', nome: 'Radar', unidade: 'empresas monitoradas', tipo: 'simultaneo' },

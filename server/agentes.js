@@ -7,7 +7,7 @@ import { atualizarCapag } from './termometro.js'
 import { atenderJuridico } from './juridicoIA.js'
 import { atenderChave, chaveAtiva, criarClienteIA } from './iaCliente.js'
 import { atenderChat } from './chatIA.js'
-import { atenderIAPlataforma, chaveDaPlataforma, comCotaPlataforma } from './iaPlataforma.js'
+import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
 // Agentes de IA (Claude API). Uma rota só para todos os agentes, por causa do limite de funções da Vercel.
 //
@@ -361,9 +361,11 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
 
       // IA do próprio cliente: cadastrar/trocar a chave (dono ou administrador).
       if (q.agente === 'chave') return await atenderChave({ req, res, org, usuario, banco, segredo: servico, fetcher, excedeuLimite })
-      // Chave ativa da organização: Leitor e Jurídico usam a conta do cliente, sem contar no limite do plano.
-      const propria = req.method === 'POST' ? await chaveAtiva({ banco, org, segredo: servico }) ?? await chaveDaPlataforma({ banco, org, segredo: servico }) : null
-      const custeadaPeloCliente = !!propria && propria.origem !== 'plataforma'
+      // Robô usa a conexão escolhida pelo cliente. Leitor/Jurídico usam configuração exclusiva dos agentes.
+      const propria = req.method !== 'POST' ? null : q.agente === 'chat'
+        ? await chaveAtiva({ banco, org, segredo: servico }) ?? await chaveDaPlataforma({ banco, org, segredo: servico })
+        : await chaveDosAgentes({ banco, segredo: servico })
+      const custeadaPeloCliente = !!propria && !['plataforma', 'agentes'].includes(propria.origem)
       const clienteProprio = propria ? criarClienteIA({ ...propria, fetcher }) : null
       const executarComIA = (fazer) => comCotaPlataforma({ banco, org, usuario, propria, res }, fazer)
 

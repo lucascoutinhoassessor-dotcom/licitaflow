@@ -48,7 +48,17 @@ Validação: suíte completa com 647 testes Vitest, scripts de banco e demais ve
 
 O bloqueio do Avast não foi declarado resolvido. O workflow passou a exigir certificado e verificar assinaturas antes de publicar novas versões desktop. Falta configurar um certificado válido; detalhes em [assinatura-windows.md](assinatura-windows.md).
 
-## Cópias preservadas do Claude
+## Separação dos agentes e assistente — revisão em andamento
+
+Solicitação do titular: conexões distintas para agentes nativos e robô; controle master de uso, franquia do plano e pacotes adicionais; tarefas com check e progresso por oportunidade. Implementação comercial começa desativada, sem preços ou créditos inventados. Cada pedido do robô, planejamento ou transcrição consome um crédito; ferramentas da resposta não geram créditos separados. Falhas devolvem o crédito. Pagamentos em sandbox não liberam saldo, confirmações são idempotentes e estornos removem o pacote. Margens dos pacotes são projeções sobre custo informado, não lucro líquido.
+
+Próxima etapa solicitada, ainda pendente: acompanhamento das tarefas pela IA com datas e exigências do edital; revisão mobile de todas as telas, incluindo palavras quebradas como “Conferido”; filtros com seleção vazia significando todas as opções e seleção explícita restringindo junto da palavra-chave; ampliar modalidades e oportunidades reais futuras, inclusive de outros portais quando houver fonte disponível.
+
+Pregão ao Vivo pendente nesta etapa: uma janela principal, autenticação visível quando necessária e acompanhamento oculto após autorização/login; revisar interface, medir latência, impedir envio com sessão incerta, dados antigos, duplicidade ou preço fora do limite. Nenhuma promessa de vitória ou ausência absoluta de falhas. Regras/intervalos do portal devem ser respeitados e validados antes de habilitar envio real. Outros portais só serão liberados após validação de cada integração.
+
+Ao concluir essas etapas, o titular solicitou executar 15 milhões de cenários simulados do Pregão ao Vivo e registrar cobertura, sementes, falhas e limites. Não executar lances reais nessa bateria. Essa etapa ainda não foi iniciada.
+
+## Arquivos anteriores preservados
 
 As pastas antigas e os arquivos não publicados do Claude permanecem intactos. Em `C:/Users/Lucas/Projects/lf-portais`, os conectores genéricos de outros quatro portais estavam em desenvolvimento, com leitura baseada em nomes prováveis de campos e sem validação em salas reais. Não foram incluídos nesta publicação de correções.
 

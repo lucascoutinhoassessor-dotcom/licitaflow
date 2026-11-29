@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { BadgePrazo } from '@/components/Situacoes'
 import { TextoIA } from '@/components/TextoIA'
+import { ProgressoTarefas } from '@/components/ProgressoTarefas'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { useMinhaIA } from '@/hooks/useMinhaIA'
 import { TIPOS_PRAZO } from '@/lib/dominio'
@@ -170,6 +171,7 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
 
   return (
     <>
+      <ProgressoTarefas tarefas={q.data ?? []} />
       {podeEditar && (
         <div className="mb-3 flex flex-wrap justify-end gap-2">
           <Button tamanho="sm" variante="contorno" onClick={abrirChecklist}><ListChecks className="h-4 w-4" /> Checklist pronta</Button>
@@ -195,7 +197,9 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
             return (
               <div key={t.id} className={`flex flex-wrap items-start gap-3 border-l-4 p-4 ${feita ? 'border-l-emerald-500 bg-emerald-500/5' : atrasada ? 'border-l-red-500 bg-red-500/10' : 'border-l-primary bg-primary/5'}`}>
                 <button
-                  disabled={!podeEditar}
+                  role="checkbox"
+                  aria-checked={feita}
+                  disabled={!podeEditar || salvar.isPending}
                   onClick={() => salvar.mutate({ id: t.id, dados: { status: feita ? 'aberta' : 'concluida' } })}
                   className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${feita ? 'border-success bg-success text-white' : 'border-primary bg-background hover:bg-primary/15'}`}
                   aria-label={feita ? 'Reabrir tarefa' : 'Concluir tarefa'}

@@ -248,6 +248,7 @@ export default function App() {
             <Route path="funcionalidades" element={<MasterModulos />} />
             <Route path="consumo-ia" element={<MasterConsumoIA />} />
             <Route path="ias" element={<MasterIAsPlataforma />} />
+            <Route path="ias-agentes" element={<MasterIAsPlataforma />} />
             <Route path="integracoes" element={<Integracoes />} />
             <Route path="configuracoes" element={<ConfiguracoesMaster />} />
             <Route path="atividade" element={<MasterAtividade />} />

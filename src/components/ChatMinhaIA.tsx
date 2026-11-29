@@ -96,7 +96,7 @@ const tipoDe = (f: File) => f.type || (/\.md$/i.test(f.name) ? 'text/markdown' :
 
 export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: ReturnType<typeof useConversa>; ia: ChaveIA }) {
   const qc = useQueryClient()
-  const atualizarDados = () => Promise.all(['tarefas', 'prazos', 'processos', 'processo_eventos', 'contagem'].map((t) => qc.invalidateQueries({ queryKey: [t] })))
+  const atualizarDados = () => Promise.all(['tarefas', 'prazos', 'processos', 'processo_eventos', 'contagem', 'ia-assistente-creditos', 'ia-chaves'].map((t) => qc.invalidateQueries({ queryKey: [t] })))
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const processoId = /^\/app\/processos\/([0-9a-f-]{36})/i.exec(pathname)?.[1] ?? null

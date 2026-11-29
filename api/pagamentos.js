@@ -13,7 +13,7 @@ export const config={maxDuration:120}
 
 const UUID=/^[0-9a-f-]{36}$/i
 // Ações que dono/administrador da organização pode pedir; o restante é exclusivo do master.
-const ACOES_CLIENTE=['assinar','trocar_plano','cancelar_assinatura','conferir_cupom','resgatar_cupom','checkout_cliente','checkout_assinatura','pagar_cartao']
+const ACOES_CLIENTE=['assinar','trocar_plano','cancelar_assinatura','conferir_cupom','resgatar_cupom','checkout_cliente','checkout_assinatura','pagar_cartao','comprar_creditos_ia']
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store')
@@ -56,6 +56,14 @@ export default async function handler(req,res) {
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body ?? {}
     const admin=(await rpc('is_platform_admin'))===true
     if(!admin && !ACOES_CLIENTE.includes(body.acao)) return res.status(403).json({error:'Acesso restrito ao master'})
+    if(body.acao==='comprar_creditos_ia') {
+      if(!UUID.test(body.org ?? '') || !UUID.test(body.pacote ?? '')) return res.status(400).json({error:'Organização ou pacote inválido'})
+      if((await rpc('pode_gerir_cobranca',{p_org:body.org}))!==true) return res.status(403).json({error:'Somente o dono ou administrador desta organização pode comprar créditos.'})
+      const {cfg}=await carregarAsaas()
+      if(!cfg?.ativo || cfg.ambiente!=='production') return res.status(503).json({error:'A venda de créditos exige o Asaas de produção ativado no master.'})
+      body.id=await rpc('ia_assistente_comprar_pacote',{p_org:body.org,p_pacote:body.pacote})
+      body.acao='checkout'
+    }
 
     // ------------------------------------------------------------------ Exclusão definitiva (contas de teste)
     // Apaga o login e as organizações em que a pessoa é o único usuário, com o histórico financeiro, e cancela no

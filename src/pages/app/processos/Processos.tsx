@@ -17,6 +17,7 @@ import { useLista, useNomeEmpresa, useSalvar } from '@/hooks/useDados'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { useQueryClient } from '@tanstack/react-query'
 import { StatusAgentes } from '@/components/StatusAgentes'
+import { ProgressoTarefas } from '@/components/ProgressoTarefas'
 import { useEstadosAgentes } from '@/hooks/useEstadosAgentes'
 import { detalheDoEstado, type StatusAgente } from '@/lib/agentesProcesso'
 import { useOrg } from '@/providers/OrgProvider'
@@ -90,6 +91,7 @@ function ConteudoCartao({ p, nomeEmpresa, agentes }: { p: Processo; nomeEmpresa?
       </div>
       {/* Estado real de cada agente (calculado no banco): trabalhando, na fila ou parado com o motivo. */}
       <StatusAgentes estados={agentes} />
+      <ProgressoTarefas processoId={p.id} />
       {nomeEmpresa && <div className="mt-2 truncate border-t pt-2 text-[11px] text-muted-foreground">{nomeEmpresa}</div>}
     </>
   )
@@ -804,6 +806,7 @@ export default function Processos() {
                         {mostrarEmpresa ? ` · ${nomeEmpresa(p.empresa_id)}` : ''}
                       </div>
                       <div className="truncate font-medium">{p.objeto}</div>
+                      <ProgressoTarefas processoId={p.id} />
                     </div>
                     <div className="flex items-center gap-3 text-xs text-muted-foreground">
                       {p.data_abertura && <span>{formatarDataHora(p.data_abertura)}</span>}

@@ -112,7 +112,7 @@ export async function atenderJuridico({ req, res, org, usuario, banco, comoUsuar
   if (excedeuLimite('juridico', usuario, 4, 5 * 60_000)) return res.status(429).json({ error: 'Muitas redações em pouco tempo. Aguarde alguns minutos.' })
 
   const uso = await (await banco('rpc/ia_limite_e_uso', { metodo: 'POST', corpo: { p_org: org, p_agente: AGENTE_JURIDICO } })).json()
-  const custeadaPeloCliente = !!propria && propria.origem !== 'plataforma'
+  const custeadaPeloCliente = !!propria && !['plataforma', 'agentes'].includes(propria.origem)
   // Com a IA do próprio cliente, o limite do plano não se aplica.
   if (!custeadaPeloCliente && uso?.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui o Jurídico com IA. As minutas pelo formulário continuam disponíveis.', uso })
   if (!custeadaPeloCliente && uso?.limite != null && Number(uso.usadas) >= Number(uso.limite)) {

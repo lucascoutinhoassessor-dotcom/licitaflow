@@ -19,7 +19,7 @@ export async function criarCheckout(c,env) {
     return {gateway_id:r.id,checkout_url:r.url}
   }
   if(c.gateway==='asaas') {
-    const r=await chamar(asaasBase(env)+'/paymentLinks',{method:'POST',headers:{access_token:env.ASAAS_API_KEY,'Content-Type':'application/json','User-Agent':'LicitaForce'},body:JSON.stringify({name:c.descricao,value:c.valor_centavos/100,billingType:'UNDEFINED',chargeType:'DETACHED',dueDateLimitDays:3,externalReference:c.id,limit:1,endDate:c.vencimento})})
+    const r=await chamar(asaasBase(env)+'/paymentLinks',{method:'POST',headers:{access_token:env.ASAAS_API_KEY,'Content-Type':'application/json','User-Agent':'LicitaForce'},body:JSON.stringify({name:c.descricao,value:c.valor_centavos/100,billingType:'UNDEFINED',chargeType:'DETACHED',dueDateLimitDays:3,externalReference:c.finalidade==='creditos-ia'?`ia:${c.id}`:c.id,limit:1,endDate:c.vencimento})})
     return {gateway_id:r.id,checkout_url:r.url}
   }
   if(c.gateway==='mercadopago') {
@@ -40,6 +40,7 @@ export async function consultarPagamento(c,env,retorno={}) {
     return r.payment_status==='paid' && r.amount_total===valor && r.currency==='brl' && r.client_reference_id===c.id
   }
   if(c.gateway==='asaas') {
+    if(c.finalidade==='creditos-ia') throw new Error('Créditos do assistente são confirmados pelo webhook autenticado do Asaas. Aguarde a confirmação do pagamento.')
     const r=await chamar(asaasBase(env)+'/payments?limit=100&externalReference='+encodeURIComponent(c.id),{headers:{access_token:env.ASAAS_API_KEY,'User-Agent':'LicitaForce'}})
     return (r.data ?? []).some(p=>p.externalReference===c.id && p.paymentLink===c.gateway_id && ['RECEIVED','CONFIRMED'].includes(p.status) && Math.round(Number(p.value)*100)===valor)
   }
