@@ -34,7 +34,7 @@ export default function IminenciaDeserto() {
     <Card className="mb-5 space-y-3 p-4">
       <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-        <p><span className="font-semibold">Nenhuma proposta cadastrada até agora.</span> O Portal de Compras Públicas marca estes processos como "iminência de deserto": quem enviar proposta pode ser o único participante. A lista é conferida no portal a cada ~15 minutos e sai daqui quando alguém propõe ou a sessão abre.</p>
+        <p><span className="font-semibold">Sem propostas na última consulta ao portal.</span> O Portal de Compras Públicas identifica estes processos como "iminência de deserto". A coleta percorre as páginas públicas periodicamente; a situação pode mudar entre consultas. Confira o estado atual no portal antes de participar. A informação de ausência de propostas vem do PCP e não é presumida para outros portais.</p>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />

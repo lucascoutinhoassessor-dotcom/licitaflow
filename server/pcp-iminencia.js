@@ -3,7 +3,7 @@
 // informação. Lemos as páginas públicas, sem login, poucas vezes por hora (o resultado fica em cache).
 
 const BASE = 'https://www.portaldecompraspublicas.com.br'
-const MAX_PAGINAS = 30 // 12 processos por página
+const MAX_PAGINAS = 500 // Cursor incremental: uma página por rodada, sem limitar a coleta aos primeiros 360 processos.
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; LicitaForce/1.0)', Accept: 'text/html' }
 
 const entidades = { '&amp;': '&', '&quot;': '"', '&#x27;': "'", '&#39;': "'", '&lt;': '<', '&gt;': '>', '&nbsp;': ' ' }
@@ -22,11 +22,13 @@ export function lerPaginaPCP(html) {
   const processos = []
   const re = /aria-label="Acessar processo ([^"]*)" href="(\/processos\/[^"]+)"/g
   let m
+  let fimAnterior = 0
   while ((m = re.exec(html))) {
-    const antes = html.slice(Math.max(0, m.index - 4000), m.index)
-    const ini = antes.lastIndexOf('Nº do Processo')
-    if (ini < 0) continue
-    const partes = texto(antes.slice(ini))
+    const ini = html.lastIndexOf('Nº do Processo', m.index)
+    const inicioAnterior = fimAnterior
+    fimAnterior = re.lastIndex
+    if (ini < inicioAnterior) continue
+    const partes = texto(html.slice(ini, m.index))
     const valor = (rotulo) => { const i = partes.findIndex((p) => p.startsWith(rotulo)); return i < 0 ? null : (partes[i].slice(rotulo.length).replace(/^:\s*/, '') || partes[i + 1]?.replace(/^:\s*/, '') || null) }
     const iAbertura = partes.findIndex((p) => p.startsWith('Abertura'))
     // Depois do número vêm a situação e o objeto, até "Abertura das Propostas".

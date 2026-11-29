@@ -10,7 +10,7 @@ import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { dadosProcesso, rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
-import { comUfs, filtrosExtras, MODALIDADES, nomeModoDisputa, atualizarPeriodoRapido, PERIODOS_ABERTURA, PERIODOS_PUBLICACAO, periodoAbertura, periodoEntre, periodoPublicacao, periodoRapidoDe, resumoFiltros, ufsDe, validarFiltros, type FiltrosOportunidades as Filtros } from '@/lib/filtrosOportunidades'
+import { normalizarSelecoes, comUfs, filtrosExtras, MODALIDADES, nomeModoDisputa, atualizarPeriodoRapido, PERIODOS_ABERTURA, PERIODOS_PUBLICACAO, periodoAbertura, periodoEntre, periodoPublicacao, periodoRapidoDe, resumoFiltros, ufsDe, validarFiltros, type FiltrosOportunidades as Filtros } from '@/lib/filtrosOportunidades'
 import {buscaHistorica,pesquisarIndice,pesquisarOrgaos,type ResultadoIndice} from '@/lib/buscaIndice'
 import CategoriasObjeto from '@/components/CategoriasObjeto'
 import FiltrosOportunidades from '@/components/FiltrosOportunidades'
@@ -21,12 +21,12 @@ import IminenciaDeserto from '@/components/IminenciaDeserto'
 import LocalizarEdital from '@/components/LocalizarEdital'
 import AtalhosOportunidades, { type AcaoAtalho } from '@/components/AtalhosOportunidades'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
-import { codigoComprasnet, comPortaisNovos, portalCompra, PORTAIS } from '@/lib/portais'
+import { codigoComprasnet, portalCompra, PORTAIS } from '@/lib/portais'
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { FiltroLiberado } from '@/components/FiltroLiberado'
 import { useFiltrosLiberados, useRecursos } from '@/hooks/useModulos'
-import { aplicarLiberacao, modalidadesLiberadas } from '@/lib/filtrosLiberacao'
+import { aplicarLiberacao, filtrosParaConsulta, modalidadesLiberadas } from '@/lib/filtrosLiberacao'
 import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
@@ -71,10 +71,10 @@ export default function Oportunidades() {
     }
     const salvo=lerBuscaSalva()
     if(!salvo)return {f:padraoFiltros,consulta:padraoFiltros,pagina:1}
-    const consultaSalva=salvo.consulta&&{...padraoFiltros,...salvo.consulta,portais:comPortaisNovos(salvo.consulta.portais??padraoFiltros.portais)},consulta=consultaSalva&&atualizarPeriodoRapido(consultaSalva,salvo.rapidoC)
+    const consultaSalva=salvo.consulta&&normalizarSelecoes({...padraoFiltros,...salvo.consulta}),consulta=consultaSalva&&atualizarPeriodoRapido(consultaSalva,salvo.rapidoC)
     // Datas que andaram para hoje: a página guardada era de outro período.
     const pagina=consulta&&JSON.stringify(consulta)!==JSON.stringify(consultaSalva)?1:salvo.pagina
-    return {f:atualizarPeriodoRapido({...padraoFiltros,...salvo.f,portais:comPortaisNovos(salvo.f.portais??padraoFiltros.portais)},salvo.rapidoF),consulta,pagina}
+    return {f:normalizarSelecoes(atualizarPeriodoRapido({...padraoFiltros,...salvo.f},salvo.rapidoF)),consulta,pagina}
   })
   const [f,setF]=useState<Filtros>(inicial.f)
   const [consulta,setConsulta]=useState<Filtros|null>(inicial.consulta)
@@ -101,7 +101,7 @@ export default function Oportunidades() {
   const {salvar}=useSalvar('processos',['processo_eventos','prazos'])
   // Filtros que o master não liberou voltam ao padrão (ex.: valor guardado de uma busca anterior).
   const {estados}=useFiltrosLiberados()
-  const efetiva=useMemo(()=>consulta&&aplicarLiberacao(consulta,estados),[consulta,estados])
+  const efetiva=useMemo(()=>consulta&&filtrosParaConsulta(consulta,estados),[consulta,estados])
   const chaveResultado=JSON.stringify([efetiva,pagina]),salvo=lerResultadoSalvo(chaveResultado)
   const q=useQuery({
     queryKey:['oportunidades-indexadas',efetiva,pagina],enabled:!!efetiva&&estados!==null&&aba==='abertas',retry:false,staleTime:VALIDADE_BUSCA,gcTime:30*60_000,
@@ -123,7 +123,7 @@ export default function Oportunidades() {
   const catalogo=q.data?.catalogo
   const set=(k:keyof Filtros)=>(e:{target:{value:string}})=>setF(x=>({...x,[k]:e.target.value}))
   const fv=aplicarLiberacao(f,estados)
-  const extras=(fv.portais.length!==PORTAIS.length?1:0)+(fv.modalidades.length!==modalidadesLiberadas(estados).length?1:0)+[fv.orgao,fv.minimo,fv.maximo,fv.itemMinimo,fv.itemMaximo,fv.maxItens,fv.naoDivulgado,fv.exclusivo,fv.excluirSrp,fv.excluir.trim(),fv.tipoItem,fv.modosDisputa.length].filter(Boolean).length
+  const extras=(fv.portais.length>0?1:0)+(fv.modalidades.length>0?1:0)+[fv.orgao,fv.minimo,fv.maximo,fv.itemMinimo,fv.itemMaximo,fv.maxItens,fv.naoDivulgado,fv.exclusivo,fv.excluirSrp,fv.excluir.trim(),fv.tipoItem,fv.modosDisputa.length].filter(Boolean).length
   function pesquisar(e?:FormEvent) {
     e?.preventDefault()
     try{validarFiltros(aplicarLiberacao(f,estados))}catch(erro){toast.error((erro as Error).message);return}

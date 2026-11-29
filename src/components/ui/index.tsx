@@ -144,7 +144,7 @@ export function Abas<T extends string>({ abas, atual, aoTrocar }: { abas: { id: 
           aria-selected={atual === a.id}
           onClick={() => aoTrocar(a.id)}
           className={cn(
-            'flex h-9 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors',
+            'flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors sm:h-9',
             atual === a.id ? 'border-primary bg-primary text-primary-foreground shadow-[0_10px_24px_-14px_hsl(var(--primary))]' : 'border-border bg-card text-muted-foreground hover:text-foreground',
           )}
         >
@@ -180,7 +180,7 @@ export function Badge({ className, cor = 'neutro', ...props }: HTMLAttributes<HT
     amarelo: 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300',
     vermelho: 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300',
   }
-  return <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold', cores[cor], className)} {...props} />
+  return <span className={cn('inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold', cores[cor], className)} {...props} />
 }
 
 export function Aviso({ tipo = 'erro', children }: { tipo?: 'erro' | 'sucesso' | 'info'; children: ReactNode }) {

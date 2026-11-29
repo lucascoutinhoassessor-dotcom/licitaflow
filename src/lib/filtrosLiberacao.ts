@@ -76,3 +76,10 @@ export function aplicarLiberacao<T extends FiltrosOportunidades>(f: T, estados: 
   r.modalidades = r.modalidades.filter((m) => liberadas.has(m))
   return r
 }
+
+/** Expande o padrão “todas” somente para a consulta, sem marcar opções na interface. */
+export function filtrosParaConsulta<T extends FiltrosOportunidades>(f: T, estados: Estados): T {
+  const r = aplicarLiberacao(f, estados)
+  const candidatas = r.modalidades.length ? r.modalidades : f.modalidades.length && estadoFiltro(estados, 'filtro-modalidades') === 'liberado' ? [] : modalidadesLiberadas(estados)
+  return { ...r, modalidades: candidatas.length ? candidatas : ['-1'] }
+}

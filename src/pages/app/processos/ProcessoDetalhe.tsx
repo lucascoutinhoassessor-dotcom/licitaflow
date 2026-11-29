@@ -1,5 +1,6 @@
 import ArquivosEdital from '@/components/ArquivosEdital'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
+import { AcompanharOportunidade } from '@/components/AcompanharOportunidade'
 import { SentinelaNoProcesso } from '@/components/AcompanhamentoSentinela'
 import { rotuloPortal } from '@/lib/portais'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -444,6 +445,7 @@ export default function ProcessoDetalhe() {
         </Card>
       )}
 
+      <AcompanharOportunidade key={p.id} processo={p} />
       <button type="button" className="mb-3 w-full rounded-lg border bg-card px-4 text-left hover:border-primary" onClick={() => setAba('tarefas')} aria-label="Ver tarefas e progresso desta oportunidade"><ProgressoTarefas processoId={p.id} /></button>
       <Abas<Aba>
         atual={aba}

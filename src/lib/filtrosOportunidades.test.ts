@@ -13,9 +13,10 @@ describe('filtros de oportunidades',()=>{
  })
 
 
- it('oferece e marca por padrão todas as 13 modalidades do PNCP',()=>{
+ it('oferece as 13 modalidades e começa sem restrição de modalidade ou portal',()=>{
    expect(MODALIDADES.map(m=>Number(m[0])).sort((a,b)=>a-b)).toEqual([1,2,3,4,5,6,7,8,9,10,11,12,13])
-   expect(filtrosExtras.modalidades).toHaveLength(13)
+   expect(filtrosExtras.modalidades).toEqual([])
+   expect(filtrosExtras.portais).toEqual([])
  })
 
  it('períodos rápidos de abertura: N dias corridos contando hoje',()=>{
@@ -24,7 +25,7 @@ describe('filtros de oportunidades',()=>{
    expect(periodoAbertura(15,hoje).aberturaAte).toBe('2026-12-04')
    expect(periodoAbertura(30,hoje).aberturaAte).toBe('2026-12-19')
    expect(periodoAbertura(null,hoje)).toEqual({aberturaDe:'',aberturaAte:''})
-   expect(filtrosExtras.diasUteis).toBe(true)
+   expect(filtrosExtras.diasUteis).toBe(false)
  })
 
  it('próximas disputas: hoje, amanhã e janelas a partir de hoje',()=>{
@@ -62,8 +63,8 @@ describe('filtros de oportunidades',()=>{
    expect(atualizarPeriodoRapido(pub,7,hoje)).toMatchObject({inicio:'2026-11-21',fim:'2026-11-27'})
  })
 
- it('rejeita seleção vazia e intervalos inválidos',()=>{
-   expect(()=>validarFiltros({...f,modalidades:[]})).toThrow('Selecione')
+ it('aceita seleção vazia como todas e rejeita intervalos inválidos',()=>{
+   expect(()=>validarFiltros({...f,modalidades:[],portais:[]})).not.toThrow()
    expect(()=>validarFiltros({...f,minimo:'10',maximo:'5'})).toThrow('intervalos')
    expect(()=>validarFiltros({...f,maxItens:'1.5'})).toThrow('inteiro')
  })
@@ -85,7 +86,7 @@ describe('filtros de oportunidades',()=>{
 })
 
 describe('resumoFiltros', () => {
-  const base: FiltrosOportunidades = { ...filtrosExtras, inicio: '', fim: '', situacao: 'abertas', modalidade: '6', uf: '', aberturaDe: '2026-11-22', aberturaAte: '2026-12-07', portais: ['pncp'], tipoItem: 'M' }
+  const base: FiltrosOportunidades = { ...filtrosExtras, inicio: '', fim: '', situacao: 'abertas', modalidade: '6', uf: '', aberturaDe: '2026-11-22', aberturaAte: '2026-12-07', portais: ['pncp'], tipoItem: 'M', diasUteis: true }
   const r = resumoFiltros(base, MODALIDADES.length, PORTAIS.length)
   const achar = (rotulo: string) => r.find((x) => x.rotulo === rotulo)
   it('padrões não têm X; os demais voltam ao padrão ao serem tirados', () => {

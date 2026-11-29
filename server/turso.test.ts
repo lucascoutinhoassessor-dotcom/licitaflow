@@ -83,7 +83,8 @@ describe('regras da base rápida', () => {
     expect(clienteTurso({})).toBeNull()
   })
   it('recusa filtros inválidos', () => {
-    expect(() => montarFiltros({ modalidades: [] })).toThrow('Selecione')
+    const agora = new Date(instanteFixture).toISOString()
+    expect(montarFiltros({ modalidades: [], portais: [] }, agora)).toEqual(montarFiltros({}, agora))
     expect(() => montarFiltros({ minimo: '10', maximo: '5' })).toThrow('Valores')
   })
   it('confere acentos, prefixos e alternativas na descrição do item', () => {
@@ -117,6 +118,16 @@ describe('coleta e busca no Turso', () => {
     const feitos = await coletarRodada(turso as never, { fetcher: fetcher as never, prazo: Date.now() + 40_000, maxConsultas: 60, intervaloMs: 0 })
     return { turso, feitos }
   }
+
+  it('coleta publicações futuras mesmo quando ainda não aparecem no recebimento de propostas', async () => {
+    const turso = tursoLocal()
+    const fetcher = async (url: string) => url.includes('/contratacoes/publicacao') && url.includes('codigoModalidadeContratacao=6')
+      ? new Response(JSON.stringify({ data: [edital(100, { objetoCompra: 'Edital publicado para recebimento futuro', dataAberturaProposta: pncpData(dias(3)), dataEncerramentoProposta: pncpData(dias(10)) })], totalPaginas: 1 }))
+      : new Response(null, { status: 204 })
+    const feitos = await coletarRodada(turso as never, { fetcher: fetcher as never, prazo: Date.now() + 40_000, maxConsultas: 40, intervaloMs: 0 })
+    expect(feitos).toContainEqual(expect.objectContaining({ etapa: 'publicacoes-recentes', gravados: 1 }))
+    expect((await buscarTurso(turso as never, { busca: 'recebimento futuro', modalidades: [], portais: [] })).data.map((c) => c.sequencialCompra)).toEqual([100])
+  })
 
   it('carga completa grava os editais, os itens e marca a carga como concluída', async () => {
     const { turso, feitos } = await preparar()
@@ -206,7 +217,7 @@ describe('coleta e busca no Turso', () => {
     expect((await buscarTurso(turso as never, { busca: 'notebook', tipoItem: 'M', ufs: ['SP'] })).totalRegistros).toBe(0)
   })
 
-  it('reclassifica aos poucos os editais em "outros" e o filtro salvo antes dos portais novos continua vendo-os', async () => {
+  it('reclassifica os portais e a seleção explícita não inclui portais não selecionados', async () => {
     const { turso } = await preparar()
     const total = (await buscarTurso(turso as never, { ufs: ['MG'] })).totalRegistros
     turso.db.exec("update editais set portal='outros'; delete from coleta_estado where chave in ('portal_rev','portal_rev_cursor')")
@@ -217,7 +228,9 @@ describe('coleta e busca no Turso', () => {
     expect((await buscarTurso(turso as never, { ufs: ['MG'], portais: ['pcp'] })).totalRegistros).toBe(total)
     expect(await turso.consultar("select valor from coleta_estado where chave='portal_rev'")).toEqual([{ valor: '3' }])
     turso.db.exec("update editais set portal='bbmnet'; delete from cache_busca")
-    expect((await buscarTurso(turso as never, { ufs: ['MG'], portais: ['pcp', 'outros'] })).totalRegistros).toBe(total)
+    expect((await buscarTurso(turso as never, { ufs: ['MG'], portais: ['pcp', 'outros'] })).totalRegistros).toBe(0)
+    expect((await buscarTurso(turso as never, { ufs: ['MG'], portais: [] })).totalRegistros).toBe(total)
+    expect((await buscarTurso(turso as never, { ufs: ['MG'], portais: ['bbmnet'] })).totalRegistros).toBe(total)
     expect((await buscarTurso(turso as never, { ufs: ['MG'], portais: ['outros', 'ammlicita'] })).totalRegistros).toBe(0)
   })
 
@@ -292,7 +305,7 @@ describe('coleta e busca no Turso', () => {
     const hist = feitos.filter((f: { etapa: string }) => f.etapa === 'historico')
     expect(hist).toHaveLength(3)
     expect(hist[0]).toMatchObject({ modalidade: 6, gravados: 1 })
-    expect(urls.some((u) => u.includes('/publicacao') && /codigoModalidadeContratacao=(8|9)&/.test(u))).toBe(false)
+    expect(hist.every((h) => ![8, 9].includes(Number(h.modalidade)))).toBe(true)
     expect((await turso.consultar("select valor from coleta_estado where chave = 'historico'"))[0].valor).toMatch(/^\d{8}:3:1$/)
     expect(await turso.consultar('select count(*) n from editais where sequencial = 7')).toEqual([{ n: 1 }])
   })

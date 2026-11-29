@@ -36,9 +36,9 @@ function Trecho({ t, documentos }: { t: TrechoEdital; documentos: DocumentoLido[
   const doc = documentos.find((d) => d.id === t.documento)
   return (
     <details className="group mt-1.5 text-xs">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground hover:text-foreground">
-        <FileText className="h-3.5 w-3.5" />
-        Ver no edital{doc ? ` · ${doc.titulo.slice(0, 50)}` : ''}{t.pagina != null ? ` · pág. ${t.pagina}` : ''}
+      <summary className="inline-flex max-w-full cursor-pointer list-none flex-wrap items-center gap-1.5 text-muted-foreground hover:text-foreground">
+        <FileText className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 break-words">Ver no edital{doc ? ` · ${doc.titulo.slice(0, 50)}` : ''}{t.pagina != null ? ` · pág. ${t.pagina}` : ''}</span>
         {t.conferido === true && <Badge cor="verde">Conferido</Badge>}
         {t.conferido === false && <Badge cor="amarelo" title="O trecho não foi encontrado igual no texto do documento.">Confira</Badge>}
         {t.conferido === null && <Badge title="PDF escaneado: lido da imagem, sem conferência automática.">Da imagem</Badge>}

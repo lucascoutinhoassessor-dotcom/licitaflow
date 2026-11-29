@@ -1,6 +1,6 @@
 import { lerAnexos, transcreverAudio } from './iaCliente.js'
 import { FERRAMENTAS, INSTRUCOES_ASSISTENTE, executarFerramenta, rodarAssistente } from './assistente.js'
-import { planejarTarefas } from './planejarTarefas.js'
+import { planejarTarefas, acompanharTarefas } from './planejarTarefas.js'
 // Chat "Minha IA": conversa com a IA do próprio cliente (Claude, Gemini ou ChatGPT) já sabendo da conta dele no
 // LicitaForce. O contexto (processos, prazos e, se houver, o processo aberto com itens e a leitura do edital) é lido
 // com o login do cliente (RLS), então a IA só vê o que o próprio usuário vê.
@@ -79,17 +79,23 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
     } catch (e) { return res.status(e.status ?? 400).json({ error: e.message }) }
   }
   // "Planejar com IA" no processo: anotação + lista de tarefas/prazos para o usuário revisar (nada é gravado aqui).
-  if (corpo.acao === 'planejar') {
+  if (corpo.acao === 'planejar' || corpo.acao === 'acompanhar') {
     const id = String(corpo.processo_id ?? '')
     if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Processo inválido.' })
     if (excedeuLimite?.('planejar-ia', usuario, 10, 5 * 60_000)) return res.status(429).json({ error: 'Muitos pedidos em pouco tempo. Aguarde um pouco.' })
-    const lerU = async (caminho) => { const r = await comoUsuario(caminho).catch(() => null); return r?.ok ? (await r.json().catch(() => [])) : [] }
-    const [p] = await lerU(`processos?id=eq.${id}&org_id=eq.${org}&select=numero,objeto,orgao_nome,uasg,modalidade,data_abertura,valor_estimado,portal,pncp_controle`)
+    const lerU = async (caminho) => {
+      const r = await comoUsuario(caminho).catch(() => null)
+      if (!r?.ok) throw Object.assign(new Error('Não foi possível conferir os dados atuais do processo. Tente novamente antes de usar a análise.'), { status: 502 })
+      const dados = await r.json().catch(() => null)
+      if (!Array.isArray(dados)) throw Object.assign(new Error('Os dados do processo vieram incompletos. Atualize antes de usar a análise.'), { status: 502 })
+      return dados
+    }
+    const [p] = await lerU(`processos?id=eq.${id}&org_id=eq.${org}&select=numero,objeto,orgao_nome,uasg,modalidade,data_abertura,data_limite_proposta,valor_estimado,portal,pncp_controle`)
     if (!p) return res.status(404).json({ error: 'Processo não encontrado.' })
     const [itens, tarefas, prazos] = await Promise.all([
       lerU(`processo_itens?processo_id=eq.${id}&select=numero_item,descricao,quantidade,unidade&order=numero_item.asc&limit=30`),
-      lerU(`tarefas?processo_id=eq.${id}&select=titulo&limit=40`),
-      lerU(`prazos?processo_id=eq.${id}&select=titulo&limit=40`),
+      lerU(`tarefas?processo_id=eq.${id}&select=titulo,descricao,status,vencimento&order=created_at.asc&limit=100`),
+      lerU(`prazos?processo_id=eq.${id}&select=titulo,tipo,data_hora,concluido&order=data_hora.asc&limit=100`),
     ])
     let leitura = null
     if (p.pncp_controle) {
@@ -97,7 +103,8 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
       leitura = r?.ok ? ((await r.json().catch(() => []))?.[0]?.resultado ?? null) : null
     }
     try {
-      const plano = await planejarTarefas({ propria, fetcher, dados: { processo: p, itens, leitura, existentes: [...tarefas, ...prazos].map((x) => x.titulo) } })
+      const analisar = corpo.acao === 'acompanhar' ? acompanharTarefas : planejarTarefas
+      const plano = await analisar({ propria, fetcher, dados: { processo: p, itens, leitura, tarefas, prazos, existentes: [...tarefas, ...prazos].map((x) => x.titulo) } })
       if (plano.trocouModelo) await banco(`${propria.origem === 'plataforma' ? 'ia_preferencia_org' : 'ia_chaves_cliente'}?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: plano.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
       await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: { org_id: org, user_id: usuario, agente: 'planejar-ia', referencia: id, nova: true, tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.origem === 'plataforma' ? 'licitaforce' : propria.provedor } }).catch(() => null)
       return res.status(200).json({ nota: plano.nota, tarefas: plano.tarefas, leu_edital: !!leitura, modelo: plano.modelo })

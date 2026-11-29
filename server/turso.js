@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminencia.js'
-import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, PORTAIS_NOVOS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
+import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
 import { chavesConsumo, cicloAtual, comandoSomar, configCota, nivelCota, peloMenos } from './turso-cota.js'
 
 const PNCP = 'https://pncp.gov.br/api/consulta/v1'
@@ -510,6 +510,23 @@ export async function coletarRodada(turso, { prazo = Date.now() + 40_000, fetche
       feitos.push({ etapa: 'atualizacao', modalidade: m, pagina, editais: lista.length, gravados })
     }
   })
+  // Publicações recentes também incluem editais cujo recebimento de propostas ainda não começou.
+  // O rodízio cobre todas as modalidades, sem depender da conclusão da carga histórica.
+  if (!enxuta && tempoAte(0.7) && pncp.restantes() > 2) await etapa('publicacoes-recentes', async () => {
+    const vez = Number(estado.publicacoes_recentes_vez) || 0
+    const m = MODALIDADES[vez % MODALIDADES.length], chave = `publicacoes-recentes-${m}`
+    let [fim, pagina, concluida] = String(estado[chave] ?? '').split(':')
+    if (concluida === 'ok' && fim === data) { await turso.pipeline([guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)]); return }
+    if (!/^\d{8}$/.test(fim) || concluida === 'ok') { fim = data; pagina = '1' }
+    const fimData = new Date(Date.UTC(+fim.slice(0, 4), +fim.slice(4, 6) - 1, +fim.slice(6, 8), 12))
+    const inicio = dia(new Date(fimData.getTime() - 7 * 86400000))
+    const pg = Math.max(1, Number(pagina) || 1)
+    const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${inicio}&dataFinal=${fim}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`)
+    const gravados = await gravarEditais(turso, lista)
+    const acabou = !lista.length || pg >= paginas
+    await turso.pipeline([guardar(chave, `${fim}:${acabou ? pg : pg + 1}:${acabou ? 'ok' : ''}`), guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)])
+    feitos.push({ etapa: 'publicacoes-recentes', modalidade: m, pagina: pg, de: paginas, editais: lista.length, gravados })
+  })
   // 3. Histórico: editais publicados nos últimos 12 meses, do dia mais recente para o mais antigo (o que mais se
   // procura fica pronto primeiro). Só depois da carga do dia e com no máximo 3 páginas por rodada (cada página do
   // PNCP leva de 7 a 15 s). Cursor "dia de publicação:índice da modalidade:página".
@@ -620,7 +637,7 @@ export async function iminenciaPCPTurso(turso, agora = new Date()) {
   let linhas = [], estado = []
   try {
     [linhas, estado] = await turso.lote([
-      ['select dados from pcp_iminencia where abertura is null or abertura >= ? order by abertura', [new Date(agora.getTime() - 3600_000).toISOString()]],
+      ['select dados from pcp_iminencia where abertura is null or abertura >= ? order by abertura', [agora.toISOString()]],
       ["select valor from coleta_estado where chave = 'pcp_lido_em'"],
     ])
   } catch (e) { if (!/no such table/i.test(String(e?.message))) throw e }
@@ -672,11 +689,9 @@ export class FiltroInvalido extends Error {}
 export function montarFiltros(f, agora = agoraIso()) {
   const termo = String(f.busca ?? '').trim(), excluir = String(f.excluir ?? '').trim(), tipo = String(f.tipoItem ?? '')
   if (termo.length > 300 || excluir.length > 300 || !['', 'M', 'S'].includes(tipo)) throw new FiltroInvalido('Filtros inválidos')
-  const mods = (Array.isArray(f.modalidades) ? f.modalidades : TODAS_MODALIDADES).map(Number).filter((m) => Number.isInteger(m))
-  const portais = (Array.isArray(f.portais) ? f.portais : IDS_PORTAIS).map(String).filter((p) => IDS_PORTAIS.includes(p))
-  // Filtro salvo antes dos portais novos: marcava "outros", onde esses editais estavam, e nenhum dos novos.
-  if (portais.includes('outros') && !PORTAIS_NOVOS.some((p) => portais.includes(p))) portais.push(...PORTAIS_NOVOS)
-  if (!mods.length || !portais.length) throw new FiltroInvalido('Selecione modalidade e portal')
+  const mods = (Array.isArray(f.modalidades) && f.modalidades.length ? f.modalidades : TODAS_MODALIDADES).map(Number).filter((m) => Number.isInteger(m))
+  const portais = (Array.isArray(f.portais) && f.portais.length ? f.portais : IDS_PORTAIS).map(String).filter((p) => IDS_PORTAIS.includes(p))
+  if (!mods.length || !portais.length) throw new FiltroInvalido('Modalidade ou portal inválido')
   const abDe = DATA.test(f.aberturaDe ?? '') ? f.aberturaDe : null, abAte = DATA.test(f.aberturaAte ?? '') ? f.aberturaAte : null
   if (abDe && abAte && abDe > abAte) throw new FiltroInvalido('Período de abertura inválido')
   const vMin = numero(f.minimo), vMax = numero(f.maximo), iMin = numero(f.itemMinimo), iMax = numero(f.itemMaximo), maxItens = numero(f.maxItens)

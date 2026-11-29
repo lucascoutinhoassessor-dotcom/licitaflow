@@ -34,7 +34,15 @@ export function ufsDe(f: Pick<FiltrosOportunidades, 'uf' | 'ufs'>): string[] {
 }
 /** Troca os estados mantendo `uf` em dia (um estado só: o próprio; vários ou nenhum: vazio). */
 export const comUfs = (ufs: string[]) => { const l = UFS.filter((u) => ufs.includes(u)); return { ufs: l, uf: l.length === 1 ? l[0] : '' } }
-export const filtrosExtras = { modalidades: MODALIDADES.map(m=>m[0]) as string[], portais: PORTAIS.map(p => p[0]) as string[], busca: '', orgao: '', minimo: '', maximo: '', itemMinimo: '', itemMaximo: '', maxItens: '', naoDivulgado: false, exclusivo: false, excluirSrp: false, excluir: '', tipoItem: '' as '' | 'M' | 'S', modosDisputa: [] as string[], aberturaDe: '', aberturaAte: '', diasUteis: true, inverter: false, ufs: [] as string[] }
+export const filtrosExtras = { modalidades: [] as string[], portais: [] as string[], busca: '', orgao: '', minimo: '', maximo: '', itemMinimo: '', itemMaximo: '', maxItens: '', naoDivulgado: false, exclusivo: false, excluirSrp: false, excluir: '', tipoItem: '' as '' | 'M' | 'S', modosDisputa: [] as string[], aberturaDe: '', aberturaAte: '', diasUteis: false, inverter: false, ufs: [] as string[] }
+
+/** Buscas antigas com todas as opções marcadas passam ao novo padrão sem restrição. */
+export function normalizarSelecoes<T extends Pick<FiltrosOportunidades, 'modalidades' | 'portais'>>(f: T): T {
+  const modalidades = Array.isArray(f.modalidades) ? f.modalidades : []
+  const portais = Array.isArray(f.portais) ? f.portais : []
+  return { ...f, modalidades: MODALIDADES.every(([id]) => modalidades.includes(id)) ? [] : modalidades,
+    portais: PORTAIS.every(([id]) => portais.includes(id)) ? [] : portais }
+}
 export interface ItemCompra {
   numeroItem: number; descricao?: string; quantidade?: number; unidadeMedida?: string
   valorUnitarioEstimado: number | null; valorTotal?: number | null; orcamentoSigiloso?: boolean
@@ -87,7 +95,6 @@ export function periodoEntre(de: number, ate: number, hoje = new Date()) {
   return { aberturaDe: iso(de), aberturaAte: iso(ate) }
 }
 export function validarFiltros(f: FiltrosOportunidades) {
-  if (!f.modalidades.length || !f.portais.length) throw new Error('Selecione ao menos um portal e uma modalidade.')
   for (const [min,max] of [[f.minimo,f.maximo],[f.itemMinimo,f.itemMaximo]]) {
     if ([min,max].some(x => x !== '' && (!Number.isFinite(Number(x)) || Number(x)<0)) || (min !== '' && max !== '' && Number(min)>Number(max))) throw new Error('Informe intervalos de valores válidos.')
   }

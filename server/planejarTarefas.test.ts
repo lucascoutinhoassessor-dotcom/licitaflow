@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { contextoPlanejar, lerPlano, planejarTarefas } from './planejarTarefas.js'
+import { acompanharTarefas, contextoPlanejar, lerPlano, planejarTarefas } from './planejarTarefas.js'
 
 describe('lerPlano', () => {
+  it('acompanhamento recebe tarefas concluídas, datas e exigências reais sem executar ações', async () => {
+    const pedidos: Record<string, unknown>[] = []
+    const fetcher = async (_url: string, op: RequestInit) => {
+      pedidos.push(JSON.parse(String(op.body)))
+      return Response.json({ candidates: [{ content: { parts: [{ text: '## Próximo passo\nPreparar a amostra.' }] }, finishReason: 'STOP' }] })
+    }
+    const r = await acompanharTarefas({ propria: { provedor: 'google', modelo: 'gemini-3.5-flash-lite', chave: 'teste' }, fetcher, dados: {
+      processo: { numero: '90001/2026', objeto: 'Canetas', data_limite_proposta: '2026-12-01T12:00:00Z' },
+      tarefas: [{ titulo: 'Ler edital', status: 'concluida', vencimento: null }],
+      prazos: [{ titulo: 'Amostra', concluido: false, data_hora: '2026-12-02T12:00:00Z' }],
+      leitura: { proposta: [{ exigencia: 'Entregar catálogo', detalhe: 'Modelo da caneta', trecho: { texto: 'Catálogo obrigatório', documento: 'D1', pagina: 3 } }] },
+    } })
+    expect(r.nota).toContain('Preparar a amostra')
+    const pedido = JSON.stringify(pedidos[0])
+    expect(pedido).toContain('concluida'); expect(pedido).toContain('Catálogo obrigatório'); expect(pedido).toContain('página 3')
+    expect(pedido).not.toContain('functionDeclarations'); expect(pedidos).toHaveLength(1)
+  })
   it('lê JSON dentro de cerca e converte horário de Brasília', () => {
     const r = lerPlano('```json\n{"nota":"## Resumo\\nok","tarefas":[{"tipo":"prazo","tipo_prazo":"impugnacao","titulo":"Impugnar até","quando":"2026-12-07T18:00"},{"tipo":"tarefa","titulo":"Cotar","quando":null}]}\n```')
     expect(r.nota).toContain('## Resumo')

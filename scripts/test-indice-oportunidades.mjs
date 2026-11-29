@@ -202,5 +202,12 @@ const [sp,rj,todos]=[await nUf({ufs:['SP']}),await nUf({ufs:['RJ']}),await nUf({
 ok(sp>0&&rj>0&&await nUf({ufs:['SP','RJ']})===sp+rj&&todos>=sp+rj,'vários estados somam os resultados de cada um')
 ok(await nUf({uf:'SP'})===sp&&await nUf({ufs:[],uf:'RJ'})===rj,'busca antiga com uma UF continua valendo')
 let ufRuim=false;try{await nUf({ufs:['XX1']})}catch{ufRuim=true}ok(ufRuim,'UF inválida é recusada')
+await db.exec(readFileSync('supabase/migrations/20261125000002_palavras_chave_relevantes.sql','utf8'))
+await db.exec(readFileSync('supabase/migrations/20261129144936_filtros_vazios_todas_opcoes.sql','utf8'))
+const tudo=(await buscar({})).totalRegistros
+ok(tudo>0&&(await buscar({modalidades:[],portais:[]})).totalRegistros===tudo,'modalidades e portais vazios pesquisam tudo no Postgres')
+const soCredenciamento=await buscar({modalidades:['12'],portais:[]})
+ok(soCredenciamento.totalRegistros>0&&soCredenciamento.totalRegistros<tudo,'modalidade explícita restringe os resultados')
+ok((await buscar({busca:'termoquenuncaexistedesteedital',modalidades:[],portais:[]})).totalRegistros===0,'palavra-chave continua obrigatória no cruzamento dos filtros')
 console.log('Verificações do índice aprovadas:',asserts)
 await db.close()

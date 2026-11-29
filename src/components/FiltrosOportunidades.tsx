@@ -28,14 +28,14 @@ export default function FiltrosOportunidades({ f, mudar, compras, orgaos: opcoes
     <F id="filtro-modo-disputa"><SecaoFiltro icone={Gavel} cor="violeta" titulo="Modo de disputa" descricao="Nenhum marcado = todos">
       <div className="grid grid-cols-2 gap-1.5">{MODOS_DISPUTA.map(([id,nome])=><ChipFiltro key={id} ativo={f.modosDisputa.includes(id)} onClick={()=>marcar('modosDisputa',id)} className="rounded-md">{nome}</ChipFiltro>)}</div>
     </SecaoFiltro></F>
-    <F id="filtro-portais"><SecaoFiltro icone={Globe} cor="verde" titulo="Portais de compras" descricao={`${f.portais.length} de ${PORTAIS.length} marcados`}
-      acao={<AcaoSecao onClick={()=>set('portais',f.portais.length===PORTAIS.length?[]:PORTAIS.map(p=>p[0]))}>{f.portais.length===PORTAIS.length?'Desmarcar todos':'Marcar todos'}</AcaoSecao>}>
+    <F id="filtro-portais"><SecaoFiltro icone={Globe} cor="verde" titulo="Portais de compras" descricao={f.portais.length ? `${f.portais.length} selecionado(s). Só esses portais serão pesquisados.` : 'Nenhum selecionado = todos os portais'}
+      acao={f.portais.length ? <AcaoSecao onClick={()=>set('portais',[])}>Todos os portais</AcaoSecao> : undefined}>
       <div className="grid grid-cols-2 gap-1.5">{PORTAIS.map(([id,nome])=><ChipFiltro key={id} title={nome} ativo={f.portais.includes(id)} onClick={()=>marcar('portais',id)} className="justify-start rounded-md text-left">
         <IconePortal id={id} nome={nome} /><span className="line-clamp-2 min-w-0 leading-tight">{nome}</span></ChipFiltro>)}</div>
       <p className="px-1 pt-2 text-[11px] text-muted-foreground">Pela identificação do portal de origem nas fontes oficiais; não é conexão com suas contas.</p>
     </SecaoFiltro></F>
-    <F id="filtro-modalidades"><SecaoFiltro icone={Landmark} cor="ambar" titulo="Modalidades" descricao="Dispensa inclui as divulgadas nessa modalidade; confira no edital se há disputa"
-      acao={<AcaoSecao onClick={()=>{const todas=modalidades.filter(m=>m.estado==='liberado').map(m=>m.id);set('modalidades',todas.every(id=>f.modalidades.includes(id))?[]:todas)}}>{modalidades.filter(m=>m.estado==='liberado').every(m=>f.modalidades.includes(m.id))?'Desmarcar todas':'Marcar todas'}</AcaoSecao>}>
+    <F id="filtro-modalidades"><SecaoFiltro icone={Landmark} cor="ambar" titulo="Modalidades" descricao={f.modalidades.length ? 'Somente as modalidades selecionadas, junto da palavra-chave.' : 'Nenhuma selecionada = todas as modalidades liberadas para sua conta'}
+      acao={f.modalidades.length ? <AcaoSecao onClick={()=>set('modalidades',[])}>Todas as modalidades</AcaoSecao> : undefined}>
       <div className="grid grid-cols-2 gap-1.5">{modalidades.map(({id,nome,estado})=>estado==='em_breve'
         ?<span key={id} title="Em breve" className="flex min-h-10 cursor-not-allowed items-center justify-center gap-1.5 rounded-md border border-dashed px-2.5 text-xs font-semibold text-muted-foreground opacity-60 sm:min-h-8">{nome}<span className="text-[10px] uppercase">em breve</span></span>
         :<ChipFiltro key={id} ativo={f.modalidades.includes(id)} onClick={()=>marcar('modalidades',id)} className="rounded-md">{nome}</ChipFiltro>)}</div>

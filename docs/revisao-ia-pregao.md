@@ -58,6 +58,18 @@ Pregão ao Vivo pendente nesta etapa: uma janela principal, autenticação visí
 
 Ao concluir essas etapas, o titular solicitou executar 15 milhões de cenários simulados do Pregão ao Vivo e registrar cobertura, sementes, falhas e limites. Não executar lances reais nessa bateria. Essa etapa ainda não foi iniciada.
 
+## Segunda etapa — filtros, preparação e fontes reais
+
+Filtros vazios passam a significar todas as opções, tanto no Turso quanto no Postgres. A seleção explícita restringe a consulta junto da palavra-chave, e “Outros” não inclui portais que não foram selecionados. A interface mantém as modalidades sem marcação, expandindo para as liberadas pelo master somente ao consultar. Sem modalidade liberada, a busca não amplia acesso.
+
+Checks e barras de progresso já foram publicados em `b36a5bb`. A preparação da oportunidade passa a conferir tarefas e datas enquanto a tela está aberta, e o cliente pode ativar reavaliação pela IA quando os dados mudam. A análise usa a conexão do robô, informa o consumo e não cria tarefas nem muda etapas automaticamente. O texto distingue conclusão declarada pelo cliente de prova de atendimento ao edital. A análise não funciona em segundo plano com o aplicativo fechado.
+
+A coleta agora complementa o endpoint de propostas abertas com publicações dos últimos oito dias em todas as modalidades, mantendo cursores e limites da rodada. Na conferência real de 29/11/2026, a lista pública do PCP informou 248 registros em 21 páginas, e a API do PNCP informou 449 credenciamentos publicados entre 22 e 29/11. Fonte PCP: `https://www.portaldecompraspublicas.com.br/processos?filtroEspecial=&pagina=1&status=4`; fonte PNCP: `https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao?dataInicial=20261122&dataFinal=20261129&codigoModalidadeContratacao=12&pagina=1&tamanhoPagina=50`.
+
+Foi encontrada e corrigida uma omissão real no PCP: o parser truncava a busca do cartão a 4.000 caracteres e perdia o processo 23/2026, cujo número estava a 4.030 caracteres do link. Após a correção, os 12 processos da página foram lidos; antes eram 11. A indicação de “sem propostas” é um retrato da última consulta pública do PCP, não é presumida para outros portais. O limite incremental de páginas foi ampliado, e processos cuja abertura já passou deixam de ser mostrados com tolerância artificial de uma hora.
+
+Badges e abas preservam palavras inteiras; a referência ao trecho do edital pode quebrar entre elementos sem cortar “Conferido”. Validação mobile visual e revisão do desktop ainda seguem em andamento.
+
 ## Arquivos anteriores preservados
 
 As pastas antigas e os arquivos não publicados do Claude permanecem intactos. Em `C:/Users/Lucas/Projects/lf-portais`, os conectores genéricos de outros quatro portais estavam em desenvolvimento, com leitura baseada em nomes prováveis de campos e sem validação em salas reais. Não foram incluídos nesta publicação de correções.

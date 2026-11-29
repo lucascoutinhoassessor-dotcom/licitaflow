@@ -10,12 +10,13 @@ type Filtro = (q: any) => any
  * Lista registros da organização atual. Se a tabela tiver empresa_id e houver uma
  * empresa selecionada, filtra por ela (a menos que `porEmpresa` seja false).
  */
-export function useLista<T>(tabela: string, opcoes: { filtro?: Filtro; chave?: unknown[]; porEmpresa?: boolean; ordem?: [string, boolean?]; habilitado?: boolean } = {}) {
+export function useLista<T>(tabela: string, opcoes: { filtro?: Filtro; chave?: unknown[]; porEmpresa?: boolean; ordem?: [string, boolean?]; habilitado?: boolean; refetchInterval?: number } = {}) {
   const { org, empresa } = useOrg()
   const { filtro, chave = [], porEmpresa = true, ordem, habilitado = true } = opcoes
   return useQuery({
     queryKey: [tabela, org?.id, porEmpresa ? empresa?.id ?? 'todas' : 'todas', ...chave],
     enabled: !!org && habilitado,
+    refetchInterval: opcoes.refetchInterval,
     queryFn: async () => {
       let q = supabase.from(tabela).select('*').eq('org_id', org!.id)
       if (porEmpresa && empresa) q = q.eq('empresa_id', empresa.id)

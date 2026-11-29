@@ -3,6 +3,11 @@ import { dataPCP, lerPaginaPCP } from './pcp-iminencia.js'
 import { PAGINA_PCP } from './pcp-iminencia.fixture'
 
 describe('iminência de deserto do PCP', () => {
+  it('não perde processo com objeto longo entre o número e o link', () => {
+    const longa = PAGINA_PCP.replace('CONTRATAÇÃO DE EMPRESA', 'Objeto longo '.repeat(600) + 'CONTRATAÇÃO DE EMPRESA')
+    expect(lerPaginaPCP(longa).processos).toHaveLength(lerPaginaPCP(PAGINA_PCP).processos.length)
+    expect(lerPaginaPCP(longa).processos[0].numero).toBe('DE43/2026')
+  })
   it('lê número, situação, objeto, abertura, modalidade, comprador, UF e link de cada processo', () => {
     const r = lerPaginaPCP(PAGINA_PCP)
     expect(r.paginas).toBe(16)
