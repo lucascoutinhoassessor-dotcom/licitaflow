@@ -248,7 +248,7 @@ describe('limite de pedidos (429) e transcrição de voz', () => {
   it('sem outro modelo, explica que é limite do Google e mostra a mensagem dele', async () => {
     const f = vi.fn(async (url: string) => url.includes('/models?') ? json({ models: [] }) : json({ error: { message: 'Quota exceeded, limit: 0' } }, 429))
     await expect(conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3-pro', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 }))
-      .rejects.toThrow(/Não é falta de crédito.*Quota exceeded/)
+      .rejects.toThrow(/limite de pedidos ou de cota.*Quota exceeded/)
   })
 
   it('crédito esgotado de verdade (OpenAI) avisa sem ficar tentando', async () => {
@@ -270,6 +270,9 @@ describe('limite de pedidos (429) e transcrição de voz', () => {
 })
 
 describe('modelo que funciona de verdade', () => {
+  it('prioriza Flash Lite atual anunciado pela API para não esgotar a cota com ferramentas', () => {
+    expect(ordenarParaTeste('google', ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])[0]).toBe('gemini-3.5-flash-lite')
+  })
   const lista = { models: ['gemini-3.8-flash-preview', 'gemini-3-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }
   const geminiQueSoFlash25 = () => vi.fn(async (url: string) => {
     if (url.includes('/models?')) return json(lista)
@@ -345,6 +348,15 @@ describe('voz rápida e alternativas na ordem certa', () => {
 })
 
 describe('chave AQ. (Vertex AI) e erro detalhado', () => {
+  it('erro de cota do Gemini com link de billing não é confundido com saldo insuficiente', async () => {
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('/models?')) return json({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] })
+      return url.includes('gemini-2.5-flash:') ? json({ candidates: [{ content: { parts: [{ text: 'Modelo alternativo respondeu' }] } }] }) : json({ error: { message: 'Quota exceeded. Check your plan and billing details.' } }, 429)
+    })
+    const r = await conversarIA({ provedor: 'google', chave: 'k', modelo: 'gemini-3.6-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
+    expect(r.texto).toBe('Modelo alternativo respondeu')
+    expect(r.trocouModelo).toBe('gemini-2.5-flash')
+  })
   it('chave AQ. do AI Studio funciona sem chamar Vertex, mesmo com projeto salvo pela orientação antiga', async () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toContain('generativelanguage.googleapis.com')

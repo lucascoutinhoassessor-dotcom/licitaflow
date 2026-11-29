@@ -30,6 +30,8 @@ A validação local usa simulação. Uma disputa real e o fluxo gov.br exigem co
 
 Na sessão autenticada do cliente em produção, o Gemini respondeu OK usando `gemini-3.6-flash`. Os diagnósticos de Claude e ChatGPT reconheceram as conexões, mas os provedores recusaram gerar texto por saldo insuficiente nas APIs. Não houve troca das chaves ou ativação de outro provedor.
 
+No pedido completo de prospecção, o Google retornou 429 mencionando billing, e o tratamento antigo confundiu isso com falta de crédito. 429 genérico passa a ser tratado como cota, com a mensagem real do Google. A comparação com `CallBotAI/src/lib/llm.ts` mostrou que o CallBot prioriza `gemini-3.5-flash-lite`; o fallback do LicitaForce passa a priorizar Flash Lite atual quando anunciado na lista de modelos da própria chave.
+
 A voz preserva agora o modelo Flash atual validado pela conversa. A expressão anterior descartava qualquer versão numérica de Flash e forçava o 2.5. O chat também passa a apresentar cartões com número, órgão, portal, valor, encerramento, controle PNCP e links vindos da ferramenta de busca.
 
 Em Funcionalidades, o módulo fica identificado como Pregão ao Vivo dentro de Disputa. O painel master agrega usuários e horários das sessões acompanhadas e uma agenda dos processos dos próximos 30 dias, incluindo equipe, responsável e portal, com horário explícito de Brasília. Ausência de sinal recente não é apresentada como garantia de segurança para atualizar.

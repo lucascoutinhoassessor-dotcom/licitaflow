@@ -70,6 +70,8 @@ export function ordenarParaTeste(provedor, lista) {
   const nota = (id) => {
     let n = versao(id) * 10
     if (provedor === 'google') n += /flash/.test(id) && !/lite/.test(id) ? 10 : /pro/.test(id) ? 4 : /lite/.test(id) ? 2 : 0
+    // Flash Lite atual tem cotas mais folgadas para chamadas com ferramentas, como no CallBotAI.
+    if (provedor === 'google' && /^gemini-(?:[3-9]\d*(?:\.\d+)?-flash-lite|flash-lite-latest)$/.test(id)) n += 50
     if (provedor === 'anthropic') n += /opus/.test(id) ? 5 : /sonnet/.test(id) ? 4 : /haiku/.test(id) ? 2 : 0
     if (provedor === 'openai') n += /^gpt-\d/.test(id) ? 3 : 0
     if (/preview|exp|\d{4}-\d{2}-\d{2}|-\d{8}$|-\d{2}-\d{2}$/.test(id)) n -= 100
@@ -153,7 +155,7 @@ export async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nom
   if (r.status === 429) {
     // Crédito acabou de verdade (OpenAI) ou limite de pedidos por minuto/dia do modelo (o caso comum no Gemini,
     // mesmo com crédito): no segundo caso, outro modelo da mesma chave costuma responder.
-    if (j?.error?.code === 'insufficient_quota' || /insufficient[_ ]quota|billing|credit balance/i.test(msg)) {
+    if (j?.error?.code === 'insufficient_quota' || /insufficient[_ ]quota|credit balance|insufficient credits/i.test(msg)) {
       throw erro(429, `A sua conta na ${nome} ficou sem crédito. Confira o faturamento no painel da ${nome}.`)
     }
     throw Object.assign(erro(429, `A ${nome} limitou os pedidos deste modelo agora (limite por minuto ou por dia).`), { sobrecarga: true, cota: true, detalhe: msg.slice(0, 300) })
@@ -239,7 +241,7 @@ export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch,
   const nome = PROVEDORES[provedor]?.nome ?? 'IA'
   const detalhes = falhas.length ? ` O que cada modelo respondeu: ${[...new Set(falhas)].slice(0, 5).join(' | ')}` : ''
   if (ultimo?.cota && falhas.every((x) => /quota|limit|exhaust|rate/i.test(x))) {
-    throw Object.assign(erro(429, `A ${nome} limitou os pedidos da sua chave nos modelos ${tentados.join(', ')}. Não é falta de crédito: é o limite de pedidos por minuto ou por dia do Google para o nível da sua conta. Aguarde um minuto e tente de novo, ou aumente o nível (faturamento) no Google AI Studio.${detalhes}`), { cota: true })
+    throw Object.assign(erro(429, `A ${nome} retornou limite de pedidos ou de cota nos modelos ${tentados.join(', ')}. Aguarde a renovação do limite ou confira as cotas do projeto no painel do provedor.${detalhes}`), { cota: true })
   }
   throw Object.assign(erro(503, `A ${nome} não respondeu com nenhum modelo da sua chave.${detalhes}`), { sobrecarga: true, causa: ultimo })
 }
