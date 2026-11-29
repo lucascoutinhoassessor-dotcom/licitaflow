@@ -30,7 +30,9 @@ function tursoLocal() {
   }
 }
 
-const dias = (n: number) => new Date(Date.now() + n * 86400_000)
+// Recriar a fixture não deve mudar a data da fonte se o teste cruzar um segundo.
+const instanteFixture = Date.now()
+const dias = (n: number) => new Date(instanteFixture + n * 86400_000)
 const pncpData = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 19) // horário de Brasília, sem fuso
 function edital(seq: number, extra: Record<string, unknown> = {}) {
   return {

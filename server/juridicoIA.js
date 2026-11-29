@@ -112,9 +112,10 @@ export async function atenderJuridico({ req, res, org, usuario, banco, comoUsuar
   if (excedeuLimite('juridico', usuario, 4, 5 * 60_000)) return res.status(429).json({ error: 'Muitas redações em pouco tempo. Aguarde alguns minutos.' })
 
   const uso = await (await banco('rpc/ia_limite_e_uso', { metodo: 'POST', corpo: { p_org: org, p_agente: AGENTE_JURIDICO } })).json()
+  const custeadaPeloCliente = !!propria && propria.origem !== 'plataforma'
   // Com a IA do próprio cliente, o limite do plano não se aplica.
-  if (!propria && uso?.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui o Jurídico com IA. As minutas pelo formulário continuam disponíveis.', uso })
-  if (!propria && uso?.limite != null && Number(uso.usadas) >= Number(uso.limite)) {
+  if (!custeadaPeloCliente && uso?.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui o Jurídico com IA. As minutas pelo formulário continuam disponíveis.', uso })
+  if (!custeadaPeloCliente && uso?.limite != null && Number(uso.usadas) >= Number(uso.limite)) {
     return res.status(429).json({ error: `A sua organização já usou as ${uso.limite} peças com IA deste mês. O limite renova no dia 1º; as minutas pelo formulário continuam disponíveis.`, uso })
   }
 
@@ -140,7 +141,7 @@ export async function atenderJuridico({ req, res, org, usuario, banco, comoUsuar
   const r = await redigirPeca({ tipo, dados, teses, leitura, referencias, cliente, modelo })
   await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: {
     org_id: org, user_id: usuario, agente: AGENTE_JURIDICO, referencia: tipo, nova: true,
-    tokens_entrada: r.tokens_entrada, tokens_saida: r.tokens_saida, custo_usd: propria ? 0 : r.custo_usd, provedor: propria ? propria.provedor : 'licitaforce',
+    tokens_entrada: r.tokens_entrada, tokens_saida: r.tokens_saida, custo_usd: propria ? 0 : r.custo_usd, provedor: custeadaPeloCliente ? propria.provedor : 'licitaforce',
   } })
-  return res.status(200).json({ peca: r.peca, usou_leitura: !!leitura, referencias: referencias.length, ia: propria ? propria.provedor : 'licitaforce', uso: propria ? uso : { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 } })
+  return res.status(200).json({ peca: r.peca, usou_leitura: !!leitura, referencias: referencias.length, ia: propria ? propria.provedor : 'licitaforce', uso: custeadaPeloCliente ? uso : { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 } })
 }

@@ -38,7 +38,7 @@ const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status }
 export function modelosDa(provedor, j) {
   if (provedor === 'google') {
     return (j?.models ?? [])
-      .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent') && /gemini/i.test(m.name ?? '') && !/embedding|aqa|imagen|tts|image|audio|live|vision/i.test(m.name))
+      .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent') && /gemini/i.test(m.name ?? '') && !/embedding|aqa|imagen|tts|image|audio|live|vision|transcribe|computer-use|robotics|nano-banana/i.test(m.name))
       .map((m) => String(m.name).replace(/^models\//, ''))
   }
   if (provedor === 'openai') return (j?.data ?? []).map((m) => m.id).filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/audio|realtime|transcribe|tts|image|search|embedding|instruct/i.test(id))
@@ -114,15 +114,37 @@ export async function testarChave({ provedor, chave, fetcher = fetch }) {
   if (provedor === 'google') {
     let daApi = []
     const so = partesChaveGoogle(chave).chave
-    try { const r0 = await fetcher(url, { headers: { 'x-goog-api-key': so }, signal: AbortSignal.timeout(15000) }); if (r0.ok) daApi = modelosDa('google', await r0.json().catch(() => null)) } catch { /* só a Vertex */ }
+    try {
+      let proximo = url
+      const vistos = new Set()
+      for (let pagina = 0; proximo && pagina < 20; pagina++) {
+        const r0 = await fetcher(proximo, { headers: { 'x-goog-api-key': so }, signal: AbortSignal.timeout(15000) })
+        if (!r0.ok) { if (pagina) throw erro(502, 'A lista de modelos ficou incompleta. Tente atualizar.'); break }
+        const j = await r0.json()
+        daApi.push(...modelosDa('google', j))
+        const cursor = j?.nextPageToken
+        proximo = cursor && !vistos.has(cursor) ? `${url}&pageToken=${encodeURIComponent(cursor)}` : null
+        vistos.add(cursor)
+      }
+    } catch (e) { if (daApi.length) throw e }
     // AQ. também é chave da Gemini API. Priorize os modelos que a própria API anunciou.
-    return daApi.length ? daApi : [...MODELOS_VERTEX]
+    return daApi.length ? [...new Set(daApi)] : [...MODELOS_VERTEX]
   }
   let r
   try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(15000) }) } catch { throw erro(502, 'Não foi possível falar com o provedor agora. Tente de novo.') }
   if (r.status === 401 || r.status === 403 || r.status === 400) throw erro(400, `A ${PROVEDORES[provedor].nome} recusou esta chave. Confira se copiou a chave inteira e se ela está ativa.`)
   if (!r.ok) throw erro(502, `A ${PROVEDORES[provedor].nome} não respondeu agora (código ${r.status}). Tente de novo.`)
-  return modelosDa(provedor, await r.json().catch(() => null))
+  let j = await r.json().catch(() => null)
+  const modelos = modelosDa(provedor, j)
+  const vistos = new Set()
+  for (let pagina = 1; provedor === 'anthropic' && j?.has_more && j?.last_id && !vistos.has(j.last_id) && pagina < 20; pagina++) {
+    vistos.add(j.last_id)
+    const proxima = await fetcher(`${url}&after_id=${encodeURIComponent(j.last_id)}`, { ...opcoes, signal: AbortSignal.timeout(15000) })
+    if (!proxima.ok) throw erro(502, 'A lista de modelos ficou incompleta. Tente atualizar.')
+    j = await proxima.json()
+    modelos.push(...modelosDa(provedor, j))
+  }
+  return [...new Set(modelos)]
 }
 
 // ---------- conversão do pedido no formato da Anthropic ----------
@@ -219,7 +241,7 @@ const MODELOS_VERTEX = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-
  * Com o provedor sobrecarregado: repete uma vez e, se continuar, tenta até dois outros modelos da própria
  * lista da chave (o melhor disponível primeiro). Devolve o resultado com `modeloUsado`.
  */
-export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch, pausa = 1200, prazoTotal = 170_000 }, fazer) {
+export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch, pausa = 1200, prazoTotal = 170_000, modelosPermitidos }, fazer) {
   const fim = Date.now() + prazoTotal
   const tentados = [modelo]
   const falhas = []
@@ -232,7 +254,7 @@ export async function comAlternativa({ provedor, chave, modelo, fetcher = fetch,
     await espera(pausa)
   }
   let lista = []
-  try { lista = await testarChave({ provedor, chave, fetcher }) } catch { /* sem lista: fica no erro */ }
+  try { lista = modelosPermitidos ?? await testarChave({ provedor, chave, fetcher }) } catch { /* sem lista: fica no erro */ }
   for (const alt of ordenarParaTeste(provedor, lista.filter((x) => !tentados.includes(x))).slice(0, 4)) {
     if (Date.now() > fim) break
     tentados.push(alt)
@@ -308,15 +330,15 @@ function clienteGemini({ chave, modelo, fetcher }) {
 }
 
 /** Cliente com a interface `beta.messages.parse` para o provedor do cliente. O modelo do cliente substitui o nosso. */
-export function criarClienteIA({ provedor, chave, modelo, fetcher = fetch, pausa }) {
+export function criarClienteIA({ provedor, chave, modelo, fetcher = fetch, pausa, modelosPermitidos }) {
   const m = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
   if (provedor === 'openai' || provedor === 'google') {
     const criar = (mm) => (provedor === 'openai' ? clienteOpenAI : clienteGemini)({ chave, modelo: mm, fetcher })
-    return { beta: { messages: { parse: (p) => comAlternativa({ provedor, chave, modelo: m, fetcher, pausa }, (mm) => criar(mm).beta.messages.parse(p)) } } }
+    return { beta: { messages: { parse: (p) => comAlternativa({ provedor, chave, modelo: m, fetcher, pausa, modelosPermitidos }, (mm) => criar(mm).beta.messages.parse(p)) } } }
   }
   if (provedor === 'anthropic') {
     const sdk = new Anthropic({ apiKey: chave, timeout: 270_000, maxRetries: 1 })
-    return { beta: { messages: { parse: (p) => sdk.beta.messages.parse({ ...p, model: m }) } } }
+    return { beta: { messages: { parse: (p) => sdk.beta.messages.parse({ ...p, ...(modelosPermitidos ? { fallbacks: undefined } : {}), model: m }) } } }
   }
   throw erro(400, 'Provedor inválido')
 }
@@ -429,9 +451,9 @@ export function partesGemini(texto, anexos) {
  * Conversa (texto livre) com a IA do cliente, para o chat "Minha IA".
  * mensagens: [{ papel: 'usuario' | 'ia', texto }]. Devolve { texto, modelo, entrada, saida }.
  */
-export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, pausa }) {
+export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, pausa, modelosPermitidos }) {
   const m0 = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
-  const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa }, (mm) => conversarUmaVez({ provedor, chave, modelo: mm, sistema, mensagens: alternar(mensagens), anexos, fetcher, maxTokens }))
+  const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa, modelosPermitidos }, (mm) => conversarUmaVez({ provedor, chave, modelo: mm, sistema, mensagens: alternar(mensagens), anexos, fetcher, maxTokens }))
   return { ...r, modelo: r.modelo ?? r.modeloUsado, trocouModelo: r.modeloUsado !== m0 ? r.modeloUsado : null }
 }
 
@@ -471,14 +493,14 @@ async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, an
  * Transcreve o áudio gravado no navegador com a IA do cliente (Gemini ou ChatGPT). O Claude não recebe áudio:
  * nesse caso a tela usa o reconhecimento de voz do próprio navegador.
  */
-export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, fetcher = fetch, pausa }) {
+export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, fetcher = fetch, pausa, modelosPermitidos }) {
   if (!/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a|aac)(;.*)?$/.test(String(tipo))) throw erro(400, 'Formato de áudio não aceito.')
   if (!/^[A-Za-z0-9+/=]+$/.test(String(audio)) || audio.length * 0.75 > 3 * 1024 * 1024) throw erro(400, 'Áudio inválido ou longo demais (até cerca de 2 minutos).')
   const mime = String(tipo).split(';')[0]
   if (provedor === 'google') {
     // Voz precisa ser rápida: começa num "flash" estável (não no modelo da conversa) e desiste em ~45 s.
-    const m0 = /flash/i.test(modelo ?? '') && !/preview|exp/i.test(modelo) ? modelo : 'gemini-2.5-flash'
-    const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa: pausa ?? 0, prazoTotal: 40_000 }, async (mm) => {
+    const m0 = modelosPermitidos || (/flash/i.test(modelo ?? '') && !/preview|exp/i.test(modelo)) ? modelo : 'gemini-2.5-flash'
+    const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa: pausa ?? 0, prazoTotal: 40_000, modelosPermitidos }, async (mm) => {
       const j = await geminiGerar(fetcher, chave, mm, {
         contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: audio } }, { text: 'Transcreva fielmente o que foi falado neste áudio, em português do Brasil. Responda somente com o texto falado, sem comentários, sem aspas e sem descrever sons. Se não houver fala, responda vazio.' }] }],
         generationConfig: { maxOutputTokens: 2000, temperature: 0 },
@@ -489,6 +511,7 @@ export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, f
   }
   if (provedor === 'openai') {
     for (const m of ['gpt-4o-mini-transcribe', 'whisper-1']) {
+      if (modelosPermitidos && !modelosPermitidos.includes(m)) continue
       const form = new FormData()
       form.append('file', new Blob([Buffer.from(audio, 'base64')], { type: mime }), `fala.${mime.split('/')[1] === 'mp4' ? 'm4a' : mime.split('/')[1]}`)
       form.append('model', m)

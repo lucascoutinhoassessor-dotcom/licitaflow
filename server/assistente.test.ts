@@ -53,6 +53,16 @@ describe('assistente com ferramentas', () => {
     expect(String(conta.comoUsuario.mock.calls[0][0])).toContain('objeto.ilike.*papel*')
   })
 
+  it('tarefa criada tem link direto para abrir os detalhes, com ou sem processo', async () => {
+    const conta = contaFalsa()
+    const f = FERRAMENTAS.find((x) => x.nome === 'criar_tarefa')!
+    const comoUsuario = vi.fn(async (p: string) => json(p.startsWith('processos?') ? [{ id: PROC }] : [{ id: 't1', titulo: 'Conferir edital' }]))
+    for (const processo_id of [undefined, PROC]) {
+      const r = await f.executar({ titulo: 'Conferir edital', processo_id }, { ...conta.ctx, comoUsuario })
+      expect(r.abrir).toBe(processo_id ? `/app/processos/${PROC}?aba=tarefas&tarefa=t1` : '/app/tarefas?tarefa=t1')
+    }
+  })
+
   it('ChatGPT: cria um prazo no processo com o login do usuário', async () => {
     const conta = contaFalsa()
     let rodada = 0

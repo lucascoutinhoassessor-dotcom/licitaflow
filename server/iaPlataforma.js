@@ -1,0 +1,81 @@
+import { cifrar, decifrar, encontrarModelo, MODELO_VALIDO, PROVEDORES, testarChave } from './iaCliente.js'
+
+const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status })
+const json = async (r) => {
+  const j = await r.json().catch(() => null)
+  if (!r.ok) throw erro(r.status === 401 || r.status === 403 ? 403 : 502, j?.message ?? 'Não foi possível consultar as conexões de IA.')
+  return j
+}
+const publico = (c) => ({ provedor: c.provedor, modelo: c.modelo, modelos: c.modelos, disponiveis: c.disponiveis, final: c.final, ativa: c.ativa, limite_mensal: c.limite_mensal, updated_at: c.updated_at })
+
+/** A autorização master é conferida com o JWT do chamador, antes de acessar qualquer chave. */
+export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segredo, fetcher = fetch, usuario, excedeuLimite }) {
+  if ((await json(await comoUsuario('rpc/is_platform_admin', { metodo: 'POST', corpo: {} }))) !== true) return res.status(403).json({ error: 'Acesso restrito ao master.' })
+  if (req.method === 'GET') {
+    const lista = await json(await banco('ia_chaves_plataforma?select=provedor,modelo,modelos,disponiveis,final,ativa,limite_mensal,updated_at'))
+    return res.status(200).json({ conexoes: lista.map(publico) })
+  }
+  if (excedeuLimite?.('ia-plataforma', usuario, 20, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
+  const c = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+  const provedor = String(c.provedor ?? '')
+  if (!PROVEDORES[provedor]) throw erro(400, 'Escolha Gemini, ChatGPT ou Claude.')
+  const [salva] = await json(await banco(`ia_chaves_plataforma?provedor=eq.${provedor}&select=*`))
+  if (c.acao === 'desativar') {
+    await banco(`ia_chaves_plataforma?provedor=eq.${provedor}`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() } })
+    return res.status(200).json({ ok: true })
+  }
+  const digitada = String(c.chave ?? '').trim()
+  if (digitada && !PROVEDORES[provedor].formato.test(digitada)) throw erro(400, 'Confira o formato da chave de API.')
+  if (!digitada && !salva) throw erro(400, 'Cadastre uma chave para este provedor.')
+  const projeto = provedor === 'google' ? String(c.projeto ?? '').trim() : ''
+  const regiao = provedor === 'google' ? String(c.regiao ?? '').trim() : ''
+  if (projeto && !/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projeto)) throw erro(400, 'ID do projeto inválido.')
+  if (regiao && !/^(global|[a-z]+-[a-z]+\d)$/.test(regiao)) throw erro(400, 'Região inválida.')
+  const chave = digitada ? (projeto ? `${digitada}|${projeto}|${regiao}` : digitada) : decifrar(salva.cifrada, segredo)
+  const disponiveis = await testarChave({ provedor, chave, fetcher })
+  if (c.acao === 'modelos') return res.status(200).json({ modelos: disponiveis })
+  const modelo = String(c.modelo ?? salva?.modelo ?? '').trim()
+  const modelos = [...new Set((Array.isArray(c.modelos) ? c.modelos : salva?.modelos ?? [modelo]).map(String))]
+  if (!MODELO_VALIDO.test(modelo) || !modelos.length || !modelos.includes(modelo) || modelos.some((m) => !disponiveis.includes(m))) throw erro(400, 'Escolha o modelo padrão e os modelos liberados na lista desta chave.')
+  if (c.acao === 'testar') {
+    const teste = await encontrarModelo({ provedor, chave, lista: [modelo], preferido: modelo, fetcher, maximo: 1 })
+    return res.status(200).json({ ok: !!teste.modelo, resultados: teste.resultados })
+  }
+  const limite = Number(c.limite_mensal ?? salva?.limite_mensal ?? 100)
+  if (!Number.isInteger(limite) || limite < 1 || limite > 100000) throw erro(400, 'Informe um limite mensal entre 1 e 100.000 solicitações por organização.')
+  const ativa = c.ativa === true
+  if (ativa) {
+    const teste = await encontrarModelo({ provedor, chave, lista: [modelo], preferido: modelo, fetcher, maximo: 1 })
+    if (!teste.modelo) return res.status(400).json({ error: 'O modelo padrão não respondeu. Confira o diagnóstico antes de disponibilizar esta IA.', resultados: teste.resultados })
+  }
+  const dados = { provedor, modelo, modelos, disponiveis, limite_mensal: limite, ativa, cifrada: cifrar(chave, segredo), final: digitada ? digitada.slice(-4) : salva.final, updated_at: new Date().toISOString() }
+  await banco('ia_chaves_plataforma?on_conflict=provedor', { metodo: 'POST', prefer: 'resolution=merge-duplicates', corpo: dados })
+  return res.status(200).json({ ok: true, conexao: publico(dados) })
+}
+
+export async function chaveDaPlataforma({ banco, org, segredo }) {
+  const [p] = await json(await banco(`ia_preferencia_org?org_id=eq.${org}&select=provedor,modelo`))
+  if (!p) return null
+  const [c] = await json(await banco(`ia_chaves_plataforma?provedor=eq.${p.provedor}&ativa=is.true&select=*`))
+  if (!c) throw erro(409, 'Esta IA do LicitaForce foi desativada. Escolha outra conexão no robô.')
+  return { provedor: c.provedor, modelo: c.modelos.includes(p.modelo) ? p.modelo : c.modelo, chave: decifrar(c.cifrada, segredo), origem: 'plataforma', modelosPermitidos: c.modelos }
+}
+
+/** Reserva atômica antes de chamar o provedor. Falhas devolvem a vaga, sem permitir corrida de cota. */
+export async function comCotaPlataforma({ banco, org, usuario, propria, res }, fazer) {
+  if (propria?.origem !== 'plataforma') return fazer(res)
+  let id
+  try { id = await json(await banco('rpc/ia_plataforma_reservar', { metodo: 'POST', corpo: { p_org: org, p_usuario: usuario, p_provedor: propria.provedor } })) } catch (e) { throw erro(429, e.message) }
+  let codigo = 200
+  let finalizada = false
+  const terminar = async (estado) => {
+    if (finalizada) return
+    await banco(`ia_plataforma_reservas?id=eq.${id}`, { metodo: 'PATCH', corpo: { estado } })
+    finalizada = true
+  }
+  const resposta = Object.create(res)
+  resposta.setHeader = (...args) => res.setHeader(...args)
+  resposta.status = (n) => { codigo = n; res.status(n); return resposta }
+  resposta.json = async (corpo) => { await terminar(codigo >= 400 ? 'falha' : 'concluida'); return res.json(corpo) }
+  try { return await fazer(resposta) } catch (e) { await terminar('falha'); throw e }
+}

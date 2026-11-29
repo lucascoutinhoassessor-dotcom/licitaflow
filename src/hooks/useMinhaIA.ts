@@ -9,7 +9,7 @@ export function useChavesIA(habilitado = true) {
   return useQuery({
     queryKey: ['ia-chaves', org?.id], enabled: !!org && habilitado, staleTime: 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('ia_chaves_resumo', { p_org: org!.id })
+      const { data, error } = await supabase.rpc('ia_conexoes_resumo', { p_org: org!.id })
       if (error) throw error
       return (data ?? []) as ChaveIA[]
     },

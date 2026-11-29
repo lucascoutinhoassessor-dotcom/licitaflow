@@ -14,7 +14,7 @@ export function idModulo(rota: string): string | null {
 }
 
 /** Telas internas que não estão no menu: seguem a liberação do módulo de onde são abertas. */
-const SUBTELAS: Record<string, string> = { compras: 'historico-precos' }
+const SUBTELAS: Record<string, string> = { compras: 'historico-precos', tarefas: 'processos' }
 
 export function moduloControlavel(rota: string) {
   const id = idModulo(rota)
@@ -34,7 +34,7 @@ export const CATALOGO_MODULOS: ModuloCatalogo[] = [
   // Vários itens do menu na mesma área (/app/juridico/recurso, /app/juridico/impugnacao…) = um módulo só, com o nome do grupo.
   .reduce<ModuloCatalogo[]>((lista, m) => {
     const igual = lista.find((x) => x.id === m.id)
-    if (igual) { if (igual.id !== 'pregao-ao-vivo') igual.rotulo = igual.grupo }
+    if (igual) { if (igual.id === 'juridico') igual.rotulo = igual.grupo }
     else lista.push(m)
     return lista
   }, [])

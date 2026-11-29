@@ -33,7 +33,7 @@ const ROTULO_ACAO: Record<string, string> = {
   concluir_prazo: 'Concluiu o prazo', criar_tarefa: 'Criou a tarefa', concluir_tarefa: 'Concluiu a tarefa', abrir_tela: 'Abriu a tela',
   arquivar_processo: 'Arquivou o processo', excluir_processo: 'Excluiu o processo', excluir_prazo: 'Excluiu o prazo', excluir_tarefa: 'Excluiu a tarefa',
 }
-const rotuloLink = (rota: string) => (/\/app\/processos\//.test(rota) ? 'Abrir processo' : /\/app\/oportunidades\//.test(rota) ? 'Abrir edital' : /\/app\/prazos/.test(rota) ? 'Abrir agenda' : 'Abrir')
+const rotuloLink = (rota: string) => (/[?&]tarefa=/.test(rota) ? 'Abrir tarefa' : /\/app\/processos\//.test(rota) ? 'Abrir processo' : /\/app\/oportunidades\//.test(rota) ? 'Abrir edital' : /\/app\/prazos/.test(rota) ? 'Abrir agenda' : 'Abrir')
 
 const SUGESTOES = [
   'Quais são os meus próximos prazos?',
@@ -112,7 +112,7 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
   const { mensagens, salvar } = conversa
   // Microfone: depois de 4,2 s sem fala, o texto transcrito é enviado sozinho.
   const enviarRef = useRef<(t: string) => void>(() => {})
-  const voz = useVoz({ org, provedor: ia.provedor, aoTexto: (t) => enviarRef.current((texto ? texto.trimEnd() + ' ' : '') + t) })
+  const voz = useVoz({ org, provedor: ia.provedor, somenteNavegador: ia.origem === 'plataforma' && ia.provedor === 'openai', aoTexto: (t) => enviarRef.current((texto ? texto.trimEnd() + ' ' : '') + t) })
   const ouvindo = voz.estado === 'ouvindo'
   const transcrevendo = voz.estado === 'transcrevendo'
 
@@ -374,7 +374,7 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
             </div>
           </div>
         </div>
-        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">Usa a sua conta da {PROVEDORES_IA[ia.provedor].empresa}. Confira as respostas antes de protocolar ou enviar algo.</p>
+        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">{ia.origem === 'plataforma' ? 'Usa a IA disponibilizada pelo LicitaForce, dentro dos limites da sua organização.' : `Usa a sua conta da ${PROVEDORES_IA[ia.provedor].empresa}.`} Confira as respostas antes de protocolar ou enviar algo.</p>
       </div>
     </div>
   )

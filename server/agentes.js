@@ -7,6 +7,7 @@ import { atualizarCapag } from './termometro.js'
 import { atenderJuridico } from './juridicoIA.js'
 import { atenderChave, chaveAtiva, criarClienteIA } from './iaCliente.js'
 import { atenderChat } from './chatIA.js'
+import { atenderIAPlataforma, chaveDaPlataforma, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
 // Agentes de IA (Claude API). Uma rota só para todos os agentes, por causa do limite de funções da Vercel.
 //
@@ -325,10 +326,10 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
     }
 
     if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
-    if (!['leitor', 'juridico', 'chave', 'chat'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
+    if (!['leitor', 'juridico', 'chave', 'chat', 'plataforma'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
     const org = String(q.org ?? '')
     const controle = String(q.controle ?? '').trim()
-    if (!/^[0-9a-f-]{36}$/i.test(org)) return res.status(400).json({ error: 'Organização inválida' })
+    if (q.agente !== 'plataforma' && !/^[0-9a-f-]{36}$/i.test(org)) return res.status(400).json({ error: 'Organização inválida' })
     if (q.agente === 'leitor' && !CONTROLE.test(controle)) return res.status(400).json({ error: 'Informe o número de controle PNCP (ex.: 12345678000190-1-000123/2026).' })
 
     const banco = async (caminho, { metodo = 'GET', corpo, prefer } = {}) => {
@@ -338,14 +339,19 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
         body: corpo ? JSON.stringify(corpo) : undefined,
         signal: AbortSignal.timeout(15000),
       })
-      if (!r.ok) { const e = new Error('Falha no banco'); e.status = 502; throw e }
+      if (!r.ok) { const j = await r.json().catch(() => null); const e = new Error(caminho === 'rpc/ia_plataforma_reservar' ? String(j?.message ?? 'Não foi possível verificar a cota da plataforma.').slice(0, 300) : 'Falha no banco'); e.status = 502; throw e }
       return r
     }
 
+    const comoUsuario = (caminho, { metodo = 'GET', corpo, prefer } = {}) => fetcher(`${base}/rest/v1/${caminho}`, {
+      method: metodo, headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
+      body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(15000),
+    })
     try {
       const quem = await fetcher(`${base}/auth/v1/user`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(10000) })
       const usuario = quem.ok ? (await quem.json().catch(() => null))?.id : null
       if (typeof usuario !== 'string') return res.status(401).json({ error: 'Entre na sua conta' })
+      if (q.agente === 'plataforma') return await atenderIAPlataforma({ req, res, banco, comoUsuario, segredo: servico, fetcher, usuario, excedeuLimite })
       // Membro da organização e módulo liberado (a função do banco recusa quem não é membro).
       const mod = await fetcher(`${base}/rest/v1/rpc/modulos_da_org`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_org: org }), signal: AbortSignal.timeout(10000) })
       if (!mod.ok) return res.status(403).json({ error: 'Sem acesso a esta organização.' })
@@ -356,19 +362,21 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       // IA do próprio cliente: cadastrar/trocar a chave (dono ou administrador).
       if (q.agente === 'chave') return await atenderChave({ req, res, org, usuario, banco, segredo: servico, fetcher, excedeuLimite })
       // Chave ativa da organização: Leitor e Jurídico usam a conta do cliente, sem contar no limite do plano.
-      const propria = req.method === 'POST' ? await chaveAtiva({ banco, org, segredo: servico }) : null
+      const propria = req.method === 'POST' ? await chaveAtiva({ banco, org, segredo: servico }) ?? await chaveDaPlataforma({ banco, org, segredo: servico }) : null
+      const custeadaPeloCliente = !!propria && propria.origem !== 'plataforma'
       const clienteProprio = propria ? criarClienteIA({ ...propria, fetcher }) : null
+      const executarComIA = (fazer) => comCotaPlataforma({ banco, org, usuario, propria, res }, fazer)
 
       // Leituras com o login do cliente (respeitam o RLS da organização).
-      const comoUsuario = (caminho, { metodo = 'GET', corpo, prefer } = {}) => fetcher(`${base}/rest/v1/${caminho}`, {
-        method: metodo, headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
-        body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(15000),
-      })
       // Chat Minha IA: só com a IA do cliente.
-      if (q.agente === 'chat') return await atenderChat({ req, res, org, usuario, banco, comoUsuario, propria, fetcher, excedeuLimite })
+      if (q.agente === 'chat') {
+        const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+        const fazer = (resposta) => atenderChat({ req, res: resposta, org, usuario, banco, comoUsuario, propria, fetcher, excedeuLimite })
+        return corpo.acao === 'confirmar' ? await fazer(res) : await executarComIA(fazer)
+      }
 
       if (q.agente === 'juridico') {
-        return await atenderJuridico({ req, res, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS.juridico, propria })
+        return await executarComIA((resposta) => atenderJuridico({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS.juridico, propria }))
       }
 
       // Limite do plano (ou exceção do cliente, definida no master) e usos novos do mês. limite null = sem limite.
@@ -381,7 +389,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
         org_id: org, user_id: usuario, agente: AGENTE_LEITOR, referencia: controle, nova,
         tokens_entrada: nova ? l.tokens_entrada : 0, tokens_saida: nova ? l.tokens_saida : 0,
         // Com a chave do cliente, o custo é dele: fica 0 aqui e o uso não conta no limite.
-        custo_usd: nova && !propria ? l.custo_usd : 0, provedor: nova && propria ? propria.provedor : 'licitaforce',
+        custo_usd: nova && !propria ? l.custo_usd : 0, provedor: nova && custeadaPeloCliente ? propria.provedor : 'licitaforce',
       } })
       const publica = (l) => l && { controle: l.controle, objeto: l.objeto, resultado: l.resultado, documentos: l.documentos, modelo: l.modelo, created_at: l.created_at }
 
@@ -398,9 +406,10 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       if (!propria && !env.ANTHROPIC_API_KEY && !cliente) return res.status(503).json({ error: 'O Leitor de editais ainda não foi ativado no servidor (chave da IA ausente).' })
       if (excedeuLimite('leitor', usuario, 3, 5 * 60_000)) return res.status(429).json({ error: 'Muitas leituras em pouco tempo. Aguarde alguns minutos.' })
       const uso = await usoMes()
-      if (!propria && uso.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui leituras novas de editais. Fale com o atendimento para incluir.', uso })
-      if (!propria && uso.limite !== null && uso.usadas >= uso.limite) return res.status(429).json({ error: `A sua organização já usou as ${uso.limite} leituras novas do mês. Editais já lidos continuam disponíveis; para mais leituras, fale com o atendimento ou mude de plano.`, uso })
+      if (!custeadaPeloCliente && uso.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui leituras novas de editais. Fale com o atendimento para incluir.', uso })
+      if (!custeadaPeloCliente && uso.limite !== null && uso.usadas >= uso.limite) return res.status(429).json({ error: `A sua organização já usou as ${uso.limite} leituras novas do mês. Editais já lidos continuam disponíveis; para mais leituras, fale com o atendimento ou mude de plano.`, uso })
 
+      return await executarComIA(async (resposta) => {
       const lida = await lerEdital(controle, { fetcher, cliente: clienteProprio ?? cliente })
       const r = await banco('ia_leituras_edital?on_conflict=controle', { metodo: 'POST', prefer: 'resolution=merge-duplicates,return=representation', corpo: {
         controle, objeto: lida.objeto, resultado: lida.resultado, documentos: lida.documentos, modelo: lida.modelo,
@@ -409,7 +418,8 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       } })
       const salva = (await r.json().catch(() => []))[0] ?? { ...lida, created_at: new Date().toISOString() }
       await registrar(lida, true)
-      return res.status(200).json({ leitura: publica(salva), uso: propria ? uso : { ...uso, usadas: uso.usadas + 1 }, ia: propria ? propria.provedor : 'licitaforce' })
+      return resposta.status(200).json({ leitura: publica(salva), uso: custeadaPeloCliente ? uso : { ...uso, usadas: uso.usadas + 1 }, ia: propria ? propria.provedor : 'licitaforce' })
+      })
     } catch (e) {
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'A IA está com muita demanda agora. Tente de novo em alguns minutos.' })
       if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'A chave da IA no servidor é inválida.' })

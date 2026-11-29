@@ -1,8 +1,8 @@
 import ArquivosEdital from '@/components/ArquivosEdital'
 import { SentinelaNoProcesso } from '@/components/AcompanhamentoSentinela'
 import { rotuloPortal } from '@/lib/portais'
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useModulos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { SeloTermometroAuto } from '@/components/Termometro'
@@ -361,6 +361,9 @@ export default function ProcessoDetalhe() {
   const q = useRegistro<Processo>('processos', id)
   const { salvar, excluir } = useSalvar('processos', ['processo_eventos'])
   const [aba, setAba] = useState<Aba>('resumo')
+  const [params] = useSearchParams()
+  const abaDoLink = params.get('aba')
+  useEffect(() => { if (['resumo','itens','prazos','tarefas','documentos','historico','sessao'].includes(abaDoLink ?? '')) setAba(abaDoLink as Aba) }, [abaDoLink])
   const [editando, setEditando] = useState(false)
   const [objetoCompleto, setObjetoCompleto] = useState(false)
 

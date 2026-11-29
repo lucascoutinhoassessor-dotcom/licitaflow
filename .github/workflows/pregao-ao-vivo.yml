@@ -20,6 +20,15 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+      - name: Exigir certificado de assinatura
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: |
+          if (-not $env:CSC_LINK -or -not $env:CSC_KEY_PASSWORD) {
+            throw 'Configure WINDOWS_CSC_LINK e WINDOWS_CSC_KEY_PASSWORD antes de publicar. Consulte docs/assinatura-windows.md.'
+          }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -28,6 +37,34 @@ jobs:
       - run: npm ci
       # Endereço e chave pública do Supabase lidos do site publicado (são os mesmos que o navegador recebe).
       - run: node scripts/config.mjs
-      - run: npx electron-builder --win nsis --publish always
+      # forceCodeSigning também impede a geração silenciosa de um pacote sem assinatura.
+      # O NSIS do electron-builder assina o aplicativo, o desinstalador e o instalador.
+      - run: npx electron-builder --win nsis --publish never -c.forceCodeSigning=true
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+      - name: Verificar assinaturas antes da publicação
+        shell: pwsh
+        run: |
+          $executaveis = Get-ChildItem -LiteralPath release -Recurse -Filter '*.exe'
+          if ($executaveis.Count -lt 2) { throw 'Aplicativo e instalador não foram encontrados.' }
+          foreach ($arquivo in $executaveis) {
+            $assinatura = Get-AuthenticodeSignature -LiteralPath $arquivo.FullName
+            if ($assinatura.Status -ne 'Valid') { throw "Assinatura inválida: $($arquivo.Name) ($($assinatura.Status))" }
+          }
+      - name: Publicar somente os artefatos verificados
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $versao = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$versao"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag e versão do aplicativo não coincidem.' }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Pregão ao Vivo $tag" --generate-notes
+            if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar a release.' }
+          }
+          $artefatos = Get-ChildItem -LiteralPath release -File | Where-Object { $_.Extension -in '.exe', '.blockmap', '.yml' } | ForEach-Object { $_.FullName }
+          gh release upload $tag @artefatos --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao publicar os artefatos.' }

@@ -45,7 +45,7 @@ const paraBase64 = (blob: Blob) => new Promise<string>((ok, falha) => {
  * - Claude (não recebe áudio) ou navegador sem gravação: reconhecimento de voz do navegador.
  * Nos dois casos, depois de 4,2 s sem fala o texto é entregue em aoTexto (a conversa envia sozinha).
  */
-export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: ProvedorIA; aoTexto: (texto: string) => void }) {
+export function useVoz({ org, provedor, somenteNavegador = false, aoTexto }: { org: string; provedor: ProvedorIA; somenteNavegador?: boolean; aoTexto: (texto: string) => void }) {
   const [estado, setEstado] = useState<Estado>('parado')
   const [erro, setErro] = useState('')
   const [provisorio, setProvisorio] = useState('')
@@ -58,7 +58,7 @@ export function useVoz({ org, provedor, aoTexto }: { org: string; provedor: Prov
 
   const w = typeof window !== 'undefined' ? (window as unknown as { SpeechRecognition?: new () => Reconhecimento; webkitSpeechRecognition?: new () => Reconhecimento; MediaRecorder?: typeof MediaRecorder }) : {}
   const Reconhecedor = w.SpeechRecognition ?? w.webkitSpeechRecognition
-  const podeGravar = provedor !== 'anthropic' && !!w.MediaRecorder && !!navigator.mediaDevices?.getUserMedia
+  const podeGravar = !somenteNavegador && provedor !== 'anthropic' && !!w.MediaRecorder && !!navigator.mediaDevices?.getUserMedia
 
   async function gravar() {
     let fluxo: MediaStream

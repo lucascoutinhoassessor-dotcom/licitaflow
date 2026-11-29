@@ -193,7 +193,7 @@ export const FERRAMENTAS = [
     async executar(a, ctx) {
       const p = a.processo_id ? await processo(ctx, a.processo_id) : null
       const [t] = await rest(ctx, 'tarefas', { metodo: 'POST', representacao: true, corpo: { org_id: ctx.org, titulo: texto(a.titulo, 300), ...(a.descricao ? { descricao: texto(a.descricao, 4000) } : {}), ...(a.vencimento ? { vencimento: dataIso(a.vencimento, 'Vencimento') } : {}), ...(p ? { processo_id: p.id } : {}) } })
-      return { criada: true, tarefa: { id: t.id, titulo: t.titulo } }
+      return { criada: true, tarefa: { id: t.id, titulo: t.titulo }, abrir: p ? `/app/processos/${p.id}?aba=tarefas&tarefa=${t.id}` : `/app/tarefas?tarefa=${t.id}` }
     },
   },
   {
@@ -325,7 +325,7 @@ export async function rodarAssistente({ propria, sistema, mensagens, anexos = []
   const m0 = MODELO_VALIDO.test(propria.modelo ?? '') ? propria.modelo : PROVEDORES[propria.provedor]?.modeloPadrao
   const historico = historicoInicial(propria.provedor, mensagens, anexos)
   // A primeira rodada escolhe um modelo que responde (troca se o salvo estiver com limite ou fora do ar).
-  const primeira = await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa }, async (mm) => ({ r: await rodada({ provedor: propria.provedor, chave: propria.chave, modelo: mm, sistema, historico, fetcher }) }))
+  const primeira = await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa, modelosPermitidos: propria.modelosPermitidos }, async (mm) => ({ r: await rodada({ provedor: propria.provedor, chave: propria.chave, modelo: mm, sistema, historico, fetcher }) }))
   const modelo = primeira.modeloUsado
   let r = primeira.r
   const acoes = []

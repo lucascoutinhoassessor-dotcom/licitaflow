@@ -6,6 +6,7 @@ import {
   CreditCard,
   Building2,
   CalendarClock,
+  ListChecks,
   FileCheck2,
   FileSignature,
   Gavel,
@@ -83,6 +84,7 @@ export const GRUPOS_NAV: GrupoNav[] = [
         icone: Gavel,
         descricao: 'Funil e kanban dos processos: captação, análise, proposta, disputa, habilitação, recurso e resultado, com itens, preços-limite e linha do tempo.',
       },
+      { rota: '/app/tarefas', rotulo: 'Tarefas', icone: ListChecks, descricao: 'Abra, edite e conclua as tarefas da equipe e as criadas pela IA.' },
       {
         rota: '/app/prazos',
         rotulo: 'Agenda e prazos',

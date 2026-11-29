@@ -77,6 +77,8 @@ const MasterAssinaturas = lazy(() => import('@/pages/master/Assinaturas'))
 const MasterRanking = lazy(() => import('@/pages/master/Ranking'))
 const MasterModulos = lazy(() => import('@/pages/master/Modulos'))
 const MasterConsumoIA = lazy(() => import('@/pages/master/ConsumoIA'))
+const MasterIAsPlataforma = lazy(() => import('@/pages/master/IAsPlataforma'))
+const Tarefas = lazy(() => import('@/pages/app/Tarefas'))
 const MasterCupons = lazy(() => import('@/pages/master/Cupons'))
 const MasterLogs = lazy(() => import('@/pages/master/Logs'))
 const QuadroInformativo = lazy(() => import('@/components/QuadroInformativo'))
@@ -196,6 +198,7 @@ export default function App() {
             <Route path="compras/:idCompra" element={<CompraDetalhe />} />
             <Route path="importar-propostas" element={<ImportarPropostas />} />
             <Route path="processos" element={<Processos />} />
+            <Route path="tarefas" element={<Tarefas />} />
             <Route path="processos/:id" element={<ProcessoDetalhe />} />
             <Route path="prazos" element={<Prazos />} />
             <Route path="documentos" element={<Documentos />} />
@@ -244,6 +247,7 @@ export default function App() {
             <Route path="ranking" element={<MasterRanking />} />
             <Route path="funcionalidades" element={<MasterModulos />} />
             <Route path="consumo-ia" element={<MasterConsumoIA />} />
+            <Route path="ias" element={<MasterIAsPlataforma />} />
             <Route path="integracoes" element={<Integracoes />} />
             <Route path="configuracoes" element={<ConfiguracoesMaster />} />
             <Route path="atividade" element={<MasterAtividade />} />

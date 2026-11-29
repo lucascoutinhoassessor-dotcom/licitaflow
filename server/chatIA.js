@@ -98,8 +98,8 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
     }
     try {
       const plano = await planejarTarefas({ propria, fetcher, dados: { processo: p, itens, leitura, existentes: [...tarefas, ...prazos].map((x) => x.titulo) } })
-      if (plano.trocouModelo) await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: plano.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
-      await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: { org_id: org, user_id: usuario, agente: 'planejar-ia', referencia: id, nova: true, tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.provedor } }).catch(() => null)
+      if (plano.trocouModelo) await banco(`${propria.origem === 'plataforma' ? 'ia_preferencia_org' : 'ia_chaves_cliente'}?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: plano.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
+      await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: { org_id: org, user_id: usuario, agente: 'planejar-ia', referencia: id, nova: true, tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.origem === 'plataforma' ? 'licitaforce' : propria.provedor } }).catch(() => null)
       return res.status(200).json({ nota: plano.nota, tarefas: plano.tarefas, leu_edital: !!leitura, modelo: plano.modelo })
     } catch (e) { return res.status(e.status ?? 502).json({ error: e.message }) }
   }
@@ -135,12 +135,12 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
   const sistema = `${SISTEMA_CHAT}\n${INSTRUCOES_ASSISTENTE}\n\n<conta>\n${montarContexto({ empresas, processos, prazos, foco })}\n</conta>`
   const r = await rodarAssistente({ propria, sistema, mensagens, anexos, ctx: { org, usuario, comoUsuario, banco }, fetcher })
   if (r.trocouModelo) {
-    await banco(`ia_chaves_cliente?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: r.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
+    await banco(`${propria.origem === 'plataforma' ? 'ia_preferencia_org' : 'ia_chaves_cliente'}?org_id=eq.${org}&provedor=eq.${propria.provedor}`, { metodo: 'PATCH', corpo: { modelo: r.trocouModelo, updated_at: new Date().toISOString() }, prefer: 'return=minimal' }).catch(() => null)
   }
   if (!r.texto && !r.pendente && !r.acoes?.length) return res.status(502).json({ error: 'A IA não respondeu nada. Tente reformular a pergunta.' })
   await banco('ia_uso', { metodo: 'POST', prefer: 'return=minimal', corpo: {
     org_id: org, user_id: usuario, agente: 'chat-ia', referencia: processoId || null, nova: true,
-    tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.provedor,
+    tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.origem === 'plataforma' ? 'licitaforce' : propria.provedor,
   } }).catch(() => null)
   return res.status(200).json({ texto: r.texto || 'Feito.', ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco,
     acoes: r.acoes ?? [], abrir: r.abrir ?? null, links: r.links ?? [], oportunidades: r.oportunidades ?? [], pendente: r.pendente ?? null,

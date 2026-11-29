@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink, KeyRound, MessageSquarePlus, Sparkles, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
@@ -50,7 +50,7 @@ export default function MinhaIA() {
               <RoboIA tamanho={36} ligado={!!ativa} />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold leading-tight">Minha IA</p>
-                <p className="truncate text-xs text-muted-foreground">{ativa ? `${PROVEDORES_IA[ativa.provedor].nome} · ${ativa.modelo}` : 'Nenhuma IA conectada'}</p>
+                <p className="truncate text-xs text-muted-foreground">{ativa ? `${PROVEDORES_IA[ativa.provedor].nome} · ${ativa.modelo} · ${ativa.origem === 'plataforma' ? 'LicitaForce' : 'Sua chave'}` : 'Escolha sua IA ou uma IA do LicitaForce'}</p>
               </div>
               {ativa && !mostrarConexoes && conversa.mensagens.length > 0 && (
                 <button type="button" onClick={conversa.nova} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Nova conversa" title="Nova conversa"><MessageSquarePlus className="h-5 w-5" /></button>
@@ -96,13 +96,13 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
       <div className={cn('flex items-start gap-3 rounded-lg border p-3', ativa ? 'border-emerald-500/40 bg-emerald-500/5' : 'bg-muted/40')}>
         <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div>
-          <p className="font-medium">{ativa ? `Usando a sua conta: ${PROVEDORES_IA[ativa.provedor].nome}` : 'Usando a IA do LicitaForce'}</p>
+          <p className="font-medium">{ativa ? `Usando ${PROVEDORES_IA[ativa.provedor].nome} · ${ativa.origem === 'plataforma' ? 'fornecido pelo LicitaForce' : 'sua chave'}` : 'Escolha uma conexão abaixo'}</p>
           <p className="text-muted-foreground">
-            {ativa
+            {ativa?.origem === 'plataforma' ? `Modelo ${ativa.modelo}. Uso fornecido pelo LicitaForce: ${ativa.usadas ?? 0} de ${ativa.limite_mensal ?? 0} solicitações no mês, além dos limites dos recursos do seu plano.` : ativa
               ? `Modelo ${ativa.modelo}, chave terminada em ${ativa.final}. O Leitor de editais e o Jurídico com IA usam a sua conta: o custo é cobrado pelo provedor e não conta no limite do seu plano.`
               : 'O Leitor de editais e o Jurídico com IA usam a IA do LicitaForce, dentro do limite do seu plano. Ligue a sua conta para usar sem esse limite.'}
           </p>
-          {ativa && podeAdministrar && (
+          {ativa && ativa.origem !== 'plataforma' && podeAdministrar && (
             <button type="button" className="mt-1 text-xs font-semibold text-primary hover:underline" disabled={!!ocupado} onClick={() => rpc('ia_ativar_chave', null, 'Voltou para a IA do LicitaForce.')}>
               Voltar para a IA do LicitaForce
             </button>
@@ -113,13 +113,13 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
       <div className="grid gap-3">
         {(Object.keys(PROVEDORES_IA) as ProvedorIA[]).map((id) => {
           const p = PROVEDORES_IA[id]
-          const salva = chaves.find((c) => c.provedor === id)
+          const salva = chaves.find((c) => c.provedor === id && c.origem !== 'plataforma')
           return (
             <div key={id} className={cn('flex flex-col gap-2 rounded-lg border p-3', salva?.ativa && 'border-emerald-500/60')}>
               <p className="font-semibold">{p.nome}</p>
               <p className="text-xs text-muted-foreground">{salva ? `Chave ••••${salva.final} · ${salva.modelo}` : 'Nenhuma chave cadastrada.'}</p>
               {salva?.ativa && <p className="flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" />Em uso</p>}
-              {salva && podeAdministrar && <SeletorModelo org={org} provedor={id} atual={salva.modelo} aoMudar={aoMudar} />}
+              {salva && podeAdministrar && <SeletorModelo key={salva.updated_at} versao={salva.updated_at} org={org} provedor={id} atual={salva.modelo} aoMudar={aoMudar} />}
               {salva && podeAdministrar && <TestarConexao org={org} provedor={id} aoMudar={aoMudar} />}
               {podeAdministrar && (
                 <div className="mt-auto flex flex-wrap gap-2">
@@ -132,6 +132,13 @@ function PainelMinhaIA({ chaves, podeAdministrar, org, aoMudar }: { chaves: Chav
           )
         })}
       </div>
+
+      <section className="space-y-3 border-t pt-4" aria-label="IAs do LicitaForce">
+        <h3 className="font-bold">IAs disponibilizadas pelo LicitaForce</h3>
+        <p className="text-xs text-muted-foreground">Você também pode usar uma conexão da plataforma, dentro da disponibilidade e dos limites oferecidos.</p>
+        {chaves.filter((c) => c.origem === 'plataforma').length === 0 && <p className="text-sm">Nenhuma IA da plataforma está disponível neste momento.</p>}
+        {chaves.filter((c) => c.origem === 'plataforma').map((c) => <ConexaoPlataforma key={`${c.provedor}-${c.updated_at}-${c.modelo}`} conexao={c} org={org} podeAdministrar={podeAdministrar} aoMudar={aoMudar} />)}
+      </section>
 
       {editando && <FormChave provedor={editando} org={org} aoSalvar={() => { setEditando(null); aoMudar() }} aoCancelar={() => setEditando(null)} />}
 
@@ -207,8 +214,7 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
 }
 
 /** Trocar o modelo de uma chave já salva: a lista vem do próprio provedor. */
-function SeletorModelo({ org, provedor, atual, aoMudar }: { org: string; provedor: ProvedorIA; atual: string; aoMudar: () => void }) {
-  const [modelos, setModelos] = useState<string[] | null>(null)
+function SeletorModelo({ org, provedor, atual, versao, aoMudar }: { org: string; provedor: ProvedorIA; atual: string; versao: string; aoMudar: () => void }) {
   const [ocupado, setOcupado] = useState(false)
   async function chamar(corpo: Record<string, string>) {
     const { data } = await supabase.auth.getSession()
@@ -218,20 +224,45 @@ function SeletorModelo({ org, provedor, atual, aoMudar }: { org: string; provedo
     if (!r.ok) throw new Error(j?.error ?? 'Não foi possível falar com o provedor.')
     return j
   }
-  async function carregar() {
-    setOcupado(true)
-    try { const j = await chamar({ acao: 'modelos' }); setModelos(j.modelos?.length ? j.modelos : [atual]) } catch (e) { toast.error(e instanceof Error ? e.message : 'Erro') } finally { setOcupado(false) }
-  }
+  const q = useQuery({ queryKey: ['ia-modelos-chave', org, provedor, versao], staleTime: 60_000, retry: false, queryFn: async () => (await chamar({ acao: 'modelos' })).modelos as string[] })
+  const modelos = q.data ?? []
   async function trocar(modelo: string) {
     setOcupado(true)
     try { await chamar({ acao: 'modelo', modelo }); toast.success(`Modelo trocado para ${modelo}.`); aoMudar() } catch (e) { toast.error(e instanceof Error ? e.message : 'Erro') } finally { setOcupado(false) }
   }
-  if (!modelos) return <button type="button" onClick={carregar} disabled={ocupado} className="self-start text-xs font-medium text-primary hover:underline disabled:opacity-50">{ocupado ? 'Buscando modelos…' : 'Trocar modelo'}</button>
   return (
-    <Select value={atual} disabled={ocupado} onChange={(e) => void trocar(e.target.value)} className="h-8 text-xs" aria-label="Modelo da IA">
-      {(modelos.includes(atual) ? modelos : [atual, ...modelos]).map((m) => <option key={m} value={m}>{m}</option>)}
-    </Select>
+    <div className="space-y-1">
+      <label className="block text-xs font-semibold" htmlFor={`modelo-${provedor}`}>Modelos disponíveis nesta chave</label>
+      <Select id={`modelo-${provedor}`} value={atual} disabled={ocupado || q.isFetching || !modelos.length} onChange={(e) => void trocar(e.target.value)} className="h-9 text-xs" aria-label={`Modelo da IA ${PROVEDORES_IA[provedor].nome}`}>
+        {!modelos.includes(atual) && <option value={atual}>{atual} · atual, fora da lista</option>}
+        {modelos.map((m) => <option key={m} value={m}>{m}</option>)}
+      </Select>
+      {q.error && <p className="text-xs text-destructive">{q.error.message}</p>}
+      <button type="button" onClick={() => void q.refetch()} disabled={q.isFetching} className="text-xs text-primary">{q.isFetching ? 'Consultando o provedor…' : `Atualizar lista (${modelos.length})`}</button>
+    </div>
   )
+}
+
+function ConexaoPlataforma({ conexao: c, org, podeAdministrar, aoMudar }: { conexao: ChaveIA; org: string; podeAdministrar: boolean; aoMudar: () => void }) {
+  const [modelo, setModelo] = useState(c.modelo)
+  const [ocupado, setOcupado] = useState(false)
+  async function usar() {
+    setOcupado(true)
+    try {
+      const { error } = await supabase.rpc('ia_escolher_plataforma', { p_org: org, p_provedor: c.provedor, p_modelo: modelo })
+      if (error) throw error
+      toast.success(`Usando ${PROVEDORES_IA[c.provedor].nome} fornecido pelo LicitaForce.`)
+      aoMudar()
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Não foi possível mudar a conexão.') } finally { setOcupado(false) }
+  }
+  return <div className={cn('space-y-2 rounded-lg border p-3', c.ativa && 'border-emerald-500/60')}>
+    <p className="font-bold">{PROVEDORES_IA[c.provedor].nome} · LicitaForce {c.ativa && <span className="text-emerald-600">· em uso</span>}</p>
+    <p className="text-xs">{c.usadas ?? 0} de {c.limite_mensal} solicitações por organização neste mês.</p>
+    <Select value={modelo} onChange={(e) => setModelo(e.target.value)} disabled={!podeAdministrar || ocupado} aria-label={`Modelo ${PROVEDORES_IA[c.provedor].nome} do LicitaForce`}>
+      {(c.modelos ?? []).map((m) => <option key={m} value={m}>{m}</option>)}
+    </Select>
+    {podeAdministrar && <Button tamanho="sm" carregando={ocupado} onClick={usar} disabled={c.ativa && modelo === c.modelo}>Usar esta IA</Button>}
+  </div>
 }
 
 interface ResultadoTeste { modelo: string; ok: boolean; erro?: string }

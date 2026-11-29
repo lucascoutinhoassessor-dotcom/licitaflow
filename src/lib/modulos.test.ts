@@ -13,6 +13,8 @@ describe('liberação de módulos', () => {
   it('identifica o módulo pela rota', () => {
     expect(idModulo('/app/processos')).toBe('processos')
     expect(idModulo('/app/processos/123')).toBe('processos')
+    expect(idModulo('/app/tarefas')).toBe('processos')
+    expect(CATALOGO_MODULOS.find((m) => m.id === 'processos')?.rotulo).toBe('Processos')
     expect(idModulo('/suporte')).toBe('suporte')
     expect(idModulo('/app')).toBeNull()
     expect(idModulo('/app/compras/12345678901234567')).toBe('historico-precos')

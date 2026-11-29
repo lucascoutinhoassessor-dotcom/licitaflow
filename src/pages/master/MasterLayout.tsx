@@ -30,6 +30,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
   { titulo: 'Operação', abas: [
     { rota: '/master/funcionalidades', rotulo: 'Funcionalidades', icone: ToggleRight },
     { rota: '/master/integracoes', rotulo: 'Asaas e integrações', icone: Plug },
+    { rota: '/master/ias', rotulo: 'IAs da plataforma', icone: Bot },
     { rota: '/master/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
     { rota: '/master/pregao-ao-vivo', rotulo: 'Pregão ao Vivo (uso agora)', icone: Radio },
     { rota: '/master/atividade', rotulo: 'Atividade', icone: Activity },

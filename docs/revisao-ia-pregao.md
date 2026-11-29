@@ -36,7 +36,19 @@ A voz preserva agora o modelo Flash atual validado pela conversa. A expressão a
 
 Em Funcionalidades, o módulo fica identificado como Pregão ao Vivo dentro de Disputa. O painel master agrega usuários e horários das sessões acompanhadas e uma agenda dos processos dos próximos 30 dias, incluindo equipe, responsável e portal, com horário explícito de Brasília. Ausência de sinal recente não é apresentada como garantia de segurança para atualizar.
 
-## Cópias preservadas
+## Modelos, conexões da plataforma e tarefas
+
+A revisão seguinte adiciona `/master/ias`: Gemini, ChatGPT e Claude com chaves cifradas, consulta de modelos do provedor, modelo padrão, lista liberada, ativação com teste real e limite mensal por organização. O cadastro é vazio inicialmente; nenhuma chave particular de cliente é copiada para a plataforma. Os clientes escolhem essas conexões em Minha IA. Somente owner/admin altera a preferência da organização; o fallback respeita os modelos liberados. Reservas atômicas impedem ultrapassar a cota em chamadas simultâneas; erros devolvem a vaga.
+
+Minha IA consulta automaticamente os modelos por chave, incluindo paginação de Gemini e Claude, com cache separado por organização, provedor e revisão da chave. O áudio da conexão OpenAI da plataforma usa o reconhecimento do navegador, sem chamar um modelo de transcrição fora da lista liberada.
+
+Tarefas passam a abrir detalhes editáveis ao clicar no título ou em Abrir detalhes. A nova página `/app/tarefas` inclui tarefas sem processo. Tarefas criadas pelo robô retornam link direto para o detalhe; tarefas criadas pelo formulário abrem o detalhe imediatamente. A rota do processo aceita `aba=tarefas&tarefa=...`.
+
+Validação: suíte completa com 647 testes Vitest, scripts de banco e demais verificações; testes adicionais de transcrição e modelos; build aprovado; lint sem erros (27 avisos existentes). A migração da plataforma foi aplicada e as permissões verificadas no Supabase. Os avisos de RLS sem políticas das três tabelas privadas são intencionais: os papéis cliente/anônimo não têm acesso e apenas o servidor opera essas tabelas.
+
+O bloqueio do Avast não foi declarado resolvido. O workflow passou a exigir certificado e verificar assinaturas antes de publicar novas versões desktop. Falta configurar um certificado válido; detalhes em [assinatura-windows.md](assinatura-windows.md).
+
+## Cópias preservadas do Claude
 
 As pastas antigas e os arquivos não publicados do Claude permanecem intactos. Em `C:/Users/Lucas/Projects/lf-portais`, os conectores genéricos de outros quatro portais estavam em desenvolvimento, com leitura baseada em nomes prováveis de campos e sem validação em salas reais. Não foram incluídos nesta publicação de correções.
 

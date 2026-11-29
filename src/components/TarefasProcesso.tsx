@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, ListChecks, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge, Button, Campo, Card, Carregando, Input, Modal, Textarea, Vazio } from '@/components/ui'
+import { Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { BadgePrazo } from '@/components/Situacoes'
 import { TextoIA } from '@/components/TextoIA'
 import { useLista, useSalvar } from '@/hooks/useDados'
@@ -14,7 +15,7 @@ import { doCampoData, paraCampoData, sugestoesPadrao, type SugestaoTarefa } from
 import { useOrg } from '@/providers/OrgProvider'
 import type { Prazo, Processo, Tarefa } from '@/types/db'
 
-function NovaTarefa({ processoId, aoSalvar }: { processoId: string; aoSalvar: () => void }) {
+export function NovaTarefa({ processoId, aoSalvar }: { processoId?: string; aoSalvar: (tarefa: Tarefa) => void }) {
   const { salvar } = useSalvar('tarefas')
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
@@ -22,9 +23,11 @@ function NovaTarefa({ processoId, aoSalvar }: { processoId: string; aoSalvar: ()
   async function enviar(e: FormEvent) {
     e.preventDefault()
     if (!titulo.trim()) return
-    await salvar.mutateAsync({ dados: { processo_id: processoId, titulo: titulo.trim(), descricao: descricao.trim(), vencimento: doCampoData(vencimento) } })
-    toast.success('Tarefa criada.')
-    aoSalvar()
+    try {
+      const tarefa = await salvar.mutateAsync({ dados: { processo_id: processoId, titulo: titulo.trim(), descricao: descricao.trim(), vencimento: doCampoData(vencimento) } })
+      toast.success('Tarefa criada.')
+      aoSalvar(tarefa as Tarefa)
+    } catch { /* useSalvar apresenta o erro e mantém o formulário aberto. */ }
   }
   return (
     <form onSubmit={enviar} className="space-y-4">
@@ -120,6 +123,13 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
   const prazos = useLista<Prazo>('prazos', { porEmpresa: false, chave: ['proc', processo.id], filtro: (x) => x.eq('processo_id', processo.id), ordem: ['data_hora', true] })
   const { salvar, excluir } = useSalvar('tarefas')
   const [nova, setNova] = useState(false)
+  const [detalhe, setDetalhe] = useState<Tarefa | null>(null)
+  const [params, setParams] = useSearchParams()
+  const tarefaId = params.get('tarefa')
+  useEffect(() => {
+    if (tarefaId && q.data) setDetalhe(q.data.find((t) => t.id === tarefaId) ?? null)
+  }, [tarefaId, q.data])
+  const fecharDetalhe = () => { setDetalhe(null); if (tarefaId) { const p = new URLSearchParams(params); p.delete('tarefa'); setParams(p, { replace: true }) } }
   const [revisao, setRevisao] = useState<{ titulo: string; lista: SugestaoTarefa[]; nota?: string } | null>(null)
   const [planejando, setPlanejando] = useState(false)
 
@@ -193,10 +203,11 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
                   {feita && <Check className="h-3.5 w-3.5" />}
                 </button>
                 <div className="min-w-0 flex-1 basis-40">
-                  <div className={`break-words text-base font-bold leading-snug ${feita ? 'text-foreground/75 line-through' : 'text-foreground'}`}>{t.titulo}</div>
+                  <button type="button" onClick={() => setDetalhe(t)} className={`break-words text-left text-base font-bold leading-snug underline-offset-4 hover:text-primary hover:underline ${feita ? 'text-foreground/75 line-through' : 'text-foreground'}`} aria-label={`Abrir tarefa: ${t.titulo}`}>{t.titulo}</button>
                   <p className={`mt-1 text-xs font-bold ${feita ? 'text-emerald-700 dark:text-emerald-400' : atrasada ? 'text-red-700 dark:text-red-400' : 'text-primary'}`}>{feita ? 'CONCLUÍDA' : atrasada ? 'ATRASADA' : t.status === 'em_andamento' ? 'EM ANDAMENTO' : 'PENDENTE'}</p>
                   {t.descricao && !feita && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{t.descricao}</p>}
                   {t.vencimento && <div className="mt-2 text-sm font-semibold text-foreground">Até {formatarDataHora(t.vencimento)}</div>}
+                  <button type="button" onClick={() => setDetalhe(t)} className="mt-2 text-sm font-semibold text-primary">Abrir detalhes →</button>
                 </div>
                 {t.vencimento && <BadgePrazo dataHora={t.vencimento} concluido={feita} />}
                 {podeEditar && <button onClick={() => confirm('Excluir esta tarefa?') && excluir.mutate(t.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir tarefa"><Trash2 className="h-4 w-4" /></button>}
@@ -206,11 +217,37 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
         </Card>
       )}
       <Modal aberto={nova} aoFechar={() => setNova(false)} titulo="Nova tarefa">
-        <NovaTarefa processoId={processo.id} aoSalvar={() => setNova(false)} />
+        <NovaTarefa processoId={processo.id} aoSalvar={(t) => { setNova(false); setDetalhe(t) }} />
+      </Modal>
+      <Modal aberto={!!detalhe} aoFechar={fecharDetalhe} titulo="Detalhes da tarefa">
+        {detalhe && <DetalheTarefa key={detalhe.id} tarefa={detalhe} podeEditar={podeEditar} aoSalvar={fecharDetalhe} />}
       </Modal>
       <Modal aberto={!!revisao} aoFechar={() => setRevisao(null)} titulo={revisao?.titulo ?? ''} largo>
         {revisao && <EscolherSugestoes processo={processo} inicial={revisao.lista} nota={revisao.nota} aoTerminar={() => setRevisao(null)} />}
       </Modal>
     </>
   )
+}
+
+export function DetalheTarefa({ tarefa, podeEditar, aoSalvar }: { tarefa: Tarefa; podeEditar: boolean; aoSalvar: () => void }) {
+  const { salvar } = useSalvar('tarefas')
+  const [titulo, setTitulo] = useState(tarefa.titulo)
+  const [descricao, setDescricao] = useState(tarefa.descricao ?? '')
+  const [vencimento, setVencimento] = useState(paraCampoData(tarefa.vencimento))
+  const [status, setStatus] = useState(tarefa.status)
+  async function enviar(e: FormEvent) {
+    e.preventDefault()
+    if (!podeEditar || !titulo.trim()) return
+    try {
+      await salvar.mutateAsync({ id: tarefa.id, dados: { titulo: titulo.trim(), descricao: descricao.trim(), vencimento: doCampoData(vencimento), status } })
+      toast.success('Tarefa atualizada.'); aoSalvar()
+    } catch { /* useSalvar exibe o erro */ }
+  }
+  return <form onSubmit={enviar} className="space-y-4">
+    <Campo rotulo="Tarefa" htmlFor="detalhe-titulo"><Input id="detalhe-titulo" value={titulo} onChange={(e) => setTitulo(e.target.value)} required disabled={!podeEditar} className="font-bold" /></Campo>
+    <Campo rotulo="Detalhes" htmlFor="detalhe-descricao"><Textarea id="detalhe-descricao" value={descricao} onChange={(e) => setDescricao(e.target.value)} rows={6} disabled={!podeEditar} /></Campo>
+    <Campo rotulo="Prazo" htmlFor="detalhe-vencimento"><Input id="detalhe-vencimento" type="datetime-local" value={vencimento} onChange={(e) => setVencimento(e.target.value)} disabled={!podeEditar} /></Campo>
+    <Campo rotulo="Situação" htmlFor="detalhe-status"><Select id="detalhe-status" value={status} onChange={(e) => setStatus(e.target.value as Tarefa['status'])} disabled={!podeEditar}><option value="aberta">Pendente</option><option value="em_andamento">Em andamento</option><option value="concluida">Concluída</option></Select></Campo>
+    {podeEditar && <Button type="submit" carregando={salvar.isPending}>Salvar tarefa</Button>}
+  </form>
 }
