@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarClock, Check, Pencil, Plus, Trash2 } from 'lucide-react'
+import AgendaSemana from '@/components/AgendaSemana'
 import { Abas, Button, CabecalhoPagina, Card, Carregando, Modal, Vazio } from '@/components/ui'
 import { BadgePrazo } from '@/components/Situacoes'
 import { PrazoForm } from '@/components/PrazoForm'
@@ -49,6 +50,7 @@ export default function Prazos() {
         descricao="Sessões, impugnações, esclarecimentos, recursos, entregas e vigências."
         acoes={podeEditar && <Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo prazo</Button>}
       />
+      <AgendaSemana className="mb-6" prazos={q.data ?? []} processos={procs.data ?? []} carregando={q.isLoading || procs.isLoading} />
       <Abas<Filtro>
         atual={filtro}
         aoTrocar={setFiltro}

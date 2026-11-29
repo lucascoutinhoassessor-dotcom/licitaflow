@@ -1,3 +1,4 @@
+import AgendaSemana from '@/components/AgendaSemana'
 import ArquivosEdital from '@/components/ArquivosEdital'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
 import { AcompanharOportunidade } from '@/components/AcompanharOportunidade'
@@ -234,6 +235,7 @@ function Prazos({ processo, podeEditar }: { processo: Processo; podeEditar: bool
   if (q.isLoading) return <Carregando />
   return (
     <>
+      <AgendaSemana className="mb-4" prazos={q.data ?? []} processos={[processo]} />
       {podeEditar && (
         <div className="mb-3 flex justify-end">
           <Button tamanho="sm" onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Novo prazo</Button>

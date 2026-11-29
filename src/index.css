@@ -361,3 +361,11 @@ a:nth-child(4) > * .lf-kpi-icone, a:nth-child(4) > * .lf-kpi-icone::after { anim
 @media (prefers-reduced-motion: reduce) {
   [data-barra-inferior] > * > span:first-child, [data-barra-inferior] > * > span:first-child svg, [data-barra-inferior] > * > span.bg-white\/15::after { animation: none !important; transition: none; }
 }
+
+/* Safari amplia automaticamente campos menores que 16px ao receberem foco.
+   Mantemos a escala do layout e reservamos os recortes laterais do aparelho. */
+.lf-app { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.lf-barra-inferior { padding-left: max(.25rem, env(safe-area-inset-left)); padding-right: max(.25rem, env(safe-area-inset-right)); }
+@media (max-width: 767px) {
+  .lf-app :where(input, select, textarea) { font-size: 16px; max-width: 100%; }
+}

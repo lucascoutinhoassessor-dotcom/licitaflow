@@ -174,10 +174,10 @@ function BarraInferior() {
   const nav = useNavegacao()
   const mais: ItemNav[] = [...(nav.ia ? [nav.ia] : []), ...nav.conta]
   const botao = (ativo: boolean) => cn('flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium tracking-tight outline-none focus-visible:bg-white/10', ativo ? 'text-white' : 'text-sidebar-muted')
-  const marca = (ativo: boolean) => cn('flex h-7 w-12 items-center justify-center rounded-full transition-colors', ativo && 'bg-white/15')
+  const marca = (ativo: boolean) => cn('flex h-7 w-full max-w-12 items-center justify-center rounded-full transition-colors', ativo && 'bg-white/15')
   return (
     <>
-      <nav aria-label="Menu principal" data-barra-inferior className="fixed inset-x-0 bottom-0 z-40 flex h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Menu principal" data-barra-inferior style={{ gridTemplateColumns: `repeat(${nav.grupos.length + 2}, minmax(0, 1fr))` }} className="lf-barra-inferior fixed inset-x-0 bottom-0 z-40 grid h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
         <NavLink to="/app" end className={({ isActive }) => botao(isActive)}>
           {({ isActive }) => <><span className={marca(isActive)}><LayoutDashboard className="h-5 w-5" /></span>Painel</>}
         </NavLink>
@@ -224,9 +224,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const instalarPregao = estadoModulo('/app/pregao-ao-vivo') === 'liberado' && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
   return (
-    <div className="flex h-dvh min-w-0 flex-col">
+    <div className="lf-app flex h-dvh w-full min-w-0 flex-col">
       {/* Barra superior escura, fixa, no padrão de menus agrupados. */}
-      <header className="relative z-40 flex h-16 shrink-0 items-center gap-2 border-b border-white/10 bg-black px-3 pt-[env(safe-area-inset-top)] text-sidebar-foreground sm:px-5">
+      <header className="relative z-40 flex min-h-[calc(4rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-white/10 bg-black px-3 pt-[env(safe-area-inset-top)] text-sidebar-foreground sm:px-5">
         <Link to="/app" className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-white/40" aria-label="LicitaForce – ir para o painel">
           <Logo claro />
         </Link>
@@ -252,7 +252,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
+      <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
         <AvisoAppAntigo />
         {(org?.plano === 'trial' || empresas.length > 1) && (
           <div className="border-b bg-card">
