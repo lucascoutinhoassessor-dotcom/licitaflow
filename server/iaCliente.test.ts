@@ -331,7 +331,16 @@ describe('voz rápida e alternativas na ordem certa', () => {
 
   it('a voz começa no flash estável, não no modelo em prévia da conversa', async () => {
     const f = vi.fn(async (url: string) => json({ candidates: [{ content: { parts: [{ text: url.includes('gemini-2.5-flash:') ? 'certo' : 'errado' } ] } }] }))
-    expect(await transcreverAudio({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash', audio: 'QUJD', tipo: 'audio/webm', fetcher: f as unknown as typeof fetch, pausa: 0 })).toBe('certo')
+    expect(await transcreverAudio({ provedor: 'google', chave: 'k', modelo: 'gemini-3.8-flash-preview', audio: 'QUJD', tipo: 'audio/webm', fetcher: f as unknown as typeof fetch, pausa: 0 })).toBe('certo')
+  })
+
+  it('a voz usa o Flash atual validado pela conversa sem forçar o modelo antigo', async () => {
+    const f = vi.fn(async (url: string) => {
+      expect(url).toContain('gemini-3.6-flash:generateContent')
+      return json({ candidates: [{ content: { parts: [{ text: 'Minha pergunta' }] } }] })
+    })
+    expect(await transcreverAudio({ provedor: 'google', chave: 'k', modelo: 'gemini-3.6-flash', audio: 'QUJD', tipo: 'audio/webm', fetcher: f as unknown as typeof fetch })).toBe('Minha pergunta')
+    expect(f).toHaveBeenCalledTimes(1)
   })
 })
 

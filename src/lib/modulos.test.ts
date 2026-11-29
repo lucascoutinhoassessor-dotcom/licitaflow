@@ -5,6 +5,11 @@ import { estadoDe, filtrarGrupos, filtrarItens, idModulo, CATALOGO_MODULOS } fro
 const item = (rota: string, fase?: string) => ({ rota, rotulo: rota, icone: Radar, fase })
 
 describe('liberação de módulos', () => {
+  it('master encontra Pregão ao Vivo uma única vez no grupo Disputa', () => {
+    const modulos = CATALOGO_MODULOS.filter((m) => m.id === 'pregao-ao-vivo')
+    expect(modulos).toHaveLength(1)
+    expect(modulos[0]).toMatchObject({ rotulo: 'Pregão ao Vivo', grupo: 'Disputa' })
+  })
   it('identifica o módulo pela rota', () => {
     expect(idModulo('/app/processos')).toBe('processos')
     expect(idModulo('/app/processos/123')).toBe('processos')

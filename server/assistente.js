@@ -1,4 +1,5 @@
 import { PROVEDORES, MODELO_VALIDO, alternar, chamar, comAlternativa, geminiGerar, partesAnthropic, partesGemini, partesOpenAI } from './iaCliente.js'
+import { portalDe } from './turso-regras.js'
 // Assistente da Minha IA: a IA do próprio cliente (Claude, Gemini ou ChatGPT) recebe ferramentas para agir no
 // LicitaForce — consultar, criar, alterar, arquivar e excluir processos, prazos e tarefas, ler editais, prospectar
 // oportunidades e abrir telas. Tudo roda com o login do usuário (RLS): ele só alcança o que já poderia fazer na tela.
@@ -111,6 +112,9 @@ export const FERRAMENTAS = [
       return {
         total: r?.totalRegistros ?? 0,
         oportunidades: (r?.data ?? []).map((c) => ({
+          numero: c.numeroCompra ? `${c.numeroCompra}/${c.anoCompra}` : c.numeroControlePNCP,
+          portal: ({ comprasnet: 'Compras.gov.br', pcp: 'Portal de Compras Públicas', bll: 'BLL Compras', bnc: 'BNC', licitanet: 'Licitanet', 'licitacoes-e': 'Licitações-e' })[portalDe(c)] ?? c.usuarioNome ?? portalDe(c),
+          link_portal: /^https?:\/\//i.test(c.linkSistemaOrigem ?? '') ? c.linkSistemaOrigem : null,
           controle: c.numeroControlePNCP, objeto: texto(c.objetoCompra, 300), orgao: c.orgaoEntidade?.razaoSocial, uf: c.unidadeOrgao?.ufSigla, municipio: c.unidadeOrgao?.municipioNome,
           modalidade: c.modalidadeNome, valor_estimado: c.valorTotalEstimado, encerramento_propostas: c.dataEncerramentoProposta ?? null,
           abrir: `/app/oportunidades/${c.orgaoEntidade?.cnpj}/${c.anoCompra}/${c.sequencialCompra}`,
@@ -249,6 +253,7 @@ export const INSTRUCOES_ASSISTENTE = `
 Você tem ferramentas para agir no LicitaForce com o login do usuário. Use-as sempre que ajudar: consulte antes de afirmar, crie prazos e tarefas quando o usuário pedir ou quando fizer sentido, e abra a tela certa com abrir_tela quando ele quiser ver algo.
 - Para achar um processo pelo nome, use listar_processos antes de agir nele. Nunca invente ids.
 - Datas: use o horário de Brasília (-03:00) e a data atual informada em <conta>.
+- Ao prospectar, use buscar_oportunidades e apresente cada resultado com número da compra, órgão, município/UF, portal, valor, data de encerramento e link. Não substitua resultados reais por exemplos genéricos; quando faltar um dado, diga "não informado".
 - Arquivar e excluir passam por confirmação do usuário na tela: chame a ferramenta e diga o que vai acontecer.
 - Depois de agir, diga em poucas palavras o que foi feito.`
 
@@ -325,6 +330,7 @@ export async function rodarAssistente({ propria, sistema, mensagens, anexos = []
   let r = primeira.r
   const acoes = []
   const links = []
+  const oportunidades = []
   let abrir = null
   for (let passo = 0; passo < maxPassos && r.chamadas.length; passo++) {
     const resultados = []
@@ -342,10 +348,13 @@ export async function rodarAssistente({ propria, sistema, mensagens, anexos = []
       if (c.nome === 'abrir_tela' && resultado?.abrir) abrir = resultado.abrir
       else if (resultado?.abrir && links.length < 6 && !links.includes(resultado.abrir)) links.push(resultado.abrir)
       acoes.push({ ferramenta: c.nome, ok: !resultado?.erro, ...(resultado?.erro ? { erro: resultado.erro } : {}) })
+      if (c.nome === 'buscar_oportunidades' && !resultado?.erro) {
+        for (const o of resultado.oportunidades ?? []) if (o.controle && !oportunidades.some((x) => x.controle === o.controle) && oportunidades.length < 20) oportunidades.push(o)
+      }
       resultados.push({ ...c, resultado })
     }
     historico.push(...r.guardar(resultados))
     r = await rodada({ provedor: propria.provedor, chave: propria.chave, modelo, sistema, historico, fetcher })
   }
-  return { texto: r.texto, acoes, abrir, links, modelo, trocouModelo: modelo !== m0 ? modelo : null, pendente: null }
+  return { texto: r.texto, acoes, abrir, links, oportunidades, modelo, trocouModelo: modelo !== m0 ? modelo : null, pendente: null }
 }

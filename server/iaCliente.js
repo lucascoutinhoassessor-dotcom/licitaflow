@@ -475,7 +475,7 @@ export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, f
   const mime = String(tipo).split(';')[0]
   if (provedor === 'google') {
     // Voz precisa ser rápida: começa num "flash" estável (não no modelo da conversa) e desiste em ~45 s.
-    const m0 = /flash/.test(modelo ?? '') && !/preview|exp|-\d+\.\d+-flash/.test(modelo) ? modelo : 'gemini-2.5-flash'
+    const m0 = /flash/i.test(modelo ?? '') && !/preview|exp/i.test(modelo) ? modelo : 'gemini-2.5-flash'
     const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa: pausa ?? 0, prazoTotal: 40_000 }, async (mm) => {
       const j = await geminiGerar(fetcher, chave, mm, {
         contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: audio } }, { text: 'Transcreva fielmente o que foi falado neste áudio, em português do Brasil. Responda somente com o texto falado, sem comentários, sem aspas e sem descrever sons. Se não houver fala, responda vazio.' }] }],

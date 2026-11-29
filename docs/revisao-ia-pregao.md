@@ -26,6 +26,14 @@ Referência de distinção entre lances intermediários (20 s) e cobertura da me
 
 A validação local usa simulação. Uma disputa real e o fluxo gov.br exigem conferência na conta do usuário; não são comprovados pelos testes automatizados.
 
+## Verificações reais e complementos
+
+Na sessão autenticada do cliente em produção, o Gemini respondeu OK usando `gemini-3.6-flash`. Os diagnósticos de Claude e ChatGPT reconheceram as conexões, mas os provedores recusaram gerar texto por saldo insuficiente nas APIs. Não houve troca das chaves ou ativação de outro provedor.
+
+A voz preserva agora o modelo Flash atual validado pela conversa. A expressão anterior descartava qualquer versão numérica de Flash e forçava o 2.5. O chat também passa a apresentar cartões com número, órgão, portal, valor, encerramento, controle PNCP e links vindos da ferramenta de busca.
+
+Em Funcionalidades, o módulo fica identificado como Pregão ao Vivo dentro de Disputa. O painel master agrega usuários e horários das sessões acompanhadas e uma agenda dos processos dos próximos 30 dias, incluindo equipe, responsável e portal, com horário explícito de Brasília. Ausência de sinal recente não é apresentada como garantia de segurança para atualizar.
+
 ## Cópias preservadas
 
 As pastas antigas e os arquivos não publicados do Claude permanecem intactos. Em `C:/Users/Lucas/Projects/lf-portais`, os conectores genéricos de outros quatro portais estavam em desenvolvimento, com leitura baseada em nomes prováveis de campos e sem validação em salas reais. Não foram incluídos nesta publicação de correções.

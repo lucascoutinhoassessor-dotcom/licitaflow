@@ -143,6 +143,6 @@ export async function atenderChat({ req, res, org, usuario, banco, comoUsuario, 
     tokens_entrada: 0, tokens_saida: 0, custo_usd: 0, provedor: propria.provedor,
   } }).catch(() => null)
   return res.status(200).json({ texto: r.texto || 'Feito.', ia: propria.provedor, modelo: r.modelo, usou_processo: !!foco,
-    acoes: r.acoes ?? [], abrir: r.abrir ?? null, links: r.links ?? [], pendente: r.pendente ?? null,
+    acoes: r.acoes ?? [], abrir: r.abrir ?? null, links: r.links ?? [], oportunidades: r.oportunidades ?? [], pendente: r.pendente ?? null,
     aviso: r.trocouModelo ? `O modelo ${propria.modelo} não respondeu (limite ou sobrecarga); a partir de agora uso o ${r.trocouModelo}, que respondeu.` : null })
 }

@@ -23,6 +23,14 @@ function contaFalsa() {
 const mensagens = [{ papel: 'usuario', texto: 'faça algo' }]
 
 describe('assistente com ferramentas', () => {
+  it('oportunidades devolvem número, portal, data, órgão e link reais do catálogo', async () => {
+    const c = contaFalsa()
+    const comoUsuario = vi.fn(async () => json({ totalRegistros: 1, data: [{ numeroControlePNCP: '12345678000199-1-000012/2026', numeroCompra: '90012', anoCompra: 2026, sequencialCompra: 12, objetoCompra: 'Papel A4', orgaoEntidade: { cnpj: '12345678000199', razaoSocial: 'Universidade' }, unidadeOrgao: { ufSigla: 'PR', municipioNome: 'Curitiba' }, linkSistemaOrigem: 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/x', valorTotalEstimado: 1000, dataEncerramentoProposta: '2026-12-01T12:00:00-03:00' }] }))
+    const f = FERRAMENTAS.find((x) => x.nome === 'buscar_oportunidades')!
+    const r = await f.executar({ termo: 'papel' }, { ...c.ctx, comoUsuario })
+    expect(r.oportunidades[0]).toMatchObject({ numero: '90012/2026', portal: 'Compras.gov.br', orgao: 'Universidade', uf: 'PR', encerramento_propostas: '2026-12-01T12:00:00-03:00', abrir: '/app/oportunidades/12345678000199/2026/12' })
+  })
+
   it('tem as ferramentas de ler, criar, alterar, arquivar e excluir; só arquivar/excluir pedem confirmação', () => {
     const nomes = FERRAMENTAS.map((f) => f.nome)
     for (const n of ['listar_processos', 'ver_processo', 'ler_edital', 'listar_prazos', 'listar_tarefas', 'listar_empresas', 'buscar_oportunidades', 'criar_processo', 'atualizar_processo', 'anotar_processo', 'criar_prazo', 'concluir_prazo', 'criar_tarefa', 'concluir_tarefa', 'abrir_tela', 'arquivar_processo', 'excluir_processo', 'excluir_prazo', 'excluir_tarefa']) expect(nomes).toContain(n)

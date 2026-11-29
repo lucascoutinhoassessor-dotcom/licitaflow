@@ -34,7 +34,7 @@ export const CATALOGO_MODULOS: ModuloCatalogo[] = [
   // Vários itens do menu na mesma área (/app/juridico/recurso, /app/juridico/impugnacao…) = um módulo só, com o nome do grupo.
   .reduce<ModuloCatalogo[]>((lista, m) => {
     const igual = lista.find((x) => x.id === m.id)
-    if (igual) igual.rotulo = igual.grupo
+    if (igual) { if (igual.id !== 'pregao-ao-vivo') igual.rotulo = igual.grupo }
     else lista.push(m)
     return lista
   }, [])

@@ -89,5 +89,12 @@ const comp = painel.computadores.find((c) => c.id === pc.id)
 ok(comp && comp.usuario === 'a@t.com' && comp.org_nome === 'Org Ana' && comp.conectado && comp.estado.itens_ligados.length === 1, 'master vê o computador, o usuário e os itens ligados na máquina')
 ok(painel.sessoes.find((x) => x.id === s1.id)?.lances_maquina_hoje === 1, 'master vê os lances da máquina hoje em cada sessão')
 ok(await falha(U1, 'select public.admin_pregao_ao_vivo()'), 'cliente não vê o painel do master')
+await como(U1, `update public.processos set data_abertura=now()+interval '1 day', responsavel_id=$2, portal='comprasgov' where id=$1`, [p1, U1])
+await como(U1, 'update public.pav_sessoes set computador_id=$2 where id=$1', [s1.id, pc.id])
+const ampliado = (await como(ADM, 'select public.admin_pregao_ao_vivo() r'))[0].r
+ok(ampliado.agenda.find((a) => a.id === p1)?.usuario === 'a@t.com', 'agenda do master identifica responsável e disputa futura')
+ok(ampliado.agenda.find((a) => a.id === p1)?.portal === 'comprasgov', 'agenda do master informa portal e data do processo')
+ok(ampliado.sessoes.find((s) => s.id === s1.id)?.usuario === 'a@t.com', 'sessão acompanhada identifica o usuário do computador')
+ok(!(await db.query("select has_function_privilege('anon','public.admin_pregao_ao_vivo()','execute') ok")).rows[0].ok, 'painel do master não pode ser chamado anonimamente')
 
 console.log(`\n${n} verificações do Pregão ao Vivo ok`)

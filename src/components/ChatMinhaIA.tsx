@@ -11,12 +11,14 @@ import { TextoIA } from '@/components/TextoIA'
 
 interface AcaoFeita { ferramenta: string; ok: boolean; erro?: string }
 interface Pendente { ferramenta: string; args: Record<string, unknown>; descricao: string }
+interface OportunidadeChat { controle: string; numero?: string; objeto: string; orgao?: string; uf?: string; municipio?: string; portal?: string; valor_estimado?: number | null; encerramento_propostas?: string | null; abrir: string; link_portal?: string | null }
 export interface MensagemChat {
   papel: 'usuario' | 'ia'; texto: string; em: string; anexos?: string[]
   /** O que o assistente fez nesta resposta (ferramentas usadas). */
   acoes?: AcaoFeita[]
   /** Telas para abrir o que foi criado/encontrado. */
   links?: string[]
+  oportunidades?: OportunidadeChat[]
   /** Arquivar/excluir esperando a confirmação do usuário. */
   pendente?: Pendente | null
   resolvido?: 'confirmado' | 'cancelado'
@@ -155,7 +157,7 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
       })
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? (r.status === 413 ? 'Os anexos ficaram grandes demais para enviar.' : 'A IA não respondeu agora. Tente de novo.'))
-      salvar([...lista, { papel: 'ia', texto: corpo.texto, em: new Date().toISOString(), acoes: corpo.acoes ?? [], links: corpo.links ?? [], pendente: corpo.pendente ?? null }])
+      salvar([...lista, { papel: 'ia', texto: corpo.texto, em: new Date().toISOString(), acoes: corpo.acoes ?? [], links: corpo.links ?? [], oportunidades: corpo.oportunidades ?? [], pendente: corpo.pendente ?? null }])
       if (corpo.acoes?.some((a: AcaoFeita) => a.ok)) await atualizarDados()
       if (corpo.aviso) setAviso(corpo.aviso)
       // O assistente pediu para abrir uma tela: leva o usuário até ela.
@@ -244,6 +246,25 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
             <div className={cn('max-w-[85%] rounded-2xl px-3.5 py-2.5', m.papel === 'usuario' ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm bg-muted/60')}>
               {m.anexos?.length ? <p className="mb-1 flex flex-wrap gap-1 text-xs opacity-90">{m.anexos.map((n) => <span key={n} className="inline-flex items-center gap-1 rounded bg-black/15 px-1.5 py-0.5"><FileText className="h-3 w-3" />{n}</span>)}</p> : null}
               {m.papel === 'usuario' ? <p className="whitespace-pre-wrap text-sm">{m.texto}</p> : <TextoIA texto={m.texto} />}
+              {m.papel === 'ia' && !!m.oportunidades?.length && (
+                <div className="mt-3 space-y-3">
+                  {m.oportunidades.map((o) => (
+                    <article key={o.controle} className="rounded-lg border border-primary/30 bg-background p-3 text-sm">
+                      <p className="font-bold text-primary">Compra {o.numero ?? o.controle}</p>
+                      <p className="mt-1 font-semibold">{o.orgao ?? 'Órgão não informado'} · {[o.municipio, o.uf].filter(Boolean).join('/')}</p>
+                      <p className="mt-1">{o.objeto}</p>
+                      <p className="mt-2"><strong>Portal:</strong> {o.portal ?? 'não informado'}</p>
+                      <p><strong>Valor estimado:</strong> {o.valor_estimado != null ? o.valor_estimado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'não informado'}</p>
+                      <p><strong>Propostas até:</strong> {o.encerramento_propostas ? new Date(o.encerramento_propostas).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'não informado'}</p>
+                      <p className="mt-1 break-all text-xs text-muted-foreground">PNCP: {o.controle}</p>
+                      <div className="mt-2 flex flex-wrap gap-3 font-semibold text-primary">
+                        <button type="button" onClick={() => navigate(o.abrir)}>Abrir edital →</button>
+                        {o.link_portal && /^https?:\/\//i.test(o.link_portal) && <a href={o.link_portal} target="_blank" rel="noopener noreferrer">Abrir portal ↗</a>}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
               {m.papel === 'ia' && !!m.acoes?.length && (
                 <div className="mt-2 flex flex-wrap gap-1">
                   {m.acoes.map((a, j) => <span key={j} className={cn('rounded-md px-1.5 py-0.5 text-[11px]', a.ok ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-destructive/10 text-destructive')} title={a.erro}>{a.ok ? '✓' : '✗'} {ROTULO_ACAO[a.ferramenta] ?? a.ferramenta}</span>)}
