@@ -186,7 +186,7 @@
 }
 
 /* Celular: avisos fixos no rodapé ficam acima da barra inferior do app. */
-@media (max-width: 1023px) {
+@media (max-width: 1279px) {
   html:has([data-barra-inferior]) { --barra-inferior: 4rem; }
 }
 
