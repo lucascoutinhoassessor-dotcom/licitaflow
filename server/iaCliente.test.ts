@@ -33,7 +33,7 @@ describe('provedores', () => {
     await expect(testarChave({ provedor: 'openai', chave: 'sk-x', fetcher: ok as unknown as typeof fetch })).resolves.toEqual([])
     expect(String((ok.mock.calls[0] as unknown[])[0])).toBe('https://api.openai.com/v1/models')
     const recusa = vi.fn(async () => json({ error: {} }, 401))
-    await expect(testarChave({ provedor: 'google', chave: 'x', fetcher: recusa as unknown as typeof fetch })).rejects.toMatchObject({ status: 400 })
+    expect(await testarChave({ provedor: 'google', chave: 'x', fetcher: recusa as unknown as typeof fetch })).toContain('gemini-2.5-flash')
   })
 
   it('ChatGPT recebe o pedido convertido (texto e PDF) e devolve no formato do SDK da Anthropic', async () => {
@@ -336,7 +336,27 @@ describe('voz rápida e alternativas na ordem certa', () => {
 })
 
 describe('chave AQ. (Vertex AI) e erro detalhado', () => {
-  it('chave AQ. vai primeiro ao endereço da Vertex AI e lista os modelos estáveis', async () => {
+  it('chave AQ. do AI Studio funciona sem chamar Vertex, mesmo com projeto salvo pela orientação antiga', async () => {
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toContain('generativelanguage.googleapis.com')
+      expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('AQ.chave-de-teste')
+      return json({ candidates: [{ content: { parts: [{ text: 'Conectado' }] } }] })
+    })
+    const r = await conversarIA({ provedor: 'google', chave: 'AQ.chave-de-teste|projeto-antigo|us-central1', modelo: 'gemini-2.5-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch })
+    expect(r.texto).toBe('Conectado')
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('não substitui a chave ativa quando nenhum modelo responde ao teste', async () => {
+    const banco = vi.fn(async (caminho: string) => caminho.startsWith('memberships?') ? json([{ papel: 'owner' }]) : json(null, 201))
+    const f = vi.fn(async () => json({ error: { message: 'Quota exceeded' } }, 429))
+    const res = resposta()
+    await atenderChave({ req: { method: 'POST', body: { provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnopqrstuvwxyz' } }, res, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: f as unknown as typeof fetch })
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(banco).toHaveBeenCalledTimes(1)
+  })
+
+  it('chave AQ. tenta a Gemini API primeiro e mantém alternativa Vertex', async () => {
     const urls: string[] = []
     const f = vi.fn(async (url: string) => {
       urls.push(url)
@@ -347,7 +367,7 @@ describe('chave AQ. (Vertex AI) e erro detalhado', () => {
     expect(lista).toContain('gemini-2.5-flash')
     const r = await conversarIA({ provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnop', modelo: 'gemini-2.5-flash', sistema: 'S', mensagens: [{ papel: 'usuario', texto: 'oi' }], fetcher: f as unknown as typeof fetch, pausa: 0 })
     expect(r.texto).toBe('Oi da Vertex')
-    expect(urls.find((u) => u.includes(':generateContent'))).toContain('aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent')
+    expect(urls.find((u) => u.includes(':generateContent'))).toContain('generativelanguage.googleapis.com')
   })
 
   it('chave AIza continua na Gemini API e, se ela recusar, tenta a Vertex', async () => {
@@ -366,17 +386,17 @@ describe('chave AQ. (Vertex AI) e erro detalhado', () => {
 })
 
 describe('Google Cloud: chave com ID do projeto', () => {
-  it('com projeto, tenta primeiro a Vertex AI do projeto (região informada, global, us-central1)', () => {
+  it('projeto mantém alternativas Vertex sem desviar chaves do AI Studio', () => {
     const urls = enderecosGemini('AQ.chave123|meu-projeto-123|southamerica-east1', 'gemini-2.5-flash').map((e) => e.url.replace(/\?key=.*/, ''))
-    expect(urls[0]).toBe('https://southamerica-east1-aiplatform.googleapis.com/v1/projects/meu-projeto-123/locations/southamerica-east1/publishers/google/models/gemini-2.5-flash:generateContent')
-    expect(urls[1]).toBe('https://aiplatform.googleapis.com/v1/projects/meu-projeto-123/locations/global/publishers/google/models/gemini-2.5-flash:generateContent')
-    expect(urls[2]).toContain('us-central1-aiplatform.googleapis.com')
-    expect(urls.at(-1)).toContain('generativelanguage')
+    expect(urls[1]).toBe('https://southamerica-east1-aiplatform.googleapis.com/v1/projects/meu-projeto-123/locations/southamerica-east1/publishers/google/models/gemini-2.5-flash:generateContent')
+    expect(urls[2]).toBe('https://aiplatform.googleapis.com/v1/projects/meu-projeto-123/locations/global/publishers/google/models/gemini-2.5-flash:generateContent')
+    expect(urls[3]).toContain('us-central1-aiplatform.googleapis.com')
+    expect(urls[0]).toContain('generativelanguage')
   })
 
   it('o projeto não vai junto na chave enviada ao Google', () => {
     const e = enderecosGemini('AQ.chave123|meu-projeto-123|', 'gemini-2.5-flash')
-    expect(e[0].url).toContain('?key=AQ.chave123')
+    expect(e[1].url).toContain('?key=AQ.chave123')
     expect(e[0].url).not.toContain('meu-projeto-123|')
     expect(e.find((x) => x.url.includes('generativelanguage'))!.cabecalho).toEqual({ 'x-goog-api-key': 'AQ.chave123' })
   })
@@ -396,12 +416,12 @@ describe('Google Cloud: chave com ID do projeto', () => {
     expect(gravados[0].final).toBe('wxyz')
   })
 
-  it('chave AQ. recusada sem projeto pede o ID do projeto', async () => {
+  it('recusa mostra a causa do Google sem exigir projeto para uma chave AQ.', async () => {
     const banco = vi.fn(async (caminho: string) => caminho.startsWith('memberships?') ? json([{ papel: 'owner' }]) : json(null, 201))
     const f = vi.fn(async () => json({ error: { message: 'denied' } }, 403))
     const res = resposta()
     await atenderChave({ req: { method: 'POST', body: { provedor: 'google', chave: 'AQ.Ab8RNabcdefghijklmnopqrstuvwxyz' } }, res, org: ORG, usuario: USER, banco, segredo: SEGREDO, fetcher: f as unknown as typeof fetch })
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(String((res.json.mock.calls[0] as unknown[])[0] && ((res.json.mock.calls[0] as unknown[])[0] as { error: string }).error)).toContain('ID do projeto')
+    expect(String((res.json.mock.calls[0] as unknown[])[0] && ((res.json.mock.calls[0] as unknown[])[0] as { error: string }).error)).toContain('denied')
   })
 })

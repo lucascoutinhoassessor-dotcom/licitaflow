@@ -42,7 +42,9 @@ describe('ciclo da máquina de lances', () => {
     expect(t.registros[0]).toMatchObject({ enviado: false, valor: 9.5 })
     expect(String(t.registros[0].texto)).toContain('Simulação')
     expect(t.m.avaliar('comprasgov', cg, t.ctx).envios).toHaveLength(0)
-    t.passar(21_000)
+    t.passar(3_000)
+    expect(t.m.avaliar('comprasgov', cg, t.ctx).envios).toHaveLength(0)
+    cg.lerResposta(`${API}/v1/compras/${CHAVE}/itens/em-disputa`, [{ numero: 1, situacao: 'Em disputa aberta', melhorValor: 9.4, valorMeuLance: 9.5, posicao: 2 }], t.ctx)
     expect(t.m.avaliar('comprasgov', cg, t.ctx).envios).toHaveLength(1)
   })
 

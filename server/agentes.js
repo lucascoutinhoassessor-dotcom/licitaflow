@@ -350,7 +350,8 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       const mod = await fetcher(`${base}/rest/v1/rpc/modulos_da_org`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_org: org }), signal: AbortSignal.timeout(10000) })
       if (!mod.ok) return res.status(403).json({ error: 'Sem acesso a esta organização.' })
       const estados = await mod.json().catch(() => ({}))
-      if (estados?.agentes !== 'liberado') return res.status(403).json({ error: 'Os agentes de IA ainda não estão liberados para a sua conta.' })
+      const assistentePessoal = q.agente === 'chave' || q.agente === 'chat'
+      if (!assistentePessoal && estados?.agentes !== 'liberado') return res.status(403).json({ error: 'Os agentes de IA ainda não estão liberados para a sua conta.' })
 
       // IA do próprio cliente: cadastrar/trocar a chave (dono ou administrador).
       if (q.agente === 'chave') return await atenderChave({ req, res, org, usuario, banco, segredo: servico, fetcher, excedeuLimite })

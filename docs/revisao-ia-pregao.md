@@ -1,0 +1,33 @@
+# Revisão das pendências do Claude — 28/11/2026
+
+Base: main `93295ea`. Cópia de trabalho desta revisão: `revisao-claude`.
+
+## Gemini, Claude e ChatGPT
+
+O prefixo AQ. também identifica as chaves de autorização do Google AI Studio. Ele não determina que uma chave pertença à Vertex AI. A conexão agora tenta primeiro a Gemini API, inclusive quando um projeto ficou salvo pela orientação anterior. O projeto e a região continuam disponíveis para as alternativas Vertex.
+
+Referência: https://ai.google.dev/gemini-api/docs/api-key
+
+Uma conexão só substitui a chave ativa depois que um modelo responde. As recusas exibem a causa retornada pelo provedor, em vez de pedir automaticamente outra chave ou um projeto. Os adaptadores dos três provedores têm testes de conversa e execução de ferramentas com respostas simuladas. A verificação real das credenciais depende da sessão autenticada do cliente em Minha IA → Conexões → Testar conexão; testes simulados não comprovam saldo, permissões ou disponibilidade de uma chave real.
+
+As ações do chat atualizam tarefas, prazos, processos e histórico sem exigir recarregar a página. As tarefas do processo passam a ter títulos em negrito, descrições maiores, borda colorida e estado escrito por extenso.
+
+O robô desaparecia quando o módulo `agentes` era marcado como `em_breve`. O assistente pessoal (chat e cadastro de chave própria) passa a ser independente dessa página, tanto na interface quanto na API, mantendo a verificação de vínculo com a organização e as permissões RLS. A liberação dos agentes da plataforma continua sob controle do master.
+
+O teste de expiração de acesso agora usa a data de Brasília na preparação dos dados, como a regra em produção; `current_date` em UTC gerava cinco falsas falhas depois das 21h de Brasília.
+
+## Pregão ao Vivo 0.2.6
+
+Links do próprio Compras.gov reutilizam a janela existente. Popups de autenticação continuam permitidos e também são monitorados; a máquina executa na janela que recebeu os eventos da sessão. O programa verifica apenas a presença do token na página, sem ler ou guardar seu valor para reconhecer o login.
+
+O cliente deixa de definir o intervalo. A avaliação reage aos eventos e confere o estado a cada 250 ms, sem fazer chamadas de coleta adicionais. Para cobrir a melhor oferta, respeita o intervalo mínimo informado pela sala, com referência padrão de 3 segundos. Não reenvia o mesmo lance enquanto a classificação estiver desatualizada. Mantém mínimo do cliente, variação do item, uma solicitação por vez, simulação inicial e parada após três recusas.
+
+Referência de distinção entre lances intermediários (20 s) e cobertura da melhor oferta (3 s): https://www.gov.br/cgu/pt-br/acesso-a-informacao/licitacoes-e-contratos/licitacoes/tipos/pregao/exercicios-anteriores/2017/pregao-no-15-2017/edital-publicado-comprasnet-bid-microcomputadores.pdf
+
+A validação local usa simulação. Uma disputa real e o fluxo gov.br exigem conferência na conta do usuário; não são comprovados pelos testes automatizados.
+
+## Cópias preservadas
+
+As pastas antigas e os arquivos não publicados do Claude permanecem intactos. Em `C:/Users/Lucas/Projects/lf-portais`, os conectores genéricos de outros quatro portais estavam em desenvolvimento, com leitura baseada em nomes prováveis de campos e sem validação em salas reais. Não foram incluídos nesta publicação de correções.
+
+Evite publicar diretamente as cópias antigas `app`, `publish-*` e a pasta principal desatualizada do Claude: use a main atual do GitHub para preservar as alterações já integradas.

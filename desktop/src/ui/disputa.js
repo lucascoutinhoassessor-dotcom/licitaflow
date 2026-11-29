@@ -88,14 +88,13 @@
     const minimo = novo('input'); minimo.inputMode = 'decimal'; minimo.placeholder = '0,00'
     const desconto = novo('input'); desconto.inputMode = 'decimal'; desconto.placeholder = '0,01'
     const tipo = novo('select'); tipo.append(new Option('R$', 'valor'), new Option('%', 'percentual'))
-    const intervalo = novo('input'); intervalo.inputMode = 'numeric'; intervalo.placeholder = '20'
     const casas4 = novo('input'); casas4.type = 'checkbox'
     const soNoFim = novo('input'); soNoFim.type = 'checkbox'
     const botao = novo('button', 'play')
 
     const ctrl = novo('div', 'controles')
     const desc = novo('div', 'desconto'); desc.append(desconto, tipo)
-    ctrl.append(campo('Lance mínimo (R$)', minimo), campo('Desconto por lance', desc), campo('Intervalo (s)', intervalo))
+    ctrl.append(campo('Lance mínimo (R$)', minimo), campo('Desconto por lance', desc))
     const opcoes = novo('div', 'opcoes')
     const op = (input, texto) => { const l = novo('label'); l.append(input, document.createTextNode(' ' + texto)); return l }
     opcoes.append(op(casas4, 'Lances com 4 casas decimais'), op(soNoFim, 'Só no fim (aleatório ou prorrogação)'))
@@ -108,7 +107,6 @@
     minimo.addEventListener('change', () => mudar(atual.it, { minimo: minimo.value }))
     desconto.addEventListener('change', () => mudar(atual.it, { desconto: desconto.value }))
     tipo.addEventListener('change', () => mudar(atual.it, { tipoDesconto: tipo.value }))
-    intervalo.addEventListener('change', () => mudar(atual.it, { intervaloSeg: intervalo.value }))
     casas4.addEventListener('change', () => mudar(atual.it, { casas4: casas4.checked }))
     soNoFim.addEventListener('change', () => mudar(atual.it, { soNoFim: soNoFim.checked }))
     botao.addEventListener('click', () => {
@@ -129,10 +127,10 @@
       selo.className = 'selo ' + (it.melhor == null ? '' : ganhando ? 'ok' : 'perigo')
       fase.textContent = it.fase ?? ''
       melhor.textContent = moeda(it.melhor); meu.textContent = moeda(it.meu); pos.textContent = it.posicao ? `${it.posicao}º` : '—'
-      valorSemFoco(minimo, numeroBr(e.minimo)); valorSemFoco(desconto, numeroBr(e.desconto)); valorSemFoco(intervalo, String(e.intervaloSeg ?? 20))
+      valorSemFoco(minimo, numeroBr(e.minimo)); valorSemFoco(desconto, numeroBr(e.desconto))
       if (document.activeElement !== tipo) tipo.value = e.tipoDesconto
       casas4.checked = !!e.casas4; soNoFim.checked = !!e.soNoFim
-      for (const i of [minimo, desconto, tipo, intervalo]) i.disabled = !!e.ligado
+      for (const i of [minimo, desconto, tipo]) i.disabled = !!e.ligado
       botao.textContent = e.ligado ? '■ Parar' : '▶ Ligar'
       botao.className = e.ligado ? 'play ligado' : 'play'
       raiz.classList.toggle('executando', !!e.ligado)

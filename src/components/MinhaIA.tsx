@@ -5,7 +5,6 @@ import { CheckCircle2, ExternalLink, KeyRound, MessageSquarePlus, Sparkles, Tras
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
-import { useModulos } from '@/hooks/useModulos'
 import { cn } from '@/lib/utils'
 import { PROVEDORES_IA, type ChaveIA, type ProvedorIA } from '@/lib/minhaIA'
 import { useChavesIA } from '@/hooks/useMinhaIA'
@@ -20,14 +19,13 @@ import { ChatMinhaIA, useConversa } from '@/components/ChatMinhaIA'
  */
 export default function MinhaIA() {
   const { org, podeAdministrar } = useOrg()
-  const { estado } = useModulos()
-  const liberado = estado('/app/agentes') === 'liberado'
   const [aberto, setAberto] = useState(false)
   const [conexoes, setConexoes] = useState(false)
   const qc = useQueryClient()
-  const chaves = useChavesIA(liberado)
+  const chaves = useChavesIA()
   const conversa = useConversa(org?.id)
-  if (!org || !liberado) return null
+  // O assistente com a chave do cliente é independente da liberação da página de agentes da plataforma.
+  if (!org) return null
   const ativa = chaves.data?.find((c) => c.ativa)
   const mostrarConexoes = conexoes || !ativa
 
@@ -187,8 +185,8 @@ function FormChave({ provedor, org, aoSalvar, aoCancelar }: { provedor: Provedor
       {provedor === 'google' && (
         <div className="space-y-3 rounded-md bg-muted/40 p-3">
           <p className="text-xs text-muted-foreground">
-            Chave que começa com <strong>AQ.</strong> é do Google Cloud (Vertex AI) e costuma precisar do <strong>ID do projeto</strong>. Ele aparece no topo do console do Google Cloud
-            (ex.: <code>meu-projeto-123</code>). Chave do Google AI Studio (AIza…) não precisa.
+            Chaves do Google AI Studio, incluindo as que começam com <strong>AQ.</strong>, funcionam sem preencher estes campos.
+            Informe projeto e região somente se você usa a Vertex AI do Google Cloud.
           </p>
           <Campo rotulo="ID do projeto do Google Cloud (opcional)" htmlFor="ia-projeto">
             <Input id="ia-projeto" value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder="meu-projeto-123" autoComplete="off" spellCheck={false} />

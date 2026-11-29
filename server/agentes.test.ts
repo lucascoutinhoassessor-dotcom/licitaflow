@@ -172,6 +172,22 @@ describe('rota do Leitor de editais', () => {
     r = resposta(); await handler(req('POST'), r); expect(r.status).toHaveBeenCalledWith(403)
   })
 
+  it('assistente pessoal e chaves continuam acessíveis quando a página de agentes está em breve', async () => {
+    ambiente()
+    const { fetcher } = banco({ modulo: 'em_breve' })
+    const handler = criarHandler({ fetcher: fetcher as unknown as typeof fetch, cliente: cliente() })
+    const r = resposta()
+    await handler(req('POST', { agente: 'chat' }), r)
+    expect(r.status).toHaveBeenCalledWith(400)
+    expect(r.json.mock.calls[0][0].error).toContain('Ligue a sua IA')
+    // A organização continua sendo conferida antes de consultar qualquer chave.
+    const negado = vi.fn(async (url: string, init?: RequestInit) => url.endsWith('/rpc/modulos_da_org') ? json({}, 403) : fetcher(url, init))
+    const r2 = resposta()
+    await criarHandler({ fetcher: negado as unknown as typeof fetch, cliente: cliente() })(req('POST', { agente: 'chat' }), r2)
+    expect(r2.status).toHaveBeenCalledWith(403)
+    expect(r2.json.mock.calls[0][0].error).toBe('Sem acesso a esta organização.')
+  })
+
   it('lê o edital com a IA, confere os trechos, guarda e registra o consumo', async () => {
     ambiente()
     const { fetcher, gravados } = banco()

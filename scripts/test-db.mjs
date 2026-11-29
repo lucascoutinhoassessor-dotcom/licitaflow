@@ -365,7 +365,7 @@ expect(blocked,'prazo do teste fica entre 0 e 90 dias');
 await as(U2, `select public.admin_teste_gratis(7, true)`);
 const o3=(await as(U1, `select public.criar_organizacao('Org Nova', 'fornecedor') as id`)).rows[0].id;
 expect((await db.query(`select trial_ate - current_date d from public.organizations where id='${o3}'`)).rows[0].d===7,'novo cadastro recebe o prazo definido pelo master');
-await sistema(`update public.organizations set plano='trial', trial_ate=current_date-1, suspensa=false, motivo_suspensao=null where id in ('${o1}','${o3}')`);
+await sistema(`update public.organizations set plano='trial', trial_ate=(now() at time zone 'America/Sao_Paulo')::date-1, suspensa=false, motivo_suspensao=null where id in ('${o1}','${o3}')`);
 await sistema(`insert into public.assinaturas(org_id,plano_id,ciclo,valor_centavos,status,gateway_assinatura_id) values('${o1}','essencial','mensal',19700,'ativa','sub_ativa')`);
 // Uma assinatura sem pagamento não estende o teste; o RLS bloqueia antes do cron.
 expect((await as(U1, `select public.is_member('${o3}') ok`)).rows[0].ok===false,'teste vencido bloqueia o banco antes da rotina');
@@ -386,7 +386,7 @@ await as(U2, `select public.admin_teste_gratis(14, false)`);
 expect((await as(U2, `select public.admin_teste_status() r`)).rows[0].r.dias===14,'master consulta o prazo e o bloqueio do teste');
 expect((await as(U2, `select public.admin_teste_gratis(30, false, true) n`)).rows[0].n>=1,'master recalcula os testes em andamento');
 await as(U2, `select public.admin_teste_gratis(14, false)`);
-await sistema(`update public.organizations set trial_ate=current_date-1 where id='${o3}'`);
+await sistema(`update public.organizations set trial_ate=(now() at time zone 'America/Sao_Paulo')::date-1 where id='${o3}'`);
 await sistema(`select public.rotina_cobranca()`);
 expect((await db.query(`select suspensa from public.organizations where id='${o3}'`)).rows[0].suspensa===false,'com o bloqueio desligado, teste vencido não é suspenso');
 await as(U2, `select public.admin_teste_gratis(0, true)`);

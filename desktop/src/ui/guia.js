@@ -24,7 +24,7 @@
         feito: g.maquinaLigada, titulo: 'Configure e ligue',
         texto: s.simulacao !== false
           ? 'Em cada item, defina o lance mínimo e o desconto e clique em Ligar. O modo simulação está ligado: a máquina mostra o lance que daria, sem enviar.'
-          : 'Em cada item, defina o lance mínimo e o desconto e clique em Ligar. A máquina cobre o melhor lance até o seu mínimo.',
+          : 'Em cada item, defina o lance mínimo e o desconto e clique em Ligar. A máquina reage automaticamente às ofertas, no menor intervalo permitido pelo portal, até o seu mínimo.',
       },
     ]
   }

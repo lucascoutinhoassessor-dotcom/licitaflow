@@ -6,6 +6,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { criarNuvem } = require('./nuvem.cjs')
 const { monitorar, criarAmostrador } = require('./monitor.cjs')
+const { acompanharJanelas } = require('./janelasPortal.cjs')
 const config = require('./config.cjs')
 const comprasgov = require('./conectores/comprasgov.cjs')
 const { criarMaquina, moeda } = require('./maquina.cjs')
@@ -158,24 +159,19 @@ function abrirPortal(idConector, ambiente = 'producao') {
   })
   // Agente de navegador comum (alguns portais recusam o "Electron" no identificador).
   janela.webContents.setUserAgent(janela.webContents.getUserAgent().replace(/\s(Electron|licitaforce[^/]*)\/\S+/gi, ''))
-  // Janelas que o portal abrir (gov.br, anexos) ficam na mesma sessão do portal.
-  janela.webContents.setWindowOpenHandler(({ url }) => /^https:\/\//.test(url)
-    ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: icone, webPreferences: { partition: particao, contextIsolation: true, sandbox: true } } }
-    : { action: 'deny' })
-
   const ctx = { estado: new Map(), apis: new Map(), empresas: [] }
-  const reg = { janela, logado: false, ctx, parar: null, ambiente }
+  const reg = { janela, ativo: janela.webContents, logado: false, ctx, parar: null, ambiente }
   portais.set(idConector, reg)
   const amostrar = criarAmostrador(path.join(app.getPath('userData'), 'descoberta', idConector))
 
-  reg.parar = monitorar(janela.webContents, conector, {
+  reg.parar = acompanharJanelas(janela, conector, monitorar, {
     contexto: () => { ctx.empresas = nuvem?.empresas ?? []; ctx.agora = new Date(); return ctx },
     amostrar: config.descoberta ? amostrar : null,
     aoLogin: () => { reg.logado = true; atualizarUi() },
     aoChave: (chave) => { comecar(conector, chave).catch((e) => falha(e)) },
     aoEventos: (chave, eventos) => { avaliar(idConector); receber(conector, chave, eventos).catch((e) => falha(e)) },
     aoErro: (m) => falha(new Error(m)),
-  })
+  }, (wc) => { reg.ativo = wc })
   janela.on('closed', () => { reg.parar?.(); portais.delete(idConector); atualizarUi() })
   janela.loadURL(conector.entradas[ambiente] ?? conector.entradas.producao)
   atualizarUi()
@@ -402,7 +398,8 @@ app.whenReady().then(async () => {
     executar: (idPortal, codigo) => {
       const reg = portais.get(idPortal)
       if (!reg || reg.janela.isDestroyed()) return Promise.resolve({ ok: false, status: 0, mensagem: 'A janela do portal está fechada.' })
-      return reg.janela.webContents.executeJavaScript(codigo, true)
+      const alvo = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
+      return alvo.executeJavaScript(codigo, true)
     },
     registrar: registrarLance,
     notificar: (titulo, corpo) => {
@@ -464,6 +461,6 @@ app.whenReady().then(async () => {
   setInterval(ciclo, 60_000)
   setInterval(enviarEventos, 3_000)
   // Motor de lances: além de reagir a cada novidade da sala, confere os itens ligados a cada segundo.
-  setInterval(() => { for (const id of portais.keys()) avaliar(id); if (demo) avaliar('demo') }, 1_000)
+  setInterval(() => { for (const id of portais.keys()) avaliar(id); if (demo) avaliar('demo') }, 250)
   atualizacoes()
 })

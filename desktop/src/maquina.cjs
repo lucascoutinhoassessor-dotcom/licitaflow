@@ -22,6 +22,7 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
     try {
       if (simulado(idPortal)) {
         ctl.ultimoEnvio = agora()
+        ctl.ultimoValor = valor
         registrar({ titulo, item: it.item, chave: it.chave, valor, enviado: false, texto: `Simulação: daria lance de ${moeda(valor)} no item ${it.item} (não enviado).` })
         return
       }
@@ -33,6 +34,7 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
       ctl.ultimoEnvio = agora()
       if (r?.ok) {
         ctl.erros = 0
+        ctl.ultimoValor = valor
         registrar({ titulo, item: it.item, chave: it.chave, valor, enviado: true, texto: `Lance enviado: ${moeda(valor)} no item ${it.item}.` })
         return
       }

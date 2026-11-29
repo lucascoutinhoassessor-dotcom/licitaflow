@@ -20,7 +20,6 @@ function limparEstrategia(p = {}) {
   if ('tipoDesconto' in p) s.tipoDesconto = p.tipoDesconto === 'percentual' ? 'percentual' : 'valor'
   if ('casas4' in p) s.casas4 = p.casas4 === true
   if ('soNoFim' in p) s.soNoFim = p.soNoFim === true
-  if ('intervaloSeg' in p) { const n = Math.round(Number(p.intervaloSeg)); s.intervaloSeg = Number.isFinite(n) ? Math.min(600, Math.max(3, n)) : PADRAO.intervaloSeg }
   return s
 }
 

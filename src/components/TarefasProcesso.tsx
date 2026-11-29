@@ -178,23 +178,25 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
       {ordenadas.length === 0 ? (
         <Vazio icone={ListChecks} titulo="Nenhuma tarefa" texto="Use a checklist pronta (ler edital, certidões, cotação, proposta, sessão…) ou peça para a sua IA montar o plano a partir do edital." />
       ) : (
-        <Card className="divide-y">
+        <Card className="divide-y divide-border overflow-hidden border-primary/30">
           {ordenadas.map((t) => {
             const feita = t.status === 'concluida'
+            const atrasada = !feita && !!t.vencimento && new Date(t.vencimento).getTime() < Date.now()
             return (
-              <div key={t.id} className="flex items-start gap-3 p-4">
+              <div key={t.id} className={`flex flex-wrap items-start gap-3 border-l-4 p-4 ${feita ? 'border-l-emerald-500 bg-emerald-500/5' : atrasada ? 'border-l-red-500 bg-red-500/10' : 'border-l-primary bg-primary/5'}`}>
                 <button
                   disabled={!podeEditar}
                   onClick={() => salvar.mutate({ id: t.id, dados: { status: feita ? 'aberta' : 'concluida' } })}
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${feita ? 'border-success bg-success text-white' : 'border-input'}`}
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${feita ? 'border-success bg-success text-white' : 'border-primary bg-background hover:bg-primary/15'}`}
                   aria-label={feita ? 'Reabrir tarefa' : 'Concluir tarefa'}
                 >
                   {feita && <Check className="h-3.5 w-3.5" />}
                 </button>
-                <div className="min-w-0 flex-1">
-                  <div className={`text-sm font-medium ${feita ? 'text-muted-foreground line-through' : ''}`}>{t.titulo}</div>
-                  {t.descricao && !feita && <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">{t.descricao}</p>}
-                  {t.vencimento && <div className="mt-0.5 text-xs text-muted-foreground">Até {formatarDataHora(t.vencimento)}</div>}
+                <div className="min-w-0 flex-1 basis-40">
+                  <div className={`break-words text-base font-bold leading-snug ${feita ? 'text-foreground/75 line-through' : 'text-foreground'}`}>{t.titulo}</div>
+                  <p className={`mt-1 text-xs font-bold ${feita ? 'text-emerald-700 dark:text-emerald-400' : atrasada ? 'text-red-700 dark:text-red-400' : 'text-primary'}`}>{feita ? 'CONCLUÍDA' : atrasada ? 'ATRASADA' : t.status === 'em_andamento' ? 'EM ANDAMENTO' : 'PENDENTE'}</p>
+                  {t.descricao && !feita && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{t.descricao}</p>}
+                  {t.vencimento && <div className="mt-2 text-sm font-semibold text-foreground">Até {formatarDataHora(t.vencimento)}</div>}
                 </div>
                 {t.vencimento && <BadgePrazo dataHora={t.vencimento} concluido={feita} />}
                 {podeEditar && <button onClick={() => confirm('Excluir esta tarefa?') && excluir.mutate(t.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir tarefa"><Trash2 className="h-4 w-4" /></button>}

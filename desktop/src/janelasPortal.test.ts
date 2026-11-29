@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import janelas from './janelasPortal.cjs'
+import cg from './conectores/comprasgov.cjs'
+
+function janela(id: number, url: string) {
+  const wc = Object.assign(new EventEmitter(), {
+    id, getURL: () => url, getLastWebPreferences: () => ({ partition: 'persist:portal-comprasgov' }),
+    setWindowOpenHandler: vi.fn(), loadURL: vi.fn(async () => {}), executeJavaScript: vi.fn(async () => true),
+  })
+  return Object.assign(new EventEmitter(), { webContents: wc, show: vi.fn(), focus: vi.fn(), close: vi.fn(), isDestroyed: () => false })
+}
+
+describe('janelas do portal', () => {
+  it('abre a lista de compras na mesma janela e não cria cópias', () => {
+    const w = janela(1, cg.entradas.producao)
+    janelas.acompanharJanelas(w, cg, vi.fn(), {}, vi.fn())
+    const abrir = w.webContents.setWindowOpenHandler.mock.calls[0][0]
+    expect(abrir({ url: cg.disputas.producao })).toEqual({ action: 'deny' })
+    expect(w.webContents.loadURL).toHaveBeenCalledWith(cg.disputas.producao)
+    expect(abrir({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
+  })
+
+  it('acompanha o popup do login e usa a janela que recebeu a sessão e os itens', async () => {
+    const w = janela(1, cg.entradas.producao)
+    const filha = janela(2, cg.disputas.producao)
+    const mon = vi.fn(() => vi.fn())
+    const aoLogin = vi.fn(), ativo = vi.fn()
+    janelas.acompanharJanelas(w, cg, mon, { aoLogin }, ativo)
+    w.webContents.emit('did-create-window', filha)
+    expect(mon).toHaveBeenCalledTimes(2)
+    filha.webContents.emit('did-finish-load')
+    await Promise.resolve()
+    expect(aoLogin).toHaveBeenCalled()
+    expect(ativo).toHaveBeenCalledWith(filha.webContents)
+    expect(filha.webContents.executeJavaScript).toHaveBeenCalledWith("Boolean(sessionStorage.getItem('accessToken'))")
+  })
+
+  it('só reconhece páginas e cabeçalhos do portal oficial', () => {
+    expect(cg.indicaLogin('https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/api/fornecedor', { Authorization: 'Bearer teste' })).toBe(true)
+    expect(cg.paginaDoPortal('https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/seguro/fornecedor/compras')).toBe(true)
+    expect(cg.paginaDoPortal('https://cnetmobile.estaleiro.serpro.gov.br.exemplo.com/comprasnet-web')).toBe(false)
+    expect(cg.paginaDoPortal('https://sso.acesso.gov.br/')).toBe(false)
+  })
+})

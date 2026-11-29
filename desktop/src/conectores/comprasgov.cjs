@@ -36,8 +36,10 @@ const interessa = (url) => HOSTS.test(host(url)) && SERVICOS.test(url)
 const interessaWs = (url) => HOSTS.test(host(url)) && /websocket/.test(url)
 
 /** A página está logada: chamadas aos serviços com o token do usuário (o token não é lido nem guardado). */
-const indicaLogin = (url, cabecalhos) => HOSTS.test(host(url)) && /comprasnet-/.test(url) &&
+const indicaLogin = (url, cabecalhos) => HOSTS.test(host(url)) && /comprasnet[-/]/.test(url) &&
   Object.keys(cabecalhos ?? {}).some((k) => k.toLowerCase() === 'authorization')
+
+const paginaDoPortal = (url) => /^https:\/\//.test(url) && HOSTS.test(host(url))
 
 /** Título amigável da compra a partir da chave. */
 function tituloDaChave(chave) {
@@ -152,6 +154,7 @@ function lerItem(o, ctx, chave, apiBase) {
     fase: fase ?? ant.fase, melhor: melhor ?? ant.melhor, posicao: posicao ?? ant.posicao, meu: meu ?? ant.meu,
     faseBruta: typeof faseBruta === 'string' || typeof faseBruta === 'number' ? faseBruta : (faseBruta?.codigo ?? faseBruta?.id ?? ant.faseBruta),
     variacao: variacao ?? ant.variacao, variacaoPercentual: tipoVar ? /percent|%/i.test(tipoVar) : ant.variacaoPercentual,
+    intervaloMinimoSeg: numeroDe(pegar(o, ['intervaloMinimoEntreLances', 'intervaloMinimoLancesSegundos'])) ?? ant.intervaloMinimoSeg,
     apiBase: apiBase ?? ant.apiBase, atualizadoEm: agora,
   })
   return saida
@@ -265,4 +268,4 @@ function codigoEnviarLance({ apiBase, chave, item, valor, faseBruta }) {
   })()`
 }
 
-module.exports = { id, nome, entradas, disputas, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe }
+module.exports = { id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe }

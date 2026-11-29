@@ -1,0 +1,44 @@
+// Mantém os links do portal na janela existente e acompanha também o popup de autenticação.
+function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, particao = `persist:portal-${conector.id}`) {
+  const alvos = new Map()
+  function ligar(win) {
+    const wc = win.webContents
+    if (alvos.has(wc.id)) return
+    const ativo = () => aoAtivo?.(wc)
+    const parar = monitorar(wc, conector, {
+      ...callbacks,
+      aoLogin: () => { ativo(); callbacks.aoLogin?.() },
+      aoChave: (...args) => { ativo(); callbacks.aoChave?.(...args) },
+      aoEventos: (...args) => { ativo(); callbacks.aoEventos?.(...args) },
+    })
+    alvos.set(wc.id, { win, parar })
+    wc.setWindowOpenHandler(({ url }) => {
+      if (!/^https:\/\//.test(url)) return { action: 'deny' }
+      if (conector.paginaDoPortal?.(url)) {
+        const destino = win
+        if (wc.getURL() !== url) void wc.loadURL(url).catch((e) => callbacks.aoErro?.(e.message))
+        destino.show(); destino.focus()
+        return { action: 'deny' }
+      }
+      for (const { win: outra } of alvos.values()) {
+        if (!outra.isDestroyed() && outra.webContents.getURL() === url) { outra.show(); outra.focus(); return { action: 'deny' } }
+      }
+      return { action: 'allow', overrideBrowserWindowOptions: { parent: janela, autoHideMenuBar: true, webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false } } }
+    })
+    wc.on('did-create-window', (filha) => ligar(filha))
+    wc.on('did-finish-load', async () => {
+      if (!conector.paginaDoPortal?.(wc.getURL())) return
+      try {
+        // Só a presença, nunca o token, sai da página. Revalida também sessões já abertas.
+        if (await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))")) { ativo(); callbacks.aoLogin?.() }
+      } catch { /* navegação em andamento */ }
+    })
+    win.on('closed', () => { parar?.(); alvos.delete(wc.id) })
+  }
+  ligar(janela)
+  return () => {
+    for (const { win, parar } of alvos.values()) { parar?.(); if (win !== janela && !win.isDestroyed()) win.close() }
+    alvos.clear()
+  }
+}
+module.exports = { acompanharJanelas }

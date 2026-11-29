@@ -92,8 +92,8 @@ export async function encontrarModelo({ provedor, chave, lista, preferido, fetch
       resultados.push({ modelo: m, ok: true })
       return { modelo: m, resultados }
     } catch (e) {
-      const recusada = /recusou a chave/.test(e.message)
-      resultados.push({ modelo: m, ok: false, erro: recusada ? 'chave recusada' : e.cota ? `limite de pedidos${e.detalhe ? ': ' + e.detalhe.slice(0, 160) : ''}` : e.sobrecarga ? 'sobrecarregado ou indisponível' : String(e.message).slice(0, 160) })
+      const recusada = e.recusada === true
+      resultados.push({ modelo: m, ok: false, ...(recusada ? { recusada: true } : {}), erro: recusada ? `chave recusada${e.detalhe ? ': ' + e.detalhe : ''}` : e.cota ? `limite de pedidos${e.detalhe ? ': ' + e.detalhe.slice(0, 160) : ''}` : e.sobrecarga ? 'sobrecarregado ou indisponível' : String(e.message).slice(0, 160) })
       if (recusada) break
     }
   }
@@ -109,11 +109,12 @@ export async function testarChave({ provedor, chave, fetcher = fetch }) {
   }
   const [url, opcoes] = pedidos[provedor] ?? []
   if (!url) throw erro(400, 'Provedor inválido')
-  if (provedor === 'google' && ehChaveVertex(chave)) {
+  if (provedor === 'google') {
     let daApi = []
     const so = partesChaveGoogle(chave).chave
     try { const r0 = await fetcher(url, { headers: { 'x-goog-api-key': so }, signal: AbortSignal.timeout(15000) }); if (r0.ok) daApi = modelosDa('google', await r0.json().catch(() => null)) } catch { /* só a Vertex */ }
-    return [...new Set([...MODELOS_VERTEX, ...daApi])]
+    // AQ. também é chave da Gemini API. Priorize os modelos que a própria API anunciou.
+    return daApi.length ? daApi : [...MODELOS_VERTEX]
   }
   let r
   try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(15000) }) } catch { throw erro(502, 'Não foi possível falar com o provedor agora. Tente de novo.') }
@@ -144,7 +145,7 @@ export async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nom
   }
   const j = await r.json().catch(() => null)
   const msg = String(j?.error?.message ?? '')
-  if (r.status === 401 || r.status === 403) throw Object.assign(erro(400, `A ${nome} recusou a chave cadastrada. Atualize a chave no botão "Minha IA".`), { recusada: true, detalhe: msg.slice(0, 300) })
+  if (r.status === 401 || r.status === 403 || (r.status === 400 && /API_KEY_INVALID|API key not valid|API key expired/i.test(JSON.stringify(j)))) throw Object.assign(erro(400, `A ${nome} não autorizou o acesso${msg ? ': ' + msg.slice(0, 300) : '. Confira as permissões da chave no provedor.'}`), { recusada: true, detalhe: msg.slice(0, 300) })
   // Provedor ocupado (alta demanda, sobrecarga, fora do ar por instantes): dá para repetir ou trocar de modelo.
   if ([500, 502, 503, 504, 529].includes(r.status) || /high demand|overload|unavailable|try again later/i.test(msg)) {
     throw Object.assign(erro(503, `A ${nome} está sobrecarregada agora (alta demanda). Tente de novo em instantes.`), { sobrecarga: true, detalhe: msg.slice(0, 300) || `código ${r.status}` })
@@ -164,8 +165,8 @@ export async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nom
 
 const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
 
-// Chaves "AQ." são da Vertex AI (Google Cloud, modo expresso); "AIza…" são da Gemini API (Google AI Studio).
-// Cada tipo responde num endereço; se o primeiro recusar, tenta o outro.
+// O prefixo AQ. também é usado pelas chaves de autorização do Google AI Studio.
+// Só o projeto explicitamente informado prioriza a Vertex; o prefixo nunca decide o serviço.
 // A chave do Google pode vir com o projeto e a região do Google Cloud: "CHAVE|projeto|região" (guardado cifrado).
 // Chaves "AQ." ligadas a uma conta de serviço só funcionam na Vertex AI com o projeto no endereço.
 export function partesChaveGoogle(c) {
@@ -173,7 +174,7 @@ export function partesChaveGoogle(c) {
   return { chave, projeto, regiao }
 }
 const vertexProjeto = (m, p, local) => `https://${local === 'global' ? '' : local + '-'}aiplatform.googleapis.com/v1/projects/${encodeURIComponent(p)}/locations/${local}/publishers/google/models/${encodeURIComponent(m)}:generateContent`
-export const ehChaveVertex = (chave) => partesChaveGoogle(chave).chave.startsWith('AQ.') || !!partesChaveGoogle(chave).projeto
+export const ehChaveVertex = (chave) => !!partesChaveGoogle(chave).projeto
 
 /** Endereços a tentar, na ordem, para uma chave do Google. */
 export function enderecosGemini(chaveCompleta, modelo) {
@@ -186,7 +187,8 @@ export function enderecosGemini(chaveCompleta, modelo) {
   }
   const expressa = { url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(modelo)}:generateContent?key=${k}`, cabecalho: {} }
   const api = { url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, cabecalho: { 'x-goog-api-key': chave } }
-  return [...lista, ...(chave.startsWith('AQ.') ? [expressa, api] : [api, expressa])]
+  // O projeto pode ter sido preenchido pela orientação antiga. Teste a Gemini API primeiro também nesse caso.
+  return [api, ...lista, expressa]
 }
 
 export async function geminiGerar(fetcher, chave, modelo, corpo, { tempoMs } = {}) {
@@ -377,9 +379,9 @@ export async function atenderChave({ req, res, org, usuario, banco, segredo, fet
   const modelos = await testarChave({ provedor, chave, fetcher })
   // Modelo: o primeiro que responde de verdade a um pedido mínimo (estáveis e "flash" primeiro).
   const achado = await encontrarModelo({ provedor, chave, lista: modelos.length ? modelos : [pedido || PROVEDORES[provedor].modeloPadrao], preferido: pedido, fetcher })
-  if (!achado.modelo && achado.resultados.some((r) => r.erro === 'chave recusada')) {
-    const dica = provedor === 'google' && chaveDigitada.startsWith('AQ.') && !projeto ? ' Chave que começa com AQ. costuma ser do Google Cloud: informe também o ID do projeto (e a região, se souber).' : ''
-    return res.status(400).json({ error: `A ${PROVEDORES[provedor].nome} recusou esta chave.${dica}`, teste: achado.resultados })
+  if (!achado.modelo) {
+    const detalhes = achado.resultados.map((r) => `${r.modelo}: ${r.erro}`).join(' | ')
+    return res.status(400).json({ error: `Não foi possível confirmar a conexão com ${PROVEDORES[provedor].nome}. ${detalhes}`, teste: achado.resultados })
   }
   const modelo = achado.modelo ?? (pedido && (!modelos.length || modelos.includes(pedido)) ? pedido : escolherModelo(provedor, modelos))
   await banco(`ia_chaves_cliente?org_id=eq.${org}&ativa=is.true`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() }, prefer: 'return=minimal' })

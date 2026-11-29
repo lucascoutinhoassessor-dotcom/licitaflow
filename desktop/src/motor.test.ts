@@ -40,9 +40,10 @@ describe('motor de lances', () => {
 
   it('respeita o intervalo mínimo entre os próprios lances', () => {
     const agora = 1_000_000
-    expect(decidir(cfg, aberto, { ultimoEnvio: agora - 5000 }, agora)).toMatchObject({ acao: 'esperar' })
+    expect(decidir(cfg, aberto, { ultimoEnvio: agora - 2000 }, agora)).toMatchObject({ acao: 'esperar' })
     expect(decidir(cfg, aberto, { ultimoEnvio: agora - 21000 }, agora)).toMatchObject({ acao: 'enviar' })
-    expect(decidir({ ...cfg, intervaloSeg: 3 }, aberto, { ultimoEnvio: agora - 4000 }, agora)).toMatchObject({ acao: 'enviar' })
+    expect(decidir({ ...cfg, intervaloSeg: 600 }, aberto, { ultimoEnvio: agora - 3000 }, agora)).toMatchObject({ acao: 'enviar' })
+    expect(decidir(cfg, { ...aberto, intervaloMinimoSeg: 20 }, { ultimoEnvio: agora - 4000 }, agora).acao).toBe('esperar')
   })
 
   it('modo "só no fim" espera a fase final', () => {
@@ -78,7 +79,7 @@ import estr from './estrategias.cjs'
 describe('estratégias da tela', () => {
   it('aceita só campos conhecidos e valores válidos', () => {
     expect(estr.limparEstrategia({ minimo: '3,99', desconto: '1,5', ligado: true, tipoDesconto: 'x', intervaloSeg: 1, outro: 'y' } as never))
-      .toEqual({ minimo: 3.99, desconto: 1.5, ligado: true, tipoDesconto: 'valor', intervaloSeg: 3 })
+      .toEqual({ minimo: 3.99, desconto: 1.5, ligado: true, tipoDesconto: 'valor' })
     expect(estr.limparEstrategia({ minimo: '-1', ligado: 'sim' } as never)).toEqual({ minimo: null, ligado: false })
   })
 })

@@ -111,7 +111,7 @@ Além de `estrategias_lance`, `lances_disputa` e `maquinas_lances` do plano ante
 
 - Fica na tela do programa, seção "Máquina de lances". Cada pregão aberto na janela do portal vira um cartão, e cada item mostra:
   - lance mínimo (R$);
-  - desconto por lance (R$ ou %) e intervalo (s);
+  - desconto por lance (R$ ou %); o intervalo é controlado pelo programa conforme o portal;
   - as opções "4 casas decimais" e "Só no fim" (aleatório ou prorrogação);
   - o botão Ligar/Parar e o motivo do que o motor decidiu.
 - **Modo simulação** nasce ligado: a máquina mostra o lance que daria, sem enviar. Para desligar, o programa pede confirmação. O botão **Parar tudo** desliga todos os itens na hora.

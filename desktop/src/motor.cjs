@@ -7,7 +7,7 @@
 //  - quem está ganhando não dá lance.
 const { faseAberta, faseFinal } = require('./conectores/comprasgov.cjs')
 
-const PADRAO = { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: false, soNoFim: false, intervaloSeg: 20 }
+const PADRAO = { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: false, soNoFim: false }
 
 /** Arredonda para baixo nas casas decimais (sem os erros de ponto flutuante). */
 function paraBaixo(v, casas) {
@@ -36,10 +36,12 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
   if (!(melhor > 0)) return { acao: 'esperar', motivo: 'Aguardando o melhor lance da sala.' }
   if (item.posicao === 1 || (item.meu != null && Number(item.meu) <= melhor)) return { acao: 'esperar', motivo: 'Você está ganhando.' }
   if (controle.enviando) return { acao: 'esperar', motivo: 'Enviando lance…' }
-  const intervalo = Math.max(1, Number(c.intervaloSeg) || PADRAO.intervaloSeg) * 1000
+  // Só cobrimos a melhor oferta. O portal/conector determina o intervalo; configurações antigas do cliente são ignoradas.
+  const intervalo = Math.max(0, Number(item.intervaloMinimoSeg) || 3) * 1000
   if (controle.ultimoEnvio && agora - controle.ultimoEnvio < intervalo) {
-    return { acao: 'esperar', motivo: `Intervalo mínimo: próximo lance em ${Math.ceil((intervalo - (agora - controle.ultimoEnvio)) / 1000)} s.` }
+    return { acao: 'esperar', motivo: `Intervalo do portal: próximo lance em ${Math.ceil((intervalo - (agora - controle.ultimoEnvio)) / 1000)} s.` }
   }
+  if (controle.ultimoValor != null && melhor >= controle.ultimoValor) return { acao: 'esperar', motivo: 'Aguardando a classificação do lance enviado ou uma oferta melhor do concorrente.' }
   const casas = c.casas4 ? 4 : 2
   const passoCliente = c.tipoDesconto === 'percentual' ? (melhor * desconto) / 100 : desconto
   const variacao = Number(item.variacao) > 0 ? (item.variacaoPercentual ? (melhor * Number(item.variacao)) / 100 : Number(item.variacao)) : 0

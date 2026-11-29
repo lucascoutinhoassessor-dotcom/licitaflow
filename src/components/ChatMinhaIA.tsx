@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ArrowUp, RotateCcw, FileText, FolderOpen, History, Lightbulb, Loader2, Mic, Paperclip, Square, Trash2, X } from 'lucide-react'
 import { useVoz } from '@/hooks/useVoz'
 import { supabase } from '@/lib/supabase'
@@ -92,6 +93,8 @@ const lerArquivo = (f: File) => new Promise<string>((ok, falha) => {
 const tipoDe = (f: File) => f.type || (/\.md$/i.test(f.name) ? 'text/markdown' : /\.csv$/i.test(f.name) ? 'text/csv' : /\.txt$/i.test(f.name) ? 'text/plain' : '')
 
 export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: ReturnType<typeof useConversa>; ia: ChaveIA }) {
+  const qc = useQueryClient()
+  const atualizarDados = () => Promise.all(['tarefas', 'prazos', 'processos', 'processo_eventos', 'contagem'].map((t) => qc.invalidateQueries({ queryKey: [t] })))
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const processoId = /^\/app\/processos\/([0-9a-f-]{36})/i.exec(pathname)?.[1] ?? null
@@ -153,6 +156,7 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? (r.status === 413 ? 'Os anexos ficaram grandes demais para enviar.' : 'A IA não respondeu agora. Tente de novo.'))
       salvar([...lista, { papel: 'ia', texto: corpo.texto, em: new Date().toISOString(), acoes: corpo.acoes ?? [], links: corpo.links ?? [], pendente: corpo.pendente ?? null }])
+      if (corpo.acoes?.some((a: AcaoFeita) => a.ok)) await atualizarDados()
       if (corpo.aviso) setAviso(corpo.aviso)
       // O assistente pediu para abrir uma tela: leva o usuário até ela.
       if (typeof corpo.abrir === 'string' && corpo.abrir.startsWith('/app')) navigate(corpo.abrir)
@@ -179,6 +183,7 @@ export function ChatMinhaIA({ org, conversa, ia }: { org: string; conversa: Retu
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível concluir a ação.')
       salvar([...marcadas, { papel: 'ia', texto: corpo.texto ?? 'Feito.', em: new Date().toISOString(), acoes: corpo.acoes ?? [] }])
+      await atualizarDados()
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível concluir a ação.')
     } finally { setOcupado(false) }
