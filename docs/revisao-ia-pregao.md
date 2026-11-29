@@ -75,3 +75,19 @@ Badges e abas preservam palavras inteiras; a referência ao trecho do edital pod
 As pastas antigas e os arquivos não publicados do Claude permanecem intactos. Em `C:/Users/Lucas/Projects/lf-portais`, os conectores genéricos de outros quatro portais estavam em desenvolvimento, com leitura baseada em nomes prováveis de campos e sem validação em salas reais. Não foram incluídos nesta publicação de correções.
 
 Evite publicar diretamente as cópias antigas `app`, `publish-*` e a pasta principal desatualizada do Claude: use a main atual do GitHub para preservar as alterações já integradas.
+
+## Atualização de 29/11 — coleta, mercados e testes
+
+O pedido de simulação foi reduzido de 15 milhões para 1 milhão. A bateria reproduzível `scripts/test-pregao-milhao.mjs` foi executada: 950 mil decisões e 50 mil ciclos assíncronos, sem conexão de envio ao portal. O relatório `docs/benchmarks/pregao-um-milhao.json` registra sementes, categorias, hashes e limites. O pedido seguinte é executar uma nova bateria de 14 milhões após concluir esta entrega; ainda não confundir a bateria simulada com homologação de salas reais.
+
+O motor recusa números não finitos, classificação ausente e dados antigos no envio real. O ciclo confirma a sessão imediatamente antes de enviar, reavalia configuração/preço após a confirmação assíncrona e interrompe o item diante de resposta incerta, sem tentar repetir automaticamente. O novo código desktop não equivale a um instalador Windows distribuído: certificado e validação em sala de treinamento continuam necessários.
+
+O panorama nacional passa a trazer 27 UFs, ordenadas por quantidade decrescente com desempate alfabético, inclusive zeros na cobertura coletada. A coleta prioriza publicações recentes e revisita as concluídas no mesmo dia após 15 minutos; após a primeira varredura de oito dias, as revisitas do mesmo dia leem somente o dia corrente. O painel master permite consultar cobertura por modalidade e origem.
+
+Veículos permanecem incluídos em Oportunidades, com uma aba para anúncios e licitações. Imóveis, logística reversa, leilões judiciais e extrajudiciais são mercados separados, ativados no master; preço e venda começam desativados. Contratação avulsa tem validade definida pelo master, pagamento de produção confirmado e revogação por estorno. Nenhum preço, chave ou cobrança real foi criado na implantação. O master também pode conceder acesso manual e cadastrar novos mercados.
+
+A fonte de imóveis verificada é a lista pública da CAIXA por UF. A leitura real de SP retornou 3.488 anúncios na lista gerada em 26/11/2026. A coleta deve preservar essa data separada da consulta. Demais anúncios privados e leiloeiros exigem catálogo JSON público ou autorizado cadastrado pelo master; não há alegação de integração com todos os portais. Os anúncios ficam no Turso; somente permissões, compras, configuração e situação das fontes ficam no Supabase. Cada fonte ativa é agendada diariamente pelo coletor já existente. Fontes de mercados desativados não são coletadas.
+
+Solicitação adicional em fila, após esta entrega e a bateria de 14 milhões: leitor PDF compartilhado com busca, seleção, zoom, grifos e anotações persistidas por cliente/documento em celular, computador e tablet. O pedido adicional de marcar/desmarcar todos os filtros foi cancelado pelo titular: os filtros existentes foram preservados.
+
+Pedido adicional do titular na mesma sessão: modelos de tarefas pré-configurados para todos os tipos de certame e anexos por oportunidade, em arquivos individuais ou ZIP, integrados ao cadastro de documentos existente e ao leitor PDF, com isolamento por organização. Essa etapa segue após leitor PDF; ainda não foi implementada nesta entrega de mercados.

@@ -13,12 +13,13 @@ const moeda = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', curr
  *  tituloDe(idPortal, chave)
  *  agora() → ms (opcional)
  */
-function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, agora = () => Date.now(), tempoLimite = 15000, simulado = () => estrategias.simulacao }) {
+function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, agora = () => Date.now(), tempoLimite = 15000, simulado = () => estrategias.simulacao, validarSessao = async () => false }) {
   const controles = new Map()
 
-  async function enviar(idPortal, conector, it, valor, k, titulo) {
+  async function enviar(idPortal, conector, it, valor, k, titulo, ctx) {
     const ctl = controles.get(k)
     ctl.enviando = true
+    let temporizador
     try {
       if (simulado(idPortal)) {
         ctl.ultimoEnvio = agora()
@@ -26,12 +27,24 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
         registrar({ titulo, item: it.item, chave: it.chave, valor, enviado: false, texto: `Simulação: daria lance de ${moeda(valor)} no item ${it.item} (não enviado).` })
         return
       }
+      if (!await validarSessao(idPortal, it.chave)) {
+        ctl.decisao = { acao: 'esperar', motivo: 'Sessão não confirmada. Abra o portal e confira o login.' }
+        return
+      }
+      // A confirmação é assíncrona: preço, configuração e parada podem ter mudado enquanto aguardávamos.
+      const atual = [...ctx.estado.values()].find(x => x.chave === it.chave && x.item === it.item)
+      const revisao = decidir(estrategias.de(idPortal, it.chave, it.item), atual, { ...ctl, enviando: false, exigirRecencia: true }, agora())
+      ctl.decisao = revisao
+      if (revisao.acao !== 'enviar') return
+      it = atual; valor = revisao.valor
       const codigo = conector.codigoEnviarLance({ apiBase: it.apiBase, chave: it.chave, item: it.item, valor, faseBruta: it.faseBruta })
       const r = await Promise.race([
         executar(idPortal, codigo),
-        new Promise((res) => setTimeout(() => res({ ok: false, status: 0, mensagem: `O portal não respondeu em ${tempoLimite / 1000} s.` }), tempoLimite)),
+        new Promise((res) => { temporizador = setTimeout(() => res({ ok: false, status: 0, mensagem: `O portal não respondeu em ${tempoLimite / 1000} s.` }), tempoLimite) }),
       ])
+      clearTimeout(temporizador)
       ctl.ultimoEnvio = agora()
+      if (!r?.ok && (!r?.status || r.status >= 500 || r.status === 401 || r.status === 403)) { incerto(idPortal, it, titulo, ctl); return }
       if (r?.ok) {
         ctl.erros = 0
         ctl.ultimoValor = valor
@@ -41,10 +54,18 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
       falhou(idPortal, it, titulo, ctl, `Lance de ${moeda(valor)} recusado no item ${it.item}: ${r?.mensagem || 'código ' + (r?.status ?? '?')}.`, valor)
     } catch (e) {
       ctl.ultimoEnvio = agora()
-      falhou(idPortal, it, titulo, ctl, `Não foi possível enviar o lance do item ${it.item}: ${e.message}`, valor)
+      incerto(idPortal, it, titulo, ctl)
     } finally {
+      clearTimeout(temporizador)
       ctl.enviando = false
     }
+  }
+
+  function incerto(idPortal, it, titulo, ctl) {
+    ctl.incerto = true
+    estrategias.mudar(idPortal, it.chave, it.item, { ligado: false })
+    registrar({ titulo, item: it.item, chave: it.chave, enviado: false, incerto: true, texto: 'Resposta incerta: o lance pode ter sido recebido. Confira o portal; não será reenviado automaticamente.' })
+    notificar('Envio incerto: máquina interrompida', `${titulo} · Item ${it.item}. Confira a sala antes de reiniciar o programa.`)
   }
 
   function falhou(idPortal, it, titulo, ctl, texto, valor) {
@@ -72,7 +93,7 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
         ctl.erros = 0
         continue
       }
-      const d = decidir(cfg, it, ctl, agora())
+      const d = decidir(cfg, it, { ...ctl, exigirRecencia: !simulado(idPortal) }, agora())
       if (ctl.decisao?.motivo !== d.motivo) mudou = true
       ctl.decisao = d
       const titulo = tituloDe(idPortal, it.chave)
@@ -81,7 +102,7 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
         notificar('Lance mínimo alcançado', `${titulo}\nItem ${it.item}: a máquina parou no seu mínimo (${moeda(cfg.minimo)}).`)
       }
       if (d.acao !== 'limite') ctl.avisouLimite = false
-      if (d.acao === 'enviar') { mudou = true; envios.push(enviar(idPortal, conector, it, d.valor, k, titulo)) }
+      if (d.acao === 'enviar') { mudou = true; envios.push(enviar(idPortal, conector, it, d.valor, k, titulo, ctx)) }
     }
     return { mudou, envios }
   }

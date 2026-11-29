@@ -401,6 +401,15 @@ app.whenReady().then(async () => {
       const alvo = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
       return alvo.executeJavaScript(codigo, true)
     },
+    validarSessao: async (idPortal, chave) => {
+      const reg = portais.get(idPortal), sessao = nuvem?.sessaoPorChave(idPortal, chave)
+      if (!reg?.logado || !sessao || sessao.situacao !== 'acompanhando') return false
+      const wc = reg.ativo
+      if (!wc || wc.isDestroyed() || !CONECTORES[idPortal].paginaDoPortal?.(wc.getURL())) return false
+      const presente = await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))")
+      if (!presente) { reg.logado = false; atualizarUi() }
+      return presente === true
+    },
     registrar: registrarLance,
     notificar: (titulo, corpo) => {
       if (Notification.isSupported()) new Notification({ title: titulo, body: corpo, icon: icone }).show()

@@ -37,13 +37,14 @@ export default async function handler(req,res) {
     const gravado=await sv('/rest/v1/gateway_eventos?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=representation'},body:JSON.stringify({id,evento,payload:body})})
     if(!gravado?.length) {
       // Reenvios também recuperam uma eventual falha no SMTP após a liberação.
-      if(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED'].includes(evento) && body.payment && !String(body.payment.externalReference ?? '').startsWith('ia:')) await boasVindas(sv,body.payment,env)
+      if(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED'].includes(evento) && body.payment && !['ia:','mod:'].some(p=>String(body.payment.externalReference??'').startsWith(p))) await boasVindas(sv,body.payment,env)
       return res.json({recebido:true,duplicado:true})
     }
     let resultado='ignorado'
     try {
       if(evento.startsWith('PAYMENT_') && body.payment) {
-        if(String(body.payment.externalReference ?? '').startsWith('ia:')) resultado=await sv('/rest/v1/rpc/processar_creditos_ia_pagamento',{method:'POST',body:JSON.stringify({p_evento:evento,p_pagamento:body.payment,p_producao:daProducao || (legado && g?.ambiente==='production')})})
+        if(String(body.payment.externalReference ?? '').startsWith('mod:')) resultado=await sv('/rest/v1/rpc/processar_mercado_pagamento',{method:'POST',body:JSON.stringify({p_evento:evento,p_pagamento:body.payment,p_producao:daProducao || (legado && g?.ambiente==='production')})})
+        else if(String(body.payment.externalReference ?? '').startsWith('ia:')) resultado=await sv('/rest/v1/rpc/processar_creditos_ia_pagamento',{method:'POST',body:JSON.stringify({p_evento:evento,p_pagamento:body.payment,p_producao:daProducao || (legado && g?.ambiente==='production')})})
         else resultado=await sv('/rest/v1/rpc/processar_pagamento_asaas',{method:'POST',body:JSON.stringify({p_evento:evento,p_pagamento:body.payment})})
       } else if(['SUBSCRIPTION_DELETED','SUBSCRIPTION_INACTIVATED'].includes(evento) && body.subscription?.id) {
         resultado=await sv('/rest/v1/rpc/encerrar_assinatura_gateway',{method:'POST',body:JSON.stringify({p_gateway_id:body.subscription.id,p_motivo:evento==='SUBSCRIPTION_DELETED'?'Excluída no Asaas':'Inativada no Asaas'})})

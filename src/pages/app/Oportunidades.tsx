@@ -1,3 +1,4 @@
+import Mercados from './Mercados'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { diaBrasilia, filtrosResumoHoje } from '@/lib/resumoEditais'
@@ -32,10 +33,10 @@ import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
 
 const CHAVE_BUSCA='lf-oportunidades-busca',CHAVE_ABA='lf-oportunidades-aba'
-type Aba='abertas'|'desertas'|'iminencia'|'localizar'
-function lerAba():Aba{try{const a=sessionStorage.getItem(CHAVE_ABA);return a==='desertas'||a==='iminencia'||a==='localizar'?a:'abertas'}catch{return 'abertas'}}
+type Aba='veiculos'|'abertas'|'desertas'|'iminencia'|'localizar'
+function lerAba():Aba{try{const a=sessionStorage.getItem(CHAVE_ABA);return a==='veiculos'||a==='desertas'||a==='iminencia'||a==='localizar'?a:'abertas'}catch{return 'abertas'}}
 /** Abas da tela e o recurso (liberado pelo master) que cada uma exige. */
-const ABAS:[Aba,string,`recurso-${string}`|null][]=[['abertas','Editais',null],['desertas','Itens sem vencedor','recurso-sem-vencedor'],['iminencia','Sem propostas','recurso-sem-vencedor'],['localizar','Localizar edital','recurso-localizar-edital']]
+const ABAS:[Aba,string,`recurso-${string}`|null][]=[['abertas','Editais',null],['veiculos','Veículos',null],['desertas','Itens sem vencedor','recurso-sem-vencedor'],['iminencia','Sem propostas','recurso-sem-vencedor'],['localizar','Localizar edital','recurso-localizar-edital']]
 /** Período rápido escolhido (7, 15, 30 ou todo o período) é guardado junto: ao reabrir em outro dia, as datas andam com ele. */
 type Rapido=number|null|undefined
 const lerRapido=(v:unknown):Rapido=>v===null?null:typeof v==='number'&&Number.isInteger(v)?v:undefined
@@ -222,5 +223,6 @@ export default function Oportunidades() {
       {totalPaginas>1&&<div className="mt-5 flex items-center justify-between gap-2"><Button variante="contorno" disabled={pagina<=1} onClick={()=>setPagina(p=>p-1)}>Anterior</Button><span className="text-sm">{pagina} / {totalPaginas}</span><Button variante="contorno" disabled={pagina>=totalPaginas} onClick={()=>setPagina(p=>p+1)}>Próxima</Button></div>}
     </>}
     </>}
+    {aba==='veiculos'&&<Mercados fixo="veiculos"/>}
   </>
 }

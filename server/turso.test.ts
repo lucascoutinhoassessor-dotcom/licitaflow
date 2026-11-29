@@ -129,6 +129,15 @@ describe('coleta e busca no Turso', () => {
     expect((await buscarTurso(turso as never, { busca: 'recebimento futuro', modalidades: [], portais: [] })).data.map((c) => c.sequencialCompra)).toEqual([100])
   })
 
+  it('revisita publicações no mesmo dia sem reler a semana inteira',async()=>{
+    const t=tursoLocal(),hoje=new Date(),data=hoje.toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}).replace(/-/g,'')
+    await t.prepararEsquema()
+    await t.pipeline([["insert or replace into coleta_estado(chave,valor,atualizado_em) values('publicacoes-recentes-6',?,datetime('now'))",[`${data}:1:ok:semana`]],["insert or replace into coleta_estado(chave,valor,atualizado_em) values('publicacoes-recentes-6-concluida_em',?,datetime('now'))",[new Date(hoje.getTime()-16*60000).toISOString()]]])
+    const chamadas:string[]=[],fetcher=async(u:string)=>{chamadas.push(u);return new Response(null,{status:204})}
+    await coletarRodada(t as never,{fetcher:fetcher as never,hoje,maxConsultas:40,intervaloMs:0})
+    expect(chamadas.some(u=>u.includes(`/contratacoes/publicacao?dataInicial=${data}&dataFinal=${data}&codigoModalidadeContratacao=6`))).toBe(true)
+  })
+
   it('carga completa grava os editais, os itens e marca a carga como concluída', async () => {
     const { turso, feitos } = await preparar()
     expect(feitos).toContainEqual(expect.objectContaining({ etapa: 'carga', modalidade: 6, gravados: 4 })) // o encerrado há 5 dias entra no histórico; a dispensa encerrada e o de 400 dias, não
@@ -348,11 +357,15 @@ describe('carga contínua e documentos compactados', () => {
     expect(s).toMatchObject({data:'2026-11-24',editais:4,itens:10,editaisComItens:1,ate50mil:1,ate250mil:1,acima250mil:1,naoDivulgado:1,valorTotal:550001,cargaCompleta:false})
     // Faixas + não divulgados = total do dia; estados em ordem decrescente.
     expect(s.ate50mil+s.ate250mil+s.acima250mil+s.naoDivulgado).toBe(s.editais)
-    expect(s.ufs).toEqual([{uf:'MG',n:3},{uf:'SP',n:1}])
+    expect(s.ufs).toHaveLength(27)
+    expect(s.ufs.slice(0,2)).toEqual([{uf:'MG',n:3},{uf:'SP',n:1}])
+    expect(s.ufs[2]).toEqual({uf:'AC',n:0})
     expect(typeof s.abremHoje).toBe('number')
     // Plano sem pregão eletrônico (todos os editais do teste são modalidade 6): nada entra na conta.
     const semPregao=await resumoHoje(t as never,new Date('2026-11-25T02:59:59Z'),[8])
-    expect(semPregao).toMatchObject({editais:0,ufs:[]})
+    expect(semPregao.editais).toBe(0)
+    expect(semPregao.ufs).toHaveLength(27)
+    expect(semPregao.ufs.every(u=>u.n===0)).toBe(true)
     expect((await resumoHoje(t as never,new Date('2026-11-25T02:59:59Z'),[6,8])).editais).toBe(4)
   })
   it('conta as licitações do dia que combinam com as palavras-chave da empresa', async () => {
@@ -378,7 +391,7 @@ describe('ritmo do PNCP', () => {
     const turso = tursoLocal()
     const fetcher = vi.fn(async () => new Response(null, { status: 429 }))
     const feitos = await coletarRodada(turso as never, { fetcher: fetcher as never, intervaloMs: 0 })
-    expect(feitos).toContainEqual({ etapa: 'carga', pausado: true })
+    expect(feitos).toContainEqual({ etapa: 'publicacoes-recentes', pausado: true })
     expect((await turso.consultar("select valor from coleta_estado where chave = 'pausado_ate'"))[0].valor > new Date().toISOString()).toBe(true)
     expect(await coletarRodada(turso as never, { fetcher: fetcher as never })).toEqual([expect.objectContaining({ pausado: expect.any(String) })])
   })

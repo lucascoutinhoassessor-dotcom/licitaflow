@@ -1,3 +1,5 @@
+const Mercados = lazy(() => import('@/pages/app/Mercados'))
+const MasterMercados = lazy(() => import('@/pages/master/Mercados'))
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazy, preCarregarPaginas } from '@/lib/carregarPagina'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
@@ -190,6 +192,7 @@ export default function App() {
             <Route path="equipe" element={<Equipe />} />
             <Route path="configuracoes" element={<Configuracoes />} />
             <Route path="oportunidades" element={<Oportunidades />} />
+            <Route path="mercados" element={<Mercados />} />
             <Route path="oportunidades/:cnpj/:ano/:seq" element={<OportunidadeDetalhe />} />
             <Route path="analise-mercado" element={<AnaliseMercado />} />
             <Route path="analise-empresas" element={<AnaliseEmpresas />} />
@@ -246,6 +249,7 @@ export default function App() {
             <Route path="cobrancas" element={<Cobrancas master />} />
             <Route path="ranking" element={<MasterRanking />} />
             <Route path="funcionalidades" element={<MasterModulos />} />
+            <Route path="mercados" element={<MasterMercados />} />
             <Route path="consumo-ia" element={<MasterConsumoIA />} />
             <Route path="ias" element={<MasterIAsPlataforma />} />
             <Route path="ias-agentes" element={<MasterIAsPlataforma />} />

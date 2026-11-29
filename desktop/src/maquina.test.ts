@@ -19,11 +19,11 @@ function montar({ simulacao = true, resposta = { ok: true, status: 201, mensagem
   const executar = vi.fn(async () => resposta)
   const m = maq.criarMaquina({
     estrategias, executar, registrar: (r: Record<string, unknown>) => registros.push(r), notificar: (t: string) => avisos.push(t),
-    tituloDe: () => 'Pregão 90012/2026', agora: () => relogio,
+    validarSessao: async () => true, tituloDe: () => 'Pregão 90012/2026', agora: () => relogio,
   })
-  const ctx = { estado: new Map(), apis: new Map(), empresas: [], agora: new Date() }
+  const ctx = { estado: new Map(), apis: new Map(), empresas: [], agora: new Date(relogio) }
   cg.lerResposta(`${API}/v1/compras/${CHAVE}/itens/em-disputa`, [{ numero: 1, faseItem: 'AB', situacao: 'Em disputa aberta', melhorValor: 10, valorMeuLance: 12, posicao: 3 }], ctx)
-  return { m, ctx, estrategias, registros, avisos, executar, passar: (ms: number) => { relogio += ms } }
+  return { m, ctx, estrategias, registros, avisos, executar, passar: (ms: number) => { relogio += ms; for (const it of ctx.estado.values()) it.atualizadoEm = new Date(relogio).toISOString() } }
 }
 
 describe('ciclo da máquina de lances', () => {
@@ -84,4 +84,22 @@ describe('ciclo da máquina de lances', () => {
     t.estrategias.pararTudo()
     expect(t.m.avaliar('comprasgov', cg, t.ctx).envios).toHaveLength(0)
   })
+})
+
+describe('proteções contra resultado incerto',()=>{
+ it('não repete um envio sem resposta mesmo que o cliente religue o item',async()=>{
+  const t=montar({simulacao:false,resposta:{ok:false,status:0,mensagem:'Sem resposta'}})
+  t.estrategias.mudar('comprasgov',CHAVE,'1',{ligado:true,minimo:8,desconto:.5})
+  await Promise.all(t.m.avaliar('comprasgov',cg,t.ctx).envios)
+  expect(t.estrategias.de('comprasgov',CHAVE,'1').ligado).toBe(false)
+  t.estrategias.mudar('comprasgov',CHAVE,'1',{ligado:true});t.passar(30000)
+  expect(t.m.avaliar('comprasgov',cg,t.ctx).envios).toHaveLength(0)
+  expect(t.executar).toHaveBeenCalledTimes(1)
+ })
+ it('não envia usando uma informação antiga da sala',async()=>{
+  const t=montar({simulacao:false});t.estrategias.mudar('comprasgov',CHAVE,'1',{ligado:true,minimo:8,desconto:.5})
+  for(const it of t.ctx.estado.values())it.atualizadoEm=new Date(900000).toISOString()
+  expect(t.m.avaliar('comprasgov',cg,t.ctx).envios).toHaveLength(0)
+  expect(t.executar).not.toHaveBeenCalled()
+ })
 })

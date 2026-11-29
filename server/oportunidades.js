@@ -1,3 +1,5 @@
+import {coberturaTurso} from './turso.js'
+import { buscarAnuncios,coletarMercados } from './mercados.js'
 // /api/oportunidades: a pesquisa antiga (que percorria a fonte externa) saiu; clientes antigos recebem 410.
 // O mesmo endereço agora serve a base de editais no Turso (server/turso.js):
 //   POST ?acao=turso-coletar   (pg_cron, cabeçalho x-coleta conferido no banco) → grava no Turso o que mudou no PNCP
@@ -44,7 +46,9 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         const ok = await rpcServico(fetcher, base, env.SUPABASE_SERVICE_ROLE_KEY, 'turso_conferir_token', { p_token: coleta })
         if (ok !== true) return res.status(401).json({ error: 'Não autorizado' })
         if (!turso) return res.status(503).json({ error: 'Turso não configurado' })
-        return res.status(200).json({ feitos: await coletarRodada(turso, { fetcher }) })
+        const sv=async(path,op={})=>{const r=await fetcher(base+path,{...op,headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,'Content-Type':'application/json',...op.headers},signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('Falha na coleta de mercados');return r.status===204?null:r.json()}
+        const [mercados,feitos]=await Promise.all([coletarMercados(sv,{turso}).catch(()=>({erro:true})),coletarRodada(turso,{fetcher})])
+        return res.status(200).json({mercados,feitos})
       }
       const token = req.headers.authorization
       if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
@@ -75,6 +79,29 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       const ehMaster = async () => {
         const r = await fetcher(`${base}/rest/v1/rpc/is_platform_admin`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: '{}' })
         return (await r.json().catch(() => false)) === true
+      }
+
+      if(acao==='turso-cobertura'){
+        if(req.method!=='GET')return res.status(405).json({error:'Método não permitido'})
+        if(!await sessao||!await ehMaster())return res.status(403).json({error:'Acesso restrito ao master'})
+        if(!turso)return res.status(503).json({error:'Catálogo indisponível'})
+        return res.json(await emCache('turso-cobertura',env.TURSO_DATABASE_URL,5*60000,()=>coberturaTurso(turso),2))
+      }
+      if (acao === 'turso-mercado') {
+        if(req.method!=='POST')return res.status(405).json({error:'Método não permitido'})
+        const usuario=await sessao;if(!usuario)return res.status(401).json({error:'Entre na sua conta'})
+        if(!turso||!env.SUPABASE_SERVICE_ROLE_KEY)return res.status(503).json({error:'Catálogo indisponível'})
+        const b=typeof req.body==='string'?JSON.parse(req.body||'{}'):req.body??{}
+        if(!/^[a-z0-9-]{2,40}$/.test(b.modulo??'')||!/^[-a-f0-9]{36}$/.test(b.org??''))return res.status(400).json({error:'Módulo ou organização inválida'})
+        const cr=await fetcher(base+'/rest/v1/rpc/mercado_contexto',{method:'POST',headers:{apikey:anon,Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({p_org:b.org,p_modulo:b.modulo}),signal:AbortSignal.timeout(10000)})
+        if(!cr.ok)return res.status(403).json({error:'Módulo não contratado ou acesso encerrado'})
+        const contexto=await cr.json(),pagina=Math.min(10000,Math.max(1,Math.floor(Number(b.pagina))||1))
+        const busca=String(b.busca??'').trim().slice(0,80),uf=/^[A-Z]{2}$/.test(b.uf??'')?b.uf:''
+        if(!excedeuLimite('mercados',usuario,60)) {
+          if(b.origem==='editais')return res.json(await buscarTurso(turso,{busca,setorTermos:contexto.termos,uf,situacao:'abertas'},pagina))
+          return res.json(await buscarAnuncios(turso,{modulo:b.modulo,busca,uf,pagina}))
+        }
+        return res.status(429).json({error:'Aguarde um minuto antes de consultar novamente'})
       }
 
       if (acao === 'turso-logs-registrar') {

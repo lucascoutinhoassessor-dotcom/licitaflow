@@ -28,6 +28,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/consumo-ia', rotulo: 'Consumo de IA', icone: Bot },
   ] },
   { titulo: 'Operação', abas: [
+    { rota: '/master/mercados', rotulo: 'Mercados e módulos avulsos', icone: ToggleRight },
     { rota: '/master/funcionalidades', rotulo: 'Funcionalidades', icone: ToggleRight },
     { rota: '/master/integracoes', rotulo: 'Asaas e integrações', icone: Plug },
     { rota: '/master/ias-agentes', rotulo: 'IA dos agentes', icone: Bot },

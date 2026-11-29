@@ -166,6 +166,7 @@ export const GRUPOS_NAV: GrupoNav[] = [
 
 /** Menu do usuário (canto superior direito) e "Mais" no celular. */
 export const NAV_CONTA: ItemNav[] = [
+  {rota:'/app/mercados',rotulo:'Mercados especializados',icone:MapPinned},
   {
     rota: '/app/documentos',
     rotulo: 'Documentos',
