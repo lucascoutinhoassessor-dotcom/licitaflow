@@ -67,7 +67,7 @@ export function RoboFlutuante({ ligado, escondido, aoAbrir, rotulo }: { ligado: 
   return (
     <>
       {/* Área onde o robô pode ser arrastado: a tela toda, menos o menu de baixo do celular. */}
-      <div ref={posicao.area} className="pointer-events-none fixed inset-x-2 top-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-0 lg:bottom-2" aria-hidden="true" />
+      <div ref={posicao.area} className="pointer-events-none fixed inset-x-2 top-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-0 xl:bottom-2" aria-hidden="true" />
       <motion.div
         ref={posicao.robo}
         drag
@@ -80,7 +80,7 @@ export function RoboFlutuante({ ligado, escondido, aoAbrir, rotulo }: { ligado: 
         animate={{ opacity: escondido ? 0 : 1, scale: escondido ? 0.6 : 1 }}
         transition={{ duration: 0.2 }}
         data-robo-flutuante=""
-        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-[45] touch-none lg:bottom-6 lg:right-6', escondido ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing')}
+        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-[45] touch-none xl:bottom-6 xl:right-6', escondido ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing')}
       >
         <button
           type="button"

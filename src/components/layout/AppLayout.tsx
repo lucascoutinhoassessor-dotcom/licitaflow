@@ -85,8 +85,8 @@ function MenuUsuario() {
     <Menu.Root modal={false}>
       <Menu.Trigger className="inline-flex h-10 items-center gap-2 rounded-lg px-1.5 text-sm font-medium text-sidebar-foreground outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 data-[state=open]:bg-white/10 sm:px-2" aria-label="Menu da conta">
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground">{iniciais(user?.email)}</span>
-        <span className="hidden max-w-[10rem] truncate lg:inline">{org?.nome ?? 'Minha conta'}</span>
-        <ChevronDown className="hidden h-4 w-4 opacity-70 lg:block" />
+        <span className="hidden max-w-[10rem] truncate 2xl:inline">{org?.nome ?? 'Minha conta'}</span>
+        <ChevronDown className="hidden h-4 w-4 opacity-70 2xl:block" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="end" sideOffset={10} className={cn(cartaoMenu, 'max-h-[calc(100dvh-5rem)] w-72 overflow-y-auto')}>
@@ -135,8 +135,8 @@ function Gaveta({ titulo, aberto, aoMudar, itens, extra }: { titulo: string; abe
   return (
     <Dialog.Root open={aberto} onOpenChange={aoMudar}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm lg:hidden" />
-        <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-sidebar px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 text-sidebar-foreground shadow-2xl focus:outline-none lg:hidden">
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm xl:hidden" />
+        <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-sidebar px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 text-sidebar-foreground shadow-2xl focus:outline-none xl:hidden">
           <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-white/20" aria-hidden />
           <div className="mb-1 flex items-center justify-between px-2">
             <Dialog.Title className="text-base font-semibold text-white">{titulo}</Dialog.Title>
@@ -174,10 +174,10 @@ function BarraInferior() {
   const nav = useNavegacao()
   const mais: ItemNav[] = [...(nav.ia ? [nav.ia] : []), ...nav.conta]
   const botao = (ativo: boolean) => cn('flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium tracking-tight outline-none focus-visible:bg-white/10', ativo ? 'text-white' : 'text-sidebar-muted')
-  const marca = (ativo: boolean) => cn('flex h-7 w-12 items-center justify-center rounded-full transition-colors', ativo && 'bg-white/15')
+  const marca = (ativo: boolean) => cn('flex h-7 w-full max-w-12 items-center justify-center rounded-full transition-colors', ativo && 'bg-white/15')
   return (
     <>
-      <nav aria-label="Menu principal" data-barra-inferior className="fixed inset-x-0 bottom-0 z-40 flex h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Menu principal" data-barra-inferior style={{ gridTemplateColumns: `repeat(${nav.grupos.length + 2}, minmax(0, 1fr))` }} className="lf-barra-inferior fixed inset-x-0 bottom-0 z-40 grid h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] xl:hidden">
         <NavLink to="/app" end className={({ isActive }) => botao(isActive)}>
           {({ isActive }) => <><span className={marca(isActive)}><LayoutDashboard className="h-5 w-5" /></span>Painel</>}
         </NavLink>
@@ -224,13 +224,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const instalarPregao = estadoModulo('/app/pregao-ao-vivo') === 'liberado' && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
   return (
-    <div className="flex h-dvh min-w-0 flex-col">
+    <div className="lf-app flex h-dvh w-full min-w-0 flex-col">
       {/* Barra superior escura, fixa, no padrão de menus agrupados. */}
-      <header className="relative z-40 flex h-16 shrink-0 items-center gap-2 border-b border-white/10 bg-black px-3 pt-[env(safe-area-inset-top)] text-sidebar-foreground sm:px-5">
+      <header className="relative z-40 flex min-h-[calc(4rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-white/10 bg-black px-3 pt-[env(safe-area-inset-top)] text-sidebar-foreground sm:px-5">
         <Link to="/app" className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-white/40" aria-label="LicitaForce – ir para o painel">
           <Logo claro />
         </Link>
-        <nav aria-label="Módulos do usuário" className="hidden flex-1 items-center justify-center gap-1 lg:flex">
+        <nav aria-label="Módulos do usuário" className="hidden flex-1 items-center justify-center gap-1 xl:flex">
           {nav.ia && <Link to={IA.rota} className={cn('lf-ia mr-2 inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-white/40', iaAtiva && 'lf-ia-ativa')}>
             <span className="lf-ia-icone grid h-3.5 w-3.5 grid-cols-2 gap-[2px]" aria-hidden>
               <span className="rounded-[1px] bg-sky-400" /><span className="rounded-[1px] bg-emerald-400" /><span className="rounded-[1px] bg-amber-400" /><span className="rounded-[1px] bg-rose-400" />
@@ -239,11 +239,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </Link>}
           {nav.grupos.map((g) => <GrupoSuspenso key={g.id} grupo={g} />)}
         </nav>
-        <div className="ml-auto flex items-center gap-1 lg:ml-0">
+        <div className="ml-auto flex items-center gap-1 xl:ml-0">
           {!instalacao.ocultar && <button type="button" onClick={() => { void instalacao.instalar() }} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 px-3 text-sm font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40" aria-label="Instalar aplicativo">
             <Download className="h-4 w-4" /><span className="hidden sm:inline">Instalar app</span>
           </button>}
-          {instalarPregao && <Link to="/app/pregao-ao-vivo/instalar" className="hidden h-9 items-center gap-1.5 rounded-full border border-emerald-400/40 px-3 text-sm font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 lg:inline-flex" title="Baixar o instalador do Pregão ao Vivo">
+          {instalarPregao && <Link to="/app/pregao-ao-vivo/instalar" className="hidden h-9 items-center gap-1.5 rounded-full border border-emerald-400/40 px-3 text-sm font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 2xl:inline-flex" title="Baixar o instalador do Pregão ao Vivo">
             <MonitorDown className="h-4 w-4" />Instalar Pregão ao Vivo
           </Link>}
           <SinoAvisos />
@@ -252,7 +252,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
+      <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] xl:pb-0">
         <AvisoAppAntigo />
         {(org?.plano === 'trial' || empresas.length > 1) && (
           <div className="border-b bg-card">
