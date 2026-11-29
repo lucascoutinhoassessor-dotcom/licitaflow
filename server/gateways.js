@@ -19,7 +19,7 @@ export async function criarCheckout(c,env) {
     return {gateway_id:r.id,checkout_url:r.url}
   }
   if(c.gateway==='asaas') {
-    const r=await chamar(asaasBase(env)+'/paymentLinks',{method:'POST',headers:{access_token:env.ASAAS_API_KEY,'Content-Type':'application/json','User-Agent':'LicitaForce'},body:JSON.stringify({name:c.descricao,value:c.valor_centavos/100,billingType:'UNDEFINED',chargeType:'DETACHED',dueDateLimitDays:3,externalReference:c.finalidade==='creditos-ia'?`ia:${c.id}`:c.id,limit:1,endDate:c.vencimento})})
+    const r=await chamar(asaasBase(env)+'/paymentLinks',{method:'POST',headers:{access_token:env.ASAAS_API_KEY,'Content-Type':'application/json','User-Agent':'LicitaForce'},body:JSON.stringify({name:c.descricao,value:c.valor_centavos/100,billingType:'UNDEFINED',chargeType:'DETACHED',dueDateLimitDays:3,externalReference:c.finalidade==='creditos-ia'?`ia:${c.id}`:c.finalidade==='modulo'?`mod:${c.id}`:c.id,limit:1,endDate:c.vencimento})})
     return {gateway_id:r.id,checkout_url:r.url}
   }
   if(c.gateway==='mercadopago') {

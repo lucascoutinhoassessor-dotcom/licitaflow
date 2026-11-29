@@ -126,8 +126,9 @@ export default function ResumoEditaisHoje({ termos = '', modalidades = [], class
 
     {/* Estados */}
     {!!s?.ufs?.length && <div className="px-5 pt-5 sm:px-6">
-      <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><MapPin className="h-3.5 w-3.5" />Estados com mais publicações</h3>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{s.ufs.map(u => <Link key={u.uf} to={destino(`uf=${u.uf}`)} className={cn('group flex items-center gap-3 rounded-xl border px-3 py-2 transition hover:border-primary/40 hover:bg-muted/30', foco)}>
+      <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><MapPin className="h-3.5 w-3.5" />Publicações por estado</h3>
+      <p className="mb-3 text-xs text-muted-foreground">27 UFs, do maior para o menor número de publicações coletadas hoje. Role para ver todas.</p>
+      <div tabIndex={0} role="region" aria-label="Todos os estados em ordem de publicações" className="grid max-h-80 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">{s.ufs.map(u => <Link key={u.uf} to={destino(`uf=${u.uf}`)} className={cn('group flex items-center gap-3 rounded-xl border px-3 py-2 transition hover:border-primary/40 hover:bg-muted/30', foco)}>
         <span className="w-7 text-sm font-semibold">{u.uf}</span>
         <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500" style={{ width: `${Math.round(u.n / maxUf * 100)}%` }} /></span>
         <span className="w-10 text-right text-sm tabular-nums text-muted-foreground group-hover:text-foreground">{numero(u.n)}</span>

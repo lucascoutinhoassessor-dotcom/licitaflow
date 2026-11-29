@@ -1,0 +1,59 @@
+{
+  "executadoEm": "2026-11-29T22:36:26.997Z",
+  "total": 1000000,
+  "motor": 950000,
+  "ciclosAssincronos": 50000,
+  "falhas": 0,
+  "sementes": [
+    439041101,
+    1934207949,
+    1348497536,
+    4275878552
+  ],
+  "contagem": {
+    "normal": 50000,
+    "minimo": 50000,
+    "percentual": 50000,
+    "casas4": 50000,
+    "variacao": 50000,
+    "ganhando": 50000,
+    "parado": 50000,
+    "fechado": 50000,
+    "so-no-fim": 50000,
+    "simultaneo": 50000,
+    "intervalo": 50000,
+    "duplicado": 50000,
+    "desatualizado": 50000,
+    "futuro": 50000,
+    "classificacao-incerta": 50000,
+    "envio-incerto": 50000,
+    "infinito": 50000,
+    "nan": 50000,
+    "variacao-invalida": 50000,
+    "sessao-negada": 10000,
+    "parada-durante-validacao": 10000,
+    "resposta-incerta": 10000,
+    "confirmacao": 10000,
+    "concorrencia": 10000
+  },
+  "acoes": {
+    "enviar": 198852,
+    "limite": 51148,
+    "esperar": 550000,
+    "parado": 50000,
+    "erro": 100000
+  },
+  "enviosSimuladosDoMotor": 198852,
+  "duracaoMs": 2225,
+  "maiorDecisaoMs": 2.6505420000000868,
+  "hashes": {
+    "desktop/src/motor.cjs": "922f200fe727b19145e5fdf0d7fe4b904ad4eff4f8fde2e8bdc383016fc014a8",
+    "desktop/src/maquina.cjs": "907ae7fafed105c9c95e95704be057d5b6e65304b090ee2fe3611829118ce7f9",
+    "scripts/test-pregao-milhao.mjs": "2efa52625c179b0e17860fc0f7a299c1a1479c1a836db2b81b49f1cddff26841"
+  },
+  "limites": [
+    "Nenhum lance real ou conexão com portal.",
+    "Motor e ciclo simulados; não cobre gov.br, Electron, rede real, certificado Windows ou salas reais.",
+    "Maior tempo local inclui pausas do sistema e não mede a latência de um portal."
+  ]
+}

@@ -458,7 +458,8 @@ export async function coletarRodada(turso, { prazo = Date.now() + 40_000, fetche
   if (peloMenos(cota.escritasNivel, 'economia') && hoje.getUTCMinutes() % 2 === 1) return [{ cota: cota.nivel, pulada: true }]
   // Em nível crítico, só acompanha as atualizações do dia (o que mais importa para o cliente) e limpa.
   const enxuta = peloMenos(cota.nivel, 'critico')
-  const data = dia(hoje), feitos = [], tempoAte = (fracao) => Date.now() < prazo - (1 - fracao) * 40_000
+  const cargaDoDia=!!estado.carga_completa_em && diaSP(estado.carga_completa_em)===diaSP(hoje.toISOString())
+  const data = diaSP(hoje.toISOString()).replace(/-/g,''), feitos = [], tempoAte = (fracao) => Date.now() < prazo - (1 - fracao) * 40_000
   const pncp = pncpComLimite(fetcher, maxConsultas, intervaloMs)
   let pausar = false
   async function etapa(nome, fn) {
@@ -470,12 +471,29 @@ export async function coletarRodada(turso, { prazo = Date.now() + 40_000, fetche
     }
   }
 
+  // Publicações recentes também incluem editais cujo recebimento de propostas ainda não começou.
+  // O rodízio cobre todas as modalidades, sem depender da conclusão da carga histórica.
+  if (!enxuta && tempoAte(0.7) && pncp.restantes() > 2) await etapa('publicacoes-recentes', async () => {
+    const vez = Number(estado.publicacoes_recentes_vez) || 0
+    const m = MODALIDADES[vez % MODALIDADES.length], chave = `publicacoes-recentes-${m}`
+    let [fim, pagina, concluida, janela] = String(estado[chave] ?? '').split(':')
+    if (concluida === 'ok' && fim === data && Date.parse(estado[`${chave}-concluida_em`] ?? '') > hoje.getTime() - 15 * 60_000) { await turso.pipeline([guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)]); return }
+    if (!/^\d{8}$/.test(fim) || concluida === 'ok') { janela=fim===data?'dia':'semana'; fim = data; pagina = '1' }
+    const fimData = new Date(Date.UTC(+fim.slice(0, 4), +fim.slice(4, 6) - 1, +fim.slice(6, 8), 12))
+    const inicio = janela==='dia'?fim:dia(new Date(fimData.getTime() - 7 * 86400000))
+    const pg = Math.max(1, Number(pagina) || 1)
+    const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${inicio}&dataFinal=${fim}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`)
+    const gravados = await gravarEditais(turso, lista)
+    const acabou = !lista.length || pg >= paginas
+    await turso.pipeline([guardar(chave, `${fim}:${acabou ? pg : pg + 1}:${acabou ? 'ok' : ''}:${janela??'semana'}`), guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length), ...(acabou ? [guardar(`${chave}-concluida_em`, agoraIso())] : [])])
+    feitos.push({ etapa: 'publicacoes-recentes', modalidade: m, pagina: pg, de: paginas, editais: lista.length, gravados })
+  })
   // 1. Carga completa diária (até 55% do tempo e metade das consultas). Cursor "dia:índice da modalidade:página".
   if (!enxuta) await etapa('carga', async () => {
     let [diaCarga, im, pg] = String(estado.carga ?? '').split(':')
     // Uma carga grande pode atravessar a meia-noite. Só começa outra depois de terminar a anterior.
     const pendente = /^\d{8}$/.test(diaCarga ?? '') && Number(im) < MODALIDADES.length
-    if (!pendente && !(estado.carga_completa_em ?? '').startsWith(hoje.toISOString().slice(0, 10))) { diaCarga = data; im = 0; pg = 1 }
+    if (!pendente && !cargaDoDia) { diaCarga = data; im = 0; pg = 1 }
     // Credenciamentos ficam abertos por anos: a lista vai até 2099 (até 2027 faltavam ~3,4 mil).
     // Na troca do limite, refaz já a partir do credenciamento, sem esperar o dia seguinte.
     const comandosLimite = []
@@ -510,28 +528,11 @@ export async function coletarRodada(turso, { prazo = Date.now() + 40_000, fetche
       feitos.push({ etapa: 'atualizacao', modalidade: m, pagina, editais: lista.length, gravados })
     }
   })
-  // Publicações recentes também incluem editais cujo recebimento de propostas ainda não começou.
-  // O rodízio cobre todas as modalidades, sem depender da conclusão da carga histórica.
-  if (!enxuta && tempoAte(0.7) && pncp.restantes() > 2) await etapa('publicacoes-recentes', async () => {
-    const vez = Number(estado.publicacoes_recentes_vez) || 0
-    const m = MODALIDADES[vez % MODALIDADES.length], chave = `publicacoes-recentes-${m}`
-    let [fim, pagina, concluida] = String(estado[chave] ?? '').split(':')
-    if (concluida === 'ok' && fim === data) { await turso.pipeline([guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)]); return }
-    if (!/^\d{8}$/.test(fim) || concluida === 'ok') { fim = data; pagina = '1' }
-    const fimData = new Date(Date.UTC(+fim.slice(0, 4), +fim.slice(4, 6) - 1, +fim.slice(6, 8), 12))
-    const inicio = dia(new Date(fimData.getTime() - 7 * 86400000))
-    const pg = Math.max(1, Number(pagina) || 1)
-    const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${inicio}&dataFinal=${fim}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`)
-    const gravados = await gravarEditais(turso, lista)
-    const acabou = !lista.length || pg >= paginas
-    await turso.pipeline([guardar(chave, `${fim}:${acabou ? pg : pg + 1}:${acabou ? 'ok' : ''}`), guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)])
-    feitos.push({ etapa: 'publicacoes-recentes', modalidade: m, pagina: pg, de: paginas, editais: lista.length, gravados })
-  })
   // 3. Histórico: editais publicados nos últimos 12 meses, do dia mais recente para o mais antigo (o que mais se
   // procura fica pronto primeiro). Só depois da carga do dia e com no máximo 3 páginas por rodada (cada página do
   // PNCP leva de 7 a 15 s). Cursor "dia de publicação:índice da modalidade:página".
   //    É a etapa que mais escreve: fica de fora já na economia de escrita (e no nível crítico).
-  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && (estado.carga_completa_em ?? '').startsWith(hoje.toISOString().slice(0, 10))) await etapa('historico', async () => {
+  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && cargaDoDia) await etapa('historico', async () => {
     const limite = dia(new Date(hoje.getTime() - HISTORICO_DIAS * 86400_000))
     let [diaHist, im, pg] = String(estado.historico ?? '').split(':')
     if (!/^\d{8}$/.test(diaHist ?? '')) { diaHist = dia(new Date(hoje.getTime() - 86400_000)); im = 0; pg = 1 }
@@ -704,6 +705,12 @@ export function montarFiltros(f, agora = agoraIso()) {
   const onde = [], args = []
   // Pelo rowid (o mesmo do edital): ler "controle" faria o FTS abrir a tabela de conteúdo, mais uma linha lida por resultado.
   if (q) { onde.push('e.rowid in (select rowid from editais_fts where editais_fts match ? union select rowid from itens_fts where itens_fts match ?)'); args.push(q, q) }
+  if (f.setorTermos) {
+    if (String(f.setorTermos).length>300) throw new FiltroInvalido('Setor inválido')
+    const setor=consultaFts(String(f.setorTermos))
+    if (!setor) throw new FiltroInvalido('Setor sem palavras-chave')
+    onde.push('e.rowid in (select rowid from editais_fts where editais_fts match ? union select rowid from itens_fts where itens_fts match ?)'); args.push(setor,setor)
+  }
   if (qEx) { onde.push('e.rowid not in (select rowid from editais_fts where editais_fts match ?)'); args.push(qEx) }
   // "+" tira a modalidade da escolha de índice: o índice (modalidade, encerramento) é da limpeza; na busca ele faria o
   // SQLite ler o período inteiro e ordenar em memória, em vez de seguir o índice de encerramento e parar na página.
@@ -849,13 +856,13 @@ export async function resumoHoje(turso, agora = new Date(), mods = []) {
       coalesce(sum(coalesce(valor, 0) = 0),0) as naoDivulgado,
       coalesce(sum(case when valor > 0 then valor else 0 end),0) as valorTotal
       from editais where publicacao >= ? and publicacao < ?${porMod}`, [de, ate, ...mods]],
-    [`select uf, count(*) as n from editais where publicacao >= ? and publicacao < ?${porMod} and uf is not null and uf <> '' group by uf order by n desc limit 6`, [de, ate, ...mods]],
+    [`select uf, count(*) as n from editais where publicacao >= ? and publicacao < ?${porMod} and uf is not null and uf <> '' group by uf order by n desc, uf asc`, [de, ate, ...mods]],
     // Sessões que ainda abrem hoje (índice de encerramento, só o resto do dia).
     [`select count(*) as n from editais where encerramento >= ? and encerramento < ? and coalesce(situacao, 1) = 1${porMod}`, [agora.toISOString(), ate, ...mods]],
     ["select chave, valor from coleta_estado where chave in ('ultima_coleta_em','carga_completa_em','pausado_ate')"],
   ])
   const e = Object.fromEntries(estado.map(l => [l.chave, l.valor]))
-  return { ...r, ufs: ufs.map(u => ({ uf: u.uf, n: u.n })), abremHoje: abertura?.n ?? 0, data, atualizadoEm: e.ultima_coleta_em ?? null, cargaCompleta: !!e.carga_completa_em, pausadoAte: e.pausado_ate ?? null }
+  return { ...r, ufs: 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ').map(uf => ({ uf, n: Number(ufs.find(u => u.uf === uf)?.n ?? 0) })).sort((a, b) => b.n - a.n || a.uf.localeCompare(b.uf)), abremHoje: abertura?.n ?? 0, data, atualizadoEm: e.ultima_coleta_em ?? null, cargaCompleta: !!e.carga_completa_em, pausadoAte: e.pausado_ate ?? null }
 }
 
 /** Quantas licitações publicadas hoje citam as palavras-chave da empresa (mesma busca da tela; para em 1.000). */
@@ -979,4 +986,11 @@ export async function orgaosTurso(turso, filtros) {
   if (porFiltro.size >= 300) porFiltro.delete(porFiltro.keys().next().value)
   porFiltro.set(chaveOrgaos, { orgaos, expira: Date.now() + 30 * 60_000 })
   return orgaos
+}
+
+/** Visão de cobertura por modalidade e identificação de origem, sempre limitada aos últimos oito dias. */
+export async function coberturaTurso(turso,agora=new Date()){
+ const dia=diaSP(agora.toISOString()),inicio=new Date(inicioDiaSP(dia));inicio.setUTCDate(inicio.getUTCDate()-7)
+ const dados=await turso.consultar('select modalidade,portal,count(*) n,max(coletado_em) ultima from editais where publicacao>=? group by modalidade,portal',[inicio.toISOString()])
+ return {desde:inicio.toISOString(),consultadoEm:agora.toISOString(),dados}
 }

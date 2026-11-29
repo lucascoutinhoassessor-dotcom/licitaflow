@@ -27,13 +27,19 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
   const c = { ...PADRAO, ...configParcial }
   if (!c.ligado) return { acao: 'parado', motivo: 'Parado' }
   const minimo = Number(c.minimo)
-  if (!(minimo > 0)) return { acao: 'erro', motivo: 'Defina o lance mínimo do item.' }
+  if (!Number.isFinite(minimo) || !(minimo > 0)) return { acao: 'erro', motivo: 'Defina o lance mínimo do item.' }
   const desconto = Number(c.desconto)
-  if (!(desconto > 0)) return { acao: 'erro', motivo: 'Defina o desconto de cada lance.' }
+  if (!Number.isFinite(desconto) || !(desconto > 0)) return { acao: 'erro', motivo: 'Defina o desconto de cada lance.' }
   if (!item || !faseAberta(item.fase)) return { acao: 'esperar', motivo: 'Item não está aberto para lances.' }
   if (c.soNoFim && !faseFinal(item.fase)) return { acao: 'esperar', motivo: 'Aguardando a fase final (aleatório ou prorrogação).' }
+  if (controle.incerto) return { acao: 'esperar', motivo: 'Resultado do envio anterior incerto. Confira a sala e reinicie o programa antes de religar.' }
+  if (controle.exigirRecencia) {
+    const em = Date.parse(item.atualizadoEm)
+    if (!Number.isFinite(em) || em > agora + 1000 || agora - em > 15000) return { acao: 'esperar', motivo: 'Aguardando informação recente da sala (até 15 segundos).' }
+    if (!Number.isInteger(item.posicao) || item.posicao < 1) return { acao: 'esperar', motivo: 'Aguardando sua classificação na sala.' }
+  }
   const melhor = Number(item.melhor)
-  if (!(melhor > 0)) return { acao: 'esperar', motivo: 'Aguardando o melhor lance da sala.' }
+  if (!Number.isFinite(melhor) || !(melhor > 0)) return { acao: 'esperar', motivo: 'Aguardando o melhor lance da sala.' }
   if (item.posicao === 1 || (item.meu != null && Number(item.meu) <= melhor)) return { acao: 'esperar', motivo: 'Você está ganhando.' }
   if (controle.enviando) return { acao: 'esperar', motivo: 'Enviando lance…' }
   // Só cobrimos a melhor oferta. O portal/conector determina o intervalo; configurações antigas do cliente são ignoradas.
@@ -42,6 +48,7 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
     return { acao: 'esperar', motivo: `Intervalo do portal: próximo lance em ${Math.ceil((intervalo - (agora - controle.ultimoEnvio)) / 1000)} s.` }
   }
   if (controle.ultimoValor != null && melhor >= controle.ultimoValor) return { acao: 'esperar', motivo: 'Aguardando a classificação do lance enviado ou uma oferta melhor do concorrente.' }
+  if (!Number.isFinite(Number(item.variacao ?? 0)) || Number(item.variacao ?? 0) < 0) return { acao: 'erro', motivo: 'Variação do portal inválida.' }
   const casas = c.casas4 ? 4 : 2
   const passoCliente = c.tipoDesconto === 'percentual' ? (melhor * desconto) / 100 : desconto
   const variacao = Number(item.variacao) > 0 ? (item.variacaoPercentual ? (melhor * Number(item.variacao)) / 100 : Number(item.variacao)) : 0
@@ -53,6 +60,7 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
     if (noMinimo <= paraBaixo(melhor - Math.max(variacao, 1 / 10 ** casas), casas)) valor = noMinimo
     else return { acao: 'limite', motivo: 'Chegou ao seu lance mínimo: a máquina não desce mais.' }
   }
+  if (!Number.isFinite(valor) || valor <= 0 || valor < minimo) return { acao: 'erro', motivo: 'Valor calculado inválido.' }
   if (item.meu != null && valor >= Number(item.meu)) return { acao: 'esperar', motivo: 'O próximo lance não fica abaixo do seu último lance.' }
   return { acao: 'enviar', valor, motivo: `Cobrindo o melhor lance (${melhor}).` }
 }
