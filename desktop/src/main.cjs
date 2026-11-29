@@ -11,6 +11,7 @@ const comprasgov = require('./conectores/comprasgov.cjs')
 const { criarMaquina, moeda } = require('./maquina.cjs')
 const { criarEstrategias } = require('./estrategias.cjs')
 const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
+const { classificacao } = require('./classificacao.cjs')
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
 const CONECTORES = { comprasgov, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
@@ -324,6 +325,11 @@ function registrarIpc() {
     avaliar(portal); atualizarUi(); void ciclo()
     return r
   })
+  ipcMain.handle('classificacao', (_e, { portal, chave, item }) => {
+    if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
+    const ctx = portal === 'demo' ? demo?.ctx : portais.get(portal)?.ctx
+    return ctx ? classificacao(ctx, String(chave), String(item)) : { fonte: 'vazio', linhas: [] }
+  })
   ipcMain.handle('irParaDisputas', (_e, id) => {
     const reg = portais.get(String(id))
     const conector = CONECTORES[String(id)]
@@ -416,7 +422,7 @@ app.whenReady().then(async () => {
   if (process.env.LICITAFORCE_AUTOTESTE) {
     const quandoCarregar = (fn) => (principal.webContents.isLoading() ? principal.webContents.once('did-finish-load', fn) : fn())
     quandoCarregar(() => setTimeout(async () => {
-      if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'demo') {
+      if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'demo' || process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'classificacao') {
         // Demonstração de verdade (pregão de mentira) com o item 1 ligado por alguns segundos.
         iniciarDemo()
         estrategias.mudar('demo', CHAVE_DEMO, '1', { ligado: true })
@@ -424,7 +430,8 @@ app.whenReady().then(async () => {
         const exemplo = { ...estadoUi(), conta: { org: { nome: 'Org de exemplo' } }, status: { conectado: true, erro: '', ultimoEnvio: null } }
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)
         await principal.webContents.executeJavaScript("document.getElementById('barraDemo').scrollIntoView()")
-        await new Promise((r) => setTimeout(r, 300))
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'classificacao') await principal.webContents.executeJavaScript("document.querySelector('.link-classif').click()")
+        await new Promise((r) => setTimeout(r, process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'classificacao' ? 800 : 300))
       } else if (process.env.LICITAFORCE_AUTOTESTE_PAINEL) {
         // Painel com dados de exemplo (sem conta real), só para conferir o desenho da tela.
         const agora = new Date().toISOString()
@@ -447,7 +454,7 @@ app.whenReady().then(async () => {
         await new Promise((r) => setTimeout(r, 300))
       }
       principal.show(); principal.focus(); principal.moveTop()
-      await new Promise((r) => setTimeout(r, 500))
+      await new Promise((r) => setTimeout(r, process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'classificacao' ? 2500 : 500))
       const img = await principal.webContents.capturePage()
       require('node:fs').writeFileSync(process.env.LICITAFORCE_AUTOTESTE, img.toPNG())
       console.log('AUTOTESTE', await principal.webContents.executeJavaScript('document.body.innerText.slice(0, 600)'))

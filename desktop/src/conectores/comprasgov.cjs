@@ -6,6 +6,7 @@
 // por isso a leitura procura os campos pelos nomes prováveis e o programa guarda amostras locais
 // (modo descoberta) para ajustar este arquivo depois da primeira sessão real.
 const { limpar, impressao, lerData, extrairPrazo, citaCliente } = require('./comum.cjs')
+const { registrarLance, registrarRanking } = require('../classificacao.cjs')
 
 const id = 'comprasgov'
 const nome = 'Compras.gov.br'
@@ -132,6 +133,13 @@ function lerItem(o, ctx, chave, apiBase) {
   if (melhor != null && melhor !== ant.melhor) {
     saida.push({ tipo: 'lance', item, autor: 'Sistema', texto: `Item ${item}: melhor lance ${moeda(melhor)}${meu != null ? ` · seu lance ${moeda(meu)}` : ''}`, quando: agora, prazo: null, cita_cliente: false, impressao: impressao('lance', item, melhor, meu) })
   }
+  // Classificação: cada novo melhor lance (seu, se você estiver em 1º ou se for igual ao seu) e cada lance seu.
+  if (melhor != null && melhor !== ant.melhor) {
+    const meuAgora = meu ?? ant.meu
+    const eMeu = (meuAgora != null && Math.abs(meuAgora - melhor) < 1e-9) || (posicao ?? ant.posicao) === 1
+    registrarLance(ctx, chave, item, { valor: melhor, quando: agora, origem: eMeu ? 'voce' : 'concorrente' })
+  }
+  if (meu != null && meu !== ant.meu) registrarLance(ctx, chave, item, { valor: meu, quando: agora, origem: 'voce' })
   if (posicao != null && posicao !== ant.posicao) {
     saida.push({ tipo: 'posicao', item, autor: 'Sistema', texto: `Item ${item}: você está em ${posicao}º lugar`, quando: agora, prazo: null, cita_cliente: posicao === 1, impressao: impressao('posicao', item, posicao, melhor) })
   }
@@ -147,6 +155,47 @@ function lerItem(o, ctx, chave, apiBase) {
     apiBase: apiBase ?? ant.apiBase, atualizadoEm: agora,
   })
   return saida
+}
+
+const K_VALOR_LANCE = ['valorLance', 'valorInformado', 'valorOfertado', 'valor', 'valorProposta', 'valorUnitario']
+const K_PARTICIPANTE = ['identificacaoParticipante', 'identificacaoFornecedor', 'apelido', 'participante', 'fornecedor', 'nomeFornecedor', 'razaoSocial', 'cnpjCpf', 'cnpj']
+const K_PROPRIO = ['proprio', 'lanceProprio', 'ehMeuLance', 'meuLance', 'fornecedorLogado', 'participanteLogado', 'ehProprio']
+const URL_RANKING = /lance|classifica|ranking/i
+
+function* listas(v, prof = 0) {
+  if (prof > 6 || v == null || typeof v !== 'object') return
+  if (Array.isArray(v)) { yield v; for (const x of v.slice(0, 200)) yield* listas(x, prof + 1); return }
+  for (const x of Object.values(v)) if (x && typeof x === 'object') yield* listas(x, prof + 1)
+}
+
+/**
+ * Classificação mandada pelo portal (lista de lances com participante, posição ou marca de "seu lance").
+ * Uma lista só de valores, sem nada disso, é ambígua (pode ser o histórico dos seus lances) e fica de fora.
+ */
+function lerRanking(json, url, ctx, chave) {
+  const usados = new Set()
+  if (!URL_RANKING.test(url) || /comprasnet-mensagem|\/chat/i.test(url)) return usados
+  const itemUrl = (String(url).match(/itens\/(\d{1,5})(?:\/|$|\?)/) ?? [])[1]
+  for (const lista of listas(json)) {
+    const objs = lista.filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    if (!objs.length) continue
+    const linhas = []
+    for (const o of objs) {
+      const valor = numeroDe(pegar(o, K_VALOR_LANCE))
+      if (!(valor > 0)) continue
+      const part = pegar(o, K_PARTICIPANTE), proprio = pegar(o, K_PROPRIO), posicao = numeroDe(pegar(o, K_POSICAO))
+      if (part == null && proprio == null && posicao == null) continue
+      const quando = lerData(pegar(o, K_DATA))
+      linhas.push({ o, valor, posicao: posicao > 0 ? posicao : undefined, origem: part != null ? limpar(textoDe(part) ?? '', 80) || 'Concorrente' : 'concorrente', meu: proprio === true || proprio === 'S' || proprio === 1, quando: quando ? quando.toISOString() : null })
+    }
+    if (linhas.length < Math.max(1, Math.ceil(objs.length / 2))) continue
+    const itens = new Set(linhas.map((l) => textoDe(pegar(l.o, ['numeroItem', 'nrItem', 'item'])) ?? itemUrl).filter(Boolean))
+    if (itens.size !== 1) continue
+    const item = String([...itens][0])
+    if (!/^\d{1,5}$/.test(item)) continue
+    registrarRanking(ctx, chave, item, linhas.map(({ o, ...l }) => (usados.add(o), l)))
+  }
+  return usados
 }
 
 /** Endereço base da API da disputa a partir de uma chamada vista (produção ou treinamento). */
@@ -169,7 +218,9 @@ function lerResposta(url, corpo, ctx) {
   if (chave && apiBase) ctx.apis.set(chave, apiBase)
   const eventos = []
   const vistos = new Set()
+  const doRanking = chat ? new Set() : lerRanking(json, url, ctx, chave)
   for (const o of objetos(json)) {
+    if (doRanking.has(o)) continue
     const ev = chat || pegar(o, K_TEXTO) ? lerMensagem(o, ctx, url) : null
     const lista = ev ? [ev] : chat ? [] : lerItem(o, ctx, chave, apiBase)
     for (const e of lista) if (!vistos.has(e.impressao)) { vistos.add(e.impressao); eventos.push(e) }

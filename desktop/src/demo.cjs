@@ -1,5 +1,6 @@
 // Demonstração da máquina de lances: um pregão de mentira, com "concorrentes" que dão lances sozinhos, para o
 // cliente ver como a máquina funciona sem estar numa disputa de verdade. Nada é enviado a nenhum portal.
+const { registrarLance } = require('./classificacao.cjs')
 const CHAVE = 'DEMO'
 const ITENS = [
   { item: '1', descricao: 'Papel A4 75 g/m² (caixa com 10 resmas)', melhor: 189.9, meu: 199, posicao: 3, pisoConcorrente: 151.2, minimoSugerido: 160, desconto: 1 },
@@ -21,7 +22,16 @@ function criarDemo({ aoEvento = () => {}, aleatorio = Math.random, agora = () =>
   function iniciar() {
     inicio = agora()
     ctx.estado.clear()
-    for (const it of ITENS) ctx.estado.set(`${CHAVE}|${it.item}`, { chave: CHAVE, item: it.item, descricao: it.descricao, fase: FASES[0].nome, melhor: it.melhor, meu: it.meu, posicao: it.posicao })
+    ctx.lances = new Map()
+    for (const it of ITENS) {
+      ctx.estado.set(`${CHAVE}|${it.item}`, { chave: CHAVE, item: it.item, descricao: it.descricao, fase: FASES[0].nome, melhor: it.melhor, meu: it.meu, posicao: it.posicao })
+      // Lances de abertura: o seu e os de três concorrentes.
+      const t = agora() - 60_000
+      registrarLance(ctx, CHAVE, it.item, { valor: Math.round(it.meu * 1.04 * 100) / 100, quando: t - 30_000, origem: 'Concorrente 3' })
+      registrarLance(ctx, CHAVE, it.item, { valor: it.meu, quando: t - 20_000, origem: 'voce' })
+      if (it.posicao > 2) registrarLance(ctx, CHAVE, it.item, { valor: Math.round((it.melhor + it.meu) / 2 * 100) / 100, quando: t - 10_000, origem: 'Concorrente 2' })
+      registrarLance(ctx, CHAVE, it.item, { valor: it.melhor, quando: t, origem: 'Concorrente 1' })
+    }
     aoEvento({ tipo: 'fase', texto: 'Demonstração: a disputa começou. Defina o lance mínimo e clique em Ligar.' })
   }
 
@@ -41,6 +51,7 @@ function criarDemo({ aoEvento = () => {}, aleatorio = Math.random, agora = () =>
         if (novo >= base.pisoConcorrente) {
           it.melhor = novo
           it.posicao = 2
+          registrarLance(ctx, CHAVE, it.item, { valor: novo, quando: agora(), origem: `Concorrente ${1 + Math.floor(aleatorio() * 3)}` })
           aoEvento({ tipo: 'lance', item: it.item, texto: `Item ${it.item}: um concorrente cobriu com ${moeda(novo)}.` })
         }
       }
@@ -52,6 +63,7 @@ function criarDemo({ aoEvento = () => {}, aleatorio = Math.random, agora = () =>
     const it = ctx.estado.get(`${CHAVE}|${item}`)
     if (!it || it.fase === 'Encerrado') return
     it.meu = valor
+    registrarLance(ctx, CHAVE, item, { valor, quando: agora(), origem: 'voce' })
     if (valor < it.melhor) { it.melhor = valor; it.posicao = 1 }
   }
 
