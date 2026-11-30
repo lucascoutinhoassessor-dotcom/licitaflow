@@ -1,3 +1,7 @@
+import {propostasDoHistorico} from '@/lib/concorrentesItem'
+import {useQuery} from '@tanstack/react-query'
+import {atasEnviadas} from '@/lib/atas'
+import {DisputaComprasGov} from '@/components/ConcorrentesItem'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ExternalLink, Loader2, Search } from 'lucide-react'
@@ -22,7 +26,7 @@ function TodasPropostas({ propostas }: { propostas: PropostaPreco[] }) {
             <span className="w-8 shrink-0 text-xs font-bold tabular-nums text-muted-foreground">{p.colocacao ? `${p.colocacao}º` : '–'}</span>
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2">
-                <Link className="font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${p.cnpj}`}>{p.fornecedor ?? p.cnpj}</Link>
+                <Link className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${p.cnpj}`}>{p.fornecedor ?? p.cnpj}</Link>
                 <Badge cor={SELO[p.situacao].cor}>{SELO[p.situacao].texto}</Badge>
               </span>
               <span className="block text-xs text-muted-foreground">Marca: {p.marca ?? 'não informada'}{p.modelo && p.modelo !== p.marca ? ` · ${p.modelo}` : ''}{p.quantidade ? ` · Qtd. ofertada ${p.quantidade.toLocaleString('pt-BR')}` : ''}</span>
@@ -35,6 +39,7 @@ function TodasPropostas({ propostas }: { propostas: PropostaPreco[] }) {
           </li>
         ))}
       </ol>
+      {propostas.some(p=>p.colocacao==null)&&<p className="mt-2 text-xs text-muted-foreground">A fonte não informou a colocação de algumas propostas.</p>}
     </div>
   )
 }
@@ -45,6 +50,8 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
   const [aberto, setAberto] = useState(false)
   const [abrindo, setAbrindo] = useState(false)
   const idValido = /^\d{15,20}$/.test(c.idCompra)
+  const capturadas=useQuery({queryKey:['atas-enviadas',c.idCompra],enabled:aberto&&idValido,staleTime:300000,retry:1,queryFn:({signal})=>atasEnviadas(c.idCompra,signal)})
+  const propostas=propostasDoHistorico(c.propostas??[],(capturadas.data??[]).map(a=>a.resultado),c.numeroItem)
 
   async function abrirEdital() {
     if (!idValido || abrindo) return
@@ -54,7 +61,7 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
       if (rota) navigate(rota)
       else navigate(`/app/compras/${c.idCompra}`)
     } catch {
-      toast.info('Edital não encontrado no PNCP. Abrindo os itens, empresas e marcas desta compra.')
+      toast.info('Edital não encontrado na fonte. Abrindo os itens, empresas e marcas desta compra.')
       navigate(`/app/compras/${c.idCompra}`)
     } finally { setAbrindo(false) }
   }
@@ -73,7 +80,7 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
       </div>
 
       <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto} className="mt-2 flex w-full items-start justify-between gap-3 text-left">
-        <span className="font-semibold text-sky-700 hover:underline dark:text-sky-300">{titulo}</span>
+        <span className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300">{titulo}</span>
         <ChevronDown className={cn('mt-0.5 h-5 w-5 shrink-0 text-muted-foreground transition-transform', aberto && 'rotate-180')} />
       </button>
       {c.objeto && <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{c.objeto}</p>}
@@ -98,8 +105,8 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
             </> : <span className="text-muted-foreground">Não informada pelo órgão</span>}
           </div>
           <p><span className="text-[11px] font-semibold uppercase text-muted-foreground">Vencedor </span>
-            {c.fornecedor ? (c.cnpj && /^\d{14}$/.test(c.cnpj) ? <Link className="font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>{c.fornecedor}</Link> : c.fornecedor) : 'Não informado'}</p>
-          {c.propostas?.length ? <TodasPropostas propostas={c.propostas} /> : null}
+            {c.fornecedor ? (c.cnpj && /^\d{14}$/.test(c.cnpj) ? <Link className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>{c.fornecedor}</Link> : c.fornecedor) : 'Não informado'}</p>
+          {propostas.length?<TodasPropostas propostas={propostas}/>:<p className="text-xs text-muted-foreground">A fonte de preços informou o resultado homologado. As demais propostas aparecem quando a fonte ou o conector disponibiliza a classificação completa.</p>}{capturadas.isError&&<p className="text-xs text-amber-700">Não foi possível atualizar as propostas capturadas. Os registros disponíveis foram preservados.</p>}{idValido&&<DisputaComprasGov vincularEventos={false} idCompra={c.idCompra} itens={c.numeroItem?[c.numeroItem]:[]} guardados={capturadas.isSuccess?(capturadas.data??[]).flatMap(a=>a.resultado.itens??[]).length:null}/>}
           {c.detalhe && <p className="whitespace-pre-wrap break-words text-muted-foreground">{c.detalhe}</p>}
           <p className="text-xs text-muted-foreground">{c.unidadeCompradora ?? ''}{c.municipio ? ` · ${c.municipio}` : ''}{c.uf ? `/${c.uf}` : ''}</p>
           {idValido && <div className="flex flex-wrap gap-2">

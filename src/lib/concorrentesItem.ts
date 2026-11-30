@@ -1,3 +1,4 @@
+import type {PropostaPreco} from './precos'
 import type { AtasCompra, TipoOcorrencia } from './atas'
 import type { ItemCompraFederal } from './compraFederal'
 
@@ -98,7 +99,7 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
       if (!doItem) { deOutroItem.add(e.cnpj); continue }
       const atual = achar(e.cnpj, e.nome)
       if (atual) {
-        if (atual.fonte === 'oficial' || atual.fonte === 'portal') { atual.marca ??= e.marca ?? null; atual.valorInicial ??= e.valorInicial ?? null; continue }
+        if (atual.fonte === 'oficial' || atual.fonte === 'portal') { atual.marca ??= e.marca ?? null; atual.valorInicial ??= e.valorInicial ?? null; atual.colocacao ??= e.colocacao ?? null; continue }
         if (e.situacao !== 'participou' && e.situacao !== 'classificada' && PRIORIDADE[e.situacao] > PRIORIDADE[atual.situacao]) atual.situacao = e.situacao
         atual.valorUnitario ??= e.valor
         atual.motivo ??= e.motivo
@@ -120,6 +121,20 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
     else { vistosSemItem.add(p.cnpj); semItem.push(c) }
   }
 
-  lista.sort((a, b) => PRIORIDADE[a.situacao] - PRIORIDADE[b.situacao] || (a.colocacao ?? 999) - (b.colocacao ?? 999) || (a.valorUnitario ?? Infinity) - (b.valorUnitario ?? Infinity))
+  lista.sort((a, b) => (a.colocacao ?? Infinity) - (b.colocacao ?? Infinity) || PRIORIDADE[a.situacao] - PRIORIDADE[b.situacao] || (a.valorUnitario ?? Infinity) - (b.valorUnitario ?? Infinity))
   return { lista, semItem }
+}
+
+
+/** Complementa o item exato do histórico sem descartar informações já publicadas. */
+export function propostasDoHistorico(base:PropostaPreco[],atas:Pick<AtasCompra,'itens'>[],numero:number|null):PropostaPreco[]{
+ const todas=new Map(base.map(p=>[p.cnpj,p]))
+ for(const sec of atas.flatMap(a=>a.itens??[])){
+  if(sec.tipo!=='item'||sec.numero!==numero)continue
+  for(const e of sec.empresas){
+   const anterior=todas.get(e.cnpj),situacao=e.adjudicada?'vencedora':e.situacao
+   todas.set(e.cnpj,{cnpj:e.cnpj,fornecedor:anterior?.fornecedor??e.nome,colocacao:anterior?.colocacao??e.colocacao??null,marca:anterior?.marca??e.marca??null,modelo:anterior?.modelo??e.modelo??null,quantidade:anterior?.quantidade??e.quantidade,preco:anterior?.preco??e.valor,precoInicial:anterior?.precoInicial??e.valorInicial??null,situacao:anterior?.situacao??situacao,motivo:anterior?anterior.motivo??(anterior.situacao===situacao?e.motivo:null):e.motivo})
+  }
+ }
+ return [...todas.values()].sort((a,b)=>(a.colocacao??Infinity)-(b.colocacao??Infinity)||(a.preco??Infinity)-(b.preco??Infinity)||a.cnpj.localeCompare(b.cnpj))
 }

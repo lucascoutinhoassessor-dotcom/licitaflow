@@ -1,7 +1,8 @@
+import * as Dialog from '@radix-ui/react-dialog'
 import { StatusExtensao } from '@/components/StatusExtensao'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink, ListChecks, Trophy } from 'lucide-react'
+import { ExternalLink, ListChecks, Trophy, X } from 'lucide-react'
 import { Badge, Card } from '@/components/ui'
 import { formatarCnpj, formatarMoeda } from '@/lib/format'
 import type { ItemCompraFederal } from '@/lib/compraFederal'
@@ -66,31 +67,33 @@ export function BotaoDisputaItem({ numero }: { numero: number }) {
  * (colocação, valores, marca, modelo, quantidade, desclassificadas e inabilitadas com motivo).
  * Carrega no navegador do usuário, com a verificação invisível do portal; o LicitaForce não lê o conteúdo.
  */
-export function DisputaComprasGov({ idCompra, itens = [], guardados = null, className }: { idCompra: string; itens?: number[]; guardados?: number | null; className?: string }) {
-  const [item, setItem] = useState<number | null>(null)
+export function DisputaComprasGov({ idCompra, itens = [], guardados = null, className, vincularEventos=true }: { idCompra: string; itens?: number[]; guardados?: number | null; className?: string; vincularEventos?:boolean }) {
+  const [item, setItem] = useState<number | null>(()=>itens.length===1?itens[0]:null)
+  const[aberto,setAberto]=useState(false)
   useEffect(() => {
-    const ouvir = (e: Event) => setItem(Number((e as CustomEvent<number>).detail) || null)
+    if(!vincularEventos)return
+    const ouvir = (e: Event) => {setItem(Number((e as CustomEvent<number>).detail)||null);setAberto(true)}
     window.addEventListener(EVENTO_ITEM, ouvir)
     return () => window.removeEventListener(EVENTO_ITEM, ouvir)
-  }, [])
+  }, [vincularEventos])
   const endereco = `${PORTAL}${item ? `/item/${item}` : ''}?compra=${encodeURIComponent(idCompra)}`
   return (
-    <Card id="disputa-completa" className={cn('scroll-mt-20 overflow-hidden', className)}>
-      <div className="flex flex-wrap items-center gap-2 border-b p-4">
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 font-semibold"><ListChecks className="h-4 w-4 text-emerald-400" />Disputa completa no Compras.gov.br</span>
-          <span className="mt-0.5 block text-xs text-muted-foreground">Todas as empresas de cada item: colocação, valor ofertado e negociado, marca, modelo, quantidade e se foi vencedora, desclassificada ou inabilitada (com o motivo). Clique numa empresa para abrir a proposta.</span>
+    <Card id={vincularEventos?'disputa-completa':undefined} className={cn('scroll-mt-20 overflow-hidden', className)}>
+      <div className="flex min-w-0 flex-col items-stretch gap-3 border-b p-4 lg:flex-row lg:flex-wrap lg:items-center">
+        <span className="min-w-0 lg:min-w-[18rem] lg:flex-1">
+          <span className="flex items-start gap-2 font-semibold"><ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />Acompanhar contratação</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">Veja as empresas, colocações, valores e a situação de cada item no acompanhamento oficial.</span>
         </span>
         {itens.length > 0 && (
-          <select aria-label="Item da disputa" value={item ?? ''} onChange={(e) => setItem(Number(e.target.value) || null)} className="h-9 rounded-full border bg-card px-3 text-sm">
+          <select aria-label="Item da disputa" value={item ?? ''} onChange={(e) => setItem(Number(e.target.value) || null)} className="h-10 w-full min-w-0 rounded-full border bg-card px-3 text-sm lg:w-auto">
             <option value="">Todos os itens</option>
             {itens.map((n) => <option key={n} value={n}>Item {n}</option>)}
           </select>
         )}
-        <a href={endereco} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold hover:bg-muted"><ExternalLink className="h-4 w-4" />Abrir no portal</a>
+        <a href={endereco} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-sm font-semibold hover:bg-muted"><ExternalLink className="h-4 w-4" />Abrir no portal</a>
       </div>
-      <StatusExtensao idCompra={idCompra} itens={itens} guardados={guardados} />
-      <iframe key={endereco} src={endereco} title="Disputa completa no Compras.gov.br" loading="lazy" referrerPolicy="no-referrer" className="block h-[80vh] min-h-[520px] w-full bg-white" />
+      <div className="px-4 pb-4"><button type="button" onClick={()=>setAberto(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border bg-primary px-4 text-sm font-semibold text-primary-foreground"><ListChecks className="h-4 w-4"/>Abrir acompanhamento na tela</button></div>
+      <Dialog.Root open={aberto} onOpenChange={setAberto}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-4 md:rounded-2xl"><header className="flex shrink-0 items-center gap-3 border-b p-3"><Dialog.Title className="min-w-0 flex-1 text-sm font-semibold">Acompanhar contratação{item?` · Item ${item}`:''}</Dialog.Title><Dialog.Close aria-label="Fechar acompanhamento" className="rounded-lg p-2"><X className="h-5 w-5"/></Dialog.Close></header><div className="min-h-0 flex-1 overflow-y-auto">{aberto&&<><StatusExtensao idCompra={idCompra} itens={itens} guardados={guardados}/><iframe key={endereco} src={endereco} title="Disputa completa no Compras.gov.br" referrerPolicy="no-referrer" className="block h-full min-h-[520px] w-full bg-white"/></>}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
     </Card>
   )
 }

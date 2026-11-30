@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { concorrentesDoItem, numerosCitados } from './concorrentesItem'
+import { concorrentesDoItem, numerosCitados, propostasDoHistorico } from './concorrentesItem'
 import type { ItemCompraFederal, ResultadoItemFederal } from './compraFederal'
 import type { AtasCompra } from './atas'
 
@@ -96,4 +96,22 @@ describe('propostas do Compras.gov.br no item', () => {
       ['APEX', 'desclassificacao', 8, 'APEX', 'portal'],
     ])
   })
+})
+
+
+describe('propostas no histórico de preços',()=>{
+ it('mostra todas as colocações sem limitar aos primeiros concorrentes ou ordenar só pelo preço',()=>{
+  const empresas=Array.from({length:20},(_,i)=>({cnpj:String(i+1).padStart(14,'0'),nome:'Empresa '+(i+1),colocacao:i+1,valor:100-i,situacao:'classificada' as const,motivo:null,marca:'Marca '+(i+1)})).reverse()
+  const p=propostasDoHistorico([],[{itens:[{tipo:'item',numero:1,fonte:'portal',empresas}]}],1)
+  expect(p).toHaveLength(20);expect(p.map(x=>x.colocacao)).toEqual(Array.from({length:20},(_,i)=>i+1))
+ })
+ it('uma ata parcial não apaga a colocação, marca e preço já disponíveis',()=>{
+  const base=[{cnpj:'11111111000111',fornecedor:'Empresa A',colocacao:1,marca:'Marca A',modelo:'Modelo A',preco:100,precoInicial:120,situacao:'vencedora' as const,motivo:null}]
+  const p=propostasDoHistorico(base,[{itens:[{tipo:'item',numero:1,empresas:[{cnpj:base[0].cnpj,nome:'Empresa A',valor:null,colocacao:null,situacao:'recusa',motivo:'Antes do recurso'}]}]}],1)
+  expect(p[0]).toMatchObject({colocacao:1,marca:'Marca A',preco:100,situacao:'vencedora',motivo:null})
+ })
+ it('não mistura propostas de outro item ou de grupo sem vínculo confirmado',()=>{
+  const e={cnpj:'11111111000111',nome:'Empresa',valor:100,situacao:'classificada' as const,motivo:null}
+  expect(propostasDoHistorico([],[{itens:[{tipo:'item',numero:2,empresas:[e]},{tipo:'grupo',numero:1,empresas:[e]}]}],1)).toEqual([])
+ })
 })
