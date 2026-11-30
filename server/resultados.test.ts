@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import handler, { janelasPeriodo, resumirResultados } from './resultados.js'
+import handler, { janelasPeriodo, resumirResultados, perfilEmpresa } from './resultados.js'
 
 const r = (o: Record<string, unknown>) => ({
   idContratacaoPNCP: '07954480000179-1-023585/2026', numeroItemPncp: 1, nomeRazaoSocialFornecedor: 'EMPRESA TESTE SA', porteFornecedorNome: 'Demais',
@@ -64,5 +64,49 @@ describe('janelas do período', () => {
   })
   it('um período de até 1 ano é uma janela só', () => {
     expect(janelasPeriodo('2025-11-20', '2026-11-20')).toEqual([{ de: '2025-11-20', ate: '2026-11-20' }])
+  })
+})
+
+
+describe('atuação e correspondências comprovadas da empresa',()=>{
+  afterEach(()=>vi.unstubAllGlobals())
+  const cnpj='11111111000111',id='13503606000242026'
+  const venceu=(numero:number,extra:Record<string,unknown>={})=>({idCompraItem:id+String(numero).padStart(5,'0'),numeroItemPncp:numero,valorTotalHomologado:100,...extra})
+  it('usa a obra descrita no item em vez da categoria TIC da compra',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({resultado:[{numeroItemPncp:1,numeroItemCompra:1,materialOuServico:'S',nomePdm:'INFORMÁTICA (TIC)',itemCategoriaNome:'INFORMÁTICA (TIC)',descricaodetalhada:'Obra de substituição dos sistemas de climatização, energia e aterramento'}]}))))
+    const p=await perfilEmpresa(cnpj,[venceu(1)])
+    expect(p.fortes[0]).toMatchObject({nome:'OBRA DE SUBSTITUIÇÃO DOS SISTEMAS DE CLIMATIZAÇÃO, ENERGIA E ATERRAMENTO',itens:1,tipo:'S',valor:100})
+    expect(p.fortes.some(f=>f.nome.includes('TIC'))).toBe(false)
+    expect(p.servicos).toHaveLength(1);expect(p.servicos[0].n).toBe(1)
+  })
+  it('não cria especialidade sem descrição nem trata categoria genérica como evidência',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({resultado:[{numeroItemPncp:1,materialOuServico:'S',itemCategoriaNome:'INFORMÁTICA (TIC)',nomePdm:'TIC'}]}))))
+    const p=await perfilEmpresa(cnpj,[venceu(1)])
+    expect(p.fortes).toEqual([]);expect(p.servicos).toEqual([])
+    expect(p.coberturaPerfil).toMatchObject({itensVencidos:1,itensDetalhados:0,incompleto:true})
+  })
+  it('conta serviços e marcas por item vencido, sem versões repetidas ou itens de terceiros',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async(url:string)=>new Response(JSON.stringify({resultado:url.includes('2.1_consultarItens')?[
+      {numeroItemPncp:1,numeroItemCompra:7,materialOuServico:'M',codigoPdm:10,descricaoResumida:'Notebook'},
+      {numeroItemPncp:2,numeroItemCompra:8,materialOuServico:'S',descricaoResumida:'Manutenção predial'},
+      {numeroItemPncp:2,numeroItemCompra:8,materialOuServico:'S',descricaoResumida:'Manutenção predial'},
+      {numeroItemPncp:3,numeroItemCompra:9,materialOuServico:'S',descricaoResumida:'Manutenção predial'},
+      {numeroItemPncp:4,numeroItemCompra:10,materialOuServico:'M',codigoPdm:10,descricaoResumida:'Mouse cancelado'},
+    ]:[
+      {numeroItemCompra:7,niFornecedor:cnpj,marca:'DELL'},
+      {numeroItemCompra:7,niFornecedor:cnpj,marca:'DELL'},
+      {numeroItemCompra:7,niFornecedor:'99999999000199',marca:'OUTRA'},
+      {numeroItemCompra:12,niFornecedor:cnpj,marca:'NÃO VENCEU ESTE ITEM'},
+      {numeroItemCompra:10,niFornecedor:cnpj,marca:'CANCELADO'},
+    ]}))))
+    const p=await perfilEmpresa(cnpj,[venceu(1),venceu(1),venceu(2),venceu(3),venceu(4,{situacaoCompraItemResultadoId:2})])
+    expect(p.marcas).toEqual([{marca:'DELL',n:1}]);expect(p.marcaPorItem[id+'-1']).toBe('DELL')
+    expect(p.servicos[0]).toMatchObject({nome:'MANUTENÇÃO PREDIAL',n:2,valor:200})
+    expect(p.coberturaPerfil).toMatchObject({itensVencidos:3,itensDetalhados:3,itensComMarca:1,itensServico:2,incompleto:false})
+  })
+  it('expõe cobertura parcial quando nem todas as compras foram detalhadas',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({resultado:[{numeroItemPncp:1,materialOuServico:'S',descricaoResumida:'Projeto de engenharia'}]}))))
+    const p=await perfilEmpresa(cnpj,[venceu(1),venceu(1,{idCompraItem:'1350360600025202600001'})],{maxCompras:1})
+    expect(p.coberturaPerfil).toMatchObject({itensVencidos:2,comprasConsultadas:1,itensDetalhados:1,incompleto:true})
   })
 })

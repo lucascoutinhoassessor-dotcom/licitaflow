@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 
 export interface ResultadoItem {
-  idCompra: string | null; marca?: string | null
+  idCompra: string | null; marca?: string | null; descricao?: string; tipo?: 'M'|'S'|null
   controle: string; item: number; data: string | null; uf: string | null; orgaoCnpj: string | null
   quantidade: number | null; valorUnitario: number | null; valorTotal: number | null; meEpp: boolean
 }
@@ -12,7 +12,9 @@ export interface AnaliseEmpresa {
   porUf: { uf: string; valor: number }[]; principaisOrgaos: { cnpj: string; itens: number; valor: number }[]
   ultimos: ResultadoItem[]; sancoes: Sancao[] | null; sancoesDisponiveis: boolean
   porMes: { mes: string; itens: number; valor: number }[]
-  fortes: { nome: string; itens: number; valor: number }[]
+  fortes: { nome: string; itens: number; valor: number; tipo?: 'M'|'S'|null }[]
+  servicos?: { nome: string; n: number; valor: number }[]
+  coberturaPerfil?: { itensVencidos:number; comprasVencidas?:number; comprasConsultadas:number; itensDetalhados:number; itensComMarca:number; itensServico:number; listasLimitadas?:boolean; limiteGrupos?:number; incompleto:boolean }
   marcas: { marca: string; n: number }[]
   compras?: string[]
 }
@@ -21,7 +23,7 @@ export interface AnaliseEmpresa {
 export async function analisarEmpresa(cnpj: string, de: string, ate: string, signal?: AbortSignal): Promise<AnaliseEmpresa> {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw new Error('Entre na sua conta para ver a análise.')
-  const qs = new URLSearchParams({ cnpj, de, ate })
+  const qs = new URLSearchParams({ cnpj, de, ate, perfil:'itens-v2' })
   const r = await fetch(`/api/resultados?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível montar a análise agora.')

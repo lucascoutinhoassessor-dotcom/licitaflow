@@ -38,7 +38,7 @@ export default function AnaliseEmpresaDetalhe() {
   const [antigosPrimeiro, setAntigosPrimeiro] = useState(false)
   const [rascunho, setRascunho] = useState(periodo)
   const valido = /^\d{14}$/.test(cnpj)
-  const q = useQuery({ queryKey: ['analise-empresa', cnpj, periodo], enabled: valido, retry: 1, staleTime: 300_000, queryFn: ({ signal }) => analisarEmpresa(cnpj, periodo.de, periodo.ate, signal) })
+  const q = useQuery({ queryKey: ['analise-empresa-itens-v2', cnpj, periodo], enabled: valido, retry: 1, staleTime: 300_000, queryFn: ({ signal }) => analisarEmpresa(cnpj, periodo.de, periodo.ate, signal) })
   if (!valido) return <Vazio titulo="CNPJ inválido" texto="Informe um CNPJ com 14 dígitos." acao={<Link to="/app/analise-empresas"><Button variante="contorno">Voltar</Button></Link>} />
   const a = q.data
   const meses = mesesContinuos(a?.porMes ?? [])
@@ -95,16 +95,23 @@ export default function AnaliseEmpresaDetalhe() {
         {a.incompleto && <p className="mb-4 text-xs text-muted-foreground">A empresa tem muitos resultados no período; a análise considera até 12.000 resultados, priorizando os mais recentes. Reduza o período para ver tudo.</p>}
 
         <div className="mb-5 space-y-5">
-          <Secao icone={<Target className="h-4 w-4 text-emerald-400" />} titulo="Pontos fortes (o que mais vende)"
-            nota="Baseado nas maiores compras vencidas no período (catálogo do governo federal).">
-            {!a.fortes?.length ? <p className="text-sm text-muted-foreground">Ainda sem itens detalhados para identificar.</p>
-              : <ListaRanking linhas={a.fortes.slice(0, 10).map((f) => ({ chave: f.nome, nome: f.nome, valor: f.valor, texto: formatarMoeda(f.valor) }))} />}
+          <Secao icone={<Target className="h-4 w-4 text-emerald-400" />} titulo="Pontos fortes por itens vencidos"
+            nota="Agrupamento pela descrição dos itens homologados para este CNPJ. A categoria geral do edital não define a especialidade da empresa.">
+            {a.coberturaPerfil&&<p className="mb-3 text-xs text-muted-foreground">{a.coberturaPerfil.itensDetalhados.toLocaleString('pt-BR')} de {a.coberturaPerfil.itensVencidos.toLocaleString('pt-BR')} itens com descrição · {a.coberturaPerfil.comprasConsultadas} compras consultadas.{a.coberturaPerfil.incompleto?' Cobertura parcial; os números abaixo correspondem aos registros identificados.':''}{a.coberturaPerfil.listasLimitadas?` São exibidos até ${a.coberturaPerfil.limiteGrupos} grupos por lista; reduza o período para detalhar os demais.`:''}</p>}
+            {!a.fortes?.length ? <p className="text-sm text-muted-foreground">A fonte ainda não retornou descrições suficientes para identificar a atuação.</p>
+              : <RankingCompleto linhas={a.fortes.map((f) => ({ chave: `${f.tipo}:${f.nome}`, nome: f.nome, detalhe: `${f.itens.toLocaleString('pt-BR')} ${f.itens===1?'correspondência':'correspondências'}${f.tipo==='S'?' · Serviço':f.tipo==='M'?' · Produto':''}`, valor: f.valor, texto: formatarMoeda(f.valor) }))} />}
           </Secao>
 
-          <Secao icone={<Tag className="h-4 w-4 text-sky-400" />} titulo="Principais marcas com que venceu"
-            nota="Marcas registradas para os itens que a empresa venceu nas maiores compras do período.">
-            {!a.marcas?.length ? <p className="text-sm text-muted-foreground">Marca não informada nas compras analisadas.</p>
-              : <ListaRanking linhas={a.marcas.slice(0, 10).map((m) => ({ chave: m.marca, nome: m.marca, valor: m.n, texto: `${m.n.toLocaleString('pt-BR')} ${m.n === 1 ? 'item' : 'itens'}` }))} />}
+          <Secao icone={<Tag className="h-4 w-4 text-sky-400" />} titulo="Marcas de produtos com que venceu"
+            nota="Cada correspondência representa um item vencido deste CNPJ com marca identificada. Registros repetidos não aumentam a contagem.">
+            {!a.marcas?.length ? <p className="text-sm text-muted-foreground">A fonte não informou marcas dos produtos nos itens consultados.</p>
+              : <RankingCompleto linhas={a.marcas.map((m) => ({ chave: m.marca, nome: m.marca, valor: m.n, texto: `${m.n.toLocaleString('pt-BR')} ${m.n === 1 ? 'correspondência' : 'correspondências'}` }))} />}
+          </Secao>
+
+          <Secao icone={<FileText className="h-4 w-4 text-violet-400" />} titulo="Serviços com que venceu"
+            nota="Descrições dos itens de serviço homologados para a empresa. A homologação não confirma, por si só, a execução do contrato.">
+            {!a.servicos?.length ? <p className="text-sm text-muted-foreground">Não foram identificadas descrições de serviços nos itens consultados.</p>
+              : <RankingCompleto linhas={a.servicos.map((v) => ({ chave: v.nome, nome: v.nome, detalhe: `${v.n.toLocaleString('pt-BR')} ${v.n===1?'correspondência':'correspondências'}`, valor: v.valor, texto: formatarMoeda(v.valor) }))} />}
           </Secao>
 
           <Secao icone={<Building2 className="h-4 w-4 text-amber-400" />} titulo="Principais órgãos compradores">
@@ -153,7 +160,7 @@ export default function AnaliseEmpresaDetalhe() {
             {(antigosPrimeiro ? [...a.ultimos].reverse() : a.ultimos).map((r) => {
               const rota = rotaPorControle(r.controle)
               return <li key={`${r.controle}-${r.item}`} className="flex flex-col gap-1.5 py-3 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
-                <span className="min-w-0 break-words sm:flex-1">{rota ? <Link to={rota} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">{r.controle}</Link> : r.controle} <span className="whitespace-nowrap">· Item {r.item}</span></span>
+                <span className="min-w-0 break-words sm:flex-1">{rota ? <Link to={rota} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">{r.controle}</Link> : r.controle} <span className="whitespace-nowrap">· Item {r.item}</span>{r.descricao&&<span className="mt-1 block text-xs text-muted-foreground">{r.descricao}</span>}</span>
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground">{formatarData(r.data)} · {r.uf ?? '—'}</span>
                   <span className="font-semibold tabular-nums">{r.valorTotal ? formatarMoeda(r.valorTotal) : 'Valor não informado'}</span>
@@ -212,15 +219,21 @@ function ListaRanking({ linhas, total }: { linhas: { chave: string; nome: string
     <ol className="divide-y">
       {linhas.map((l, i) => (
         <li key={l.chave} className="py-2.5 first:pt-0 last:pb-0">
-          <div className="flex items-baseline gap-3 text-sm">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
             <span className="w-5 shrink-0 tabular-nums text-muted-foreground">{i + 1}</span>
-            <span className="min-w-0 flex-1 break-words font-medium">{l.nome}{l.detalhe && <span className="ml-2 text-xs font-normal text-muted-foreground">{l.detalhe}</span>}</span>
+            <span className="min-w-0 flex-1 basis-[55%] break-words font-medium">{l.nome}{l.detalhe && ' '}{l.detalhe && <span className="ml-2 text-xs font-normal text-muted-foreground">{l.detalhe}</span>}</span>
             {total ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{Math.round((l.valor / total) * 100)}%</span> : null}
-            <span className="shrink-0 font-semibold tabular-nums">{l.texto}</span>
+            <span className="ml-auto shrink-0 font-semibold tabular-nums">{l.texto}</span>
           </div>
           <div className="ml-8 mt-1.5 h-1.5 rounded-full bg-muted"><div className="lf-degrade h-1.5 rounded-full" style={{ width: `${(l.valor / max) * 100}%` }} /></div>
         </li>
       ))}
     </ol>
   )
+}
+
+/** Mostra as dez primeiras linhas e permite consultar todas as correspondências disponíveis. */
+function RankingCompleto({linhas}:{linhas:{chave:string;nome:string;detalhe?:string;valor:number;texto:string}[]}){
+ const[todos,setTodos]=useState(false)
+ return <><ListaRanking linhas={todos?linhas:linhas.slice(0,10)}/>{linhas.length>10&&<button type="button" aria-expanded={todos} className="mt-3 text-sm font-medium text-primary hover:underline" onClick={()=>setTodos(v=>!v)}>{todos?'Mostrar dez primeiros':`Ver mais ${linhas.length-10} registros`}</button>}</>
 }

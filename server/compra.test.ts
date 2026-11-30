@@ -51,7 +51,7 @@ describe('perfil da empresa', () => {
       return new Response(JSON.stringify({ resultado: [{ numeroItemCompra: 1, niFornecedor: '11111111000111', marca: 'DELL' }, { numeroItemCompra: 1, niFornecedor: '99999999000199', marca: 'OUTRA' }] }))
     }))
     const p = await perfilEmpresa('11111111000111', [{ idCompraItem: '1350360600024202600001', numeroItemPncp: 1, valorTotalHomologado: 5000 }])
-    expect(p.fortes).toEqual([{ nome: 'NOTEBOOK', itens: 1, valor: 5000 }])
+    expect(p.fortes).toEqual([{ nome: 'NOTEBOOK', itens: 1, valor: 5000, tipo: 'M' }])
     expect(p.marcas).toEqual([{ marca: 'DELL', n: 1 }])
     expect(p.marcaPorItem['13503606000242026-1']).toBe('DELL')
   })

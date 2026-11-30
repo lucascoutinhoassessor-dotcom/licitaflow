@@ -104,49 +104,82 @@ async function obterDados(caminho, params) {
   return Array.isArray(j?.resultado) ? j.resultado : []
 }
 
-/**
- * Perfil da empresa a partir das maiores compras vencidas: o que mais vende (padrão descritivo do catálogo)
- * e com quais marcas venceu (Painel de Preços). Limitado para responder em poucos segundos.
- */
+/** Perfil comprovado pelos itens vencidos; categorias genéricas da compra não definem a atuação. */
 export async function perfilEmpresa(cnpj, resultados, { maxCompras = 12, maxMarcas = 24 } = {}) {
   const valor = (r) => { const v = Number(r.valorTotalHomologado); return Number.isFinite(v) && v > 0 && v < 1e11 ? v : 0 }
-  const venceu = new Map() // idCompra -> Map(numeroItem -> valor)
+  const venceu = new Map(), resultadosUnicos = new Map()
   for (const r of resultados) {
-    if (r.dataCancelamentoPncp) continue
-    const id = String(r.idCompraItem ?? '').slice(0, 17)
+    if (r.dataCancelamentoPncp || Number(r.situacaoCompraItemResultadoId) === 2) continue
+    if (r.niFornecedor && String(r.niFornecedor).replace(/\D/g, '') !== cnpj) continue
+    const id = String(r.idCompraItem ?? '').slice(0, 17), numero = Number(r.numeroItemPncp)
+    if (!Number.isInteger(numero) || numero < 1) continue
+    resultadosUnicos.set(`${id || r.idContratacaoPNCP || r.numeroControlePNCPCompra}-${numero}`, r)
     if (!/^\d{17}$/.test(id)) continue
-    const m = venceu.get(id) ?? new Map(); m.set(Number(r.numeroItemPncp), valor(r)); venceu.set(id, m)
+    const m = venceu.get(id) ?? new Map(); m.set(numero, valor(r)); venceu.set(id, m)
   }
   const maiores = [...venceu.entries()].map(([id, m]) => [id, m, [...m.values()].reduce((s, v) => s + v, 0)]).sort((a, b) => b[2] - a[2]).slice(0, maxCompras)
-  const fortes = {}, marcas = {}, marcaPorItem = {}
-  const consultasMarca = []
+  const fortes = new Map(), servicos = new Map(), detalhesPorItem = {}, marcaPorItem = {}, alvosMarca = new Map()
+  let comprasConsultadas = 0, marcasParciais = false
   await Promise.all(maiores.map(async ([idCompra, itensVencidos]) => {
     const itens = await obterDados('modulo-contratacoes/2.1_consultarItensContratacoes_PNCP_14133_Id', { tipo: 'idCompra', codigo: idCompra }).catch(() => [])
-    const vistos = new Set() // a fonte pode repetir o mesmo item (versões)
+    comprasConsultadas++
+    const vistos = new Set()
     for (const i of itens) {
       const n = Number(i.numeroItemPncp)
       if (!itensVencidos.has(n) || vistos.has(n)) continue
       vistos.add(n)
-      const nome = (i.nomePdm || i.itemCategoriaNome || i.descricaoResumida || '').toString().trim().toUpperCase().slice(0, 80)
-      if (nome) { const f = (fortes[nome] ??= { nome, itens: 0, valor: 0 }); f.itens += 1; f.valor += itensVencidos.get(n) ?? 0 }
-      if (i.materialOuServico === 'M' && i.codigoPdm) consultasMarca.push({ idCompra, codigoPdm: i.codigoPdm, numeroItemCompra: Number(i.numeroItemCompra), numero: n })
+      const tipo = i.materialOuServico === 'S' ? 'S' : i.materialOuServico === 'M' ? 'M' : null
+      // itemCategoriaNome (ex.: TIC) pode descrever a compra inteira e até conflitar com o item.
+      const descricao = String(i.descricaodetalhada || i.descricaoDetalhada || i.descricaoResumida || i.descricaoItem || i.descricao || (tipo === 'M' ? i.nomePdm : '') || '').replace(/\s+/g, ' ').trim().slice(0, 2000)
+      if (descricao) {
+        const chave = `${tipo || '?'}:${descricao.toLocaleUpperCase('pt-BR')}`
+        const nome = descricao.toLocaleUpperCase('pt-BR')
+        const f = fortes.get(chave) ?? { nome, itens: 0, valor: 0, tipo }
+        f.itens++; f.valor += itensVencidos.get(n) ?? 0; fortes.set(chave, f)
+        detalhesPorItem[`${idCompra}-${n}`] = { descricao, tipo }
+        if (tipo === 'S') { const v = servicos.get(chave) ?? { nome, n: 0, valor: 0 }; v.n++; v.valor += itensVencidos.get(n) ?? 0; servicos.set(chave, v) }
+      }
+      if (tipo === 'M' && i.codigoPdm) {
+        const chave = `${idCompra}-${i.codigoPdm}`, grupo = alvosMarca.get(chave) ?? { idCompra, codigoPdm: i.codigoPdm, itens: new Map() }
+        grupo.itens.set(Number(i.numeroItemCompra) || n, n); alvosMarca.set(chave, grupo)
+      }
     }
   }))
-  const unicas = new Map()
-  for (const c of consultasMarca) unicas.set(`${c.idCompra}-${c.codigoPdm}`, c)
-  await Promise.all([...unicas.values()].slice(0, maxMarcas).map(async (c) => {
+  const marcasDosItens = new Map()
+  const consultas = [...alvosMarca.values()].slice(0, maxMarcas)
+  if (consultas.length < alvosMarca.size) marcasParciais = true
+  await Promise.all(consultas.map(async (c) => {
     const lista = await obterDados('modulo-pesquisa-preco/1_consultarMaterial', { pagina: '1', tamanhoPagina: '500', tipo: 'codigoPdm', codigo: String(c.codigoPdm), idCompra: c.idCompra }).catch(() => [])
+    if (lista.length >= 500 || !lista.length) marcasParciais = true
     for (const p of lista) {
-      if (String(p.niFornecedor) !== cnpj || !p.marca || p.marca === 'null') continue
-      const marca = String(p.marca).trim().toUpperCase()
-      marcas[marca] = (marcas[marca] ?? 0) + 1
-      marcaPorItem[`${c.idCompra}-${p.numeroItemCompra}`] = marca
+      if (String(p.niFornecedor).replace(/\D/g, '') !== cnpj) continue
+      const n = c.itens.get(Number(p.numeroItemCompra)); if (!n) continue
+      const idResposta = String(p.idCompra ?? p.idCompraItem ?? '').slice(0, 17)
+      if (idResposta && idResposta !== c.idCompra) continue
+      const marca = String(p.marca ?? '').trim().toLocaleUpperCase('pt-BR').slice(0,160)
+      if (!marca || ['NULL','N/A','NÃO INFORMADA','NAO INFORMADA','SEM MARCA','NÃO SE APLICA','NAO SE APLICA'].includes(marca)) continue
+      const chave = `${c.idCompra}-${n}`, conjunto = marcasDosItens.get(chave) ?? new Set()
+      conjunto.add(marca); marcasDosItens.set(chave, conjunto)
     }
   }))
+  const marcas = new Map()
+  for (const [chave, opcoes] of marcasDosItens) {
+    if (opcoes.size !== 1) { marcasParciais = true; continue }
+    const marca = [...opcoes][0]; marcaPorItem[chave] = marca; marcas.set(marca, (marcas.get(marca) ?? 0) + 1)
+  }
+  const arredondar = (v) => Math.round(v * 100) / 100
+  const itensDetalhados = Object.keys(detalhesPorItem).length
+  const fortesOrdenados = [...fortes.values()].map(f => ({ ...f, valor: arredondar(f.valor) })).sort((a,b) => b.valor-a.valor || a.nome.localeCompare(b.nome))
+  const servicosOrdenados = [...servicos.values()].map(f => ({ ...f, valor: arredondar(f.valor) })).sort((a,b) => b.n-a.n || b.valor-a.valor || a.nome.localeCompare(b.nome))
+  const marcasOrdenadas = [...marcas].map(([marca,n]) => ({marca,n})).sort((a,b) => b.n-a.n || a.marca.localeCompare(b.marca))
+  // Limita o tamanho da resposta sem alterar as contagens dos itens identificados.
+  const limite = 300, listasLimitadas = [fortesOrdenados, servicosOrdenados, marcasOrdenadas].some(l => l.length > limite)
   return {
-    fortes: Object.values(fortes).map((f) => ({ ...f, valor: Math.round(f.valor * 100) / 100 })).sort((a, b) => b.valor - a.valor).slice(0, 10),
-    marcas: Object.entries(marcas).map(([marca, n]) => ({ marca, n })).sort((a, b) => b.n - a.n || a.marca.localeCompare(b.marca)).slice(0, 30),
-    marcaPorItem,
+    fortes: fortesOrdenados.slice(0,limite),
+    servicos: servicosOrdenados.slice(0,limite),
+    marcas: marcasOrdenadas.slice(0,limite),
+    marcaPorItem, detalhesPorItem,
+    coberturaPerfil: { itensVencidos: resultadosUnicos.size, comprasVencidas: venceu.size, comprasConsultadas, itensDetalhados, itensComMarca: Object.keys(marcaPorItem).length, itensServico: [...servicos.values()].reduce((n,s) => n+s.n,0), listasLimitadas, limiteGrupos:limite, incompleto: itensDetalhados < resultadosUnicos.size || marcasParciais },
   }
 }
 
@@ -184,12 +217,12 @@ export default async function handler(req, res) {
     const usuario = await usuarioLogado(base, anon, token)
     if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
     if (excedeuLimite('resultados', usuario)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
-    const corpo = await emCache('resultados', `${cnpj}|${de}|${ate}`, 10 * 60_000, async () => {
+    const corpo = await emCache('resultados', `itens-v2|${cnpj}|${de}|${ate}`, 10 * 60_000, async () => {
       const [{ todos, incompleto }, sancoes] = await Promise.all([buscarResultados(cnpj, de, ate), buscarSancoes(cnpj, env.PORTAL_TRANSPARENCIA_CHAVE).catch(() => null)])
       const resumo = resumirResultados(todos)
-      const perfil = await perfilEmpresa(cnpj, todos).catch(() => ({ fortes: [], marcas: [], marcaPorItem: {} }))
-      const ultimos = resumo.ultimos.map((u) => ({ ...u, marca: perfil.marcaPorItem[`${u.idCompra}-${u.item}`] ?? null }))
-      return { cnpj, de, ate, incompleto, ...resumo, ultimos, fortes: perfil.fortes, marcas: perfil.marcas, sancoes, sancoesDisponiveis: !!env.PORTAL_TRANSPARENCIA_CHAVE }
+      const perfil = await perfilEmpresa(cnpj, todos).catch(() => ({ fortes: [], marcas: [], servicos: [], marcaPorItem: {}, detalhesPorItem: {}, coberturaPerfil: { itensVencidos: resumo.itensVencidos, comprasConsultadas: 0, itensDetalhados: 0, itensComMarca: 0, itensServico: 0, incompleto: true } }))
+      const ultimos = resumo.ultimos.map((u) => ({ ...u, marca: perfil.marcaPorItem[`${u.idCompra}-${u.item}`] ?? null, ...perfil.detalhesPorItem[`${u.idCompra}-${u.item}`] }))
+      return { cnpj, de, ate, incompleto, ...resumo, ultimos, fortes: perfil.fortes, marcas: perfil.marcas, servicos: perfil.servicos, coberturaPerfil: perfil.coberturaPerfil, sancoes, sancoesDisponiveis: !!env.PORTAL_TRANSPARENCIA_CHAVE }
     })
     guardarNoNavegador(res, 600)
     return res.json(corpo)
