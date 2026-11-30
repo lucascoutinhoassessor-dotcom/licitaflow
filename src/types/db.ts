@@ -182,6 +182,7 @@ export interface Prazo {
 }
 
 export interface Documento {
+  oportunidade_chave?: string | null
   id: string
   org_id: string
   empresa_id: string | null

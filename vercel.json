@@ -9,13 +9,13 @@
       "destination": "https://pncp.gov.br/pncp-api/v1/:caminho*"
     },
     {
-      "source": "/((?!assets/|api/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json).*)",
+      "source": "/((?!assets/|api/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
     {
-      "source": "/((?!assets/|api/|pncp-arquivos/|icons/|social/).*)",
+      "source": "/((?!assets/|api/|pdfjs/|pncp-arquivos/|icons/|social/).*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" }
       ]
@@ -45,7 +45,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pncp.gov.br https://brasilapi.com.br https://arquivos.portaldecompraspublicas.com.br; frame-src 'self' blob: https://cnetmobile.estaleiro.serpro.gov.br; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob: https://*.supabase.co"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pncp.gov.br https://brasilapi.com.br https://arquivos.portaldecompraspublicas.com.br; frame-src 'self' blob: https://cnetmobile.estaleiro.serpro.gov.br; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob: https://*.supabase.co"
         },
         {
           "key": "Cross-Origin-Opener-Policy",

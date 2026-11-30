@@ -1,7 +1,8 @@
+import { Visor } from './ArquivosEdital'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { BookOpen, ChevronUp, Download, ExternalLink, FilePen, Info, Maximize2, Search, SearchX } from 'lucide-react'
+import { BookOpen, ChevronUp, Download, ExternalLink, FilePen, Info, Search, SearchX } from 'lucide-react'
 import { Badge, Button, Card, Input, Select, Vazio } from '@/components/ui'
 import { PECAS, type TipoPeca } from '@/lib/juridico'
 import { formatarData } from '@/lib/format'
@@ -131,12 +132,9 @@ export default function BuscaPecas({ tipoInicial, aoUsarModelo, aoMudarTipo }: {
   )
 }
 
-/** O navegador mostra PDF dentro da página? (Chrome/Edge/Firefox no computador sim; Android não.) */
-const mostraPdf = () => typeof navigator !== 'undefined' && (navigator as Navigator & { pdfViewerEnabled?: boolean }).pdfViewerEnabled !== false
-
 function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: PecaPublicada, texto: string) => void }) {
   const [aberto, setAberto] = useState(false)
-  const [aba, setAba] = useState<'documento' | 'texto'>(mostraPdf() ? 'documento' : 'texto')
+  const [aba, setAba] = useState<'documento' | 'texto'>('documento')
   const [preparando, setPreparando] = useState(false)
   const queryClient = useQueryClient()
   const temArquivo = !!p.arquivoUrl
@@ -217,11 +215,13 @@ function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: P
 function VisualizadorPdf({ p }: { p: PecaPublicada }) {
   const arq = useQuery({ queryKey: ['peca-arquivo', p.arquivoUrl], staleTime: 10 * 60_000, gcTime: 5 * 60_000, retry: 1, queryFn: ({ signal }) => baixarArquivoPeca(p.arquivoUrl!, signal) })
   const [url, setUrl] = useState<string | null>(null)
+  const [bytes, setBytes] = useState<Uint8Array | null>(null)
   useEffect(() => {
     if (!arq.data) return
+    let ativo=true;void arq.data.blob.arrayBuffer().then(b=>{if(ativo)setBytes(new Uint8Array(b))})
     const u = URL.createObjectURL(arq.data.blob)
     setUrl(u)
-    return () => URL.revokeObjectURL(u)
+    return () => {ativo=false;URL.revokeObjectURL(u)}
   }, [arq.data])
   if (arq.isFetching && !url) return <p className="p-3 text-sm text-muted-foreground">Baixando o arquivo do portal...</p>
   if (arq.isError) return <p role="alert" className="p-3 text-sm text-destructive">{arq.error.message}</p>
@@ -230,10 +230,9 @@ function VisualizadorPdf({ p }: { p: PecaPublicada }) {
   const acoes = (
     <div className="flex flex-wrap items-center gap-3 p-2 text-sm">
       <a href={url} download={nome} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Download className="h-4 w-4" />Baixar</a>
-      {arq.data.pdf && <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><Maximize2 className="h-4 w-4" />Tela cheia</a>}
+
     </div>
   )
   if (!arq.data.pdf) return <div><p className="p-3 text-sm text-muted-foreground">Este arquivo não é PDF (Word, ZIP ou imagem). Baixe para abrir no seu computador.</p>{acoes}</div>
-  if (!mostraPdf()) return <div><p className="p-3 text-sm text-muted-foreground">Este aparelho não mostra PDF dentro da página. Use “Tela cheia” ou “Baixar”, ou veja a aba Texto.</p>{acoes}</div>
-  return <div>{acoes}<iframe title={`PDF: ${p.titulo}`} src={`${url}#view=FitH`} className="h-[70vh] w-full border-t bg-white" /></div>
+  return bytes ? <Visor nome={nome} bytes={bytes} formato="pdf" fonte={p.arquivoUrl ?? undefined}/> : <p>Preparando o PDF…</p>
 }

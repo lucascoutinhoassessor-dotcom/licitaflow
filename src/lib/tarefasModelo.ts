@@ -1,6 +1,6 @@
 // Checklist pronta de cada processo: tarefas e prazos típicos de um pregão eletrônico (Lei 14.133/2021),
 // com as datas calculadas a partir da sessão pública. O usuário escolhe quais criar e pode ajustar antes.
-import type { TipoPrazo } from './dominio'
+import type { Modalidade, TipoPrazo } from './dominio'
 
 export interface SugestaoTarefa {
   chave: string
@@ -41,6 +41,25 @@ export const CHECKLIST_PADRAO: Modelo[] = [
   { chave: 'resultado', tipo: 'tarefa', titulo: 'Conferir o resultado e decidir sobre recurso', descricao: 'A intenção de recurso é manifestada na sessão; as razões, em 3 dias úteis (art. 165).', dias: 3, uteis: true, hora: 17 },
 ]
 
+/** Prazos legais dependem do edital e da fase: os demais modelos não inventam datas legais. */
+const tarefa=(chave:string,titulo:string,descricao:string,dias=-2):Modelo=>({chave,titulo,descricao,tipo:'tarefa',dias,hora:9})
+export function modeloCertame(modalidade:Modalidade):Modelo[]{
+ if(modalidade==='pregao_eletronico'||modalidade==='pregao_presencial')return CHECKLIST_PADRAO
+ const comum=[CHECKLIST_PADRAO[0],CHECKLIST_PADRAO[1]]
+ const conferir=tarefa('conferir-prazos','Conferir os prazos e as etapas no edital','Registre as datas oficiais de protocolo, esclarecimento, impugnação e recurso que se aplicam ao certame. Não use automaticamente os prazos de pregão.',-5)
+ const resultado=tarefa('acompanhar-resultado','Acompanhar o resultado e as próximas obrigações','Conferir publicação, possibilidade de recurso, assinatura e obrigações previstas no instrumento convocatório.',1)
+ if(modalidade.startsWith('leilao_'))return [comum[0],conferir,tarefa('bem','Verificar o bem, a matrícula ou o registro e os ônus','Conferir ocupação, dívidas, restrições, estado do bem e regras de visitação e transferência.',-6),tarefa('teto','Definir o teto máximo de oferta e o custo total','Somar comissão, tributos, regularização e despesas. No leilão, controle o valor máximo da oferta.',-3),tarefa('cadastro','Concluir cadastro, habilitação e caução quando exigida','Conferir o portal, as exigências do edital e a confirmação de participação.'),tarefa('participar-leilao','Participar do leilão conforme a programação oficial','Confira horário, regras de prorrogação e limite máximo de oferta.',0),tarefa('pagamento-transferencia','Conferir arrematação, pagamento e transferência','Registre os vencimentos reais e reúna os documentos de regularização.',1)]
+ if(modalidade==='dispensa'||modalidade==='dispensa_eletronica')return [...comum,conferir,CHECKLIST_PADRAO[2],tarefa('dispensa-proposta','Preparar e enviar cotação ou proposta de dispensa','Conferir validade, tributos, entrega e janela de envio. A disputa só ocorre quando prevista.'),resultado]
+ if(modalidade==='inexigibilidade')return [...comum,conferir,tarefa('justificar','Reunir a comprovação da hipótese de inexigibilidade','Conferir exclusividade ou os requisitos legais da hipótese aplicável. Não pressupõe disputa de lances.',-4),tarefa('justificar-preco','Reunir justificativa de preço e proposta','Organizar evidências de preço, escopo, condições e documentação exigida.'),resultado]
+ if(modalidade==='credenciamento')return [...comum,conferir,tarefa('habilitar','Protocolar o pedido de credenciamento','Conferir requisitos, documentos, condições de remuneração e canal de protocolo.'),tarefa('vigencia','Controlar validade e renovação do credenciamento','Registrar validade, atualização documental e regras de convocação.',1),resultado]
+ if(modalidade==='manifestacao_interesse')return [...comum,conferir,tarefa('estudos','Preparar os estudos da manifestação de interesse','Verificar escopo, formato, propriedade intelectual, autorização e eventual ressarcimento.',-4),tarefa('protocolar-estudos','Protocolar os estudos e guardar comprovantes','Confirmar o prazo oficial e acompanhar avaliação e pedidos de complementação.'),resultado]
+ if(modalidade==='pre_qualificacao')return [...comum,conferir,tarefa('prequalificar','Preparar e protocolar a pré-qualificação','Verificar requisitos técnicos e documentais e guardar comprovantes.'),tarefa('certificado','Controlar certificado e validade da pré-qualificação','Conferir atualização cadastral e condições para participar das futuras contratações.',1),resultado]
+ if(modalidade==='dialogo_competitivo')return [...comum,conferir,tarefa('interesse-dialogo','Manifestar interesse e comprovar os requisitos de seleção','Conferir os requisitos de admissão e o prazo oficial.',-5),tarefa('dialogo','Preparar a participação no diálogo e a confidencialidade','Organizar a solução e controlar as comunicações autorizadas e o sigilo.',-3),tarefa('proposta-final','Preparar a proposta final após o encerramento do diálogo','Somente conforme as condições e o calendário divulgados pela Administração.'),resultado]
+ if(modalidade==='concurso')return [...comum,conferir,tarefa('trabalho','Preparar o trabalho conforme o regulamento do concurso','Conferir anonimato, critérios técnicos, autoria, direitos e premiação.',-4),tarefa('entrega-concurso','Entregar o trabalho e guardar o protocolo','Confirmar formato, canal, prazo e identificação exigidos.'),resultado]
+ if(modalidade==='concorrencia'||modalidade==='concorrencia_eletronica')return [...comum,conferir,tarefa('projeto','Analisar projetos, planilhas e requisitos técnicos','Conferir orçamento, capacidade técnica, visitas e critério de julgamento.',-5),tarefa('proposta-concorrencia','Preparar proposta técnica e/ou de preços','Seguir o critério do edital; conferir custos, garantia e cronograma.'),resultado]
+ return [...comum,conferir,tarefa('entrega','Preparar e protocolar a documentação exigida','Confira as regras específicas do certame e registre o comprovante.'),resultado]
+}
+
 /** Soma dias (corridos ou úteis) a uma data, mantendo o horário local. */
 export function somarDias(base: Date, dias: number, uteis = false): Date {
   const d = new Date(base)
@@ -58,11 +77,11 @@ export function somarDias(base: Date, dias: number, uteis = false): Date {
  * Sugestões da checklist pronta para um processo. Datas que já passaram vêm desmarcadas; prazos sem data de
  * sessão não entram (prazo precisa de data); itens que já existem no processo (mesmo título) não se repetem.
  */
-export function sugestoesPadrao(dataAbertura: string | null, existentes: string[] = [], agora = new Date()): SugestaoTarefa[] {
+export function sugestoesPadrao(dataAbertura: string | null, existentes: string[] = [], agora = new Date(), modalidade: Modalidade = 'pregao_eletronico'): SugestaoTarefa[] {
   const sessao = dataAbertura ? new Date(dataAbertura) : null
   const ja = new Set(existentes.map(normalizar))
   const lista: SugestaoTarefa[] = []
-  for (const m of CHECKLIST_PADRAO) {
+  for (const m of modeloCertame(modalidade)) {
     if (ja.has(normalizar(m.titulo))) continue
     let quando: Date | null = null
     if (sessao && !Number.isNaN(sessao.getTime())) {

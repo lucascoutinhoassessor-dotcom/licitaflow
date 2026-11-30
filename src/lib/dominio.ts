@@ -9,6 +9,13 @@ export const MODALIDADES = {
   dispensa: 'Dispensa',
   inexigibilidade: 'Inexigibilidade',
   concorrencia: 'Concorrência',
+  leilao_eletronico: 'Leilão eletrônico',
+  leilao_presencial: 'Leilão presencial',
+  dialogo_competitivo: 'Diálogo competitivo',
+  concurso: 'Concurso',
+  manifestacao_interesse: 'Manifestação de interesse',
+  pre_qualificacao: 'Pré-qualificação',
+  credenciamento: 'Credenciamento',
   outra: 'Outra',
 } as const
 export type Modalidade = keyof typeof MODALIDADES

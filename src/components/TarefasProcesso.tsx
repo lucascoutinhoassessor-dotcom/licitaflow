@@ -137,7 +137,7 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
   const existentes = () => [...(q.data ?? []).map((t) => t.titulo), ...(prazos.data ?? []).map((p) => p.titulo)]
 
   function abrirChecklist() {
-    setRevisao({ titulo: 'Checklist pronta', lista: sugestoesPadrao(processo.data_abertura, existentes()) })
+    setRevisao({ titulo: 'Checklist pronta', lista: sugestoesPadrao(processo.data_abertura, existentes(), new Date(), processo.modalidade) })
   }
 
   async function planejarComIA() {

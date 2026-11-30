@@ -1,3 +1,4 @@
+import ArquivoConta from '@/components/ArquivoConta'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import * as Menu from '@radix-ui/react-dropdown-menu'
@@ -289,6 +290,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <MinhaIA />
       </main>
 
+      <ArquivoConta />
       <BarraInferior />
     </div>
   )

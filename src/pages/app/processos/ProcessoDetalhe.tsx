@@ -1,3 +1,4 @@
+import AnexosOportunidade from '@/components/AnexosOportunidade'
 import AgendaSemana from '@/components/AgendaSemana'
 import ArquivosEdital from '@/components/ArquivosEdital'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
@@ -14,14 +15,13 @@ import { alvoPeloNome } from '@/lib/termometro'
 import { ArrowLeft, Calculator, Check, ExternalLink, FileSearch, FileSignature, FileText, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Abas, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
-import { BadgeEtapa, BadgePrazo, BadgeValidade } from '@/components/Situacoes'
+import { BadgeEtapa, BadgePrazo } from '@/components/Situacoes'
 import { PrazoForm } from '@/components/PrazoForm'
-import { DocumentoForm, abrirArquivo } from '@/components/DocumentoForm'
-import { CATEGORIAS_DOC, ETAPAS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
+import { ETAPAS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
 import { formatarData, formatarDataHora, formatarMoeda } from '@/lib/format'
 import { useLista, useNomeEmpresa, useRegistro, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
-import type { Documento, Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
+import type { Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { ProcessoForm } from './ProcessoForm'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
@@ -272,39 +272,8 @@ function Prazos({ processo, podeEditar }: { processo: Processo; podeEditar: bool
   )
 }
 
-function Documentos({ processo, podeEditar }: { processo: Processo; podeEditar: boolean }) {
-  const q = useLista<Documento>('documentos', { porEmpresa: false, chave: ['proc', processo.id], filtro: (x) => x.eq('processo_id', processo.id), ordem: ['created_at', false] })
-  const [novo, setNovo] = useState(false)
-  if (q.isLoading) return <Carregando />
-  return (
-    <>
-      {podeEditar && (
-        <div className="mb-3 flex justify-end">
-          <Button tamanho="sm" onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Anexar documento</Button>
-        </div>
-      )}
-      {(q.data?.length ?? 0) === 0 ? (
-        <Vazio titulo="Nenhum documento anexado" texto="Anexe o edital, anexos, proposta e documentos específicos deste processo. Certidões gerais da empresa ficam em Documentos." />
-      ) : (
-        <Card className="divide-y">
-          {q.data!.map((d) => (
-            <div key={d.id} className="flex items-center gap-3 p-4">
-              <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{d.nome}</div>
-                <div className="text-xs text-muted-foreground">{CATEGORIAS_DOC[d.categoria]}{d.validade ? ` · validade ${formatarData(d.validade)}` : ''}</div>
-              </div>
-              {d.validade && <BadgeValidade validade={d.validade} />}
-              {d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!)}>Abrir</Button>}
-            </div>
-          ))}
-        </Card>
-      )}
-      <Modal aberto={novo} aoFechar={() => setNovo(false)} titulo="Anexar documento">
-        <DocumentoForm processoId={processo.id} categoriaInicial="edital" aoSalvar={() => setNovo(false)} />
-      </Modal>
-    </>
-  )
+function Documentos({ processo }: { processo: Processo; podeEditar: boolean }) {
+ return <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>
 }
 
 function Historico({ processoId, podeEditar }: { processoId: string; podeEditar: boolean }) {

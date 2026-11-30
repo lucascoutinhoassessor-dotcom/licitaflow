@@ -113,7 +113,7 @@ export default function Documentos() {
               </div>
               <div className="flex items-center gap-2 pl-8 sm:pl-0">
                 <BadgeValidade validade={d.validade} />
-                {d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!)}>Abrir</Button>}
+                {d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!, d.nome)}>Abrir</Button>}
                 {podeEditar && (
                   <>
                     <button onClick={() => setEditando(d)} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar"><Pencil className="h-4 w-4" /></button>

@@ -369,3 +369,10 @@ a:nth-child(4) > * .lf-kpi-icone, a:nth-child(4) > * .lf-kpi-icone::after { anim
 @media (max-width: 767px) {
   .lf-app :where(input, select, textarea) { font-size: 16px; max-width: 100%; }
 }
+
+/* O leitor usa texto real sobre o canvas: seleção, busca e grifos independem do PDF nativo do aparelho. */
+.lf-pdf .textLayer { overflow: clip; opacity: 1; line-height: 1; text-align: initial; }
+.lf-pdf .textLayer ::selection { background: rgba(59,130,246,.35); }
+.lf-pdf .textLayer :is(span, br) { color: transparent; }
+.lf-pdf :where(input,select,textarea) { font-size: 16px; }
+@media (max-width: 767px) { [role="dialog"] :where(input,select,textarea) { font-size:16px; } }
