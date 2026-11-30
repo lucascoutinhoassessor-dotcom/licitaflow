@@ -1,3 +1,4 @@
+import {consultarChatPublico,eventosChatPublico,enviarAlertasChat} from './chatPortais.js'
 // Agente Sentinela: compara a foto atual de cada edital no PNCP com a anterior e descreve o que mudou.
 // Chamado pelo pg_cron (POST /api/agentes?agente=sentinela&acao=verificar com o token x-coleta).
 // Não usa IA. Detalhes em docs/sentinela.md.
@@ -212,6 +213,7 @@ export function proximaVerificacao(estado, agora = new Date(), falhas = 0) {
     if (h <= 72 && h >= -7 * 24) min = 30 // nos 3 dias antes da sessão e na semana seguinte (recursos, resultado)
     else if (h < -30 * 24) min = 12 * 60
   }
+  if(estado?.chat?.fonte==='pcp'&&!estado?.retirado&&min<=120)min=2
   return new Date(t + min * 60e3).toISOString()
 }
 
@@ -232,9 +234,10 @@ export async function verificarEdital({ controle, estado: antes }, { fetcher = f
   if (!r.ok) return { erro: `PNCP respondeu ${r.status}` }
   const compra = await r.json().catch(() => null)
   if (!compra?.numeroControlePNCP) return { erro: 'Resposta inesperada do PNCP' }
+  const completarChat=async estado=>{const chat=await consultarChatPublico(compra.linkSistemaOrigem,antes?.chat,{fetcher,agora});return {estado:{...estado,chat:{...chat,mensagens:chat.mensagens?.map(m=>({id:m.id,quando:m.quando}))}},eventos:[...compararFotos(antes,estado),...eventosChatPublico(antes?.chat,chat,agora)]}}
   const atualizacao = compra.dataAtualizacaoGlobal ?? compra.dataAtualizacao ?? null
   const recente = antes?.completo_em && agora.getTime() - Date.parse(antes.completo_em) < COMPLETO_A_CADA_MS
-  if (antes && !antes.retirado && antes.atualizacao === atualizacao && recente && antes.historico_em && !antes.historico_parcial && !antes.historico_erro && !antes.resultados_parcial && !antes.resultados_erro && (!compra.existeResultado || antes.resultados_consultados_em)) return { estado: antes, eventos: [] }
+  if (antes && !antes.retirado && antes.atualizacao === atualizacao && recente && antes.historico_em && !antes.historico_parcial && !antes.historico_erro && !antes.resultados_parcial && !antes.resultados_erro && (!compra.existeResultado || antes.resultados_consultados_em)) return completarChat(antes)
   const a = await pedir(`${PNCP}/${cnpj}/compras/${ano}/${seq}/arquivos`)
   if (!a.ok) return { erro: `Arquivos: PNCP respondeu ${a.status}` }
   const arquivos = await a.json().catch(() => null)
@@ -245,7 +248,7 @@ export async function verificarEdital({ controle, estado: antes }, { fetcher = f
     // Retoma em lotes pequenos: compras grandes não podem exceder o tempo da rodada.
     Object.assign(estado, await consultarResultados(`${PNCP}/${cnpj}/compras/${ano}/${seq}`, antes, pedir, agora))
   }
-  return { estado, eventos: compararFotos(antes, estado) }
+  return completarChat(estado)
 }
 
 async function consultarHistorico(base, antes, pedir, agora) {
@@ -337,7 +340,8 @@ export async function rodadaSentinela({ token, rpc, chamar, fetcher = fetch, web
   // Identificação da compra de cada edital, para o push dizer de qual licitação se trata.
   const contextos = Object.fromEntries(itens.filter((i) => i.estado?.ident).map((i) => [i.controle, identificacao(i.estado.ident)]))
   const push = await avisarPorPush(avisos.map((a) => ({ ...a, contexto: a.contexto ?? contextos[a.controle] ?? null })), { chamar, webpush }).catch(() => ({ enviados: 0, falhas: 0 }))
-  return { verificados: itens.filter((i) => !i.erro).length, erros: itens.filter((i) => i.erro).length, eventos: itens.reduce((s, i) => s + (i.eventos?.length ?? 0), 0), avisos: avisos.length, ...push }
+  const chatPush=await enviarAlertasChat({token,rpc,chamar,webpush}).catch(e=>({enviados:0,falhas:1,erro:e instanceof Error?e.message:'Falha nos avisos do chat'}))
+  return { chat:chatPush, verificados: itens.filter((i) => !i.erro).length, erros: itens.filter((i) => i.erro).length, eventos: itens.reduce((s, i) => s + (i.eventos?.length ?? 0), 0), avisos: avisos.length, ...push }
 }
 
 /** Junta os avisos por processo (um push por processo) e manda para os membros da organização. Nível baixo não vai por push. */
@@ -355,35 +359,31 @@ export async function avisarPorPush(avisos, { chamar, webpush }) {
     p.contexto ||= a.contexto ?? null
   }
   if (!porProcesso.size) return { enviados: 0, falhas: 0 }
-  const [chave] = (await chamar('/rest/v1/push_vapid?select=publica,privada&id=eq.true')) ?? []
-  if (!chave) return { enviados: 0, falhas: 0 } // ninguém ativou notificações ainda
-  webpush.setVapidDetails(CONTATO, chave.publica, chave.privada)
   const orgs = [...new Set([...porProcesso.values()].map((p) => p.org_id))]
-  const membros = (await chamar(`/rest/v1/memberships?select=org_id,user_id&org_id=in.(${orgs.join(',')})`)) ?? []
-  const usuarios = [...new Set(membros.map((m) => m.user_id))]
-  const inscricoes = await filtrarPushAgente(usuarios.length ? ((await chamar(`/rest/v1/push_inscricoes?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${usuarios.join(',')})`)) ?? []) : [], 'sentinela', chamar)
-  let enviados = 0, falhas = 0
-  const mortas = [], sino = []
-  for (const p of porProcesso.values()) {
-    const quem = new Set(membros.filter((m) => m.org_id === p.org_id).map((m) => m.user_id))
+  const membros = await filtrarPushAgente((await chamar(`/rest/v1/memberships?select=org_id,user_id&org_id=in.(${orgs.join(',')})`)) ?? [], 'sentinela', chamar)
+  const destinos = [...porProcesso.values()].map(p => {
+    const quem = new Set(membros.filter(m => m.org_id === p.org_id).map(m => m.user_id))
     const mais = p.titulos.length > 1 ? ` (+${p.titulos.length - 1} ${p.titulos.length > 2 ? 'outras mudanças' : 'outra mudança'})` : ''
-    const msg = {
-      titulo: `${p.alto ? 'Sentinela · Atenção' : 'Sentinela'}${p.contexto ? ` · ${p.contexto}` : ''}`.slice(0, 120),
-      texto: `${p.titulos[0]}${mais}`.slice(0, 180), url: `/app/processos/${p.processo_id}`, tag: `sentinela-${p.processo_id}`,
-    }
-    const payload = JSON.stringify(msg)
-    await Promise.all(inscricoes.filter((s) => quem.has(s.user_id)).map(async (s) => {
+    const msg = { titulo: `${p.alto ? 'Sentinela · Atenção' : 'Sentinela'}${p.contexto ? ` · ${p.contexto}` : ''}`.slice(0,120), texto: `${p.titulos[0]}${mais}`.slice(0,180), url: `/app/processos/${p.processo_id}`, tag: `sentinela-${p.processo_id}` }
+    return {p,quem,msg}
+  })
+  // O sino funciona mesmo sem permissão de push ou aparelhos cadastrados.
+  await registrarNoSino(chamar, destinos.flatMap(({p,quem,msg}) => [...quem].map(user_id => ({org_id:p.org_id,user_id,tipo:'sentinela',titulo:msg.titulo,mensagem:msg.texto,link:msg.url}))))
+  const [chave] = (await chamar('/rest/v1/push_vapid?select=publica,privada&id=eq.true')) ?? []
+  if (!chave) return { enviados: 0, falhas: 0 }
+  webpush.setVapidDetails(CONTATO, chave.publica, chave.privada)
+  const usuarios = [...new Set(membros.map(m => m.user_id))]
+  const inscricoes = usuarios.length ? ((await chamar(`/rest/v1/push_inscricoes?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${usuarios.join(',')})`)) ?? []) : []
+  let enviados = 0, falhas = 0
+  const mortas = []
+  for (const {p,quem,msg} of destinos) {
+    await Promise.all(inscricoes.filter(s => quem.has(s.user_id)).map(async s => {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: p.alto ? 'high' : 'normal', timeout: 10000 })
+        await webpush.sendNotification({ endpoint:s.endpoint,keys:{p256dh:s.p256dh,auth:s.auth} },JSON.stringify(msg),{TTL:86400,urgency:p.alto?'high':'normal',timeout:10000})
         enviados++
-        sino.push({ org_id: p.org_id, user_id: s.user_id, tipo: 'sentinela', titulo: msg.titulo, mensagem: msg.texto, link: msg.url })
-      } catch (e) {
-        falhas++
-        if (e?.statusCode === 404 || e?.statusCode === 410) mortas.push(s.id)
-      }
+      } catch(e) {falhas++;if(e?.statusCode===404||e?.statusCode===410)mortas.push(s.id)}
     }))
   }
-  if (mortas.length) await chamar(`/rest/v1/push_inscricoes?id=in.(${mortas.join(',')})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => undefined)
-  await registrarNoSino(chamar, sino)
-  return { enviados, falhas }
+  if(mortas.length)await chamar(`/rest/v1/push_inscricoes?id=in.(${mortas.join(',')})`,{method:'DELETE',headers:{Prefer:'return=minimal'}}).catch(()=>undefined)
+  return {enviados,falhas}
 }

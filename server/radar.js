@@ -55,32 +55,25 @@ export async function avisarEmailsRadar({ token, rpc, chamar, env, enviar }) {
 }
 
 async function avisarPush({ grupos, chamar, webpush }) {
-  if (!grupos.length) return { empresas: 0, enviados: 0, falhas: 0 }
+  if (!grupos.length) return { empresas:0,enviados:0,falhas:0 }
+  const orgs = [...new Set(grupos.map(g => g.org_id))]
+  const membros = await filtrarPushAgente((await chamar(`/rest/v1/memberships?select=org_id,user_id&org_id=in.(${orgs.join(',')})`)) ?? [],'radar',chamar)
+  const destinos = grupos.map(g => ({g,quem:new Set(membros.filter(m=>m.org_id===g.org_id).map(m=>m.user_id)),msg:mensagemRadar(g)}))
+  await registrarNoSino(chamar,destinos.flatMap(({g,quem,msg})=>[...quem].map(user_id=>({org_id:g.org_id,user_id,tipo:'radar',titulo:msg.titulo,mensagem:msg.texto,link:'/app/agentes/radar'}))))
   const [chave] = (await chamar('/rest/v1/push_vapid?select=publica,privada&id=eq.true')) ?? []
-  if (!chave) return { empresas: grupos.length, enviados: 0, falhas: 0 } // ninguém ativou notificações ainda
-  webpush.setVapidDetails(CONTATO, chave.publica, chave.privada)
-  const orgs = [...new Set(grupos.map((g) => g.org_id))]
-  const membros = (await chamar(`/rest/v1/memberships?select=org_id,user_id&org_id=in.(${orgs.join(',')})`)) ?? []
-  const usuarios = [...new Set(membros.map((m) => m.user_id))]
-  const inscricoes = await filtrarPushAgente(usuarios.length ? ((await chamar(`/rest/v1/push_inscricoes?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${usuarios.join(',')})`)) ?? []) : [], 'radar', chamar)
-  let enviados = 0, falhas = 0
-  const mortas = [], sino = []
-  for (const g of grupos) {
-    const quem = new Set(membros.filter((m) => m.org_id === g.org_id).map((m) => m.user_id))
-    const msg = mensagemRadar(g)
-    const payload = JSON.stringify({ ...msg, url: '/app/agentes/radar', tag: `radar-${g.empresa_id}` })
-    await Promise.all(inscricoes.filter((s) => quem.has(s.user_id)).map(async (s) => {
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'normal', timeout: 10000 })
-        enviados++
-        sino.push({ org_id: g.org_id, user_id: s.user_id, tipo: 'radar', titulo: msg.titulo, mensagem: msg.texto, link: '/app/agentes/radar' })
-      } catch (e) {
-        falhas++
-        if (e?.statusCode === 404 || e?.statusCode === 410) mortas.push(s.id)
-      }
+  if(!chave)return {empresas:grupos.length,enviados:0,falhas:0}
+  webpush.setVapidDetails(CONTATO,chave.publica,chave.privada)
+  const usuarios=[...new Set(membros.map(m=>m.user_id))]
+  const inscricoes=usuarios.length?((await chamar(`/rest/v1/push_inscricoes?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${usuarios.join(',')})`))??[]):[]
+  let enviados=0,falhas=0
+  const mortas=[]
+  for(const {g,quem,msg} of destinos){
+    const payload=JSON.stringify({...msg,url:'/app/agentes/radar',tag:`radar-${g.empresa_id}`})
+    await Promise.all(inscricoes.filter(s=>quem.has(s.user_id)).map(async s=>{
+      try{await webpush.sendNotification({endpoint:s.endpoint,keys:{p256dh:s.p256dh,auth:s.auth}},payload,{TTL:86400,urgency:'normal',timeout:10000});enviados++}
+      catch(e){falhas++;if(e?.statusCode===404||e?.statusCode===410)mortas.push(s.id)}
     }))
   }
-  if (mortas.length) await chamar(`/rest/v1/push_inscricoes?id=in.(${mortas.join(',')})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => undefined)
-  await registrarNoSino(chamar, sino)
-  return { empresas: grupos.length, enviados, falhas }
+  if(mortas.length)await chamar(`/rest/v1/push_inscricoes?id=in.(${mortas.join(',')})`,{method:'DELETE',headers:{Prefer:'return=minimal'}}).catch(()=>undefined)
+  return {empresas:grupos.length,enviados,falhas}
 }

@@ -113,3 +113,20 @@ describe('e-mail do Radar', () => {
     expect(enviar).not.toHaveBeenCalled()
   })
 })
+
+describe('sino independente do push do Radar',()=>{
+ it('preserva avisos de duas empresas sem aparelhos e respeita preferências',async()=>{
+  const sino:unknown[]=[]
+  const rpc=vi.fn(async(nome:string)=>nome==='radar_para_avisar'?[{org_id:'o1',empresa_id:'e1',empresa:'Empresa A',quantidade:2},{org_id:'o1',empresa_id:'e2',empresa:'Empresa B',quantidade:3}]:[])
+  const chamar=vi.fn(async(p:string,op?:{body?:string})=>{
+   if(p.includes('memberships'))return [{org_id:'o1',user_id:'u1'},{org_id:'o1',user_id:'u2'}]
+   if(p.includes('push_agentes_preferencias'))return [{user_id:'u2',radar:false}]
+   if(p==='/rest/v1/notificacoes')sino.push(...JSON.parse(op?.body??'[]'))
+   return []
+  })
+  const webpush={setVapidDetails:vi.fn(),sendNotification:vi.fn()}
+  await avisarRadar({token:'t',rpc,chamar,webpush})
+  expect(sino).toHaveLength(2);expect(sino.every(n=>(n as {user_id:string}).user_id==='u1')).toBe(true)
+  expect(webpush.sendNotification).not.toHaveBeenCalled()
+ })
+})

@@ -1,0 +1,64 @@
+// Ensaia a IA do próprio cliente (migration 20261127220000) num Postgres em memória.
+// Uso: node scripts/test-ia-chave.mjs
+import { PGlite } from '@electric-sql/pglite'
+import { readFileSync, readdirSync } from 'node:fs'
+
+const db = new PGlite()
+await db.exec(`
+create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+create schema auth; create schema storage;
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+grant usage on schema public, auth, storage to authenticated, anon, service_role;`)
+for (const f of readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort()) await db.exec(readFileSync('supabase/migrations/' + f, 'utf8'))
+await db.exec('grant select, insert, update, delete on all tables in schema public to authenticated, service_role; grant usage on all sequences in schema public to authenticated, service_role;')
+
+let n = 0
+const ok = (v, m) => { if (!v) { console.log('FAIL', m); process.exit(1) } n++; console.log('PASS', m) }
+const U1 = '11111111-1111-1111-1111-111111111111', U2 = '22222222-2222-2222-2222-222222222222', U3 = '33333333-3333-3333-3333-333333333333'
+await db.exec(`insert into auth.users (id, email) values ('${U1}', 'a@t.com'), ('${U2}', 'b@t.com'), ('${U3}', 'c@t.com')`)
+async function como(uid, sql, params) {
+  await db.exec(`set role authenticated; select set_config('request.jwt.sub', '${uid}', false);`)
+  try { return (await db.query(sql, params)).rows } finally { await db.exec(`reset role; select set_config('request.jwt.sub', '', false);`) }
+}
+const falha = async (uid, sql, params) => { try { await como(uid, sql, params); return false } catch (e) { return e.message } }
+
+
+
+
+const org=(await como(U1,`select public.criar_organizacao('Org A','fornecedor') id`))[0].id
+const outra=(await como(U2,`select public.criar_organizacao('Org B','fornecedor') id`))[0].id
+const emp=(await como(U1,`insert into public.empresas(org_id,cnpj,razao_social) values($1,'12345678000190','Empresa A') returning id`,[org]))[0].id
+const proc=(await como(U1,`insert into public.processos(org_id,empresa_id,objeto,numero,uasg) values($1,$2,'Papel','90012/2026','158419') returning id`,[org,emp]))[0].id
+await db.query(`insert into public.plataforma_modulos(id,estado) values('pregao-ao-vivo','liberado')`)
+const sessao=(await como(U1,`insert into public.pav_sessoes(org_id,processo_id,portal,chave) values($1,$2,'comprasgov','15841905900122026') returning id`,[org,proc]))[0].id
+await como(U1,`insert into public.push_inscricoes(user_id,endpoint,p256dh,auth) values($1,'https://push.exemplo/1','p','a'),($1,'https://push.exemplo/2','p','a')`,[U1])
+const ev=(await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao,prazo) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa a enviar documentos.','chat-nova-001',now()+interval '2 hours') returning id`,[org,sessao]))[0].id
+ok((await como(U1,`select * from public.processo_eventos where processo_id=$1 and dados->>'tipo'='chat_conector'`,[proc])).length===1,'convocação capturada entra na linha do tempo')
+ok((await como(U1,`select * from public.notificacoes where org_id=$1 and tipo='sentinela'`,[org])).length===1,'sino recebe alerta mesmo sem envio push confirmado')
+ok((await como(U2,'select * from public.processo_eventos')).length===0,'chat privado não vaza para outra organização')
+ok((await db.query('select count(*)::int n from licitaflow_sentinela.chat_push')).rows[0].n===2,'fila individual por aparelho')
+ok(!!await falha(U2,'select public.sentinela_canais($1)',[org]),'outra organização não lê canais privados')
+ok(!!await falha(U1,`select public.sentinela_chat_retirar('invalido')`),'cliente não retira fila privada')
+const token=(await db.query('select token from licitaflow_sentinela.config')).rows[0].token
+await db.exec('set role service_role')
+const lote=(await db.query('select public.sentinela_chat_retirar($1) r',[token])).rows[0].r
+ok(lote.length===2,'serviço autorizado retira os destinos')
+ok((await db.query('select public.sentinela_chat_retirar($1) r',[token])).rows[0].r.length===0,'lease impede envio concorrente')
+await db.query('select public.sentinela_chat_concluir($1,$2,$3,201)',[token,lote[0].id,lote[1].reserva])
+await db.exec('reset role')
+ok((await db.query('select count(*)::int n from licitaflow_sentinela.chat_push where enviado_em is not null')).rows[0].n===0,'reserva errada não confirma envio')
+await db.exec('set role service_role')
+await db.query('select public.sentinela_chat_concluir($1,$2,$3,201)',[token,lote[0].id,lote[0].reserva])
+await db.query('select public.sentinela_chat_concluir($1,$2,$3,503)',[token,lote[1].id,lote[1].reserva])
+await db.exec('reset role')
+ok((await db.query('select count(*)::int n from licitaflow_sentinela.chat_push where enviado_em is not null')).rows[0].n===1,'sucesso é confirmado por aparelho; falha continua pendente')
+await como(U1,`insert into public.push_agentes_preferencias(user_id,sentinela) values($1,false)`,[U1])
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Nova convocação.','chat-nova-002')`,[org,sessao])
+ok((await db.query('select count(*)::int n from licitaflow_sentinela.chat_push')).rows[0].n===2,'preferência desligada impede novas filas')
+console.log(`${n} verificações de chat e alertas concluídas`)
+await db.close()
