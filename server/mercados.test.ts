@@ -12,4 +12,12 @@ describe('fontes dos mercados',()=>{
  it('recusa anúncios duplicados, links executáveis e preço inválido',()=>{const a={id:'1',titulo:'Casa',url:'https://fonte.com/item',valor:100};expect(anunciosJson(Buffer.from(JSON.stringify([a])))).toHaveLength(1);for(const l of [[a,a],[{...a,url:'javascript:alert(1)'}],[{...a,valor:-2}]])expect(()=>anunciosJson(Buffer.from(JSON.stringify(l)))).toThrow()})
  it('falha de fonte preserva o catálogo e registra a falha',async()=>{const banco=vi.fn().mockResolvedValueOnce({id:'caixa-sp',modulo:'imoveis',tipo:'caixa',url:'https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_SP.csv'}).mockResolvedValue(null);expect(await coletarMercados(banco,{ler:async()=>{throw Error('503')}})).toMatchObject({erro:true});expect(banco.mock.calls.some(([u])=>String(u).includes('mercados_anuncios'))).toBe(false);expect(banco.mock.calls[1][1].method).toBe('PATCH')})
  it('só remove anúncios antigos depois de gravar uma lista completa',async()=>{const banco=vi.fn().mockResolvedValueOnce({id:'caixa-sp',modulo:'imoveis',tipo:'caixa',url:'https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_SP.csv'}).mockResolvedValue(null);expect(await coletarMercados(banco,{ler:async()=>Buffer.from(csv,'latin1'),turso:local()})).toMatchObject({coletados:1});expect(banco.mock.calls.map(([,op])=>op.method)).toEqual(['POST','PATCH'])})
+ it('separa apenas modalidades explicitamente de leilão no módulo extrajudicial',async()=>{
+  const t=local(),misturado=csv+csv.split('\n')[2].replace('1444421729441','1444421729442').replace('Venda Direta Online','Leilão SFI')+'\n'
+  const banco=vi.fn().mockResolvedValueOnce({id:'caixa-leilao-sp',modulo:'leiloes-extrajudiciais',tipo:'caixa-leilao',url:'https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_SP.csv'}).mockResolvedValue(null)
+  expect(await coletarMercados(banco,{ler:async()=>Buffer.from(misturado,'latin1'),turso:t})).toMatchObject({coletados:1})
+  const r=await buscarAnuncios(t,{modulo:'leiloes-extrajudiciais'})
+  expect(r.total).toBe(1);expect(r.anuncios[0].modalidade).toBe('Leilão SFI')
+ })
+
 })

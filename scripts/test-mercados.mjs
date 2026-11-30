@@ -1,5 +1,5 @@
-// Ensaia a IA do próprio cliente (migration 20261127220000) num Postgres em memória.
-// Uso: node scripts/test-ia-chave.mjs
+// Ensaia mercados, coleta diária e isolamento da cobrança em Postgres em memória.
+// Uso: node scripts/test-mercados.mjs
 import { PGlite } from '@electric-sql/pglite'
 import { readFileSync, readdirSync } from 'node:fs'
 
@@ -31,6 +31,16 @@ const falha = async (uid, sql, params) => { try { await como(uid, sql, params); 
 const org=(await como(U1,`select public.criar_organizacao('Cliente A','fornecedor') id`))[0].id
 const outra=(await como(U2,`select public.criar_organizacao('Cliente B','fornecedor') id`))[0].id
 await db.query(`insert into public.platform_admins(user_id) values($1)`,[U3])
+ok((await db.query(`select count(*)::int n from public.mercados_modulos where id='imoveis' and coleta_ativa and not ativo and not venda_ativa`)).rows[0].n===1,'captação começa ativa sem habilitar vendas nem acesso pago')
+const inicial=(await db.query(`select public.mercados_retirar_fonte() f`)).rows[0].f
+ok(!!inicial,'fonte é coletada com o módulo oculto para clientes')
+ok(!!await falha(U1,`select public.admin_coleta_mercado('imoveis',false)`),'cliente não altera a captação diária')
+ok(!!await falha(U1,`select public.admin_contexto_mercado('imoveis')`),'cliente não usa a prévia privilegiada do master')
+await como(U3,`select public.admin_coleta_mercado('imoveis',false)`)
+const outraFonte=(await db.query(`select public.mercados_retirar_fonte() f`)).rows[0].f
+ok(outraFonte?.modulo!=='imoveis','pausar a captação impede retirar novas fontes do módulo')
+await como(U3,`select public.admin_coleta_mercado('imoveis',true)`)
+await db.exec(`update public.mercados_fontes set ultima_tentativa=null`)
 ok((await como(U1,`select public.mercados_catalogo($1) c`,[org]))[0].c.every(m=>m.id==='veiculos'),'módulos pagos novos começam desativados')
 ok(!!await falha(U2,`select public.mercados_catalogo($1)`,[org]),'outra organização não lê o catálogo do cliente')
 ok(!!await falha(U1,`select public.admin_salvar_mercado($1)`,[{id:'imoveis',nome:'Casa',termos:'casa',ativo:true}]),'cliente não ativa mercado')
@@ -63,5 +73,10 @@ ok((await como(U1,`select * from public.mercados_compras`)).length===0,'RLS impe
 ok(!!await falha(U1,`insert into public.mercados_acessos values($1,'imoveis',now()+interval '1 year')`,[org]),'cliente não concede acesso a si mesmo')
 ok(!!await falha(U1,`select public.mercados_retirar_fonte()`),'cliente não executa a coleta privilegiada')
 const fonte=(await db.query(`select public.mercados_retirar_fonte() f`)).rows[0].f
-ok(fonte.modulo==='imoveis','coleta retira somente fonte de módulo ativado pelo master')
+ok(!!fonte,'coleta retira uma fonte diária habilitada')
+await db.exec(`update public.mercados_fontes set ultima_coleta=now()-interval '1 hour',ultima_tentativa=null where modulo='imoveis'`)
+const agendadas=(await como(U3,`select public.admin_agendar_mercado('imoveis') n`))[0].n
+ok(agendadas===27,'master solicita a atualização das 27 fontes sem apagar o histórico')
+ok((await db.query(`select count(*)::int n from public.mercados_fontes where modulo='imoveis' and ultima_coleta is not null and solicitada_em>ultima_coleta`)).rows[0].n===27,'agendamento preserva data da última coleta e torna fontes elegíveis')
+ok((await como(U3,`select public.admin_contexto_mercado('imoveis') m`))[0].m.id==='imoveis','master consulta o contexto do módulo sem compra')
 console.log(n+' verificações de mercados e cobrança passaram');await db.close()

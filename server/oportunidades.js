@@ -87,15 +87,16 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if(!turso)return res.status(503).json({error:'Catálogo indisponível'})
         return res.json(await emCache('turso-cobertura',env.TURSO_DATABASE_URL,5*60000,()=>coberturaTurso(turso),2))
       }
-      if (acao === 'turso-mercado') {
+      if (acao === 'turso-mercado'||acao==='turso-mercado-admin') {
         if(req.method!=='POST')return res.status(405).json({error:'Método não permitido'})
         const usuario=await sessao;if(!usuario)return res.status(401).json({error:'Entre na sua conta'})
         if(!turso||!env.SUPABASE_SERVICE_ROLE_KEY)return res.status(503).json({error:'Catálogo indisponível'})
         const b=typeof req.body==='string'?JSON.parse(req.body||'{}'):req.body??{}
-        if(!/^[a-z0-9-]{2,40}$/.test(b.modulo??'')||!/^[-a-f0-9]{36}$/.test(b.org??''))return res.status(400).json({error:'Módulo ou organização inválida'})
-        const cr=await fetcher(base+'/rest/v1/rpc/mercado_contexto',{method:'POST',headers:{apikey:anon,Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({p_org:b.org,p_modulo:b.modulo}),signal:AbortSignal.timeout(10000)})
+        const admin=acao==='turso-mercado-admin';if(admin&&!await ehMaster())return res.status(403).json({error:'Acesso restrito ao master'})
+        if(!/^[a-z0-9-]{2,40}$/.test(b.modulo??'')||!admin&&!/^[-a-f0-9]{36}$/.test(b.org??''))return res.status(400).json({error:'Módulo ou organização inválida'})
+        const cr=await fetcher(base+'/rest/v1/rpc/'+(admin?'admin_contexto_mercado':'mercado_contexto'),{method:'POST',headers:{apikey:anon,Authorization:token,'Content-Type':'application/json'},body:JSON.stringify(admin?{p_modulo:b.modulo}:{p_org:b.org,p_modulo:b.modulo}),signal:AbortSignal.timeout(10000)})
         if(!cr.ok)return res.status(403).json({error:'Módulo não contratado ou acesso encerrado'})
-        const contexto=await cr.json(),pagina=Math.min(10000,Math.max(1,Math.floor(Number(b.pagina))||1))
+        const contexto=await cr.json();if(!contexto)return res.status(404).json({error:'Mercado não encontrado'});const pagina=Math.min(10000,Math.max(1,Math.floor(Number(b.pagina))||1))
         const busca=String(b.busca??'').trim().slice(0,80),uf=/^[A-Z]{2}$/.test(b.uf??'')?b.uf:''
         if(!excedeuLimite('mercados',usuario,60)) {
           if(b.origem==='editais')return res.json(await buscarTurso(turso,{busca,setorTermos:contexto.termos,uf,situacao:'abertas'},pagina))

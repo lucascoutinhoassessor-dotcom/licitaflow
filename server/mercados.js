@@ -61,8 +61,8 @@ export async function coletarMercados(banco,{ler=lerFeedPublico,turso}={}) {
  const fonte=await banco('/rest/v1/rpc/mercados_retirar_fonte',{method:'POST',body:'{}'})
  if(!fonte)return {coletados:0}
  try {
-  const bytes=await ler(fonte.url),uf=fonte.tipo==='caixa'?fonte.id.slice(-2).toUpperCase():null
-  const itens=fonte.tipo==='caixa'?anunciosCaixa(bytes,uf):anunciosJson(bytes),em=new Date().toISOString()
+  const bytes=await ler(fonte.url),uf=['caixa','caixa-leilao'].includes(fonte.tipo)?fonte.id.slice(-2).toUpperCase():null
+  const itens=fonte.tipo==='caixa'?anunciosCaixa(bytes,uf):fonte.tipo==='caixa-leilao'?anunciosCaixa(bytes,uf).filter(a=>/leil[aã]o/i.test(a.modalidade??'')):anunciosJson(bytes),em=new Date().toISOString()
   if(!turso)throw erro('Catálogo de anúncios indisponível',503)
   await prepararMercados(turso)
   for(let i=0;i<itens.length;i+=200)await turso.transacao(itens.slice(i,i+200).map(it=>['insert into mercados_anuncios(modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em) values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(modulo,fonte,chave) do update set titulo=excluded.titulo,descricao=excluded.descricao,uf=excluded.uf,cidade=excluded.cidade,valor=excluded.valor,url=excluded.url,modalidade=excluded.modalidade,data_fonte=excluded.data_fonte,coletado_em=excluded.coletado_em',[fonte.modulo,fonte.id,it.chave,it.titulo,it.descricao,it.uf,it.cidade,it.valor,it.url,it.modalidade,it.data_fonte,em]]))
