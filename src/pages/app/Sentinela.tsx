@@ -13,7 +13,7 @@ import { Abas, Aviso, Badge, Card, Carregando, Vazio } from '@/components/ui'
 import { AcompanhamentoSentinela, type Vigiado } from '@/components/AcompanhamentoSentinela'
 
 interface Resumo { liberado: boolean; limite: LimiteIA; vigiados: Vigiado[]; fora_do_limite: number; sem_controle: number; desligados?: number }
-interface Detalhe { contexto?: string; antes?: string | null; depois?: string | null; orientacao?: string; categoria?: string; documento?: string; publicado_em?: string; url?: string; de?: string; para?: string }
+interface Detalhe { contexto?: string; antes?: string | null; depois?: string | null; texto?:string;autor?:string;quando?:string;orientacao?: string; categoria?: string; documento?: string; publicado_em?: string; url?: string; de?: string; para?: string }
 interface Evento { id: number; controle: string; tipo: string; nivel: 'alto' | 'medio' | 'baixo'; titulo: string; detalhe: Detalhe; created_at: string }
 
 const NIVEL = {
@@ -54,6 +54,7 @@ function CartaoEvento({ e, processo }: { e: Evento; processo?: Vigiado }) {
               {depois && <span className="font-medium">{depois}</span>}
             </p>
           )}
+          {d.texto&&<blockquote className="mt-2 whitespace-pre-wrap break-words rounded-lg border bg-muted/40 p-3 text-sm">{d.autor&&<strong className="mb-1 block">{d.autor}</strong>}{d.texto}</blockquote>}
           {d.orientacao && (
             <div className="mt-2 flex gap-2 rounded-md bg-muted/50 p-2.5 text-sm">
               <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

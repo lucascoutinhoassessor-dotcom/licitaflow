@@ -97,7 +97,7 @@ describe('leitura de um edital no PNCP', () => {
     const antes = { ...fotoDoPncp(compra(), [arq(1, 'Edital.pdf', 'Edital')], AGORA), historico_em: AGORA.toISOString(), historico: [] }
     const fetcher = vi.fn(async () => json(compra()))
     const r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: fetcher as unknown as typeof fetch, agora: AGORA })
-    expect(r).toEqual({ estado: antes, eventos: [] })
+    expect(r).toMatchObject({ estado: {...antes,chat:{fonte:'conector',estado:'conector_necessario'}}, eventos: [] })
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
@@ -244,4 +244,33 @@ describe('modelo de IA por agente', () => {
     expect(MODELOS.radar.modelo).toBe('claude-haiku-5-5')
     expect(MODELOS.cotador.modelo).toBe('claude-haiku-5-5')
   })
+})
+
+describe('sino independente do push da Sentinela',()=>{
+ it('registra para membros habilitados mesmo sem VAPID nem aparelho',async()=>{
+  const sino:unknown[]=[]
+  const chamar=vi.fn(async(p:string,op?:{body?:string})=>{
+   if(p.includes('memberships'))return [{org_id:'o1',user_id:'u1'},{org_id:'o1',user_id:'u2'},{org_id:'o2',user_id:'u9'}]
+   if(p.includes('push_agentes_preferencias'))return [{user_id:'u2',sentinela:false}]
+   if(p==='/rest/v1/notificacoes')sino.push(...JSON.parse(op?.body??'[]'))
+   return []
+  })
+  const webpush={setVapidDetails:vi.fn(),sendNotification:vi.fn()}
+  await avisarPorPush([{org_id:'o1',processo_id:'p1',titulo:'Convocação publicada',nivel:'alto'}],{chamar,webpush})
+  expect(sino).toHaveLength(1);expect(sino[0]).toMatchObject({org_id:'o1',user_id:'u1',tipo:'sentinela'})
+  expect(webpush.sendNotification).not.toHaveBeenCalled()
+ })
+ it('falha em dois aparelhos mantém somente um registro no sino',async()=>{
+  const sino:unknown[]=[]
+  const chamar=vi.fn(async(p:string,op?:{body?:string})=>{
+   if(p.includes('memberships'))return [{org_id:'o1',user_id:'u1'}]
+   if(p.includes('push_vapid'))return [{publica:'p',privada:'s'}]
+   if(p.includes('push_inscricoes'))return [1,2].map(n=>({id:'s'+n,user_id:'u1',endpoint:'https://p/'+n,p256dh:'k',auth:'a'}))
+   if(p==='/rest/v1/notificacoes')sino.push(...JSON.parse(op?.body??'[]'))
+   return []
+  })
+  const webpush={setVapidDetails:vi.fn(),sendNotification:vi.fn().mockRejectedValue({statusCode:503})}
+  const r=await avisarPorPush([{org_id:'o1',processo_id:'p1',titulo:'Prazo alterado',nivel:'alto'}],{chamar,webpush})
+  expect(r).toEqual({enviados:0,falhas:2});expect(sino).toHaveLength(1)
+ })
 })

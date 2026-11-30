@@ -104,3 +104,12 @@ Os níveis alto e médio vão por push para os membros da organização: um push
 - Envio por e-mail. O SMTP já existe no master; falta definir quem recebe e com que frequência, para não virar spam.
 - Mudança item a item (item cancelado ou deserto).
 - Portais que exigem login ou captcha. Só lemos o que é público no PNCP.
+
+
+## Chat, canais e avisos
+
+O chat público do Portal de Compras Públicas é consultado pela Sentinela quando o link de origem identifica a compra. A primeira leitura estabelece a referência sem alertar mensagens antigas. Novas mensagens recentes do órgão entram no histórico; convocações recebem atenção, sem interpretar prazo relativo como uma data válida. A consulta preserva o cursor anterior quando a fonte falha e marca listas parciais.
+
+Nos portais que exigem sessão autorizada, o programa de acompanhamento precisa estar aberto e autorizado na sala. O heartbeat identifica apenas “Conector online”; a interface não o usa como prova de leitura do chat. A ausência de leitura confirmada fica visível. Mensagens e convocações já capturadas pelo conector alimentam histórico e sino da organização, e uma fila privada com reserva e confirmação por aparelho envia o push. Sucesso em um aparelho não é reenviado quando outro falha. Histórico privado e canais validam o vínculo à organização; as RPCs da fila são exclusivas do serviço e exigem o token do agendador.
+
+O agendador verifica pendências a cada minuto, respeitando a próxima consulta de cada fonte; chats públicos são revistos em torno de dois minutos. O sino da Sentinela e do Radar não depende da permissão de push nem do sucesso no aparelho, e respeita as preferências da conta. Isso não torna portais protegidos acessíveis sem a conexão autorizada.
