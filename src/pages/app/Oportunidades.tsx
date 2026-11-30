@@ -80,7 +80,7 @@ export default function Oportunidades() {
   const [f,setF]=useState<Filtros>(inicial.f)
   const [consulta,setConsulta]=useState<Filtros|null>(inicial.consulta)
   const [pagina,setPagina]=useState(inicial.pagina)
-  const [abaEscolhida,setAba]=useState<Aba>(()=>parametros.get('publicadas')==='hoje'?'abertas':lerAba()),[atalho,setAtalho]=useState<{portal:string;vez:number}>()
+  const [abaEscolhida,setAba]=useState<Aba>(()=>parametros.get('publicadas')==='hoje'?'abertas':lerAba()),[atalho,setAtalho]=useState<{portal:string;vez:number;tipo?:'4';busca?:string;uf?:string}>()
   const recursos=useRecursos()
   const abas=ABAS.filter(([,,r])=>!r||recursos.estado(r)==='liberado')
   // Aba que o master deixou de liberar volta para os editais abertos.
@@ -161,7 +161,7 @@ export default function Oportunidades() {
       {abas.map(([id,rotulo])=><button key={id} type="button" role="tab" aria-selected={aba===id} onClick={()=>{setAba(id);setAtalho(undefined)}}
         className={`min-h-9 min-w-0 flex-1 rounded-full px-2 py-1 text-xs font-semibold leading-tight transition-colors sm:flex-none sm:px-4 sm:text-sm ${aba===id?'bg-primary text-primary-foreground':'text-muted-foreground hover:text-foreground'}`}>{rotulo}</button>)}
     </div>}
-    {aba==='desertas'?<OportunidadesDesertas atalho={atalho} />:aba==='iminencia'?<IminenciaDeserto />:aba==='localizar'?<LocalizarEdital />:<>
+    {aba==='desertas'?<OportunidadesDesertas atalho={atalho} />:aba==='iminencia'?<IminenciaDeserto aoVerDesertas={({busca,uf})=>{setAtalho(x=>({portal:'',vez:(x?.vez??0)+1,tipo:'4',busca,uf}));setAba('desertas')}} />:aba==='localizar'?<LocalizarEdital />:<>
     <Card className="mb-5 p-4">
       <form onSubmit={pesquisar} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row"><div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input className="pl-9" aria-label="Pesquisar oportunidades" placeholder="O que sua empresa vende? Ex.: notebook; computador" value={f.busca} onChange={set('busca')} maxLength={300} /></div><Button type="submit" carregando={q.isFetching}>Buscar oportunidades</Button></div>
