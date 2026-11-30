@@ -24,6 +24,16 @@ O portal dá nomes padronizados aos anexos de cada fase. Por isso a classificaç
 
 Ficam de fora os relatórios que o portal gera na hora (tipo "Relatorio", `url: null`, como "Pedidos de Esclarecimento"). Eles saem por um gerador com fila e limite de uso, e não faz sentido acioná-lo em massa.
 
+## Fontes federais públicas
+
+Desde a integração de 30/11/2026, o índice também recebe documentos publicados nas páginas oficiais da **Polícia Federal** (licitações do ano atual e anterior, incluindo as pastas jurídicas dos certames) e nas tabelas de concorrências do **Ministério das Comunicações**. Isso amplia o acervo federal sem acessar a área protegida do Compras.gov.br. A cobertura corresponde ao que esses órgãos disponibilizam publicamente; não representa todos os órgãos federais.
+
+O coletor `server/juridicoFederal.js` identifica os cinco tipos pelo nome do documento, não pelas cláusulas do edital. Mantém cada certame separado, inclusive quando uma página contém tabelas de várias concorrências. Não inventa datas de sessão, regime legal, empresa ou item ausentes. A pesquisa usa os mesmos filtros e mostra a identificação da fonte federal. Para abrir o arquivo, o cliente pode usar o documento no órgão ou a leitura autenticada pelo aplicativo; arquivos acima do limite de 4 MB do proxy são abertos na fonte oficial.
+
+O agendamento `licitaflow-juridico-federal` roda a cada cinco minutos; cada página é relida diariamente. A fila privada usa reserva para evitar gravações atrasadas, espera trinta minutos após tentativa falha e preserva os registros anteriores. O trabalho limita páginas, profundidade, bytes e tempo, com até dois PDFs por rodada para indexar as três primeiras páginas, em rotação; a pesquisa por texto é parcial até essas leituras serem concluídas. O banco guarda apenas metadados e o índice textual, sem armazenar os PDFs. Apenas o serviço com o token do agendador pode reservar/gravar. As peças públicas continuam acessíveis exclusivamente a usuários autenticados.
+
+Para acompanhar sem exibir tokens: `select fonte, count(*) paginas, count(*) filter(where ultima_coleta is not null) consultadas, count(*) filter(where erro is not null) falhas, max(ultima_coleta) ultima from licitaflow_juridico.federal_paginas group by fonte;`. Para pausar ambas as coletas jurídicas, mantenha `licitaflow_juridico.config.ativo=false`.
+
 ## Cobertura medida (21/11/2026)
 
 Amostra de 50 processos (sessões de maio a julho de 2026), em fração dos processos:

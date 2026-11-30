@@ -190,4 +190,24 @@ describe('função /api/juridico', () => {
     expect(res.status).toHaveBeenCalledWith(200)
     expect(res.json.mock.calls[0][0]).toEqual({ texto: null, motivo: expect.stringContaining('não é PDF') })
   })
+  it('coleta federal passa pelo mesmo token privado e não permite coleta anônima',async()=>{
+    configurar();const fetcher=vi.fn(async()=>json(null)),res=resposta()
+    await criarHandler({fetcher})({method:'GET',query:{acao:'coletar-federal'},headers:{'x-coleta':'ab'.repeat(32)}},res)
+    expect(fetcher).toHaveBeenCalledWith('https://db.exemplo/rest/v1/rpc/pecas_federais_proximo',expect.objectContaining({body:JSON.stringify({p_token:'ab'.repeat(32)})}))
+    expect(res.status).toHaveBeenCalledWith(200)
+  })
+  it('download federal exige sessão e entrega PDF sem enviar credenciais ao órgão',async()=>{
+    configurar();const url='https://www.gov.br/pf/pt-br/assuntos/licitacoes/2026/rio-de-janeiro/recurso.pdf',fetcher=vi.fn(async()=>new Response('%PDF-teste',{headers:{'content-type':'application/pdf'}}))
+    let res={...resposta(),send:vi.fn()};res.status.mockReturnValue(res)
+    await criarHandler({fetcher})({method:'GET',query:{acao:'arquivo',url},headers:{}},res)
+    expect(res.status).toHaveBeenCalledWith(401);expect(fetcher).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch',vi.fn(async()=>json({id:'usuario-federal'})))
+    try{
+      res={...resposta(),send:vi.fn()};res.status.mockReturnValue(res)
+      await criarHandler({fetcher})({method:'GET',query:{acao:'arquivo',url},headers:{authorization:'Bearer sessao-cliente'}},res)
+      expect(res.status).toHaveBeenCalledWith(200);expect(res.send).toHaveBeenCalledWith(Buffer.from('%PDF-teste'))
+      const headers=fetcher.mock.calls[0][1]?.headers as Record<string,string>
+      expect(headers.Authorization).toBeUndefined();expect(headers.apikey).toBeUndefined()
+    }finally{vi.unstubAllGlobals()}
+  })
 })

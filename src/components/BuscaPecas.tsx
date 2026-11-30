@@ -117,6 +117,7 @@ export default function BuscaPecas({ tipoInicial, aoUsarModelo, aoMudarTipo }: {
           ) : <p className="text-sm font-medium">{total.toLocaleString('pt-BR')} {total === 1 ? 'peça encontrada' : 'peças encontradas'}</p>}
       </div>
 
+      {!!s?.pecasFederais&&<p className="mb-3 text-xs text-muted-foreground">O acervo inclui {s.pecasFederais.toLocaleString('pt-BR')} peças de páginas oficiais federais. A cobertura depende dos documentos publicados por cada órgão.</p>}
       {!q.isFetching && !q.isError && lista.length === 0
         ? <Vazio icone={SearchX} titulo="Nenhuma peça encontrada" texto={s && s.pecas === 0 ? 'O índice ainda está sendo carregado. Volte em algumas horas.' : 'Tente outros termos, outro tipo de peça ou tire o filtro de órgão.'} />
         : <div className="space-y-3">{lista.map((p) => <CartaoPeca key={p.id} p={p} aoUsarModelo={aoUsarModelo} />)}</div>}
@@ -162,6 +163,7 @@ function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: P
       <div className="flex flex-wrap items-center gap-2">
         <Badge cor={COR[p.tipo]}>{rotuloTipo(p.tipo)}</Badge>
         <Badge>{rotuloPapel(p)}</Badge>
+        {pr.portal?.startsWith('govbr-')&&<Badge cor="azul">Fonte federal · {pr.portal==='govbr-pf'?'PF':'MCom'}</Badge>}
         {pr.lei14133 === true && <Badge cor="verde">Lei 14.133</Badge>}
         {pr.lei14133 === false && <Badge>Lei anterior</Badge>}
         <span className="ml-auto text-xs text-muted-foreground">{p.data ? `Enviada em ${formatarData(p.data)} · ` : ''}{pr.sessao ? `Sessão em ${formatarData(pr.sessao)}` : ''}</span>
@@ -206,6 +208,7 @@ function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: P
           </Button>
         )}
         {pr.url && <a href={pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"><ExternalLink className="h-4 w-4" />Abrir no portal</a>}
+        {pr.portal?.startsWith('govbr-')&&p.arquivoUrl&&<a href={p.arquivoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"><ExternalLink className="h-4 w-4"/>Abrir arquivo no órgão</a>}
       </div>
     </Card>
   )
