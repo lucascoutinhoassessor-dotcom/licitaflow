@@ -1,4 +1,5 @@
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
+import {arquivoFederal,coletarFederais,lerFederal,urlFederal,FONTES_FEDERAIS} from './juridicoFederal.js'
 // Peças jurídicas publicadas no Portal de Compras Públicas (impugnações, esclarecimentos, intenções de recurso,
 // recursos e contrarrazões). Fonte, cobertura e limites: docs/pecas-juridicas.md.
 //
@@ -185,12 +186,17 @@ export async function coletarPagina({ dia, pagina, prazo = Infinity }, fetcher =
 
 /** Texto do PDF da peça (para ler e usar como modelo). */
 export async function lerTexto(url, fetcher = fetch, { maxPaginas = MAX_PAGINAS_PDF } = {}) {
-  if (!ARQUIVO.test(url)) { const e = new Error('Arquivo inválido.'); e.status = 400; throw e }
-  const r = await fetcher(url, { headers: { 'User-Agent': 'LicitaForce/1.0' }, signal: AbortSignal.timeout(20000) })
-  if (!r.ok) { const e = new Error('O portal não entregou o arquivo agora.'); e.status = 502; throw e }
-  const tamanho = Number(r.headers.get('content-length') ?? 0)
-  if (tamanho > MAX_BYTES) return { texto: null, motivo: 'Arquivo grande demais para abrir aqui. Abra no portal.' }
-  const buf = new Uint8Array(await r.arrayBuffer())
+  const federal=arquivoFederal(url)
+  if (!ARQUIVO.test(url)&&!federal) { const e = new Error('Arquivo inválido.'); e.status = 400; throw e }
+  let buf
+  if(federal){const fonte=Object.keys(FONTES_FEDERAIS).find(f=>urlFederal(federal,f));buf=new Uint8Array((await lerFederal(federal,{fonte,fetcher,maxBytes:MAX_BYTES})).bytes)}
+  else{
+    const r = await fetcher(url, { headers: { 'User-Agent': 'LicitaForce/1.0' }, signal: AbortSignal.timeout(20000) })
+    if (!r.ok) { const e = new Error('O portal não entregou o arquivo agora.'); e.status = 502; throw e }
+    const tamanho = Number(r.headers.get('content-length') ?? 0)
+    if (tamanho > MAX_BYTES) return { texto: null, motivo: 'Arquivo grande demais para abrir aqui. Abra no portal.' }
+    buf = new Uint8Array(await r.arrayBuffer())
+  }
   if (buf.length > MAX_BYTES) return { texto: null, motivo: 'Arquivo grande demais para abrir aqui. Abra no portal.' }
   const ehPdf = buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46 // %PDF
   if (!ehPdf) return { texto: null, motivo: 'Este arquivo não é PDF (Word, ZIP ou imagem). Abra no portal.' }
@@ -253,7 +259,7 @@ export function criarHandler({ fetcher = fetch } = {}) {
     if (!base || !anon) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
     const q = req.query ?? {}
     try {
-      if (q.acao === 'coletar') {
+      if (q.acao === 'coletar'||q.acao==='coletar-federal') {
         const servico = env.SUPABASE_SERVICE_ROLE_KEY
         const token = String(req.headers['x-coleta'] ?? '')
         if (!servico) return res.status(503).json({ error: 'Chave de serviço ausente' })
@@ -264,6 +270,7 @@ export function criarHandler({ fetcher = fetch } = {}) {
           if (!r.ok) { const e = new Error(j?.message || 'Falha no banco'); e.status = /token/i.test(j?.message ?? '') ? 401 : 502; throw e }
           return j
         }
+        if(q.acao==='coletar-federal')return res.status(200).json(await coletarFederais({fetcher,lerTexto,rpc:(nome,corpo)=>rpc(nome,{...corpo,p_token:token})}))
         const inicio = Date.now()
         const feitos = []
         while (Date.now() - inicio < 15_000) {
@@ -278,14 +285,23 @@ export function criarHandler({ fetcher = fetch } = {}) {
         return res.status(200).json({ feitos })
       }
 
-      if (q.acao === 'ler') {
+      if (q.acao === 'ler'||q.acao==='arquivo') {
         const token = req.headers.authorization
         if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
         const url = String(q.url ?? '')
-        if (!ARQUIVO.test(url)) return res.status(400).json({ error: 'Arquivo inválido.' })
+        const federal=arquivoFederal(url)
+        if (!ARQUIVO.test(url)&&!federal) return res.status(400).json({ error: 'Arquivo inválido.' })
         const usuario = await usuarioLogado(base, anon, token)
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         if (excedeuLimite('juridico-ler', usuario, 20)) return res.status(429).json({ error: 'Muitas leituras em pouco tempo. Aguarde um minuto e tente de novo.' })
+        if(q.acao==='arquivo'){
+          if(!federal)return res.status(400).json({error:'Use o download direto do portal.'})
+          const fonte=Object.keys(FONTES_FEDERAIS).find(f=>urlFederal(federal,f))
+          const {bytes}=await lerFederal(federal,{fonte,fetcher,maxBytes:4*1024*1024})
+          if(bytes.subarray(0,4).toString()!=='%PDF')return res.status(502).json({error:'O órgão não entregou um PDF. Abra o arquivo na fonte oficial.'})
+          res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition','inline; filename="documento.pdf"')
+          return res.status(200).send(bytes)
+        }
         const lido = await emCache('juridico-ler', url, 6 * 60 * 60_000, () => lerTexto(url, fetcher), 200)
         guardarNoNavegador(res, 6 * 3600)
         return res.status(200).json(lido)

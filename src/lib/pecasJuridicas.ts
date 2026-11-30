@@ -5,7 +5,7 @@ import type { TipoPeca } from './juridico'
 
 export interface ProcessoPeca {
   codigo: number; orgao: string; municipio: string | null; uf: string | null; modalidade: string | null
-  numero: string | null; objeto: string; lei14133: boolean | null; sessao: string | null; url: string | null
+  numero: string | null; objeto: string; lei14133: boolean | null; sessao: string | null; url: string | null;portal?:string
 }
 export interface PecaPublicada {
   id: number; tipo: TipoPeca; papel: 'pedido' | 'resposta'; titulo: string; empresa: string | null; item: string | null
@@ -13,7 +13,7 @@ export interface PecaPublicada {
 }
 export interface FiltrosPecas { busca: string; tipos: TipoPeca[]; uf: string; orgao: string; novaLei: boolean }
 export interface ResultadoPecas { total: number; porTipo: Partial<Record<TipoPeca, number>>; data: PecaPublicada[] }
-export interface StatusPecas { pecas: number; processos: number; desde: string | null; ate: string | null; ultimaColeta: string | null; diasPendentes: number; diasConcluidos: number }
+export interface StatusPecas { pecas: number; processos: number; desde: string | null; ate: string | null; ultimaColeta: string | null; diasPendentes: number; diasConcluidos: number;pecasFederais?:number }
 export interface TextoPeca { texto: string | null; motivo?: string; paginas?: number; cortado?: boolean }
 
 export const TAMANHO_PAGINA = 20
@@ -65,14 +65,18 @@ export async function lerPeca(url: string, signal?: AbortSignal): Promise<TextoP
 
 export interface ArquivoPeca { blob: Blob; pdf: boolean }
 const ARQUIVO_PCP = /^https:\/\/arquivos\.portaldecompraspublicas\.com\.br\/v1\/download\/[0-9a-f]{20,80}$/
+const ARQUIVO_FEDERAL=/^https:\/\/www\.gov\.br\/(?:pf\/pt-br\/assuntos\/licitacoes|mcom\/pt-br\/acesso-a-informacao\/licitacoes-e-contratos-1)\/[^?#]+\.pdf(?:\/@@(?:display-file|download)\/file)?$/i
 
 /**
  * Baixa o arquivo direto do portal (que libera CORS), sem passar pela Vercel, que limita respostas a 4,5 MB.
  * O portal manda "attachment"; refazer o arquivo como Blob com o tipo certo deixa o navegador mostrar o PDF na tela.
  */
 export async function baixarArquivoPeca(url: string, signal?: AbortSignal): Promise<ArquivoPeca> {
-  if (!ARQUIVO_PCP.test(url)) throw new Error('Arquivo inválido.')
-  const r = await fetch(url, { signal }).catch(() => null)
+  const federal=ARQUIVO_FEDERAL.test(url)
+  if (!ARQUIVO_PCP.test(url)&&!federal) throw new Error('Arquivo inválido.')
+  let destino=url,headers:HeadersInit|undefined
+  if(federal){const {data}=await supabase.auth.getSession();if(!data.session)throw Error('Entre na sua conta para abrir o documento.');headers={Authorization:`Bearer ${data.session.access_token}`};destino=`/api/juridico?${new URLSearchParams({acao:'arquivo',url})}`}
+  const r = await fetch(destino, { signal,headers }).catch(() => null)
   if (!r?.ok) throw new Error('O portal não entregou o arquivo agora. Tente “Abrir no portal”.')
   const bytes = new Uint8Array(await r.arrayBuffer())
   const pdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 // %PDF
