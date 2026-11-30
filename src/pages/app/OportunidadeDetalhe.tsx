@@ -1,4 +1,3 @@
-import AnexosOportunidade from '@/components/AnexosOportunidade'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -142,7 +141,6 @@ export default function OportunidadeDetalhe() {
       {/* Depois da abertura das propostas, as atas publicadas no PNCP mostram quem disputou. */}
       {encerrada && <EmpresasDisputa controle={compra.numeroControlePNCP} colocacoes={resultados.data} portal={(enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal')} carregandoResultados={resultados.isLoading && resultados.fetchStatus !== 'idle'} />}
 
-      <AnexosOportunidade chave={`pncp:${compra.numeroControlePNCP}`} processoId={existente?.id} empresaId={empresaId || padrao}/>
       {existente && <details className="mb-5 rounded-xl border p-4"><summary className="cursor-pointer font-semibold">Tarefas e checklist deste certame</summary><div className="mt-4"><TarefasProcesso processo={existente} podeEditar={podeEditar}/></div></details>}
 
       <div id="arquivos" className="scroll-mt-20"><ArquivosEdital cnpj={compra.orgaoEntidade.cnpj} ano={compra.anoCompra} seq={compra.sequencialCompra} linkFonte={linkCompra(compra)} /></div>

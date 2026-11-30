@@ -9,8 +9,15 @@ import {abrirArquivo} from './DocumentoForm'
 import {Button,Card} from './ui'
 import type {Documento} from '@/types/db'
 
-/** A oportunidade mantém os anexos mesmo antes de ser importada para um processo. */
-export default function AnexosOportunidade({chave,processoId,empresaId}:{chave:string;processoId?:string;empresaId?:string|null}){
+type AnexosProps={chave:string;processoId:string;empresaId?:string|null}
+
+/** Os anexos pertencem às oportunidades acompanhadas no funil de Processos. */
+export default function AnexosOportunidade(props:AnexosProps){
+ if(!props.processoId)return null
+ return <AnexosDoProcesso {...props}/>
+}
+
+function AnexosDoProcesso({chave,processoId,empresaId}:AnexosProps){
  const{org,podeEditar}=useOrg(),id=useId(),qc=useQueryClient(),{excluir}=useSalvar('documentos')
  const[enviando,setEnviando]=useState(false),[progresso,setProgresso]=useState('')
  const q=useLista<Documento>('documentos',{porEmpresa:false,chave:['oportunidade',chave,processoId,empresaId],filtro:x=>{const f=processoId?x.or(`processo_id.eq.${processoId},oportunidade_chave.eq.${JSON.stringify(chave)}`):x.eq('oportunidade_chave',chave);return empresaId?f.or(`empresa_id.eq.${empresaId},empresa_id.is.null`):f},ordem:['created_at',false]})
@@ -18,7 +25,7 @@ export default function AnexosOportunidade({chave,processoId,empresaId}:{chave:s
   try{for(let i=0;i<arquivos.length;i++){const a=arquivos[i];setProgresso(`Enviando ${i+1} de ${arquivos.length}: ${a.name}`);if(a.size>50*1024*1024){falhas.push(`${a.name}: acima de 50 MB`);continue}
    const ext=a.name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase()??'bin',path=`${org.id}/documentos/${crypto.randomUUID()}.${ext}`
    const{error:upload}=await supabase.storage.from('arquivos').upload(path,a,{contentType:a.type||undefined});if(upload){falhas.push(`${a.name}: ${mensagemErro(upload)}`);continue}
-   const{error}=await supabase.from('documentos').insert({org_id:org.id,empresa_id:empresaId||null,processo_id:processoId||null,oportunidade_chave:chave,categoria:'outro',nome:a.name,storage_path:path,tamanho_bytes:a.size,mime_type:a.type||null})
+   const{error}=await supabase.from('documentos').insert({org_id:org.id,empresa_id:empresaId||null,processo_id:processoId,oportunidade_chave:chave,categoria:'outro',nome:a.name,storage_path:path,tamanho_bytes:a.size,mime_type:a.type||null})
    if(error){await supabase.storage.from('arquivos').remove([path]);falhas.push(`${a.name}: ${mensagemErro(error)}`)}else feitos++
   }}catch(e){falhas.push(mensagemErro(e))}finally{setEnviando(false);setProgresso('');void qc.invalidateQueries({queryKey:['documentos']})}
   if(feitos)toast.success(`${feitos} arquivo(s) anexado(s).`);if(falhas.length)toast.error(falhas.join('\n'),{duration:12000})
