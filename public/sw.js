@@ -70,7 +70,7 @@ self.addEventListener('push', event => {
       renotify: true,
       vibrate: [200, 100, 200],
       timestamp: Date.now(),
-      data: { url: d.url || '/app/avisos' },
+      data: { url: d.url || '/app/avisos', aviso: /^[0-9a-f-]{36}$/i.test(String(d.id || '')) ? d.id : null },
     }),
     // Com o app aberto na tela, ele mesmo toca o som escolhido no aviso (src/lib/ping.ts, chamado em src/main.tsx).
     self.clients.matchAll({ type: 'window', includeUncontrolled: true })
@@ -83,6 +83,7 @@ self.addEventListener('notificationclick', event => {
   // de=push: o app marca no sino, como lido, o item desta tela (src/components/SinoAvisos.tsx).
   const destino = new URL((event.notification.data && event.notification.data.url) || '/app/avisos', self.location.origin)
   destino.searchParams.set('de', 'push')
+  if (event.notification.data?.aviso) destino.searchParams.set('aviso', event.notification.data.aviso)
   const url = destino.href
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(lista => {
     const aberta = lista.find(c => c.url.startsWith(self.location.origin))

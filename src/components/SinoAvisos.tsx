@@ -1,59 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { itensDaTela, notificacoesDosItens } from '@/lib/sinoSincronia'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { fecharNotificacoesLidas } from '@/lib/sinoSincronia'
+import { useQueryClient } from '@tanstack/react-query'
 import * as Popover from '@radix-ui/react-popover'
 import { Bell, Check, CheckCheck, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { supabase, mensagemErro } from '@/lib/supabase'
+import { mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
-import { avisoVisivel, type AvisoAlvo } from '@/lib/avisosVisiveis'
-import { useAuth } from '@/providers/AuthProvider'
 import { useOrg } from '@/providers/OrgProvider'
+import {useCentralNotificacoes} from '@/hooks/useCentralNotificacoes'
+import {CHAVE_NOTIFICACOES,lerNotificacoes,destinoNotificacao,type NotificacaoCentral} from '@/lib/centralNotificacoes'
 
-/** Item do sino: aviso do master (plataforma_avisos) ou mensagem do próprio usuário (notificacoes: IA e lembretes). */
-interface ItemSino { tipo: 'aviso' | 'mensagem'; id: string; titulo: string; texto: string; data: string; link: string | null; ia: boolean }
-
-/** Não lidos do usuário na organização atual, mais recentes primeiro.
- *  A chave começa com 'aviso-leituras': o "Marcar como lido" da tela de Avisos também atualiza o sino. */
-function useNaoLidos() {
-  const { user } = useAuth()
-  const { org } = useOrg()
-  return useQuery({
-    queryKey: ['aviso-leituras', 'sino', user?.id, org?.id],
-    enabled: !!user,
-    refetchInterval: 120_000,
-    // O app desliga isso globalmente; no sino, voltar para o app (ou desbloquear o celular) já traz o número certo.
-    staleTime: 0,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
-    queryFn: async (): Promise<ItemSino[]> => {
-      const desde = new Date(Date.now() - 30 * 86400000).toISOString()
-      let consultaMsg = supabase.from('notificacoes').select('id,titulo,mensagem,link,tipo,created_at')
-        .is('lida_em', null).eq('user_id', user!.id).gte('created_at', desde).order('created_at', { ascending: false }).limit(50)
-      if (org?.id) consultaMsg = consultaMsg.eq('org_id', org.id)
-      const [av, msg] = await Promise.all([
-        supabase.from('plataforma_avisos').select('id,titulo,texto,ativo,publicar_em,expira_em,org_id,org_ids').order('publicar_em', { ascending: false }).limit(100),
-        consultaMsg,
-      ])
-      if (av.error) throw av.error
-      if (msg.error) throw msg.error
-      const avisos = ((av.data ?? []) as (AvisoAlvo & { id: string; titulo: string; texto: string })[]).filter((a) => avisoVisivel(a, org?.id))
-      let naoLidos = avisos
-      if (avisos.length) {
-        const { data: lidos, error } = await supabase.from('aviso_leituras').select('aviso_id').eq('user_id', user!.id).in('aviso_id', avisos.map((a) => a.id))
-        if (error) throw error
-        const jaLidos = new Set((lidos ?? []).map((r) => r.aviso_id as string))
-        naoLidos = avisos.filter((a) => !jaLidos.has(a.id))
-      }
-      return [
-        ...naoLidos.map((a): ItemSino => ({ tipo: 'aviso', id: a.id, titulo: a.titulo, texto: a.texto, data: a.publicar_em, link: null, ia: false })),
-        ...(msg.data ?? []).map((m): ItemSino => ({ tipo: 'mensagem', id: m.id, titulo: m.titulo, texto: m.mensagem ?? '', data: m.created_at, link: m.link, ia: m.tipo === 'ia' })),
-      ].sort((a, b) => b.data.localeCompare(a.data))
-    },
-  })
-}
+type ItemSino = NotificacaoCentral
 
 /** Número no ícone do app instalado e, quando tudo foi lido, limpa as notificações da bandeja do aparelho. */
 function sincronizarAparelho(n: number) {
@@ -69,75 +28,51 @@ function sincronizarAparelho(n: number) {
 }
 
 /** Fecha na barra do celular as notificações que levam às telas dos itens lidos: o número do ícone desce junto. */
-function fecharNaBarra(lista: ItemSino[]) {
-  if (!('serviceWorker' in navigator)) return
-  navigator.serviceWorker.getRegistration().then((reg) => reg?.getNotifications())
-    .then((abertas) => notificacoesDosItens(abertas ?? [], lista, location.origin).forEach((x) => x.close())).catch(() => undefined)
-}
+const fecharNaBarra=fecharNotificacoesLidas
 
-const linkInterno =(l: string | null) => (l && /^\/app(\/[a-z0-9/_-]*)?$/.test(l) ? l : null)
+const linkInterno = destinoNotificacao
 const botaoIcone = 'relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-sidebar-foreground/85 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40 data-[state=open]:bg-white/10'
 const botaoAcao = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/15 px-2.5 text-xs font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 disabled:opacity-50'
 
 /** Sino da barra superior: avisos do LicitaForce e mensagens das IAs, com "Marcar como lido". */
 export default function SinoAvisos() {
-  const { user } = useAuth()
+  const {org}=useOrg()
   const qc = useQueryClient()
-  const q = useNaoLidos()
+  const q = useCentralNotificacoes(1,true)
   const [aberto, setAberto] = useState(false)
   const [ocupado, setOcupado] = useState(false)
-  const itens = q.data ?? []
-  const n = itens.length
+  const itens = q.data?.itens ?? []
+  const n = q.data?.naoLidas ?? 0
 
   useEffect(() => { if (q.isSuccess) sincronizarAparelho(n) }, [n, q.isSuccess])
 
-  // Push chegou (public/sw.js avisa as janelas abertas com 'push-ping'): o sino muda na hora, sem recarregar.
-  // Ao voltar para a tela (app em segundo plano, celular desbloqueado) também consulta de novo.
-  const refetch = q.refetch
-  useEffect(() => {
-    const aoPush = (e: MessageEvent) => { if (e.data?.tipo === 'push-ping') void refetch() }
-    const aoVoltar = () => { if (document.visibilityState === 'visible') void refetch() }
-    const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null
-    sw?.addEventListener('message', aoPush)
-    document.addEventListener('visibilitychange', aoVoltar)
-    return () => {
-      sw?.removeEventListener('message', aoPush)
-      document.removeEventListener('visibilitychange', aoVoltar)
-    }
-  }, [refetch])
-
-  // Veio de um push (public/sw.js abre a tela com ?de=push): os itens do sino desta tela viram lidos
-  // e o parâmetro sai do endereço.
+  // O push de um comunicado identifica o aviso. Um destino genérico nunca lê outros avisos da mesma tela.
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const tratado = useRef<string | null>(null)
   useEffect(() => {
     const p = new URLSearchParams(search)
-    if (p.get('de') !== 'push' || !q.isSuccess) return
+    if (p.get('de') !== 'push' || !q.isSuccess||!org) return
     const chave = pathname + search
     if (tratado.current === chave) return
     tratado.current = chave
+    const aviso=p.get('aviso')
     p.delete('de')
+    p.delete('aviso')
     navigate({ pathname, search: p.toString() ? `?${p}` : '' }, { replace: true })
-    // Consulta de novo antes de marcar: com o app já aberto, a lista pode ser de antes do push.
-    void q.refetch().then((r) => marcar(itensDaTela(r.data ?? [], pathname)))
+    if(aviso&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(aviso)){
+      void lerNotificacoes(org.id,[{tipo:'aviso',id:aviso}]).then(()=>qc.invalidateQueries({queryKey:CHAVE_NOTIFICACOES})).catch(e=>toast.error(mensagemErro(e)))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, search, q.isSuccess])
+  }, [pathname, search, q.isSuccess,org?.id])
 
-  async function marcar(lista: ItemSino[]) {
-    if (!lista.length || !user) return
+  async function marcar(lista: ItemSino[],todas=false) {
+    if ((!lista.length&&!todas)||!org) return
     setOcupado(true)
     try {
-      const avisos = lista.filter((x) => x.tipo === 'aviso').map((x) => x.id)
-      const mensagens = lista.filter((x) => x.tipo === 'mensagem').map((x) => x.id)
-      const [a, m] = await Promise.all([
-        avisos.length ? supabase.from('aviso_leituras').upsert(avisos.map((id) => ({ aviso_id: id, user_id: user.id })), { onConflict: 'aviso_id,user_id', ignoreDuplicates: true }) : null,
-        mensagens.length ? supabase.from('notificacoes').update({ lida_em: new Date().toISOString() }).in('id', mensagens) : null,
-      ])
-      if (a?.error) throw a.error
-      if (m?.error) throw m.error
+      await lerNotificacoes(org.id,lista,todas)
       fecharNaBarra(lista)
-      await qc.invalidateQueries({ queryKey: ['aviso-leituras'] })
+      await qc.invalidateQueries({ queryKey: CHAVE_NOTIFICACOES })
     } catch (e) {
       toast.error(mensagemErro(e))
     } finally {
@@ -156,7 +91,7 @@ export default function SinoAvisos() {
           className="z-50 flex max-h-[min(32rem,calc(100dvh-6rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-white/10 bg-sidebar text-sidebar-foreground shadow-2xl outline-none">
           <div className="flex items-center gap-2 border-b border-white/10 px-4 py-3">
             <p className="min-w-0 flex-1 text-sm font-semibold text-white">Notificações {n > 0 && <span className="font-normal text-sidebar-muted">· {n} não {n === 1 ? 'lida' : 'lidas'}</span>}</p>
-            {n > 1 && <button type="button" disabled={ocupado} onClick={() => void marcar(itens)}
+            {n > 1 && <button type="button" disabled={ocupado} onClick={() => void marcar(itens,true)}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-accent outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 disabled:opacity-50">
               <CheckCheck className="h-4 w-4" />Marcar todas
             </button>}
@@ -186,7 +121,7 @@ export default function SinoAvisos() {
             })}
           </div>
           <Link to="/app/avisos" onClick={() => setAberto(false)} className={cn('block border-t border-white/10 px-4 py-3 text-center text-sm font-medium text-accent outline-none hover:bg-white/5 focus-visible:bg-white/10')}>
-            Ver todos os avisos
+            Ver todas as notificações
           </Link>
         </Popover.Content>
       </Popover.Portal>
