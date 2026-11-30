@@ -104,3 +104,10 @@ Checklists próprios para todas as modalidades cadastradas, incluindo leilões, 
 Validação: 685 testes Vitest, suíte operacional existente, 14 verificações adicionais de RLS/persistência/anexos, build e lint (avisos já existentes). Leitor exercitado em Chromium e WebKit nas larguras 390 e 1280: busca, seleção, grifos, notas, zoom, rotação e reabertura. WebKit é teste de motor de navegador; não equivale a ensaio em iPhone físico.
 
 A bateria adicional `scripts/test-pregao-14-milhoes.mjs` foi executada na etapa final: **14.000.000 cenários, zero falhas nas verificações**, sendo 13.300.000 decisões e 700.000 ciclos assíncronos em 35 famílias. Relatório: `docs/benchmarks/pregao-14-milhoes.json`, com contagens, sementes e hashes conferidos. O relatório separado não substitui o registro anterior de 1 milhão. Não há envio real, acesso a salas ou promessa de ausência de falhas em produção.
+
+
+## Ajuste do leitor — rolagem e janela sobre a tela
+
+Todas as páginas ficam disponíveis em rolagem contínua. As folhas próximas da tela são renderizadas sob demanda e liberam o canvas quando saem da região visível, preservando a leitura de documentos longos. Página atual, pesquisa, saltos por página/ocorrência, zoom de 25% a 400%, rotação e anotações continuam funcionando. Grifos e áreas guardam a página de origem da seleção, mesmo quando outra folha está visível.
+
+PDFs dos editais e peças abrem em janela sobre a tela ao acionar “Visualizar documento”; os documentos privados já abrem diretamente nessa janela. O fechamento preserva a tela e a URL do aplicativo. Zoom atua sobre o conteúdo do PDF, pelos controles, Ctrl/Command + rolagem e gesto de dois dedos. Testado em Chromium e WebKit nas larguras 390, 768 e 1280: rolagem até a terceira página, mudança real das dimensões com zoom, busca no documento inteiro, grifo/nota vinculados à terceira página e fechamento sem navegar.

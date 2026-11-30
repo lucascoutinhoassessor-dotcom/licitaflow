@@ -1,3 +1,4 @@
+import * as Dialog from '@radix-ui/react-dialog'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Download, ExternalLink, FileArchive, FileImage, FileSpreadsheet, FileText, FolderOpen, Maximize2, X } from 'lucide-react'
@@ -66,7 +67,7 @@ function VisorRemoto({ arquivo }: { arquivo: ArquivoEdital }) {
 }
 
 /** Mostra um arquivo já baixado: PDF/imagem/texto na página, ZIP como lista, demais formatos com "Baixar". */
-export function Visor({ nome, bytes, formato, fonte }: { nome: string; bytes: Uint8Array; formato: Formato; fonte?: string }) {
+export function Visor({ nome, bytes, formato, fonte, emModal=false }: { nome: string; bytes: Uint8Array; formato: Formato; fonte?: string; emModal?:boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     if (formato === 'pdf') return
@@ -75,7 +76,7 @@ export function Visor({ nome, bytes, formato, fonte }: { nome: string; bytes: Ui
     return () => URL.revokeObjectURL(u)
   }, [bytes, formato])
   const tamanho = bytes.length > 1024 * 1024 ? `${(bytes.length / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes.length / 1024))} KB`
-  if (formato === 'pdf') return <Suspense fallback={<p className="p-3">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte}/></Suspense>
+  if (formato === 'pdf') return emModal?<Suspense fallback={<p className="p-3">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>:<PdfEmJanela bytes={bytes} nome={nome} fonte={fonte}/>
   if (!url) return null
   const salvar = nomeParaSalvar(nome, formato)
   const acoes = (
@@ -130,4 +131,10 @@ function ConteudoZip({ bytes }: { bytes: Uint8Array }) {
 /** Botão compacto que leva à seção de arquivos da página. */
 export function BotaoArquivos() {
   return <Button variante="contorno" tamanho="sm" onClick={() => document.getElementById('arquivos')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><FileText className="h-4 w-4" />Edital e arquivos</Button>
+}
+
+/** Leitor em primeiro plano, preservando a página de origem e sem abrir outra aba. */
+function PdfEmJanela({bytes,nome,fonte}:{bytes:Uint8Array;nome:string;fonte?:string}){
+ const[aberto,setAberto]=useState(false)
+ return <Dialog.Root open={aberto} onOpenChange={setAberto}><div className="border-t p-3"><Dialog.Trigger asChild><Button variante="contorno"><Maximize2 className="h-4 w-4"/>Visualizar documento</Button></Dialog.Trigger><p className="mt-2 text-xs text-muted-foreground">Leitura com rolagem, zoom, pesquisa e anotações.</p></div><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-4 md:rounded-2xl"><header className="flex shrink-0 items-center gap-2 border-b px-3 py-2"><Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold">{nome}</Dialog.Title><Dialog.Close aria-label="Fechar documento" className="rounded-lg p-2"><X className="h-5 w-5"/></Dialog.Close></header><div className="min-h-0 min-w-0 flex-1">{aberto&&<Suspense fallback={<p className="p-4">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
 }
