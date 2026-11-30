@@ -16,12 +16,12 @@ export function ipPublico(ip) {
  return !(a===0||a===10||a===127||a>=224||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&[0,168].includes(b)||a===100&&b>=64&&b<=127||a===198&&[18,19].includes(b))
 }
 /** DNS validado e fixado na conexão TLS. Sem redirects, cookies ou credenciais. */
-export async function lerFeedPublico(url) {
- const u=urlPublica(url), destinos=await lookup(u.hostname,{all:true,family:4})
+export async function lerFeedPublico(url,{resolver=lookup,solicitar=https.get}={}) {
+ const u=urlPublica(url), destinos=await resolver(u.hostname,{all:true,family:4})
  if(!destinos.length||destinos.some(d=>!ipPublico(d.address)))throw erro('O endereço não pode apontar para uma rede privada')
  return new Promise((resolve,reject)=>{
-  const req=https.get(u,{family:4,autoSelectFamily:false,lookup:(_h,_op,cb)=>cb(null,destinos[0].address,4),headers:{'User-Agent':'LicitaForce/1.0 catalogo-publico'},timeout:15000},r=>{
-   if(r.statusCode!==200){r.resume();reject(erro('A fonte não respondeu com uma lista completa',502));return}
+  const req=solicitar(u,{family:4,autoSelectFamily:false,lookup:(_h,op,cb)=>op?.all?cb(null,destinos):cb(null,destinos[0].address,4),headers:{'User-Agent':'LicitaForce/1.0 catalogo-publico'},timeout:15000},r=>{
+   if(r.statusCode!==200){r.resume();reject(Object.assign(erro('A fonte não respondeu com uma lista completa',502),{fonteStatus:r.statusCode}));return}
    let bytes=0;const partes=[]
    r.on('data',b=>{bytes+=b.length;if(bytes>8*1024*1024){req.destroy(erro('Fonte acima do limite de 8 MB'));return}partes.push(b)})
    r.on('end',()=>resolve(Buffer.concat(partes)));r.on('error',reject)
@@ -60,16 +60,17 @@ export function anunciosJson(bytes) {
 export async function coletarMercados(banco,{ler=lerFeedPublico,turso}={}) {
  const fonte=await banco('/rest/v1/rpc/mercados_retirar_fonte',{method:'POST',body:'{}'})
  if(!fonte)return {coletados:0}
+ let etapa='leitura'
  try {
-  const bytes=await ler(fonte.url),uf=['caixa','caixa-leilao'].includes(fonte.tipo)?fonte.id.slice(-2).toUpperCase():null
+  const bytes=await ler(fonte.url);etapa='formato';const uf=['caixa','caixa-leilao'].includes(fonte.tipo)?fonte.id.slice(-2).toUpperCase():null
   const itens=fonte.tipo==='caixa'?anunciosCaixa(bytes,uf):fonte.tipo==='caixa-leilao'?anunciosCaixa(bytes,uf).filter(a=>/leil[aã]o/i.test(a.modalidade??'')):anunciosJson(bytes),em=new Date().toISOString()
   if(!turso)throw erro('Catálogo de anúncios indisponível',503)
-  await prepararMercados(turso)
-  for(let i=0;i<itens.length;i+=200)await turso.transacao(itens.slice(i,i+200).map(it=>['insert into mercados_anuncios(modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em) values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(modulo,fonte,chave) do update set titulo=excluded.titulo,descricao=excluded.descricao,uf=excluded.uf,cidade=excluded.cidade,valor=excluded.valor,url=excluded.url,modalidade=excluded.modalidade,data_fonte=excluded.data_fonte,coletado_em=excluded.coletado_em',[fonte.modulo,fonte.id,it.chave,it.titulo,it.descricao,it.uf,it.cidade,it.valor,it.url,it.modalidade,it.data_fonte,em]]))
-  await turso.pipeline([['delete from mercados_anuncios where modulo=? and fonte=? and coletado_em < ?',[fonte.modulo,fonte.id,em]]])
+  etapa='catalogo';await prepararMercados(turso)
+  etapa='gravacao';for(let i=0;i<itens.length;i+=200)await turso.transacao(itens.slice(i,i+200).map(it=>['insert into mercados_anuncios(modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em) values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(modulo,fonte,chave) do update set titulo=excluded.titulo,descricao=excluded.descricao,uf=excluded.uf,cidade=excluded.cidade,valor=excluded.valor,url=excluded.url,modalidade=excluded.modalidade,data_fonte=excluded.data_fonte,coletado_em=excluded.coletado_em',[fonte.modulo,fonte.id,it.chave,it.titulo,it.descricao,it.uf,it.cidade,it.valor,it.url,it.modalidade,it.data_fonte,em]]))
+  etapa='conclusao';await turso.pipeline([['delete from mercados_anuncios where modulo=? and fonte=? and coletado_em < ?',[fonte.modulo,fonte.id,em]]])
   await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({ultima_coleta:em,erro:null,registros:itens.length})})
   return {fonte:fonte.id,coletados:itens.length}
- }catch(e){await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({erro:'Não foi possível atualizar a fonte. Os últimos registros foram preservados.'})});return {fonte:fonte.id,erro:true}}
+ }catch(e){const codigo=String(e?.code??e?.fonteStatus??e?.status??'FALHA').replace(/[^A-Z0-9_]/g,'').slice(0,60);await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({erro:`Não foi possível atualizar a fonte (${etapa}). Os últimos registros foram preservados.`})});return {fonte:fonte.id,erro:true,etapa,codigo}}
 }
 
 const ESQUEMA_MERCADOS=[
