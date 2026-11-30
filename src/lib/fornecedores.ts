@@ -11,8 +11,8 @@ export interface ResultadoFornecedores {
   data: Fornecedor[]; totalRegistros: number; totalPaginas: number; status: StatusFornecedores | null
 }
 
-export async function pesquisarFornecedores(termo: string, uf: string, pagina: number, signal?: AbortSignal): Promise<ResultadoFornecedores> {
-  const pedido = supabase.rpc('buscar_fornecedores', { p_termo: termo, p_uf: uf, p_pagina: pagina })
+export async function pesquisarFornecedores(termo: string, uf: string, pagina: number, signal?: AbortSignal, ordem: 'valor_desc'|'valor_asc' = 'valor_desc'): Promise<ResultadoFornecedores> {
+  const pedido = supabase.rpc('buscar_fornecedores_ordenados', { p_termo: termo, p_uf: uf, p_pagina: pagina, p_ordem: ordem })
   const { data, error } = await (signal ? pedido.abortSignal(signal) : pedido)
   if (error) {
     if (signal?.aborted) throw signal.reason
