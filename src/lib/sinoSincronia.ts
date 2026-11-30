@@ -3,7 +3,7 @@
 // - Marcar como lido no sino fecha, na barra, as notificações que levam à mesma tela.
 // Avisos do master não têm link próprio: o push deles abre /app/avisos.
 
-export interface ItemComLink { tipo: 'aviso' | 'mensagem'; link: string | null }
+export interface ItemComLink { tipo: 'aviso' | 'mensagem'; link: string | null;id?:string }
 
 /** Tela de destino de um item no sino. */
 export const telaDoItem = (x: ItemComLink) => (x.tipo === 'aviso' ? '/app/avisos' : x.link ?? '/app')
@@ -27,10 +27,18 @@ export function caminhoDaNotificacao(url: unknown, origem: string): string | nul
 }
 
 /** Notificações do aparelho que levam às telas dos itens lidos. */
-export function notificacoesDosItens<N extends { data?: { url?: unknown } | null }>(notificacoes: N[], itens: ItemComLink[], origem: string): N[] {
+export function notificacoesDosItens<N extends { data?: { url?: unknown;aviso?:unknown } | null }>(notificacoes: N[], itens: ItemComLink[], origem: string): N[] {
   const telas = new Set(itens.map(telaDoItem).filter((t) => t !== '/app'))
   return notificacoes.filter((n) => {
+    if(typeof n.data?.aviso==='string')return itens.some(x=>x.tipo==='aviso'&&x.id===n.data?.aviso)
     const c = caminhoDaNotificacao(n.data?.url, origem)
     return !!c && telas.has(c)
   })
+}
+
+/** Compartilhado pelo sino e pela central, para remover da bandeja os itens lidos. */
+export function fecharNotificacoesLidas(itens:ItemComLink[]){
+ if(!('serviceWorker' in navigator))return
+ navigator.serviceWorker.getRegistration().then(reg=>reg?.getNotifications())
+  .then(lista=>notificacoesDosItens(lista??[],itens,location.origin).forEach(n=>n.close())).catch(()=>undefined)
 }

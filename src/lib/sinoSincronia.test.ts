@@ -31,4 +31,8 @@ describe('sincronia entre sino e barra do celular', () => {
     expect(notificacoesDosItens(barra, [radar], o)).toEqual([barra[0]])
     expect(notificacoesDosItens(barra, [aviso, geral], o)).toEqual([barra[1]])
   })
+  it('comunicado identificado só fecha o próprio aviso, sem fechar outro da mesma tela',()=>{
+    const barra=[{data:{url:'/app/avisos',aviso:'a'}},{data:{url:'/app/avisos',aviso:'outro'}}]
+    expect(notificacoesDosItens(barra,[aviso],'https://licitaforce-app.vercel.app')).toEqual([barra[0]])
+  })
 })

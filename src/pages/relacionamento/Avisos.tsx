@@ -12,6 +12,7 @@ import { TIPOS_LOG,type LogPlataforma } from '@/lib/logsPlataforma'
 import { SONS_AVISO,type SomAviso } from '@/lib/somAviso'
 import { tocarPing } from '@/lib/ping'
 import { Link } from 'react-router-dom'
+import CentralNotificacoes from '@/components/CentralNotificacoes'
 
 interface Comunicado {id:string;titulo:string;texto:string;org_id:string|null;org_ids:string[]|null;ativo:boolean;expira_em:string|null;created_at:string;publicar_em:string;enviar_push:boolean;push_enviado_em:string|null;som?:SomAviso;canal_reserva?:boolean;reserva_enfileirada_em?:string|null}
 const FORM_VAZIO={titulo:'',texto:'',dest:'todos' as 'todos'|'alguns',orgs:[] as string[],busca:'',quando:'agora' as 'agora'|'agendar',data:'',push:true,reserva:true,som:'principal' as SomAviso,expira:''}
@@ -19,6 +20,9 @@ const FORM_VAZIO={titulo:'',texto:'',dest:'todos' as 'todos'|'alguns',orgs:[] as
 const agoraLocal=()=>{const d=new Date();d.setSeconds(0,0);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 
 export default function Avisos({master=false}:{master?:boolean}) {
+  return master?<AvisosMaster master/>:<CentralNotificacoes/>
+}
+function AvisosMaster({master=true}:{master?:boolean}) {
   const {user}=useAuth()
   const qc=useQueryClient()
   const [novo,setNovo]=useState(false)
