@@ -1,136 +1,33 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { BellRing, Calculator, FileSearch, Gavel, Radar, Wallet } from 'lucide-react'
-import { Badge, Button, CabecalhoPagina, Campo, Card, Input } from '@/components/ui'
-import { useLista } from '@/hooks/useDados'
-import { controleDe, rotaLeitor } from '@/lib/leitor'
-import type { Processo } from '@/types/db'
+import {useState,type FormEvent} from 'react'
+import {Link,useNavigate} from 'react-router-dom'
+import {ArrowRight,BellRing,Calculator,FileSearch,Gavel,Radar,Wallet} from 'lucide-react'
+import {Badge,Button,CabecalhoPagina,Campo,Card,Input,Modal} from '@/components/ui'
+import {useLista} from '@/hooks/useDados'
+import {useEstadosAgentes} from '@/hooks/useEstadosAgentes'
+import {controleDe,rotaLeitor} from '@/lib/leitor'
+import type {Processo} from '@/types/db'
 import PushAgentes from '@/components/PushAgentes'
 
+const AGENTES=[
+ {id:'sentinela',nome:'Sentinela',icone:BellRing,rota:'/app/agentes/sentinela',descricao:'Acompanhe publicações, mensagens disponíveis e prazos dos seus processos.',acao:'Ver acompanhamento',modo:'Acompanhamento'},
+ {id:'radar',nome:'Radar de oportunidades',icone:Radar,rota:'/app/agentes/radar',descricao:'Oportunidades encontradas para o perfil das suas empresas.',acao:'Ver oportunidades',modo:'Busca diária'},
+ {id:'cotador',nome:'Estudo de preços',icone:Calculator,rota:'/app/agentes/cotador',descricao:'Pesquise referências de mercado e compare os preços dos itens.',acao:'Pesquisar preços',modo:'Por processo'},
+ {id:'leitor-editais',nome:'Leitor de editais',icone:FileSearch,rota:'#leitor',descricao:'Exigências, documentos e riscos com os trechos usados na análise.',acao:'Analisar edital',modo:'Sob demanda'},
+ {id:'juridico',nome:'Jurídico',icone:Gavel,rota:'/app/juridico/impugnacao',descricao:'Consulte peças publicadas e prepare suas minutas para revisão.',acao:'Abrir Jurídico',modo:'Sob demanda'},
+ {id:'termometro',nome:'Saúde financeira do órgão',icone:Wallet,rota:'/app/agentes/termometro',descricao:'Consulte a referência financeira oficial do órgão comprador.',acao:'Consultar órgão',modo:'Consulta'},
+]
 
-export default function Agentes() {
-  const navigate = useNavigate()
-  const [entrada, setEntrada] = useState('')
-  const [erro, setErro] = useState('')
-  const processos = useLista<Processo>('processos', { porEmpresa: false })
-  const comEdital = (processos.data ?? []).filter((p) => p.pncp_controle).slice(0, 8)
-
-  function abrir(e: FormEvent) {
-    e.preventDefault()
-    const controle = controleDe(entrada)
-    if (!controle) { setErro('Cole o link do edital no PNCP ou o número de controle (ex.: 12345678000190-1-000123/2026).'); return }
-    navigate(rotaLeitor(controle))
-  }
-
-  return (
-    <>
-      <CabecalhoPagina titulo="Agentes de IA" descricao="Assistentes que leem os documentos das licitações e fazem o trabalho repetitivo por você." />
-      <PushAgentes />
-
-      <Card className="mb-6 p-5 sm:p-6">
-        <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10"><FileSearch className="h-6 w-6 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">Leitor de editais <Badge cor="azul">Beta</Badge></h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Lê o edital e os anexos publicados no PNCP e devolve o checklist de datas, habilitação, proposta, condições de participação e riscos.
-              Cada item vem com o trecho do edital de onde saiu, para você conferir.
-            </p>
-          </div>
-        </div>
-        <form onSubmit={abrir} className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex-1">
-            <Campo rotulo="Link do edital no PNCP ou número de controle" htmlFor="leitor-entrada" erro={erro}>
-              <Input id="leitor-entrada" value={entrada} onChange={(e) => { setEntrada(e.target.value); setErro('') }} placeholder="https://pncp.gov.br/app/editais/…" />
-            </Campo>
-          </div>
-          <Button type="submit"><FileSearch className="h-4 w-4" />Abrir no Leitor</Button>
-        </form>
-        {comEdital.length > 0 && (
-          <div className="mt-5">
-            <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Seus processos com edital no PNCP</p>
-            <ul className="divide-y rounded-md border">
-              {comEdital.map((p) => (
-                <li key={p.id}>
-                  <Link to={rotaLeitor(p.pncp_controle!)} className="flex items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-muted/50">
-                    <span className="min-w-0 truncate">{p.numero ? `${p.numero} · ` : ''}{p.objeto}</span>
-                    <span className="shrink-0 text-xs font-semibold text-primary">Ler</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </Card>
-
-      <Link to="/app/agentes/radar" className="mb-6 block">
-        <Card className="flex items-start gap-3 p-5 transition-colors hover:bg-muted/40 sm:p-6">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10"><Radar className="h-6 w-6 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">Radar <Badge cor="azul">Beta</Badge></h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Todo dia às 7h cruza os editais abertos com o perfil de cada empresa e sugere os que combinam, com o motivo.
-              Você decide o que vai para o funil.
-            </p>
-            <p className="mt-2 text-sm font-semibold text-primary">Ver oportunidades e ajustar o perfil →</p>
-          </div>
-        </Card>
-      </Link>
-
-      <Link to="/app/agentes/cotador" className="mb-6 block">
-        <Card className="flex items-start gap-3 p-5 transition-colors hover:bg-muted/40 sm:p-6">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10"><Calculator className="h-6 w-6 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">Cotador <Badge cor="azul">Beta</Badge></h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Importa os itens do edital, pesquisa o preço de mercado de cada um, calcula o seu preço-limite, sugere o preço e baixa a planilha da proposta.
-            </p>
-            <p className="mt-2 text-sm font-semibold text-primary">Cotar um processo →</p>
-          </div>
-        </Card>
-      </Link>
-
-      <Link to="/app/agentes/termometro" className="mb-6 block">
-        <Card className="flex items-start gap-3 p-5 transition-colors hover:bg-muted/40 sm:p-6">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10"><Wallet className="h-6 w-6 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">Termômetro de Pagamento <Badge cor="azul">Beta</Badge></h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Mostra a saúde financeira do órgão comprador pela nota CAPAG do Tesouro Nacional, antes de você disputar.
-              Aparece sozinho no edital, no Leitor, no Radar e no processo.
-            </p>
-            <p className="mt-2 text-sm font-semibold text-primary">Consultar um município ou estado →</p>
-          </div>
-        </Card>
-      </Link>
-
-      <Link to="/app/agentes/sentinela" className="mb-6 block">
-        <Card className="flex items-start gap-3 p-5 transition-colors hover:bg-muted/40 sm:p-6">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10"><BellRing className="h-6 w-6 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">Sentinela <Badge cor="azul">Beta</Badge></h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Vigia no PNCP os editais dos seus processos e avisa quando muda a situação, a data, sai um documento novo ou o resultado.
-              Funciona sozinha: basta o processo ter o edital do PNCP vinculado.
-            </p>
-            <p className="mt-2 text-sm font-semibold text-primary">Ver processos vigiados e últimas mudanças →</p>
-          </div>
-        </Card>
-      </Link>
-
-      <Link to="/app/juridico/impugnacao" className="mb-6 block">
-        <Card className="flex items-start gap-3 p-5 transition-colors hover:bg-muted/40 sm:p-6">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10"><Gavel className="h-6 w-6 text-primary" /></div>
-          <div className="min-w-0 flex-1">
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">Jurídico com IA <Badge cor="azul">Beta</Badge></h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Redige impugnação, esclarecimento, intenção de recurso, recurso e contrarrazões a partir do seu relato, das teses da Lei 14.133,
-              da leitura do edital e de peças parecidas já publicadas. Você revisa e baixa em Word.
-            </p>
-            <p className="mt-2 text-sm font-semibold text-primary">Abrir o Jurídico →</p>
-          </div>
-        </Card>
-      </Link>
-    </>
-  )
+export default function Agentes(){
+ const navigate=useNavigate(),[entrada,setEntrada]=useState(''),[erro,setErro]=useState(''),[notificacoes,setNotificacoes]=useState(false)
+ const processos=useLista<Processo>('processos',{porEmpresa:false}),estados=useEstadosAgentes()
+ const comEdital=(processos.data??[]).filter(p=>p.pncp_controle).slice(0,8)
+ const listaEstados=Object.values(estados.data??{}).flatMap(v=>Object.values(v)),falhas=listaEstados.filter(s=>s.estado==='falha'||s.estado==='parado').length,fila=listaEstados.filter(s=>s.estado==='na_fila').length
+ function abrir(e:FormEvent){e.preventDefault();const controle=controleDe(entrada);if(!controle){setErro('Cole o link do edital ou seu número de controle.');return}navigate(rotaLeitor(controle))}
+ return <>
+  <CabecalhoPagina titulo="Central de assistentes" descricao="Acompanhamento dos processos, pesquisa e análise em um só lugar." acoes={<Button variante="contorno" onClick={()=>setNotificacoes(true)}><BellRing className="h-4 w-4"/>Notificações</Button>}/>
+  {estados.isError?<Card className="mb-4 p-3 text-sm">Não foi possível atualizar o estado dos agentes. <button className="underline" onClick={()=>estados.refetch()}>Tentar novamente</button></Card>:falhas>0||fila>0?<div className="mb-4 flex flex-wrap gap-2 text-sm">{falhas>0&&<Link to="/app/agentes/sentinela"><Badge cor="amarelo">{falhas} acompanhamento(s) precisam de atenção</Badge></Link>}{fila>0&&<Badge cor="azul">{fila} na fila</Badge>}</div>:null}
+  <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{AGENTES.map(a=>{const Icone=a.icone;const deAgente=Object.values(estados.data??{}).map(v=>v[a.id]).filter(Boolean),problemas=deAgente.filter(s=>s.estado==='falha'||s.estado==='parado').length;return <Card key={a.id} className="flex min-w-0 flex-col gap-3 p-4"><div className="flex items-center gap-3"><span className="rounded-xl bg-primary/10 p-2.5"><Icone className="h-5 w-5 text-primary"/></span><div className="min-w-0"><h2 className="font-semibold">{a.nome}</h2><p className="text-xs text-muted-foreground">{a.modo}</p></div></div><p className="flex-1 text-sm text-muted-foreground">{a.descricao}</p>{problemas>0&&<p className="text-xs text-amber-700 dark:text-amber-300">{problemas} processo(s) com pendência</p>}{a.rota.startsWith('#')?<button className="inline-flex min-h-10 items-center justify-between text-left text-sm font-semibold text-primary" onClick={()=>document.getElementById('leitor')?.scrollIntoView({behavior:'smooth',block:'start'})}>{a.acao}<ArrowRight className="h-4 w-4"/></button>:<Link className="inline-flex min-h-10 items-center justify-between text-sm font-semibold text-primary" to={a.rota}>{a.acao}<ArrowRight className="h-4 w-4"/></Link>}</Card>})}</div>
+  <Card id="leitor" className="scroll-mt-5 space-y-4 p-4"><h2 className="flex items-center gap-2 font-semibold"><FileSearch className="h-5 w-5 text-primary"/>Analisar um edital</h2><form onSubmit={abrir} className="flex flex-col gap-3 sm:flex-row sm:items-end"><div className="min-w-0 flex-1"><Campo rotulo="Link do edital ou número de controle" htmlFor="leitor-entrada" erro={erro}><Input id="leitor-entrada" value={entrada} onChange={e=>{setEntrada(e.target.value);setErro('')}} placeholder="Cole o link da oportunidade"/></Campo></div><Button type="submit">Abrir análise</Button></form>{comEdital.length>0&&<details><summary className="cursor-pointer text-sm font-medium">Escolher entre meus processos ({comEdital.length})</summary><ul className="mt-2 divide-y">{comEdital.map(p=><li key={p.id}><Link className="flex min-w-0 items-center gap-2 py-3 text-sm" to={rotaLeitor(p.pncp_controle!)}><span className="min-w-0 flex-1 truncate">{p.numero?`${p.numero} · `:''}{p.objeto}</span><ArrowRight className="h-4 w-4 shrink-0"/></Link></li>)}</ul></details>}</Card>
+  <Modal aberto={notificacoes} aoFechar={()=>setNotificacoes(false)} titulo="Notificações dos assistentes" largo><PushAgentes/></Modal>
+ </>
 }

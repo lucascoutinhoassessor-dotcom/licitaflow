@@ -30,12 +30,12 @@ describe('Cotador', () => {
   })
 
   it('sugere o preço e diz se o item é competitivo', () => {
-    expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 70 })).toMatchObject({ preco: 100, situacao: 'competitivo' })
-    expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 95 })).toMatchObject({ preco: 100, situacao: 'apertado' })
-    expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 110 })).toMatchObject({ preco: 110, situacao: 'prejuizo' })
+    expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 70 })).toMatchObject({ preco: 90, situacao: 'competitivo' })
+    expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 95 })).toMatchObject({ preco: 95, situacao: 'apertado' })
+    expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 110 })).toMatchObject({ preco: null, situacao: 'prejuizo' })
     expect(sugerirPreco({ referencia: 100, mediana: null, limite: null })).toMatchObject({ preco: 100, situacao: 'sem_custo' })
     expect(sugerirPreco({ referencia: null, mediana: 50, limite: null })).toMatchObject({ preco: 50, situacao: 'sem_custo' })
-    expect(sugerirPreco({ referencia: null, mediana: null, limite: 10 })).toMatchObject({ preco: 10, situacao: 'sem_dados' })
+    expect(sugerirPreco({ referencia: null, mediana: null, limite: 10 })).toMatchObject({ preco: null, situacao: 'sem_dados' })
     expect(sugerirPreco({ referencia: 100, mediana: 90, limite: 110 }).texto).toContain('10%')
   })
 

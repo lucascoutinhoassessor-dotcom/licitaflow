@@ -5,6 +5,7 @@ import type { EstatisticaUnidade } from './precos'
 export interface MercadoItem {
   unidade: string; n: number; minimo: number; maximo: number; media: number; mediana: number
   consultado_em: string; outra_unidade?: boolean
+  metodo?:string;amostra?:number;excluidos?:number;incompleto?:boolean;catalogo_nome?:string;periodo?:{de:string;ate:string};q1?:number;q3?:number;dispersao?:number;evidencias?:import('./estudoPrecos').EvidenciaPreco[];avisos?:string[]
 }
 
 const PALAVRAS_VAZIAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'para', 'com', 'sem', 'a', 'o', 'as', 'os', 'tipo', 'tamanho', 'modelo',
@@ -66,11 +67,11 @@ export interface Sugestao { preco: number | null; situacao: SituacaoPreco; texto
  */
 export function sugerirPreco({ referencia, mediana, limite }: { referencia: number | null; mediana: number | null; limite: number | null }): Sugestao {
   const r2 = (v: number) => Math.round(v * 100) / 100
-  const base = referencia ?? mediana
-  if (base == null) return { preco: limite != null ? r2(limite) : null, situacao: 'sem_dados', texto: 'Sem valor do órgão nem preço de mercado para comparar.' }
-  if (limite == null) return { preco: r2(base), situacao: 'sem_custo', texto: 'Informe custo e margem para saber até onde você pode baixar o lance.' }
+  const base = mediana != null ? (referencia != null ? Math.min(mediana,referencia) : mediana) : referencia
+  if (base == null) return { preco: null, situacao: 'sem_dados', texto: 'Sem valor do órgão nem preço de mercado para comparar.' }
+  if (limite == null) return { preco: r2(base), situacao: 'sem_custo', texto: mediana!=null?'Referência calculada com preços pesquisados. Custo e margem são opcionais para analisar sua rentabilidade.':'Apenas estimativa do órgão; pesquise comparáveis para obter uma referência de mercado.' }
   if (referencia != null && limite > referencia) {
-    return { preco: r2(limite), situacao: 'prejuizo', texto: `Seu preço-limite fica ${pct(limite, referencia)} acima do valor do órgão: não dá para ganhar sem prejuízo.` }
+    return { preco: null, situacao: 'prejuizo', texto: `Seu preço-limite fica ${pct(limite, referencia)} acima do valor do órgão. Revise custo e margem antes de definir a proposta.` }
   }
   if (mediana != null && limite > mediana) {
     return { preco: r2(Math.max(base, limite)), situacao: 'apertado', texto: `Seu preço-limite fica ${pct(limite, mediana)} acima da mediana do mercado: pouco espaço para lances.` }
@@ -81,8 +82,8 @@ export function sugerirPreco({ referencia, mediana, limite }: { referencia: numb
 const pct = (a: number, b: number) => `${Math.round(((a - b) / b) * 1000) / 10}%`.replace('.', ',')
 
 export const NOME_SITUACAO: Record<SituacaoPreco, { rotulo: string; cor: 'verde' | 'amarelo' | 'vermelho' | 'neutro' | 'azul' }> = {
-  competitivo: { rotulo: 'Competitivo', cor: 'verde' }, apertado: { rotulo: 'Apertado', cor: 'amarelo' }, prejuizo: { rotulo: 'Prejuízo', cor: 'vermelho' },
-  sem_custo: { rotulo: 'Falta o custo', cor: 'azul' }, sem_dados: { rotulo: 'Sem referência', cor: 'neutro' },
+  competitivo: { rotulo: 'Competitivo', cor: 'verde' }, apertado: { rotulo: 'Apertado', cor: 'amarelo' }, prejuizo: { rotulo: 'Acima do teto do órgão', cor: 'vermelho' },
+  sem_custo: { rotulo: 'Referência de pesquisa', cor: 'azul' }, sem_dados: { rotulo: 'Sem referência', cor: 'neutro' },
 }
 
 export interface LinhaPlanilha { numero_item: number | null; lote: string | null; descricao: string; unidade: string | null; quantidade: number; marca_modelo: string | null; preco: number | null }
