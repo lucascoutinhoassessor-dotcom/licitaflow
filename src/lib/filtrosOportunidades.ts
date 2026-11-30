@@ -2,7 +2,7 @@ import { type CompraPNCP, type FiltrosPNCP } from './pncp'
 import { PORTAIS } from './portais'
 
 // Códigos de modalidade do PNCP (Lei 14.133). Todas são coletadas pelo catálogo.
-export const MODALIDADES = [['6','Pregão eletrônico'],['8','Dispensa'],['4','Concorrência eletrônica'],['5','Concorrência presencial'],['7','Pregão presencial'],['9','Inexigibilidade'],
+export const MODALIDADES = [['6','Pregão eletrônico'],['8','Dispensa Eletrônica'],['4','Concorrência eletrônica'],['5','Concorrência presencial'],['7','Pregão presencial'],['9','Inexigibilidade'],
   ['12','Credenciamento'],['1','Leilão eletrônico'],['13','Leilão presencial'],['2','Diálogo competitivo'],['3','Concurso'],['10','Manifestação de interesse'],['11','Pré-qualificação']] as const
 /** Modos de disputa do PNCP. */
 export const MODOS_DISPUTA = [['1','Aberto'],['2','Fechado'],['3','Aberto-fechado'],['6','Fechado-aberto'],['4','Dispensa com disputa'],['5','Não se aplica']] as const
