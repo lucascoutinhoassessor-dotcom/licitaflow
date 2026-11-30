@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarClock, ExternalLink, Info, MapPin, Search, SearchX, Sparkles } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
-import { Badge, Card, Input, Vazio } from '@/components/ui'
+import { Badge, Button, Card, Input, Vazio } from '@/components/ui'
 import IconePortal from '@/components/IconePortal'
 import Paginacao, { POR_PAGINA } from '@/components/Paginacao'
 import ContagemDisputa from '@/components/ContagemDisputa'
@@ -20,7 +20,7 @@ function lerSalvo() {
  * Processos do Portal de Compras Públicas ainda recebendo propostas e sem nenhuma proposta cadastrada
  * ("iminência de deserto", marcação do próprio PCP). Quem entrar pode ser o único participante.
  */
-export default function IminenciaDeserto() {
+export default function IminenciaDeserto({aoVerDesertas}:{aoVerDesertas?:(f:{busca:string;uf:string})=>void}) {
   const [f, setF] = useState(lerSalvo)
   const [pagina, setPagina] = useState(1)
   const mudar = (novo: typeof f) => { setF(novo); setPagina(1); try { sessionStorage.setItem(CHAVE, JSON.stringify(novo)) } catch { /* sem armazenamento */ } }
@@ -36,6 +36,7 @@ export default function IminenciaDeserto() {
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
         <p><span className="font-semibold">Sem propostas na última consulta ao portal.</span> O Portal de Compras Públicas identifica estes processos como "iminência de deserto". A coleta percorre as páginas públicas periodicamente; a situação pode mudar entre consultas. Confira o estado atual no portal antes de participar. A informação de ausência de propostas vem do PCP e não é presumida para outros portais.</p>
       </div>
+      {aoVerDesertas&&<div className="flex flex-col gap-2 rounded-lg border p-3 text-xs sm:flex-row sm:items-center"><p className="min-w-0 flex-1 text-muted-foreground">Em outros portais, consulte os itens oficialmente registrados como desertos após a sessão. Essa situação não significa que a compra ainda aceita propostas.</p><Button tamanho="sm" variante="contorno" onClick={()=>aoVerDesertas({busca:f.busca,uf:f.uf})}>Desertas confirmadas · outros portais</Button></div>}
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           <Input className="pl-9" aria-label="Filtrar processos sem propostas" placeholder="O que sua empresa vende? Ex.: pneus; hidrômetro" value={f.busca} maxLength={300} onChange={(e) => mudar({ ...f, busca: e.target.value })} /></div>

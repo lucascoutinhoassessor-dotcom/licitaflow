@@ -25,9 +25,12 @@ function lerSalvo():{f:FiltrosDesertas;pagina:number}{
 }
 const UFS='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
 
+interface AtalhoDesertas {portal:string;vez:number;tipo?:'4';busca?:string;uf?:string}
+const filtroDoAtalho=(f:FiltrosDesertas,a:AtalhoDesertas):FiltrosDesertas=>({...f,portal:a.portal,...(a.tipo?{tipo:a.tipo}:{}),...(a.busca!==undefined?{busca:a.busca}:{}),...(a.uf!==undefined?{uf:a.uf}:{})})
+
 /** Editais com itens desertos ou fracassados nas sessões recentes: chance de oferecer o produto ao órgão. */
-export default function OportunidadesDesertas({atalho}:{atalho?:{portal:string;vez:number}}) {
-  const [inicial]=useState(lerSalvo)
+export default function OportunidadesDesertas({atalho}:{atalho?:AtalhoDesertas}) {
+  const [inicial]=useState(()=>{const s=lerSalvo();return atalho?{f:filtroDoAtalho(s.f,atalho),pagina:1}:s})
   const [f,setF]=useState<FiltrosDesertas>(inicial.f),[consulta,setConsulta]=useState<FiltrosDesertas>(inicial.f),[pagina,setPagina]=useState(inicial.pagina)
   useEffect(()=>{try{sessionStorage.setItem(CHAVE,JSON.stringify({f:consulta,pagina}))}catch{/* armazenamento indisponível */}},[consulta,pagina])
   const {estados,estado}=useRecursos(),porPortal=estado('recurso-sem-vencedor-portal')==='liberado'
@@ -36,7 +39,7 @@ export default function OportunidadesDesertas({atalho}:{atalho?:{portal:string;v
   const q=useQuery({queryKey:['oportunidades-desertas',efetiva,pagina,liberadas],enabled:estados!==null,retry:1,staleTime:5*60_000,queryFn:({signal})=>pesquisarDesertas(efetiva,pagina,signal,liberadas)})
   const aplicar=(novo:FiltrosDesertas)=>{setF(novo);setPagina(1);setConsulta(novo)}
   // Atalho do menu (ex.: "Sem vencedor no Portal de Compras Públicas"): troca o portal e pesquisa.
-  useEffect(()=>{if(atalho)aplicar({...f,portal:atalho.portal})},[atalho?.vez]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(atalho)aplicar(filtroDoAtalho(f,atalho))},[atalho?.vez]) // eslint-disable-line react-hooks/exhaustive-deps
   function pesquisar(e:FormEvent){e.preventDefault();if(JSON.stringify(f)===JSON.stringify(consulta)&&pagina===1)void q.refetch();else aplicar({...f})}
   const lista=q.data?.data??[],total=q.data?.totalRegistros??0,totalPaginas=Math.max(1,q.data?.totalPaginas??1)
   const ativos=(f.tipo?1:0)+(f.uf?1:0)+(porPortal&&f.portal?1:0)
@@ -75,7 +78,7 @@ export default function OportunidadesDesertas({atalho}:{atalho?:{portal:string;v
       {q.isFetching?<p className="text-sm text-muted-foreground">Pesquisando...</p>:q.isError?<div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><p>{q.error.message}</p><Button tamanho="sm" variante="contorno" onClick={()=>q.refetch()}>Tentar novamente</Button></div>
         :<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{total} {total===1?'edital com itens sem vencedor':'editais com itens sem vencedor'}</p>
           <BotaoInverterOrdem invertido={consulta.inverter} aoMudar={inverter=>aplicar({...consulta,inverter})} normal="Sessões mais recentes primeiro" inverso="Sessões mais antigas primeiro" /></div>}
-      <p className="text-xs text-muted-foreground">Cada edital é conferido no PNCP 2, 7 e 20 dias depois da sessão. O resultado depende de o órgão registrar a situação dos itens.</p>
+      <p className="text-xs text-muted-foreground">Cada edital é conferido na fonte oficial 2, 7 e 20 dias depois da sessão. O resultado depende de o órgão registrar a situação dos itens.</p>
     </div>
     {!q.isFetching&&!q.isError&&lista.length===0?<Vazio icone={SearchX} titulo="Nenhuma deserta encontrada" texto="Experimente outro termo, outra UF ou um período maior. As verificações começam 2 dias depois de cada sessão." />
       :<div className="space-y-3">{lista.map(c=><CartaoDeserta key={c.numeroControlePNCP} c={c} />)}</div>}
@@ -108,7 +111,7 @@ function CartaoDeserta({c}:{c:CompraDeserta}) {
     <div className="mt-3 flex flex-wrap items-center gap-2"><Badge className="gap-1.5"><IconePortal id={portalCompra(c)[0]} nome={portalCompra(c)[1]} />{portalCompra(c)[1]}</Badge><Badge>{c.unidadeOrgao.municipioNome}/{c.unidadeOrgao.ufSigla}</Badge><CodigoComprasnet compra={c} /></div>
     <div className="mt-3 flex flex-wrap items-center gap-3">
       <Link to={`${rotaOportunidade(c)}#itens`} state={{compra:c}} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver edital e itens</Link>
-      <a href={linkCompra(c)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"><ExternalLink className="h-4 w-4" />Abrir no PNCP</a>
+      <a href={linkCompra(c)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"><ExternalLink className="h-4 w-4" />Abrir na fonte oficial</a>
     </div>
   </Card>
 }
