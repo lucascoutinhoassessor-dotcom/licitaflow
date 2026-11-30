@@ -6,6 +6,7 @@ import { Badge, Button, Card, Carregando } from '@/components/ui'
 import { abrirZip, baixarArquivo, listarArquivos, mimeDe, nomeParaSalvar, type ArquivoEdital, type Formato } from '@/lib/arquivosEdital'
 import { formatarData } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useLeitorPdfComputador } from '@/hooks/useLeitorPdfComputador'
 
 const PdfLeitor = lazy(() => import('./PdfLeitor'))
 const ICONE = { pdf: FileText, zip: FileArchive, rar: FileArchive, word: FileText, planilha: FileSpreadsheet, imagem: FileImage, texto: FileText, outro: FileText }
@@ -70,13 +71,12 @@ function VisorRemoto({ arquivo }: { arquivo: ArquivoEdital }) {
 export function Visor({ nome, bytes, formato, fonte, emModal=false }: { nome: string; bytes: Uint8Array; formato: Formato; fonte?: string; emModal?:boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
-    if (formato === 'pdf') return
     const u = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeDe(formato, bytes) }))
     setUrl(u)
     return () => URL.revokeObjectURL(u)
   }, [bytes, formato])
   const tamanho = bytes.length > 1024 * 1024 ? `${(bytes.length / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes.length / 1024))} KB`
-  if (formato === 'pdf') return emModal?<Suspense fallback={<p className="p-3">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>:<PdfEmJanela bytes={bytes} nome={nome} fonte={fonte}/>
+  if (formato === 'pdf') return url ? <PdfEmJanela bytes={bytes} nome={nome} fonte={fonte} url={url} emModal={emModal}/> : null
   if (!url) return null
   const salvar = nomeParaSalvar(nome, formato)
   const acoes = (
@@ -133,8 +133,18 @@ export function BotaoArquivos() {
   return <Button variante="contorno" tamanho="sm" onClick={() => document.getElementById('arquivos')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><FileText className="h-4 w-4" />Edital e arquivos</Button>
 }
 
-/** Leitor em primeiro plano, preservando a página de origem e sem abrir outra aba. */
-function PdfEmJanela({bytes,nome,fonte}:{bytes:Uint8Array;nome:string;fonte?:string}){
+/** Mantém abrir/baixar disponíveis e oferece o leitor do sistema apenas no computador. */
+function PdfEmJanela({bytes,nome,fonte,url,emModal=false}:{bytes:Uint8Array;nome:string;fonte?:string;url:string;emModal?:boolean}){
+ const computador=useLeitorPdfComputador()
  const[aberto,setAberto]=useState(false)
- return <Dialog.Root open={aberto} onOpenChange={setAberto}><div className="border-t p-3"><Dialog.Trigger asChild><Button variante="contorno"><Maximize2 className="h-4 w-4"/>Visualizar documento</Button></Dialog.Trigger><p className="mt-2 text-xs text-muted-foreground">Leitura com rolagem, zoom, pesquisa e anotações.</p></div><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-4 md:rounded-2xl"><header className="flex shrink-0 items-center gap-2 border-b px-3 py-2"><Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold">{nome}</Dialog.Title><Dialog.Close aria-label="Fechar documento" className="rounded-lg p-2"><X className="h-5 w-5"/></Dialog.Close></header><div className="min-h-0 min-w-0 flex-1">{aberto&&<Suspense fallback={<p className="p-4">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
+ useEffect(()=>{if(!computador)setAberto(false)},[computador])
+ const acoes=<div className="flex flex-wrap items-center gap-3 border-t p-3 text-sm">
+   <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><ExternalLink className="h-4 w-4"/>Abrir PDF</a>
+   <a href={url} download={nomeParaSalvar(nome,'pdf')} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Download className="h-4 w-4"/>Baixar PDF</a>
+   {fonte?.startsWith('https://')&&<a href={fonte} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:underline">Fonte oficial</a>}
+   {computador&&<Button variante="contorno" onClick={()=>setAberto(true)}><Maximize2 className="h-4 w-4"/>Visualizar no sistema</Button>}
+ </div>
+ const leitor=<Suspense fallback={<p className="p-4">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>
+ if(emModal)return <div className="flex h-full min-h-0 flex-col">{acoes}{computador&&aberto&&<><div className="px-3 pb-2"><Button variante="contorno" tamanho="sm" onClick={()=>setAberto(false)}>Voltar às opções do PDF</Button></div><div className="min-h-0 flex-1">{leitor}</div></>}</div>
+ return <Dialog.Root open={computador&&aberto} onOpenChange={setAberto}>{acoes}<Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className="fixed inset-4 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card"><header className="flex shrink-0 items-center gap-2 border-b px-3 py-2"><Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold">{nome}</Dialog.Title><Dialog.Close aria-label="Fechar documento" className="rounded-lg p-2"><X className="h-5 w-5"/></Dialog.Close></header><div className="min-h-0 min-w-0 flex-1">{computador&&aberto&&leitor}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
 }
