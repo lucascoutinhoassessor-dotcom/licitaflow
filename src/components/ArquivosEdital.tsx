@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Download, ExternalLink, FileArchive, FileImage, FileSpreadsheet, FileText, FolderOpen, Maximize2, X } from 'lucide-react'
 import { Badge, Button, Card, Carregando } from '@/components/ui'
@@ -6,7 +6,7 @@ import { abrirZip, baixarArquivo, listarArquivos, mimeDe, nomeParaSalvar, type A
 import { formatarData } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const mostraPdf = () => typeof navigator !== 'undefined' && (navigator as Navigator & { pdfViewerEnabled?: boolean }).pdfViewerEnabled !== false
+const PdfLeitor = lazy(() => import('./PdfLeitor'))
 const ICONE = { pdf: FileText, zip: FileArchive, rar: FileArchive, word: FileText, planilha: FileSpreadsheet, imagem: FileImage, texto: FileText, outro: FileText }
 
 /**
@@ -66,25 +66,26 @@ function VisorRemoto({ arquivo }: { arquivo: ArquivoEdital }) {
 }
 
 /** Mostra um arquivo já baixado: PDF/imagem/texto na página, ZIP como lista, demais formatos com "Baixar". */
-function Visor({ nome, bytes, formato, fonte }: { nome: string; bytes: Uint8Array; formato: Formato; fonte?: string }) {
+export function Visor({ nome, bytes, formato, fonte }: { nome: string; bytes: Uint8Array; formato: Formato; fonte?: string }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
+    if (formato === 'pdf') return
     const u = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeDe(formato, bytes) }))
     setUrl(u)
     return () => URL.revokeObjectURL(u)
   }, [bytes, formato])
   const tamanho = bytes.length > 1024 * 1024 ? `${(bytes.length / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes.length / 1024))} KB`
+  if (formato === 'pdf') return <Suspense fallback={<p className="p-3">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte}/></Suspense>
   if (!url) return null
   const salvar = nomeParaSalvar(nome, formato)
   const acoes = (
     <div className="flex flex-wrap items-center gap-3 border-t px-3 py-2 text-sm">
       <Badge>{formato === 'outro' ? 'Arquivo' : formato.toUpperCase()} · {tamanho}</Badge>
-      {(formato === 'pdf' || formato === 'imagem' || formato === 'texto') && <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><Maximize2 className="h-4 w-4" />Tela cheia</a>}
+      {(formato === 'imagem' || formato === 'texto') && <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><Maximize2 className="h-4 w-4" />Tela cheia</a>}
       <a href={url} download={salvar} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Download className="h-4 w-4" />Baixar</a>
-      {fonte && <a href={fonte} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-muted-foreground hover:underline"><ExternalLink className="h-4 w-4" />Fonte</a>}
+      {fonte?.startsWith('https://') && <a href={fonte} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-muted-foreground hover:underline"><ExternalLink className="h-4 w-4" />Fonte</a>}
     </div>
   )
-  if (formato === 'pdf') return <div>{acoes}{mostraPdf() ? <iframe title={`Arquivo: ${nome}`} src={`${url}#view=FitH`} className="h-[75vh] w-full border-t bg-white" /> : <p className="border-t p-3 text-sm text-muted-foreground">Este aparelho não mostra PDF dentro da página. Use “Tela cheia” para ler no navegador.</p>}</div>
   if (formato === 'imagem') return <div>{acoes}<img src={url} alt={nome} className="max-h-[75vh] w-full border-t bg-white object-contain" /></div>
   if (formato === 'texto') return <div>{acoes}<iframe title={`Arquivo: ${nome}`} src={url} sandbox="" className="h-[60vh] w-full border-t bg-white" /></div>
   if (formato === 'zip') return <div>{acoes}<ConteudoZip bytes={bytes} /></div>
@@ -96,7 +97,11 @@ function Visor({ nome, bytes, formato, fonte }: { nome: string; bytes: Uint8Arra
 }
 
 function ConteudoZip({ bytes }: { bytes: Uint8Array }) {
-  const q = useQuery({ queryKey: ['zip', bytes.length, bytes[100], bytes[bytes.length - 1]], staleTime: Infinity, gcTime: 60_000, retry: 0, queryFn: () => abrirZip(bytes) })
+  const [dados, setDados] = useState<Awaited<ReturnType<typeof abrirZip>> | null>(null)
+  const [erro, setErro] = useState(false)
+  const [arquivoId,setArquivoId]=useState('')
+  useEffect(() => {let cancelado=false;setDados(null);setErro(false);void Promise.all([abrirZip(bytes),crypto.subtle.digest('SHA-256',bytes.slice())]).then(([d,hash])=>{if(!cancelado){setArquivoId(Array.from(new Uint8Array(hash)).map(n=>n.toString(16).padStart(2,'0')).join(''));setDados(d)}}).catch(()=>{if(!cancelado)setErro(true)});return()=>{cancelado=true}},[bytes])
+  const q = {data:dados,isLoading:!dados&&!erro,isError:erro}
   const [aberto, setAberto] = useState<string | null>(null)
   if (q.isLoading) return <p className="border-t p-3 text-sm text-muted-foreground">Abrindo o ZIP…</p>
   if (q.isError || !q.data) return <p className="border-t p-3 text-sm text-muted-foreground">Não foi possível abrir este ZIP aqui (pode estar protegido ou corrompido). Baixe para extrair no computador.</p>
@@ -113,7 +118,7 @@ function ConteudoZip({ bytes }: { bytes: Uint8Array }) {
                 <span className="min-w-0 flex-1 truncate" title={i.caminho}>{i.nome}</span>
                 {aberto === i.caminho ? <X className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
               </button>
-              {aberto === i.caminho && <Visor nome={i.nome} bytes={i.bytes} formato={i.formato} />}
+              {aberto === i.caminho && <Visor nome={i.nome} bytes={i.bytes} formato={i.formato === 'zip' ? 'outro' : i.formato} fonte={`zip:${arquivoId}/${i.caminho}`} />}
             </li>
           )
         })}

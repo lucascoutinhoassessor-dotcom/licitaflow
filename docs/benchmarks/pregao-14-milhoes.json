@@ -1,0 +1,70 @@
+{
+  "executadoEm": "2026-11-30T03:11:30.523Z",
+  "total": 14000000,
+  "motor": 13300000,
+  "ciclosAssincronos": 700000,
+  "falhas": 0,
+  "sementes": [
+    439041101,
+    1934207949,
+    1348497536,
+    4275878552
+  ],
+  "contagem": {
+    "normal": 700000,
+    "minimo": 700000,
+    "percentual": 700000,
+    "casas4": 700000,
+    "variacao": 700000,
+    "ganhando": 700000,
+    "parado": 700000,
+    "fechado": 700000,
+    "so-no-fim": 700000,
+    "simultaneo": 700000,
+    "intervalo": 700000,
+    "duplicado": 700000,
+    "desatualizado": 700000,
+    "futuro": 700000,
+    "classificacao-incerta": 700000,
+    "envio-incerto": 700000,
+    "infinito": 700000,
+    "nan": 700000,
+    "variacao-invalida": 700000,
+    "sessao-negada": 43750,
+    "parada-durante-validacao": 43750,
+    "resposta-incerta": 43750,
+    "confirmacao": 43750,
+    "concorrencia": 43750,
+    "minimo-alterado": 43750,
+    "preco-alterado": 43750,
+    "item-removido": 43750,
+    "dado-envelheceu": 43750,
+    "http-401": 43750,
+    "http-403": 43750,
+    "http-500": 43750,
+    "excecao-no-envio": 43750,
+    "modo-simulacao": 43750,
+    "excecao-na-validacao": 43750,
+    "timeout": 43750
+  },
+  "acoes": {
+    "enviar": 2784047,
+    "limite": 715953,
+    "esperar": 7700000,
+    "parado": 700000,
+    "erro": 1400000
+  },
+  "enviosSimuladosDoMotor": 2784047,
+  "duracaoMs": 78470,
+  "maiorDecisaoMs": 48.05130100000133,
+  "hashes": {
+    "desktop/src/motor.cjs": "922f200fe727b19145e5fdf0d7fe4b904ad4eff4f8fde2e8bdc383016fc014a8",
+    "desktop/src/maquina.cjs": "907ae7fafed105c9c95e95704be057d5b6e65304b090ee2fe3611829118ce7f9",
+    "scripts/test-pregao-14-milhoes.mjs": "378eefeb8ee58a955674870b46c622c33c41d706996667c2684cd8f855633ac7"
+  },
+  "limites": [
+    "Nenhum lance real ou conexão com portal.",
+    "Motor e ciclo simulados; não cobre gov.br, Electron, rede real, certificado Windows ou salas reais.",
+    "Maior tempo local inclui pausas do sistema e não mede a latência de um portal."
+  ]
+}

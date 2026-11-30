@@ -38,7 +38,7 @@ export function linkCompra(c: CompraPNCP) {
 }
 
 export function dadosProcesso(c: CompraPNCP, empresaId: string) {
-  const modalidades: Record<number, Modalidade> = { 4: 'concorrencia_eletronica', 5: 'concorrencia', 6: 'pregao_eletronico', 7: 'pregao_presencial', 8: 'dispensa', 9: 'inexigibilidade' }
+  const modalidades: Record<number, Modalidade> = { 1: 'leilao_eletronico', 2: 'dialogo_competitivo', 3: 'concurso', 10: 'manifestacao_interesse', 11: 'pre_qualificacao', 12: 'credenciamento', 13: 'leilao_presencial', 4: 'concorrencia_eletronica', 5: 'concorrencia', 6: 'pregao_eletronico', 7: 'pregao_presencial', 8: 'dispensa', 9: 'inexigibilidade' }
   // O PNCP informa dispensa sem garantir que a disputa seja eletrônica.
   return {
     empresa_id: empresaId, etapa: 'captacao', prioridade: 'media',

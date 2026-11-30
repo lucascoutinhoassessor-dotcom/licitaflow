@@ -34,6 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (ultimoUsuario.current !== id) {
         qc.clear()
         if (ultimoUsuario.current) {
+          try { for(const k of Object.keys(localStorage)) if(k.startsWith('lf-pdf-pendentes:'))localStorage.removeItem(k) } catch { /* armazenamento indisponível */ }
           try { localStorage.removeItem('lf-org'); localStorage.removeItem('lf-empresa') } catch { /* armazenamento indisponível */ }
         }
         ultimoUsuario.current = id

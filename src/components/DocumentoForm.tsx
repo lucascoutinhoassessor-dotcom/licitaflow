@@ -12,7 +12,8 @@ import type { Documento } from '@/types/db'
 const TAMANHO_MAX = 50 * 1024 * 1024
 
 /** Abre o arquivo do documento (link temporário de 5 minutos). */
-export async function abrirArquivo(path: string) {
+export async function abrirArquivo(path: string, nome?: string) {
+  if (!window.dispatchEvent(new CustomEvent('lf-abrir-arquivo', {cancelable:true,detail:{path,nome}}))) return
   const { data, error } = await supabase.storage.from('arquivos').createSignedUrl(path, 300)
   if (error) return toast.error(mensagemErro(error))
   window.open(data.signedUrl, '_blank', 'noopener')
@@ -45,14 +46,16 @@ export function DocumentoForm({
     e.preventDefault()
     if (arquivo && arquivo.size > TAMANHO_MAX) return toast.error('O arquivo passa de 50 MB.')
     setEnviando(true)
+    let novoCaminho: string | null = null
+    let confirmado = false
     try {
       let storage: Record<string, unknown> = {}
       if (arquivo) {
-        const ext = arquivo.name.includes('.') ? arquivo.name.split('.').pop() : 'bin'
+        const ext = arquivo.name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase() ?? 'bin'
         const caminho = `${org!.id}/documentos/${crypto.randomUUID()}.${ext}`
         const { error } = await supabase.storage.from('arquivos').upload(caminho, arquivo, { contentType: arquivo.type || undefined })
         if (error) throw error
-        if (documento?.storage_path) await supabase.storage.from('arquivos').remove([documento.storage_path])
+        novoCaminho = caminho
         storage = { storage_path: caminho, tamanho_bytes: arquivo.size, mime_type: arquivo.type || null }
       }
       await salvar.mutateAsync({
@@ -69,9 +72,12 @@ export function DocumentoForm({
           ...storage,
         },
       })
+      confirmado = true
+      if (novoCaminho && documento?.storage_path) await supabase.storage.from('arquivos').remove([documento.storage_path])
       toast.success(documento ? 'Documento atualizado.' : 'Documento cadastrado.')
       aoSalvar()
     } catch (err) {
+      if (novoCaminho && !confirmado) await supabase.storage.from('arquivos').remove([novoCaminho])
       toast.error(mensagemErro(err))
     } finally {
       setEnviando(false)

@@ -86,7 +86,11 @@ export async function baixarArquivo(url: string, nome: string, signal?: AbortSig
   }
   if (!r?.ok) throw new Error('A fonte oficial não entregou o arquivo agora. Tente de novo em instantes.')
   if (Number(r.headers.get('content-length')) > MAX_BYTES) throw new Error('Arquivo grande demais para abrir aqui (mais de 60 MB). Use “Abrir na fonte”.')
-  const bytes = new Uint8Array(await r.arrayBuffer())
+  const leitor = r.body?.getReader()
+  const partes: Uint8Array[] = []; let total=0
+  if(leitor){try{for(;;){const {done,value}=await leitor.read();if(done)break;total+=value.length;if(total>MAX_BYTES){await leitor.cancel();throw Error('Arquivo acima de 60 MB. Use “Abrir na fonte”.')}partes.push(value)}}finally{leitor.releaseLock()}}
+  else {const b=new Uint8Array(await r.arrayBuffer());if(b.length>MAX_BYTES)throw Error('Arquivo acima de 60 MB.');partes.push(b);total=b.length}
+  const bytes=new Uint8Array(total);let offset=0;for(const parte of partes){bytes.set(parte,offset);offset+=parte.length}
   const formato = detectarFormato(bytes, nome)
   return { bytes, formato, mime: mimeDe(formato, bytes) }
 }
@@ -96,7 +100,12 @@ export interface ItemZip { nome: string; caminho: string; bytes: Uint8Array; for
 /** Abre um ZIP no navegador e lista os arquivos (sem pastas e sem lixo do macOS). */
 export async function abrirZip(bytes: Uint8Array): Promise<ItemZip[]> {
   const { unzipSync } = await import('fflate')
-  const arquivos = unzipSync(bytes)
+  let total=0,quantidade=0
+  const arquivos = unzipSync(bytes,{filter:a=>{
+    if(++quantidade>500||a.originalSize>60*1024*1024||(total+=a.originalSize)>100*1024*1024)throw Error('ZIP excede os limites de leitura: 500 arquivos, 60 MB por arquivo e 100 MB descompactados.')
+    if(a.name.split(/[\\/]/).some(p=>p==='..')||a.name.startsWith('/')||/^[a-z]:/i.test(a.name))return false
+    return true
+  }})
   return Object.entries(arquivos)
     .filter(([caminho, b]) => b.length > 0 && !caminho.endsWith('/') && !/(^|\/)(__MACOSX|\.DS_Store)/.test(caminho))
     .map(([caminho, b]) => {

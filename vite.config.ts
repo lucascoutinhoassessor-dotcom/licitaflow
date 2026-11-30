@@ -1,6 +1,17 @@
+import fs from 'node:fs'
 import path from 'path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
+
+/** Recursos PDF.js servidos pelo próprio site, sem CDN nem envio do documento a terceiros. */
+function recursosPdf(): Plugin {
+ const arquivos=new Map<string,Buffer>()
+ for(const dir of ['cmaps','standard_fonts','wasm'])for(const nome of fs.readdirSync(path.resolve('node_modules/pdfjs-dist',dir))){
+  const p=path.resolve('node_modules/pdfjs-dist',dir,nome)
+  if(fs.statSync(p).isFile())arquivos.set(`${dir}/${nome}`,fs.readFileSync(p))
+ }
+ return {name:'pdf-recursos',generateBundle(){for(const[nome,source]of arquivos)this.emitFile({type:'asset',fileName:`pdfjs/${nome}`,source})},configureServer(s){s.middlewares.use('/pdfjs/',(req,res,next)=>{const nome=(req.url??'').split('?')[0].replace(/^\//,''),dados=arquivos.get(nome);if(!dados)return next();res.setHeader('Content-Type',nome.endsWith('.wasm')?'application/wasm':nome.endsWith('.js')?'application/javascript':'application/octet-stream');res.end(dados)})}}
+}
 
 /** Em desenvolvimento, atende /api/resultados, /api/precos, /api/compra, /api/atas, /api/mercado e /api/juridico com as mesmas funções usadas na Vercel. */
 function apiLocal(): Plugin {
@@ -41,7 +52,7 @@ function apiLocal(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), apiLocal()],
+  plugins: [react(), recursosPdf(), apiLocal()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
