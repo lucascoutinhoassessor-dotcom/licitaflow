@@ -17,7 +17,7 @@ create function cron.unschedule(id bigint) returns boolean language sql as $$del
 create schema net;create table net.http_request_queue(id bigint generated always as identity primary key,url text,params jsonb);
 create table net._http_response(id bigint,status_code integer,headers jsonb,content text,timed_out boolean default false,error_msg text,created timestamptz default now());
 create function net.http_get(url text,params jsonb default '{}',timeout_milliseconds integer default 2000) returns bigint language plpgsql as $$declare v bigint;begin insert into net.http_request_queue(url,params) values(url,params) returning id into v;return v;end$$;`)
-for (const f of ['20261117035403_indice_oportunidades.sql', '20261117035735_coleta_oportunidades.sql', '20261119000010_enxugar_catalogo.sql', '20261120000013_resumo_fornecedores.sql'])
+for (const f of ['20261117035403_indice_oportunidades.sql', '20261117035735_coleta_oportunidades.sql', '20261119000010_enxugar_catalogo.sql', '20261120000013_resumo_fornecedores.sql', '20261130034753_empresas_ordem_pesquisa.sql'])
   await db.exec(readFileSync('supabase/migrations/' + f, 'utf8'))
 
 ok((await db.query("select schedule from cron.job where jobname='licitaflow-coleta-contratos'")).rows[0]?.schedule === '30 seconds', 'coletor de contratos agendado a cada 30 s')
@@ -123,4 +123,14 @@ bloqueou = false; try { await buscar('papelaria', 'XX') } catch { bloqueou = tru
 ok(bloqueou, 'UF inválida é rejeitada')
 
 console.log('Verificações do resumo de fornecedores aprovadas:', n)
+
+
+const ordenados=async(ordem,pagina=1)=>(await como('authenticated','select public.buscar_fornecedores_ordenados($1,$2,$3,$4) r',['','',pagina,ordem])).rows[0].r
+for(let i=1;i<=25;i++)await db.query(`insert into public.fornecedores_resumo(cnpj,nome,contratos,valor_total,maior_valor,ufs) values($1,'Teste ordenação',1,$2,$2,0)`,[String(60000000000000+i),i*100])
+const asc=await ordenados('valor_asc'),desc=await ordenados('valor_desc'),seg=await ordenados('valor_asc',2)
+ok(asc.data.every((f,i,a)=>i===0||Number(f.valor_total)>=Number(a[i-1].valor_total)),'ordem financeira crescente no banco')
+ok(desc.data.every((f,i,a)=>i===0||Number(f.valor_total)<=Number(a[i-1].valor_total)),'ordem financeira decrescente no banco')
+ok(Number(seg.data[0].valor_total)>=Number(asc.data.at(-1).valor_total),'ordem global preservada entre páginas')
+let ordemBloqueada=false;try{await ordenados('invalida')}catch{ordemBloqueada=true}ok(ordemBloqueada,'ordenação arbitrária rejeitada')
+
 await db.close()
