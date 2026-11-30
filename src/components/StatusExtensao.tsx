@@ -16,9 +16,9 @@ export function StatusExtensao({ idCompra, itens, guardados: carregados }: { idC
   if (estado.fase === 'sem-extensao') {
     return (
       <div className="border-b bg-muted/40 px-4 py-3 text-sm">
-        <p className="flex flex-wrap items-center gap-2">
-          <Puzzle className="h-4 w-4 text-sky-400" />
-          <span className="min-w-0 flex-1">{guardados ? `${guardados} itens desta compra já estão no histórico de preços. ` : ''}Com a extensão do LicitaForce, estas propostas vão sozinhas para o histórico de preços.</span>
+        <p className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap">
+          <Puzzle className="h-4 w-4 shrink-0 text-sky-400" />
+          <span className="min-w-0 sm:min-w-[12rem] sm:flex-1">{guardados ? `${guardados} itens desta compra já estão no histórico de preços. ` : ''}Com a extensão do LicitaForce, estas propostas vão sozinhas para o histórico de preços.</span>
           <button type="button" onClick={() => setComoInstalar((v) => !v)} className="font-semibold text-sky-700 underline dark:text-sky-300">{comoInstalar ? 'Fechar' : 'Como instalar'}</button>
         </p>
         {comoInstalar && (
