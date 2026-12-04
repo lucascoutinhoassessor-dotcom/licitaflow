@@ -1,0 +1,59 @@
+import {PGlite} from '@electric-sql/pglite'
+import {readFileSync,readdirSync} from 'node:fs'
+const db = new PGlite()
+await db.exec(`
+create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+create schema auth; create schema storage;
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+grant usage on schema public, auth, storage to authenticated, anon, service_role;`)
+for (const f of readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort()) await db.exec(readFileSync('supabase/migrations/' + f, 'utf8'))
+await db.exec('grant select, insert, update, delete on all tables in schema public to authenticated, service_role; grant usage on all sequences in schema public to authenticated, service_role;')
+await db.exec('revoke insert, update, delete on public.mentoria_grupos, public.mentoria_membros, public.mentoria_avisos, public.mentoria_entregas, public.mentoria_agente, public.mentoria_metas, public.mentoria_agente_mensagens from authenticated')
+
+let n=0;const ok=(v,m)=>{if(!v)throw Error(m);n++;console.log('PASS',m)}
+const falha=async(f)=>{try{await f();return false}catch{return true}}
+const M='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',A='11111111-1111-1111-1111-111111111111',B='22222222-2222-2222-2222-222222222222'
+await db.query('insert into auth.users(id,email) values($1,$2),($3,$4),($5,$6)',[M,'m@t.com',A,'a@t.com',B,'b@t.com'])
+await db.query('insert into public.platform_admins(user_id) values($1)',[M])
+const q=async(sql,p=[])=>(await db.query(sql,p)).rows
+async function como(uid,sql,params=[]){await db.query("select set_config('request.jwt.sub',$1,false)",[uid]);await db.exec('set role authenticated');try{return(await db.query(sql,params)).rows}finally{await db.exec('reset role')}}
+const plano=async(org,p)=>{await db.exec('alter table public.organizations disable trigger user');await q('update public.organizations set plano=$1 where id=$2',[p,org]);await db.exec('alter table public.organizations enable trigger user')}
+const orgA=(await como(A,"select public.criar_organizacao('Empresa A','fornecedor') id"))[0].id
+const orgB=(await como(B,"select public.criar_organizacao('Empresa B','fornecedor') id"))[0].id
+await plano(orgA,'profissional'); await plano(orgB,'essencial')
+const ver=async(uid,org,id)=>(await como(uid,'select public.modulos_da_org($1) r',[org]))[0].r[id]
+
+// Por plano: só quem paga o Profissional vê.
+await como(M,"select public.admin_salvar_modulo('agentes','teste','{}',array['profissional'])")
+ok(await ver(A,orgA,'agentes')==='liberado','plano marcado libera')
+ok(await ver(B,orgB,'agentes')==='oculto','plano não marcado não vê')
+ok((await q('select licitaflow_sentinela.agentes_liberados($1) v',[orgA]))[0].v===true&&(await q('select licitaflow_sentinela.agentes_liberados($1) v',[orgB]))[0].v===false,'agentes seguem a mesma regra')
+ok(await falha(()=>como(M,"select public.admin_salvar_modulo('agentes','teste','{}',array['plano-que-nao-existe'])")),'plano inexistente é recusado')
+
+// Cliente a cliente: B pagou à parte.
+await como(M,"select public.admin_modulo_cliente('agentes',$1,true)",[orgB])
+ok(await ver(B,orgB,'agentes')==='liberado','liberar um cliente que pagou')
+await como(M,"select public.admin_salvar_modulo('agentes','teste',$1)",[(await q("select orgs_teste from public.plataforma_modulos where id='agentes'"))[0].orgs_teste])
+ok((await q("select planos from public.plataforma_modulos where id='agentes'"))[0].planos.join()==='profissional','salvar sem planos mantém os planos')
+// Bloquear A, que tem o plano: os demais do plano continuam.
+const orgC=(await como(B,"select public.criar_organizacao('Empresa C','fornecedor') id"))[0].id
+await plano(orgC,'profissional')
+await como(M,"select public.admin_modulo_cliente('agentes',$1,false)",[orgA])
+ok(await ver(A,orgA,'agentes')==='oculto'&&await ver(B,orgC,'agentes')==='liberado'&&await ver(B,orgB,'agentes')==='liberado','bloquear um cliente do plano mantém os outros')
+
+// Oculto → liberar um cliente vira "por plano ou cliente".
+await como(M,"select public.admin_modulo_cliente('pregao-ao-vivo',$1,true)",[orgA])
+ok(await ver(A,orgA,'pregao-ao-vivo')==='liberado'&&await ver(B,orgB,'pregao-ao-vivo')==='oculto','módulo oculto liberado só para um cliente')
+ok((await q('select licitaflow_pav.liberado($1) v',[orgA]))[0].v===true,'Pregão ao Vivo segue a mesma regra')
+// Liberado para todos → bloquear um mantém os demais.
+await como(M,"select public.admin_salvar_modulo('processos','liberado','{}')")
+await como(M,"select public.admin_modulo_cliente('processos',$1,false)",[orgB])
+ok(await ver(B,orgB,'processos')==='oculto'&&await ver(A,orgA,'processos')==='liberado','bloquear um cliente de algo liberado para todos')
+ok(await falha(()=>como(A,"select public.admin_modulo_cliente('processos',$1,true)",[orgA])),'cliente não se libera sozinho')
+ok(Array.isArray((await como(M,'select public.admin_modulos() r'))[0].r.agentes.planos),'painel do master lê os planos')
+console.log(n+' verificações de funcionalidades passaram');await db.close()
