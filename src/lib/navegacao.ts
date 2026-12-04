@@ -166,7 +166,7 @@ export const GRUPOS_NAV: GrupoNav[] = [
 
 /** Menu do usuário (canto superior direito) e "Mais" no celular. */
 export const NAV_CONTA: ItemNav[] = [
-  {rota:'/app/mercados',rotulo:'Mercados especializados',icone:MapPinned},
+  {rota:'/mercados',rotulo:'Mercados especializados',icone:MapPinned,descricao:'Área à parte, em licitaforce.com.br/mercados: imóveis, leilões e outros segmentos contratados separadamente.'},
   {
     rota: '/app/documentos',
     rotulo: 'Documentos',

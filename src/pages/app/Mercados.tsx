@@ -1,33 +1,16 @@
-import {useState} from 'react'
-import {useQuery,useQueryClient} from '@tanstack/react-query'
-import {Link} from 'react-router-dom'
-import {toast} from 'sonner'
-import {supabase} from '@/lib/supabase'
-import {useOrg} from '@/providers/OrgProvider'
-import {rotaOportunidade,type CompraPNCP} from '@/lib/pncp'
-import {pagamentoAPI} from '@/lib/pagamentos'
-import {formatarDataHora,formatarMoeda} from '@/lib/format'
-import {Aviso,Button,CabecalhoPagina,Card,Input,Select,Carregando} from '@/components/ui'
-interface Modulo{id:string;nome:string;descricao:string;acesso:boolean;venda_ativa:boolean;preco_centavos:number|null;dias:number;fontes:{nome:string;ultima_coleta:string|null;registros:number;erro:string|null}[]}
-interface Anuncio{chave:string;fonte:string;titulo:string;descricao:string;uf:string|null;cidade:string|null;valor:number|null;url:string;modalidade:string|null;data_fonte:string|null;coletado_em:string}
+import { useOrg } from '@/providers/OrgProvider'
+import { useCatalogoMercados } from '@/lib/mercados'
+import { BuscaMercado } from '@/components/BuscaMercado'
+import { Aviso, Carregando } from '@/components/ui'
 
-export default function Mercados({fixo}:{fixo?:string}){
- const{org,podeAdministrar}=useOrg(),qc=useQueryClient(),[modulo,setModulo]=useState(fixo??''),[origem,setOrigem]=useState(fixo?'editais':'anuncios'),[busca,setBusca]=useState(''),[consulta,setConsulta]=useState({busca:'',uf:''}),[uf,setUf]=useState(''),[pagina,setPagina]=useState(1),[ocupado,setOcupado]=useState('')
- const q=useQuery({queryKey:['mercados-catalogo',org?.id],enabled:!!org,refetchInterval:30000,queryFn:async()=>{const{data,error}=await supabase.rpc('mercados_catalogo',{p_org:org!.id});if(error)throw error;return data as Modulo[]}})
- const escolhido=q.data?.find(m=>m.id===modulo)
- const r=useQuery({queryKey:['mercados-resultados',org?.id,modulo,origem,consulta,pagina],enabled:!!escolhido?.acesso,queryFn:async({signal})=>{const{data}=await supabase.auth.getSession();const res=await fetch('/api/oportunidades?acao=turso-mercado',{method:'POST',headers:{Authorization:`Bearer ${data.session?.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({org:org!.id,modulo,origem,...consulta,pagina}),signal});const j=await res.json();if(!res.ok)throw new Error(j.error??'Falha na consulta');return j as {anuncios?:Anuncio[];data?:CompraPNCP[];total?:number;totalRegistros?:number}}})
- async function comprar(m:Modulo){setOcupado(m.id);try{const r=await pagamentoAPI({acao:'comprar_modulo',org:org!.id,modulo:m.id});if(r.url?.startsWith('https://'))window.location.assign(r.url);else throw new Error('Link de pagamento indisponível')}catch(e){toast.error(e instanceof Error?e.message:'Falha ao iniciar pagamento')}finally{setOcupado('')}}
- const total=r.data?.total??r.data?.totalRegistros??0
- return <>{!fixo&&<CabecalhoPagina titulo={fixo?"Veículos":"Mercados especializados"} descricao="Contrate e acompanhe cada mercado separadamente. Veículos continuam em Oportunidades."/>}
- {q.isLoading&&<Carregando/>}{q.isError&&<Aviso>{q.error.message}</Aviso>}
- <div className="mb-5 grid gap-3 sm:grid-cols-2">{!fixo&&q.data?.filter(m=>m.id!=='veiculos').map(m=><Card key={m.id} className="space-y-3 p-4"><h2 className="font-semibold">{m.nome}</h2><p className="text-sm text-muted-foreground">{m.descricao}</p><p className="text-xs text-muted-foreground">{m.fontes.length?`${m.fontes.length} fontes de anúncios · ${m.fontes.reduce((n,f)=>n+f.registros,0).toLocaleString('pt-BR')} registros na última coleta`:'Sem fonte de anúncios ativa; por enquanto, consulte as licitações do catálogo nacional.'}</p>{m.acesso?<Button onClick={()=>{setModulo(m.id);setPagina(1);setConsulta({busca:'',uf:''});setBusca('');setUf('');setOrigem(m.id==='imoveis'?'anuncios':'editais')}}>Abrir mercado</Button>:<><p className="text-sm">{m.venda_ativa&&m.preco_centavos?`${formatarMoeda(m.preco_centavos/100)} por ${m.dias} dias · pagamento único`:'Consulte a disponibilidade de contratação'}</p>{m.venda_ativa&&podeAdministrar&&<Button carregando={ocupado===m.id} onClick={()=>comprar(m)}>Contratar módulo</Button>}<p className="text-xs text-muted-foreground">Acesso liberado após confirmação do pagamento de produção. Sem renovação automática.</p></>}</Card>)}</div>
- {q.isSuccess&&!q.data?.length&&<p className="text-muted-foreground">Os mercados serão disponibilizados pelo administrador da plataforma.</p>}
- {escolhido?.acesso&&<section className="space-y-4"><h2 className="text-xl font-semibold">{escolhido.nome}</h2><form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();setConsulta({busca,uf});setPagina(1)}}><Input aria-label="Pesquisar neste mercado" value={busca} maxLength={80} placeholder="Palavra-chave neste mercado" onChange={e=>setBusca(e.target.value)}/><div className="flex gap-2"><Input aria-label="UF do mercado" maxLength={2} placeholder="UF (opcional)" value={uf} onChange={e=>setUf(e.target.value.toUpperCase())}/><Button>Pesquisar</Button></div><Select aria-label="Origem das oportunidades" value={origem} onChange={e=>{setOrigem(e.target.value);setPagina(1)}}><option value="anuncios">Anúncios e leilões das fontes cadastradas</option><option value="editais">Licitações do catálogo nacional</option></Select></form>
- <p className="text-xs text-muted-foreground">Licitações usam a coleta contínua do catálogo. Anúncios e leilões dependem das fontes cadastradas para este mercado; a data da fonte pode ser anterior à consulta.</p>
- {origem==='anuncios'&&<div className="space-y-1 text-xs text-muted-foreground">{escolhido.fontes.length?escolhido.fontes.map(f=><p key={f.nome}>{f.nome}: {f.ultima_coleta?formatarDataHora(f.ultima_coleta):'aguardando primeira coleta'} · {f.registros} anúncios{f.erro?' · atualização pendente':''}</p>):<Aviso>Nenhuma fonte de anúncios foi ativada neste mercado. Consulte as licitações ou solicite a integração de uma fonte ao administrador.</Aviso>}</div>}
- {r.isFetching&&<Carregando/>}{r.isError&&<Aviso>{r.error.message}</Aviso>}{r.isSuccess&&<p className="text-sm">{total.toLocaleString('pt-BR')} oportunidades nesta consulta</p>}
- {r.data?.anuncios?.map(a=><Card key={a.fonte+a.chave} className="space-y-2 p-4"><a href={a.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">{a.titulo}</a><p className="line-clamp-3 text-sm">{a.descricao}</p><p className="text-sm">{a.cidade}/{a.uf} · {a.valor?formatarMoeda(a.valor):'Valor não divulgado'} · {a.modalidade}</p><p className="text-xs text-muted-foreground">Fonte: {a.fonte} · Data da fonte: {a.data_fonte??'não informada'} · Consultado em {formatarDataHora(a.coletado_em)}</p></Card>)}
- {r.data?.data?.map(c=><Card key={c.numeroControlePNCP} className="space-y-2 p-4"><Link to={rotaOportunidade(c)} state={{compra:c}} className="font-semibold text-primary hover:underline">{c.objetoCompra}</Link><p className="text-sm">{c.orgaoEntidade.razaoSocial} · {c.unidadeOrgao.municipioNome}/{c.unidadeOrgao.ufSigla}</p><p className="text-sm">{c.valorTotalEstimado?formatarMoeda(c.valorTotalEstimado):'Valor não divulgado'}</p></Card>)}
- {total>20&&<div className="flex items-center justify-between gap-2"><Button variante="contorno" disabled={pagina===1} onClick={()=>setPagina(p=>p-1)}>Anterior</Button><span>{pagina} / {Math.ceil(total/20)}</span><Button variante="contorno" disabled={pagina*20>=total} onClick={()=>setPagina(p=>p+1)}>Próxima</Button></div>}
- <Button variante="contorno" onClick={()=>qc.invalidateQueries({queryKey:['mercados-catalogo']})}>Atualizar meu acesso</Button></section>}</>
+/** Mercado incluso no plano de licitações (Veículos), mostrado como aba em Oportunidades.
+ *  Os demais mercados são contratados à parte e moram na área própria /mercados. */
+export default function Mercados({ fixo }: { fixo: string }) {
+  const { org } = useOrg()
+  const q = useCatalogoMercados(org?.id)
+  const modulo = q.data?.find((m) => m.id === fixo)
+  if (q.isLoading) return <Carregando />
+  if (q.isError) return <Aviso>{q.error.message}</Aviso>
+  if (!modulo?.acesso || !org) return <Aviso tipo="info">Este mercado ainda não está disponível para a sua conta.</Aviso>
+  return <BuscaMercado org={org.id} modulo={modulo} origemInicial="editais" />
 }

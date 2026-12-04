@@ -1,4 +1,6 @@
-const Mercados = lazy(() => import('@/pages/app/Mercados'))
+const MercadosLayout = lazy(() => import('@/pages/mercados/MercadosLayout'))
+const MercadosInicio = lazy(() => import('@/pages/mercados/Inicio'))
+const MercadoPagina = lazy(() => import('@/pages/mercados/Mercado'))
 const MasterMercados = lazy(() => import('@/pages/master/Mercados'))
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazy, preCarregarPaginas } from '@/lib/carregarPagina'
@@ -186,13 +188,19 @@ export default function App() {
           <Route path="/suporte" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Suporte /></div></ExigeLogin>} />
           <Route path="/onboarding" element={<ExigeLogin><Onboarding /></ExigeLogin>} />
 
+          {/* Área própria dos Mercados especializados: outra interface, mesmo login, sem depender do plano de licitações. */}
+          <Route path="/mercados" element={<ExigeLogin><MercadosLayout /></ExigeLogin>}>
+            <Route index element={<MercadosInicio />} />
+            <Route path=":modulo" element={<MercadoPagina />} />
+          </Route>
+
           <Route path="/app" element={<ExigeLogin><ExigeOrganizacao /></ExigeLogin>}>
             <Route index element={<Painel />} />
             <Route path="empresas" element={<Empresas />} />
             <Route path="equipe" element={<Equipe />} />
             <Route path="configuracoes" element={<Configuracoes />} />
             <Route path="oportunidades" element={<Oportunidades />} />
-            <Route path="mercados" element={<Mercados />} />
+            <Route path="mercados" element={<Navigate to="/mercados" replace />} />
             <Route path="oportunidades/:cnpj/:ano/:seq" element={<OportunidadeDetalhe />} />
             <Route path="analise-mercado" element={<AnaliseMercado />} />
             <Route path="analise-empresas" element={<AnaliseEmpresas />} />
