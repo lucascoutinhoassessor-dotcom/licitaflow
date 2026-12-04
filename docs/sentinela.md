@@ -61,7 +61,7 @@ Os níveis alto e médio vão por push para os membros da organização: um push
 ## Como funciona
 
 - O pg_cron roda `licitaflow_sentinela.disparar()` a cada 10 minutos. A função só chama a Vercel quando há edital com verificação vencida, em `GET /api/agentes?agente=sentinela&acao=verificar` com o header `x-coleta`. O token fica em `licitaflow_sentinela.config` e é conferido pelo banco.
-- Cada rodada pega até 30 editais (`sentinela_lote`) e verifica 5 por vez.
+- Cada rodada pega até 30 editais (`sentinela_lote`) e verifica 8 por vez, em até 200 s (a função tem 300 s).
 - Para cada edital, a Sentinela lê a compra no PNCP. Se `dataAtualizacaoGlobal` não mudou e a lista de arquivos foi lida há menos de 6 h, para por aí: uma chamada só. Caso contrário, relê os arquivos e compara (`server/sentinela.js`).
 - O resultado é gravado por `sentinela_gravar`. Os eventos ficam em `sentinela_eventos`, uma vez por edital, e entram no histórico de cada processo que acompanha aquele edital.
 - **Frequência das verificações:**
@@ -72,6 +72,24 @@ Os níveis alto e médio vão por push para os membros da organização: um push
   - a cada 24 h, se o edital saiu do PNCP.
 
   Quando a consulta falha, a espera dobra a cada tentativa, de 30 min até no máximo 6 h.
+
+## Fontes de reserva (a verificação não depende de uma fonte só)
+
+A API de consulta do PNCP (`/api/consulta/v1/.../compras`) é a única que traz situação e datas da compra, e chega a levar 20 a 40 s por compra. Em dezembro de 2026 isso fazia a Sentinela desistir aos 20 s e marcar "Falha ao consultar o PNCP".
+
+- A consulta da compra tem até 50 s (limitada pelo tempo que resta na rodada).
+- Se ela não responder, a verificação segue com:
+  - a **lista de documentos** do PNCP (`/api/pncp/v1/.../arquivos`, responde em menos de 1 s), que detecta errata, esclarecimento, impugnação, ata e resultado;
+  - a **compra guardada pela coleta no Turso**, se for mais nova que a foto anterior (situação, datas e valor);
+  - a **foto anterior**, para o que nenhuma das duas trouxe.
+
+  A foto fica com `fonte` = `coleta` ou `anterior` e o edital volta à fila em 30 min para a leitura completa.
+- Se a lista de documentos falhar e a compra responder, mantém a lista anterior (sem aviso falso de documento novo ou retirado).
+- Histórico e resultados fora do ar não contam como falha: ficam para a próxima verificação, com os dados guardados.
+- A primeira leitura feita só com os documentos fica marcada `sem_compra`: quando a compra voltar a responder, a Sentinela não gera aviso falso de situação ou de datas.
+- Só dá erro quando nada responde (compra, documentos e coleta ao mesmo tempo).
+
+Nada disso exige login: tudo é público no PNCP. Chat e convocações de portais com login seguem pelo conector do Pregão ao Vivo, na sessão do próprio usuário.
 
 ## Quem é vigiado e limite por plano
 

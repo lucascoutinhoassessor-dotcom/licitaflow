@@ -5,7 +5,15 @@ O Cotador monta a cotação dos itens de um processo. Fica em `/app/agentes/cota
 ## O que faz
 
 1. **Importar itens do edital:** traz do PNCP o número, o lote, a descrição, a unidade (normalizada, ex.: "UNIDADE (UN)" → "UN"), a quantidade e o valor estimado do órgão. O valor fica vazio quando o orçamento é sigiloso. Itens já cadastrados no processo, pelo número, não são duplicados.
-2. **Preço de mercado:** cada item é casado com o catálogo do governo (`buscar_catalogo`), com as primeiras palavras significativas da descrição. Se a busca não achar, ele tenta com menos palavras. Dá para trocar o item do catálogo à mão.
+2. **Preço de mercado:** o estudo vai do mais preciso ao mais amplo e para no primeiro com ao menos 3 compras comparáveis:
+   1. o **código exato do item** no catálogo (CATMAT/CATSER) que o edital informa no PNCP (`catalogoCodigoItem`), últimos 12 meses;
+   2. o mesmo código, últimos 24 meses (o estudo avisa que o período foi ampliado);
+   3. a **família do catálogo** (PDM), casada pelas primeiras palavras da descrição (`buscar_catalogo`) ou escolhida à mão.
+
+   Quem troca o catálogo à mão usa só a escolha dele. Com o código exato, a família (PDM) vem das próprias compras e o item ganha o nome do catálogo sem adivinhação.
+   - **Mesma unidade e mesma embalagem:** siglas da fonte e nomes do edital são normalizados ("FR-AM" = "Frasco-Ampola", "BOB" = "BOBINA", "CPR" = "Comprimido"...). Quando a unidade do item traz o conteúdo ("BOBINA 5000"), só entram compras com a mesma capacidade.
+   - **O que o estudo mostra:** mediana, faixa, intervalo onde está a metade das compras, comparação do valor do órgão com a mediana ("1,5% acima"), base da comparação (mesmo item do edital ou mesma família) com o código CATMAT/CATSER, marcas mais vendidas, fornecedores que mais venderam e as evidências (órgão, município, data, quantidade, marca, fornecedor e link da compra).
+   - A fonte responde 404 quando o item não teve compras no período: o Cotador trata como "sem compras", não como erro.
    - Depois consulta o Painel de Preços (`/api/precos`, últimos 12 meses, Brasil inteiro) e guarda em `processo_itens.mercado` a mediana, o mínimo, o máximo, a média e o número de compras, na mesma unidade do item. Quando a unidade é diferente, a tela avisa.
    - Para não estourar o limite de 30 consultas por minuto, faz uma consulta por item do catálogo e espera 2,1 s entre elas.
 3. **Sugestão de preço:**

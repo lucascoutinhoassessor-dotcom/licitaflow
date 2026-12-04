@@ -319,7 +319,9 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
         if (q.agente === 'radar') return res.status(200).json(await avisarRadar({ token: coleta, rpc, chamar, ...extra }))
         if (q.agente === 'termometro' && q.acao === 'federal') return res.status(200).json(await atualizarFederal({ token: coleta, rpc, fetcher }))
         if (q.agente === 'termometro') return res.status(200).json(await atualizarCapag({ token: coleta, rpc, fetcher, forcar: q.forcar === '1' }))
-        return res.status(200).json(await rodadaSentinela({ token: coleta, rpc, chamar, fetcher, ...extra }))
+        // Compra guardada pela coleta (Turso): reserva quando a consulta do PNCP não responde.
+        const turso = await import('./turso.js').then((m) => m.clienteTurso(env, fetcher)).catch(() => null)
+        return res.status(200).json(await rodadaSentinela({ token: coleta, rpc, chamar, fetcher, turso, ...extra }))
       } catch (e) {
         return res.status(e.status ?? 500).json({ error: e.status ? e.message : `Falha na rodada do agente ${q.agente}` })
       }

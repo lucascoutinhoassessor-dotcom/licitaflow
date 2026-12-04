@@ -122,6 +122,8 @@ function diferenca(de, para) {
  */
 export function compararFotos(antes, depois) {
   if (!antes) return []
+  // Foto anterior só com os arquivos (a compra não respondeu na primeira leitura): compara só os documentos.
+  if (antes.sem_compra && !depois.sem_compra) antes = { ...depois, arquivos: antes.arquivos, resultados: depois.resultados }
   const contexto = identificacao(depois.ident ?? antes.ident)
   const ev = []
   const add = (e) => ev.push({ ...e, titulo: e.titulo.slice(0, 300), detalhe: { contexto, ...(e.detalhe ?? {}), orientacao: e.orientacao } })
@@ -218,35 +220,121 @@ export function proximaVerificacao(estado, agora = new Date(), falhas = 0) {
 }
 
 /** Lê um edital no PNCP e devolve {estado, eventos} ou {erro}. */
-export async function verificarEdital({ controle, estado: antes }, { fetcher = fetch, agora = new Date() } = {}) {
+// Nomes das situações da compra (o Turso guarda só o código).
+const NOME_SITUACAO = { 1: 'Divulgada no PNCP', 2: 'Revogada', 3: 'Anulada', 4: 'Suspensa' }
+const TEMPO_CONSULTA_MS = 50_000 // a API de consulta do PNCP chega a levar 40 s por compra
+const TEMPO_PNCP_MS = 20_000
+
+/** Compra guardada pela coleta no Turso (reserva quando a consulta do PNCP não responde). null se não houver. */
+export async function compraDaColeta(turso, controle) {
+  if (!turso) return null
+  try {
+    const [l] = await turso.consultar('select situacao, atualizado_pncp, compra from editais where controle = ?', [controle])
+    if (!l?.compra) return null
+    const c = JSON.parse(l.compra)
+    if (!c?.numeroControlePNCP) return null
+    return { ...c, situacaoCompraId: l.situacao ?? null, situacaoCompraNome: NOME_SITUACAO[l.situacao] ?? null, atualizadoColeta: l.atualizado_pncp ?? null }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Foto quando a compra não veio do PNCP: parte da foto anterior e só aceita o que a coleta tem se for mais novo.
+ * Sem foto anterior e sem coleta, marca sem_compra (a próxima leitura completa não gera avisos falsos de situação/datas).
+ */
+export function fotoDeReserva(antes, coleta, arquivos, agora = new Date()) {
+  const novaColeta = coleta && (!antes || antes.sem_compra || !antes.atualizacao || Date.parse(coleta.atualizadoColeta ?? '') > ms(antes.atualizacao))
+  const base = antes && !antes.sem_compra ? { ...antes } : {}
+  const daColeta = novaColeta ? fotoDoPncp(coleta, [], agora) : null
+  const foto = {
+    ...base,
+    ...(daColeta ? { situacao_id: daColeta.situacao_id ?? base.situacao_id ?? null, situacao: daColeta.situacao ?? base.situacao ?? null,
+      abertura: daColeta.abertura ?? base.abertura ?? null, encerramento: daColeta.encerramento ?? base.encerramento ?? null,
+      valor_estimado: daColeta.valor_estimado ?? base.valor_estimado ?? null, ident: daColeta.ident } : {}),
+    atualizacao: base.atualizacao ?? null, // só a consulta do PNCP define a data de atualização
+    existe_resultado: !!base.existe_resultado,
+    arquivos: Array.isArray(arquivos) ? fotoDoPncp({}, arquivos, agora).arquivos : (antes?.arquivos ?? []),
+    completo_em: Array.isArray(arquivos) ? agora.toISOString() : (antes?.completo_em ?? null),
+    fonte: daColeta ? 'coleta' : 'anterior',
+    sem_compra: !daColeta && (!antes || !!antes.sem_compra),
+  }
+  delete foto.retirado
+  return foto
+}
+
+/**
+ * Lê um edital no PNCP e devolve {estado, eventos} ou {erro}.
+ * Nunca depende de uma fonte só: se a consulta da compra não responder, segue com a compra da coleta (Turso) e a
+ * foto anterior; se a lista de arquivos falhar, mantém a anterior. Só dá erro quando nada responde.
+ */
+export async function verificarEdital({ controle, estado: antes }, { fetcher = fetch, agora = new Date(), turso = null, ate = Infinity } = {}) {
   const m = CONTROLE.exec(controle)
   if (!m) return { erro: 'Número de controle inválido' }
   const [, cnpj, seq, ano] = m
-  const pedir = (url) => fetcher(url, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-sentinela' }, signal: AbortSignal.timeout(20000) })
-  const r = await pedir(`${CONSULTA}/${cnpj}/compras/${ano}/${seq}`)
-  if (r.status === 404) {
-    // Confirma pela lista de arquivos antes de dizer que o edital saiu do PNCP.
-    const a = await pedir(`${PNCP}/${cnpj}/compras/${ano}/${seq}/arquivos`)
-    if (a.status !== 404) return { erro: `PNCP respondeu ${r.status}/${a.status}` }
-    const estado = { ...(antes ?? {}), retirado: true }
-    return { estado, eventos: compararFotos(antes, estado) }
+  const restante = () => (Number.isFinite(ate) ? ate - Date.now() : Infinity)
+  const pedir = (url, limite = TEMPO_PNCP_MS) => fetcher(url, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-sentinela' }, signal: AbortSignal.timeout(Math.max(3000, Math.min(limite, restante()))) })
+  const tentar = async (fn) => { try { return await fn() } catch { return null } }
+  const lerArquivos = async () => {
+    const a = await tentar(() => pedir(`${PNCP}/${cnpj}/compras/${ano}/${seq}/arquivos`))
+    if (!a) return { status: 0, lista: null }
+    if (!a.ok) return { status: a.status, lista: null }
+    const lista = await a.json().catch(() => null)
+    return { status: a.status, lista: Array.isArray(lista) ? lista : null }
   }
-  if (!r.ok) return { erro: `PNCP respondeu ${r.status}` }
-  const compra = await r.json().catch(() => null)
-  if (!compra?.numeroControlePNCP) return { erro: 'Resposta inesperada do PNCP' }
-  const completarChat=async estado=>{const chat=await consultarChatPublico(compra.linkSistemaOrigem,antes?.chat,{fetcher,agora});return {estado:{...estado,chat:{...chat,mensagens:chat.mensagens?.map(m=>({id:m.id,quando:m.quando}))}},eventos:[...compararFotos(antes,estado),...eventosChatPublico(antes?.chat,chat,agora)]}}
-  const atualizacao = compra.dataAtualizacaoGlobal ?? compra.dataAtualizacao ?? null
-  const recente = antes?.completo_em && agora.getTime() - Date.parse(antes.completo_em) < COMPLETO_A_CADA_MS
-  if (antes && !antes.retirado && antes.atualizacao === atualizacao && recente && antes.historico_em && !antes.historico_parcial && !antes.historico_erro && !antes.resultados_parcial && !antes.resultados_erro && (!compra.existeResultado || antes.resultados_consultados_em)) return completarChat(antes)
-  const a = await pedir(`${PNCP}/${cnpj}/compras/${ano}/${seq}/arquivos`)
-  if (!a.ok) return { erro: `Arquivos: PNCP respondeu ${a.status}` }
-  const arquivos = await a.json().catch(() => null)
-  if (!Array.isArray(arquivos)) return { erro: 'Lista de arquivos inválida no PNCP' }
-  const estado = fotoDoPncp(compra, arquivos, agora)
-  Object.assign(estado, await consultarHistorico(`${PNCP}/${cnpj}/compras/${ano}/${seq}`, antes, pedir, agora))
-  if (compra.existeResultado) {
-    // Retoma em lotes pequenos: compras grandes não podem exceder o tempo da rodada.
-    Object.assign(estado, await consultarResultados(`${PNCP}/${cnpj}/compras/${ano}/${seq}`, antes, pedir, agora))
+
+  // Compra: a API de consulta é a única com situação e datas, e anda lenta. Sem tempo para ela, vai direto à reserva.
+  const r = restante() > 25_000 ? await tentar(() => pedir(`${CONSULTA}/${cnpj}/compras/${ano}/${seq}`, Math.min(TEMPO_CONSULTA_MS, restante() - 15_000))) : null
+  let compra = null, falhaCompra = null
+  if (r?.status === 404) {
+    // Confirma pela lista de arquivos antes de dizer que o edital saiu do PNCP.
+    const a = await lerArquivos()
+    if (a.status === 404) {
+      const estado = { ...(antes ?? {}), retirado: true }
+      return { estado, eventos: compararFotos(antes, estado) }
+    }
+    falhaCompra = 'PNCP respondeu 404 só na consulta da compra'
+  } else if (!r) falhaCompra = 'A consulta do PNCP não respondeu a tempo'
+  else if (!r.ok) falhaCompra = `PNCP respondeu ${r.status}`
+  else {
+    compra = await r.json().catch(() => null)
+    if (!compra?.numeroControlePNCP) { compra = null; falhaCompra = 'Resposta inesperada do PNCP' }
+  }
+
+  const completarChat = async (estado) => {
+    const link = compra?.linkSistemaOrigem ?? antes?.link_origem ?? null
+    const chat = await tentar(() => consultarChatPublico(link ?? undefined, antes?.chat, { fetcher, agora }))
+    if (!chat) return { estado: { ...estado, ...(antes?.chat ? { chat: antes.chat } : {}) }, eventos: compararFotos(antes, estado) }
+    return { estado: { ...estado, chat: { ...chat, mensagens: chat.mensagens?.map((x) => ({ id: x.id, quando: x.quando })) } }, eventos: [...compararFotos(antes, estado), ...eventosChatPublico(antes?.chat, chat, agora)] }
+  }
+
+  if (compra) {
+    const atualizacao = compra.dataAtualizacaoGlobal ?? compra.dataAtualizacao ?? null
+    const recente = antes?.completo_em && agora.getTime() - Date.parse(antes.completo_em) < COMPLETO_A_CADA_MS
+    if (antes && !antes.retirado && !antes.sem_compra && !antes.fonte && antes.atualizacao === atualizacao && recente && antes.historico_em && !antes.historico_parcial && !antes.historico_erro && !antes.resultados_parcial && !antes.resultados_erro && (!compra.existeResultado || antes.resultados_consultados_em)) return completarChat(antes)
+  }
+
+  const a = await lerArquivos()
+  let estado
+  if (compra) {
+    // Lista de arquivos fora do ar: mantém a anterior (sem aviso falso de documento novo/retirado).
+    estado = fotoDoPncp(compra, a.lista ?? [], agora)
+    if (!a.lista) { estado.arquivos = antes?.arquivos ?? []; estado.completo_em = antes?.completo_em ?? null; estado.arquivos_erro = `Arquivos: PNCP respondeu ${a.status || 'sem resposta'}` }
+    estado.link_origem = compra.linkSistemaOrigem ?? null
+  } else {
+    const coleta = await compraDaColeta(turso, controle)
+    if (!a.lista && !coleta && !antes) return { erro: falhaCompra ?? 'PNCP fora do ar' }
+    if (!a.lista && !coleta) return { erro: `${falhaCompra}; arquivos: PNCP respondeu ${a.status || 'sem resposta'}` }
+    estado = fotoDeReserva(antes, coleta, a.lista, agora)
+    estado.reserva_motivo = falhaCompra
+    if (coleta?.linkSistemaOrigem) estado.link_origem = coleta.linkSistemaOrigem
+  }
+  const base = `${PNCP}/${cnpj}/compras/${ano}/${seq}`
+  if (restante() > 20_000) {
+    Object.assign(estado, await consultarHistorico(base, antes, pedir, agora))
+    if (estado.existe_resultado) Object.assign(estado, await consultarResultados(base, antes, pedir, agora)) // em lotes pequenos
+  } else {
+    for (const k of ['historico', 'historico_em', 'historico_pagina', 'historico_parcial', 'resultados', 'resultados_pagina', 'resultados_offset', 'resultados_itens_vistos', 'resultados_consultados_em', 'resultados_parcial']) if (antes && k in antes) estado[k] = antes[k]
   }
   return completarChat(estado)
 }
@@ -323,15 +411,15 @@ async function emLotes(lista, n, fn) {
  * Rodada da Sentinela: pega o lote vencido, verifica cada edital, grava e manda os pushes.
  * `rpc(nome, corpo)` chama o banco com a chave de serviço; `chamar(caminho)` lê tabelas com ela.
  */
-export async function rodadaSentinela({ token, rpc, chamar, fetcher = fetch, webpush = webpushPadrao, agora = () => new Date(), prazoMs = 100_000 }) {
+export async function rodadaSentinela({ token, rpc, chamar, fetcher = fetch, webpush = webpushPadrao, agora = () => new Date(), prazoMs = 200_000, turso = null }) {
   const inicio = Date.now()
   const lote = (await rpc('sentinela_lote', { p_token: token, p_limite: 30 })) ?? []
-  const itens = await emLotes(lote, 5, async (e) => {
+  const itens = await emLotes(lote, 8, async (e) => {
     if (Date.now() - inicio > prazoMs) return { controle: e.controle, erro: 'Sem tempo nesta rodada', proxima_em: new Date(Date.now() + 10 * 60e3).toISOString() }
     try {
-      const r = await verificarEdital(e, { fetcher, agora: agora() })
+      const r = await verificarEdital(e, { fetcher, agora: agora(), turso, ate: inicio + prazoMs + 60_000 })
       if (r.erro) return { controle: e.controle, erro: r.erro, proxima_em: proximaVerificacao(null, agora(), (e.falhas ?? 0) + 1) }
-      return { controle: e.controle, estado: r.estado, eventos: r.eventos, proxima_em: r.estado.resultados_parcial || r.estado.historico_parcial ? new Date(agora().getTime() + 30 * 60e3).toISOString() : proximaVerificacao(r.estado, agora()) }
+      return { controle: e.controle, estado: r.estado, eventos: r.eventos, proxima_em: r.estado.fonte || r.estado.arquivos_erro || r.estado.historico_erro || r.estado.resultados_erro ? new Date(agora().getTime() + 30 * 60e3).toISOString() : r.estado.resultados_parcial || r.estado.historico_parcial ? new Date(agora().getTime() + 30 * 60e3).toISOString() : proximaVerificacao(r.estado, agora()) }
     } catch {
       return { controle: e.controle, erro: 'Falha ao consultar o PNCP', proxima_em: proximaVerificacao(null, agora(), (e.falhas ?? 0) + 1) }
     }

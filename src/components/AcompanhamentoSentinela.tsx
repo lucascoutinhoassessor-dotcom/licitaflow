@@ -22,7 +22,8 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
   const {org}=useOrg()
   const canais=useQuery({queryKey:['sentinela-canais',org?.id],enabled:!!org,refetchInterval:30000,queryFn:async()=>{const{data,error}=await supabase.rpc('sentinela_canais',{p_org:org!.id});if(error)throw error;return data as Record<string,{publico?:{fonte?:string;estado?:string;ultima_leitura?:string;erro?:string;parcial?:boolean};conector?:{online:boolean;sinal_em:string;ultima_mensagem?:string}}>} })
   const canal=canais.data?.[v.processo_id],publico=canal?.publico,conector=canal?.conector,chatRecente=publico?.estado==='consultado'&&!!publico.ultima_leitura&&Date.parse(publico.ultima_leitura)>Date.now()-5*60000
-  const falha = !!v.falhas || !!v.resultados_erro || !!v.historico_erro
+  // Histórico ou resultados pendentes não são falha: a situação e os documentos foram lidos e o resto vem na próxima verificação.
+  const falha = !!v.falhas
   const atrasado = !!v.proxima_em && Date.parse(v.proxima_em) < Date.now() - 30 * 60e3
   const resultado = v.resultados_cliente ?? []
   const cnpj = v.empresa_cnpj?.replace(/[^a-z0-9]/gi, '').toUpperCase()
@@ -43,7 +44,7 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
     <ol className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
       <li><strong>1. Empresa do processo</strong><p className="mt-1 text-muted-foreground">{temCnpj ? `${v.empresa_nome} · CNPJ ${v.empresa_cnpj}` : 'Vincule uma empresa com CNPJ válido para conferir seus resultados.'}</p></li>
       <li><strong>2. Situação e documentos</strong><p className="mt-1 text-muted-foreground">{v.verificado_em ? `${v.situacao ?? 'Situação não informada'} · ${v.documentos ?? 0} documento(s). Consultado em ${formatarDataHora(v.verificado_em)}.` : 'Aguardando a primeira consulta à fonte oficial.'}</p></li>
-      <li><strong>3. Resultado por CNPJ</strong><p className="mt-1 text-muted-foreground">{!temCnpj ? 'Conferência depende da empresa vinculada.' : v.resultados_erro ? `Não foi possível concluir: ${v.resultados_erro}` : !v.existe_resultado ? 'Aguardando o órgão publicar os resultados.' : !v.resultados_consultados_em ? 'Resultados publicados; conferência dos itens na fila.' : v.resultados_parcial ? 'Conferência parcial dos itens; continua na próxima consulta.' : resultado.length ? `${resultado.length} registro(s) para o CNPJ desta empresa.` : 'CNPJ não encontrado nos resultados consultados. Isso não confirma derrota ou desclassificação.'}</p>
+      <li><strong>3. Resultado por CNPJ</strong><p className="mt-1 text-muted-foreground">{!temCnpj ? 'Conferência depende da empresa vinculada.' : v.resultados_erro ? 'Resultados publicados; a conferência dos itens continua na próxima verificação.' : !v.existe_resultado ? 'Aguardando o órgão publicar os resultados.' : !v.resultados_consultados_em ? 'Resultados publicados; conferência dos itens na fila.' : v.resultados_parcial ? 'Conferência parcial dos itens; continua na próxima consulta.' : resultado.length ? `${resultado.length} registro(s) para o CNPJ desta empresa.` : 'CNPJ não encontrado nos resultados consultados. Isso não confirma derrota ou desclassificação.'}</p>
         {resultado.length > 0 && <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto text-muted-foreground">{resultado.map((r, i) => <li key={`${r.item}-${i}`}>Item {r.item}: {r.situacao ?? (Number(r.situacao_id) === 2 ? 'Cancelado' : 'Informado')}{r.reserva === 3 ? ' · Cadastro de reserva' : ''}{r.classificacao ? ` · Classificação publicada: ${r.classificacao}` : ''}</li>)}</ul>}
       </li>
       <li><strong>4. Próxima verificação</strong><p className="mt-1 text-muted-foreground">{v.proxima_em ? `${formatarDataHora(v.proxima_em)}${atrasado ? ' · aguardando o agendador' : ' · novas publicações entram no histórico e nos avisos'}.` : 'Aguardando o agendador iniciar o acompanhamento.'}</p></li>
@@ -58,7 +59,7 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
       </li>)}</ol>
       {v.historico_parcial && <p className="mt-2 text-xs text-muted-foreground">Histórico parcial; a consulta continua na próxima verificação.</p>}
     </div>}
-    {v.historico_erro && <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">Histórico do órgão indisponível nesta consulta. Nova tentativa agendada.</p>}
+    {v.historico_erro && <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">O histórico do órgão não respondeu desta vez; as últimas publicações conhecidas estão acima e a consulta é refeita na próxima verificação.</p>}
     <p className="mt-3 rounded-md bg-muted/50 p-3 text-xs"><strong>Próximo passo: </strong>{proximoPasso}</p>
     {!!v.falhas && <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">{v.ultimo_erro ?? 'A fonte oficial não respondeu à última consulta.'} Nova tentativa agendada. Os dados acima são da última consulta concluída.</p>}
     <p className="mt-3 text-xs text-muted-foreground">Fontes: publicações oficiais e os canais de chat indicados acima. A disponibilidade do chat depende da resposta da fonte e da conexão autorizada. A etapa do Kanban é atualizada pela sua equipe.</p>

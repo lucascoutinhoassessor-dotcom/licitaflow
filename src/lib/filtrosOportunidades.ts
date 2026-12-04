@@ -49,6 +49,8 @@ export interface ItemCompra {
   tipoBeneficio?: number; tipoBeneficioNome?: string; criterioJulgamentoNome?: string; situacaoCompraItemNome?: string
   numeroGrupo?: string | number; numeroLote?: string | number; grupo?: string | number; lote?: string | number
   materialOuServico?: string; materialOuServicoNome?: string; informacaoComplementar?: string | null; temResultado?: boolean
+  /** Código do item no catálogo de origem (CATMAT/CATSER quando o catálogo é o do Compras.gov.br). */
+  catalogoCodigoItem?: string | null; catalogo?: { id?: number; nome?: string } | null
 }
 /** Períodos rápidos: quantidade de dias corridos contando hoje (null = todo o período). */
 export const PERIODOS_ABERTURA = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'Todo o período']] as const

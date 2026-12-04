@@ -5,6 +5,10 @@ import type { EstatisticaUnidade } from './precos'
 export interface MercadoItem {
   unidade: string; n: number; minimo: number; maximo: number; media: number; mediana: number
   consultado_em: string; outra_unidade?: boolean
+  /** Base da comparação: o código exato do item no catálogo (CATMAT/CATSER, informado no edital) ou a família (PDM). */
+  base?: 'item_exato' | 'familia'; codigo_item?: number | null
+  /** Marcas e fornecedores mais frequentes na amostra. */
+  marcas?: { nome: string; n: number }[]; fornecedores?: { nome: string; n: number }[]
   metodo?:string;amostra?:number;excluidos?:number;incompleto?:boolean;catalogo_nome?:string;periodo?:{de:string;ate:string};q1?:number;q3?:number;dispersao?:number;evidencias?:import('./estudoPrecos').EvidenciaPreco[];avisos?:string[]
 }
 
@@ -17,11 +21,27 @@ export function unidadeCurta(u: string | null | undefined): string {
   const t = sem(String(u ?? '')).trim()
   const sigla = /\(([a-z0-9]{1,6})\)/.exec(t)?.[1]
   const base = sigla ?? t
-  const mapa: Record<string, string> = { unidade: 'UN', und: 'UN', unid: 'UN', un: 'UN', und_: 'UN', peca: 'UN', pc: 'UN', pca: 'UN', metro: 'M', metros: 'M', m: 'M',
-    caixa: 'CX', cx: 'CX', pacote: 'PCT', pct: 'PCT', resma: 'RESMA', litro: 'L', litros: 'L', l: 'L', quilograma: 'KG', kg: 'KG', par: 'PAR', rolo: 'RL', rl: 'RL',
-    frasco: 'FR', fr: 'FR', galao: 'GL', gl: 'GL', servico: 'SV', sv: 'SV', mes: 'MES', hora: 'H', h: 'H', diaria: 'DIA', dia: 'DIA' }
+  const mapa: Record<string, string> = { unidade: 'UN', unidades: 'UN', und: 'UN', unid: 'UN', un: 'UN', und_: 'UN', peca: 'UN', pecas: 'UN', pc: 'UN', pca: 'UN', pç: 'UN', metro: 'M', metros: 'M', m: 'M', mt: 'M', mts: 'M',
+    caixa: 'CX', cx: 'CX', pacote: 'PCT', pct: 'PCT', pc_: 'PCT', resma: 'RESMA', rsm: 'RESMA', litro: 'L', litros: 'L', l: 'L', lt: 'L', quilograma: 'KG', quilo: 'KG', kg: 'KG', par: 'PAR', pr: 'PAR', rolo: 'RL', rl: 'RL',
+    frasco: 'FR', fr: 'FR', fra: 'FR', fco: 'FR', frascoampola: 'FR', fram: 'FR', galao: 'GL', gl: 'GL', servico: 'SV', sv: 'SV', mes: 'MES', meses: 'MES', hora: 'H', horas: 'H', h: 'H', hr: 'H', diaria: 'DIA', dia: 'DIA',
+    bobina: 'BOB', bob: 'BOB', ampola: 'AMP', amp: 'AMP', am: 'AMP', comprimido: 'COMP', comp: 'COMP', cp: 'COMP', cpr: 'COMP', capsula: 'CAPS', caps: 'CAPS', cap: 'CAPS',
+    tubo: 'TB', tb: 'TB', bisnaga: 'BG', bg: 'BG', kit: 'KIT', kt: 'KIT', conjunto: 'CJ', cj: 'CJ', jogo: 'JG', jg: 'JG', envelope: 'ENV', env: 'ENV', saco: 'SC', sc: 'SC', sache: 'SACHE',
+    fardo: 'FD', fd: 'FD', lata: 'LT', pote: 'PT', pt: 'PT', milheiro: 'MIL', mil: 'MIL', cento: 'CENTO', cto: 'CENTO', duzia: 'DZ', dz: 'DZ', grama: 'G', g: 'G', gr: 'G', mililitro: 'ML', ml: 'ML',
+    tonelada: 'T', t: 'T', ton: 'T', bloco: 'BL', bl: 'BL', cartela: 'CART', blister: 'BLT', seringa: 'SER', bolsa: 'BOLSA', refil: 'REFIL', folha: 'FL', fl: 'FL', fls: 'FL', barra: 'BR', vidro: 'VD', bombona: 'BB', balde: 'BD', carga: 'CARGA',
+    m2: 'M2', 'm²': 'M2', m3: 'M3', 'm³': 'M3', km: 'KM', unidadeinternacional: 'UI', ui: 'UI', dose: 'DOSE', teste: 'TESTE', licenca: 'LICENCA', ano: 'ANO', semana: 'SEMANA', minuto: 'MIN' }
+  const junto = base.replace(/[\s-]+/g, '')
+  if (/^metros? quadrados?$/.test(base)) return 'M2'
+  if (/^metros? cubicos?$/.test(base)) return 'M3'
   const primeira = base.split(/[\s/,-]+/)[0] ?? ''
-  return mapa[base] ?? mapa[primeira] ?? base.toUpperCase().slice(0, 12)
+  return mapa[base] ?? mapa[junto] ?? mapa[primeira] ?? base.toUpperCase().slice(0, 12)
+}
+
+/** Conteúdo da embalagem escrito na unidade do item: "BOBINA 5000" → 5000; "CAIXA C/ 100" → 100; "UN" → null. */
+export function capacidadeDaUnidade(u: string | null | undefined): number | null {
+  const m = /(\d{1,7}(?:[.,]\d+)?)/.exec(String(u ?? ''))
+  if (!m) return null
+  const n = Number(m[1].replace(',', '.'))
+  return Number.isFinite(n) && n > 0 ? n : null
 }
 
 /** Termo para procurar o item no catálogo: as primeiras palavras que dizem o que é (sem medidas e detalhes). */
@@ -78,6 +98,13 @@ export function sugerirPreco({ referencia, mediana, limite }: { referencia: numb
   }
   const folga = mediana != null ? ` Folga de ${pct(mediana, limite)} sobre o seu limite em relação à mediana.` : ''
   return { preco: r2(Math.max(base, limite)), situacao: 'competitivo', texto: `Preço-limite abaixo do mercado e do valor do órgão.${folga}` }
+}
+/** Valor estimado do órgão em relação à mediana do mercado, em texto: "Valor do órgão 4,5% acima da mediana do mercado". */
+export function comparacaoOrgao(referencia: number | null | undefined, mediana: number | null | undefined): string | null {
+  if (referencia == null || mediana == null || !(referencia > 0) || !(mediana > 0)) return null
+  const d = Math.round(((referencia - mediana) / mediana) * 1000) / 10
+  if (Math.abs(d) < 0.5) return 'Valor do órgão alinhado à mediana do mercado'
+  return `Valor do órgão ${String(Math.abs(d)).replace('.', ',')}% ${d > 0 ? 'acima' : 'abaixo'} da mediana do mercado`
 }
 const pct = (a: number, b: number) => `${Math.round(((a - b) / b) * 1000) / 10}%`.replace('.', ',')
 

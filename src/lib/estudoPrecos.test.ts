@@ -10,3 +10,17 @@ describe('estudo de preços',()=>{
  it('preserva origem e sinaliza cobertura incompleta',()=>{const e=estudarPrecos(historico([compra(100,1)],true),item,periodo)!;expect(e.incompleto).toBe(true);expect(e.evidencias[0]).toMatchObject({data:'2026-06-01',orgao:'Órgão',quantidade:10,uf:'SP'});expect(e.avisos.join(' ')).toContain('consulta parcial')})
  it('não escolhe automaticamente catálogo sem correspondência',()=>{const candidatos=[{tipo:'M' as const,codigo:1,nome:'CANETA ESFEROGRÁFICA',classe:''},{tipo:'M' as const,codigo:2,nome:'MICROCOMPUTADOR',classe:''}];expect(classificarCatalogo('Microcomputador',candidatos).map(v=>v.item.codigo)).toEqual([2])})
 })
+
+describe('Cotador com dados concretos do catálogo',()=>{
+ it('compara bobina com bobina da mesma capacidade, mesmo com sigla diferente na fonte',()=>{
+  const compras=[compra(500,1,{unidade:'BOB',capacidade:5000}),compra(520,2,{unidade:'BOB',capacidade:5000}),compra(540,3,{unidade:'BOB',capacidade:5000}),compra(900,4,{unidade:'BOB',capacidade:10000}),compra(2,5,{unidade:'UN'})]
+  const e=estudarPrecos(historico(compras),{unidade:'BOBINA 5000',descricao:'Embalagem'},periodo)
+  expect(e).toMatchObject({unidade:'BOB',amostra:3,mediana:520})
+ })
+ it('frasco-ampola da fonte (FR-AM) casa com o frasco-ampola do edital e traz marcas e fornecedores',()=>{
+  const compras=[31,32,33,34,36].map((p,i)=>compra(p,i+1,{unidade:'FR-AM',marca:'BAXTER',fornecedor:i<3?'BAXTER HOSPITALAR LTDA':'OUTRA LTDA'}))
+  const e=estudarPrecos({...historico(compras),exato:true},{unidade:'FR',descricao:'Multivitaminas'},periodo,{codigo_item:449107})
+  expect(e).toMatchObject({base:'item_exato',codigo_item:449107,amostra:5,mediana:33,marcas:[{nome:'BAXTER',n:5}],fornecedores:[{nome:'BAXTER HOSPITALAR LTDA',n:3},{nome:'OUTRA LTDA',n:2}]})
+  expect(e?.avisos.at(-1)).toMatch(/mesmo item do catálogo informado no edital/)
+ })
+})

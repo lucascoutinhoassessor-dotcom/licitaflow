@@ -105,7 +105,7 @@ export default function Sentinela() {
   const semana = (eventos.data ?? []).filter((e) => Date.now() - Date.parse(e.created_at) < 7 * 864e5)
   const atencaoSemana = semana.filter((e) => e.nivel === 'alto').length
   const ultimaVerificacao = r.vigiados.map((v) => v.verificado_em).filter(Boolean).sort().pop() ?? null
-  const verificados = r.vigiados.filter((v) => v.verificado_em && !v.falhas && !v.resultados_erro && !v.historico_erro && (!v.proxima_em || Date.parse(v.proxima_em) >= Date.now() - 30 * 60e3)).length
+  const verificados = r.vigiados.filter((v) => v.verificado_em && !v.falhas && (!v.proxima_em || Date.parse(v.proxima_em) >= Date.now() - 30 * 60e3)).length
 
   return (
     <>

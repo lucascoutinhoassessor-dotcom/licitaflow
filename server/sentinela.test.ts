@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { avisarPorPush, categoriaDocumento, compararFotos, dataLegivel, fotoDoPncp, identificacao, nomeDocumento, proximaVerificacao, verificarEdital } from './sentinela.js'
+import { avisarPorPush, categoriaDocumento, compararFotos, dataLegivel, fotoDoPncp, identificacao, nomeDocumento, proximaVerificacao, rodadaSentinela, verificarEdital } from './sentinela.js'
 import { criarHandler, MODELOS } from './agentes.js'
 
 const CONTROLE = '11222333000144-1-000045/2026'
@@ -113,7 +113,9 @@ describe('leitura de um edital no PNCP', () => {
     let r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: (async () => new Response('', { status: 404 })) as unknown as typeof fetch, agora: AGORA })
     expect(r.eventos).toMatchObject([{ tipo: 'retirado' }])
     r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: (async (u: string) => new Response('[]', { status: u.endsWith('/arquivos') ? 200 : 404 })) as unknown as typeof fetch, agora: AGORA })
-    expect(r.erro).toBeTruthy()
+    expect(r.erro).toBeUndefined()
+    expect(r.estado).toMatchObject({ fonte: 'anterior', situacao_id: 1 })
+    expect(r.eventos).toEqual([])
     r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: (async () => new Response('', { status: 503 })) as unknown as typeof fetch, agora: AGORA })
     expect(r.erro).toBeTruthy()
   })
@@ -273,4 +275,65 @@ describe('sino independente do push da Sentinela',()=>{
   const r=await avisarPorPush([{org_id:'o1',processo_id:'p1',titulo:'Prazo alterado',nivel:'alto'}],{chamar,webpush})
   expect(r).toEqual({enviados:0,falhas:2});expect(sino).toHaveLength(1)
  })
+})
+
+describe('Sentinela não falha quando a consulta do PNCP não responde', () => {
+  const lento = (arquivos: unknown[] | null) => vi.fn(async (url: string) => {
+    if (url.includes('/api/consulta/')) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    if (url.endsWith('/arquivos')) return arquivos ? json(arquivos) : new Response('', { status: 503 })
+    return json([])
+  })
+  const turso = (linha: Record<string, unknown> | null) => ({ consultar: vi.fn(async () => (linha ? [linha] : [])) })
+
+  it('consulta lenta: usa a compra da coleta (mais nova) e os arquivos, e avisa o novo prazo', async () => {
+    const antes = { ...fotoDoPncp(compra(), [arq(1, 'Edital.pdf', 'Edital')], AGORA), historico_em: AGORA.toISOString(), historico: [] }
+    const coleta = { situacao: 1, atualizado_pncp: '2026-11-21T14:00:00.000Z', compra: JSON.stringify(compra({ dataEncerramentoProposta: '2026-12-10T09:00:00' })) }
+    const r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: lento([arq(1, 'Edital.pdf', 'Edital'), arq(2, 'Errata 01.pdf')]) as unknown as typeof fetch, agora: AGORA, turso: turso(coleta) })
+    expect(r.erro).toBeUndefined()
+    expect(r.estado).toMatchObject({ fonte: 'coleta', encerramento: '2026-12-10T09:00:00', atualizacao: antes.atualizacao })
+    expect(r.eventos.map((e: { tipo: string }) => e.tipo).sort()).toEqual(['documento_novo', 'encerramento'])
+  })
+
+  it('coleta mais antiga que a foto: mantém a foto anterior e ainda vê documento novo', async () => {
+    const antes = fotoDoPncp(compra(), [arq(1, 'Edital.pdf', 'Edital')], AGORA)
+    const coleta = { situacao: 4, atualizado_pncp: '2026-11-01T10:00:00.000Z', compra: JSON.stringify(compra({ dataEncerramentoProposta: '2026-11-30T09:00:00' })) }
+    const r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: lento([arq(1, 'Edital.pdf', 'Edital'), arq(2, 'Resposta ao esclarecimento.pdf')]) as unknown as typeof fetch, agora: AGORA, turso: turso(coleta) })
+    expect(r.estado).toMatchObject({ fonte: 'anterior', situacao_id: 1, encerramento: '2026-12-05T09:00:00' })
+    expect(r.eventos).toMatchObject([{ tipo: 'documento_novo' }])
+  })
+
+  it('primeira leitura só com os arquivos não gera aviso falso quando a compra volta', async () => {
+    const primeira = await verificarEdital({ controle: CONTROLE, estado: null }, { fetcher: lento([arq(1, 'Edital.pdf', 'Edital')]) as unknown as typeof fetch, agora: AGORA })
+    expect(primeira.erro).toBeUndefined()
+    expect(primeira.estado).toMatchObject({ sem_compra: true })
+    const ok = vi.fn(async (url: string) => url.endsWith('/arquivos') ? json([arq(1, 'Edital.pdf', 'Edital')]) : url.includes('/historico?') ? json([]) : json(compra()))
+    const segunda = await verificarEdital({ controle: CONTROLE, estado: primeira.estado }, { fetcher: ok as unknown as typeof fetch, agora: AGORA })
+    expect(segunda.eventos).toEqual([])
+    expect(segunda.estado).toMatchObject({ situacao_id: 1, encerramento: '2026-12-05T09:00:00' })
+    expect(segunda.estado.sem_compra).toBeUndefined()
+  })
+
+  it('arquivos fora do ar com a compra respondendo: mantém a lista anterior, sem erro', async () => {
+    const antes = fotoDoPncp(compra(), [arq(1, 'Edital.pdf', 'Edital')], AGORA)
+    const fetcher = vi.fn(async (url: string) => url.endsWith('/arquivos') ? new Response('', { status: 502 }) : url.includes('/historico?') ? new Response('', { status: 502 }) : json(compra({ dataAtualizacaoGlobal: '2026-11-21T11:00:00', situacaoCompraId: 4, situacaoCompraNome: 'Suspensa' })))
+    const r = await verificarEdital({ controle: CONTROLE, estado: antes }, { fetcher: fetcher as unknown as typeof fetch, agora: AGORA })
+    expect(r.erro).toBeUndefined()
+    expect(r.estado.arquivos).toEqual(antes.arquivos)
+    expect(r.eventos).toMatchObject([{ tipo: 'situacao', nivel: 'alto' }])
+  })
+
+  it('só falha quando nada responde (nem compra, nem arquivos, nem coleta)', async () => {
+    const r = await verificarEdital({ controle: CONTROLE, estado: fotoDoPncp(compra(), [], AGORA) }, { fetcher: lento(null) as unknown as typeof fetch, agora: AGORA, turso: turso(null) })
+    expect(r.erro).toMatch(/não respondeu/)
+  })
+
+  it('rodada com PNCP lento grava os editais como verificados e reagenda em 30 min', async () => {
+    const antes = fotoDoPncp(compra(), [arq(1, 'Edital.pdf', 'Edital')], AGORA)
+    const rpc = vi.fn(async (nome: string) => nome === 'sentinela_lote' ? [{ controle: CONTROLE, estado: antes, falhas: 3 }] : nome === 'sentinela_gravar' ? [] : [])
+    const r = await rodadaSentinela({ token: 'a'.repeat(32), rpc, chamar: vi.fn(async () => []), fetcher: lento([arq(1, 'Edital.pdf', 'Edital')]) as unknown as typeof fetch, agora: () => AGORA, turso: null })
+    expect(r).toMatchObject({ verificados: 1, erros: 0 })
+    const [, gravar] = rpc.mock.calls.find(([n]) => n === 'sentinela_gravar') as [string, { p_itens: { erro?: string; proxima_em: string }[] }]
+    expect(gravar.p_itens[0].erro).toBeUndefined()
+    expect(Date.parse(gravar.p_itens[0].proxima_em) - AGORA.getTime()).toBe(30 * 60e3)
+  })
 })

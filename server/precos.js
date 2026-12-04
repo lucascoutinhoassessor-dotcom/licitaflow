@@ -37,6 +37,9 @@ export function linhaDeCompra(c) {
     descricao: c.descricaoItem ?? '', fornecedor: oculto ? null : c.nomeFornecedor ?? null, cnpj: oculto ? null : c.niFornecedor ?? null, marca: c.marca && c.marca !== 'null' ? c.marca : null,
     orgao: c.nomeOrgao ?? c.nomeUasg ?? null, unidadeCompradora: c.nomeUasg ?? null, uasg: c.codigoUasg ?? null, uf: c.estado ?? null, municipio: c.municipio ?? null, modalidade: c.modalidade ?? null, idCompra: idCompraDe(c),
     numeroItem: Number(c.numeroItemCompra) || null, objeto: c.objetoCompra ?? null, detalhe: c.descricaoDetalhadaItem ?? null, dataCompra: c.dataCompra ?? null,
+    // Conteúdo da embalagem (ex.: bobina com 5000 unidades, ampola de 10 mL): compara só embalagens iguais.
+    capacidade: Number(c.capacidadeUnidadeFornecimento) > 0 ? Number(c.capacidadeUnidadeFornecimento) : null, medida: c.siglaUnidadeMedida ?? null,
+    codigoItem: Number(c.codigoItemCatalogo) || null, codigoPdm: Number(c.codigoPdm) || null, nomePdm: c.nomePdm ?? null,
   }
 }
 export const precoValido = (l) => Number.isFinite(l.preco) && l.preco > 0 && l.preco < 1e9
@@ -104,17 +107,34 @@ export function resumirLinhas(linhas) {
   }
 }
 
-async function buscarCompras(tipo, codigo, filtros) {
+/** Família do catálogo (PDM) mais comum nas compras: dá nome ao item quando a busca foi pelo código exato. */
+export function pdmDasCompras(linhas) {
+  const m = new Map()
+  for (const l of linhas) if (l.codigoPdm) m.set(l.codigoPdm, { codigo: l.codigoPdm, nome: l.nomePdm ?? '', n: (m.get(l.codigoPdm)?.n ?? 0) + 1 })
+  return [...m.values()].sort((a, b) => b.n - a.n)[0] ?? null
+}
+
+/**
+ * Compras de um item no Painel de Preços. Material: por família (PDM) ou, com `exato`, pelo código do item (CATMAT),
+ * que é o que o edital informa no PNCP. Serviço: sempre pelo código do item (CATSER).
+ */
+export function urlCompras(tipo, codigo, filtros = {}, pagina = 1) {
   const caminho = tipo === 'M' ? '1_consultarMaterial' : '3_consultarServico'
+  const p = new URLSearchParams({ pagina: String(pagina), tamanhoPagina: '500' })
+  if (tipo === 'M') { p.set('tipo', filtros.exato ? 'codigoItemCatalogo' : 'codigoPdm'); p.set('codigo', String(codigo)) } else p.set('codigoItemCatalogo', String(codigo))
+  if (filtros.uf) p.set('estado', filtros.uf)
+  if (filtros.de) p.set('dataCompraInicio', filtros.de)
+  if (filtros.ate) p.set('dataCompraFim', filtros.ate)
+  return `${BASE}/${caminho}?${p}`
+}
+
+async function buscarCompras(tipo, codigo, filtros) {
   const todas = []
   let paginas = 1
   for (let pagina = 1; pagina <= Math.min(paginas, MAX_PAGINAS); pagina++) {
-    const p = new URLSearchParams({ pagina: String(pagina), tamanhoPagina: '500' })
-    if (tipo === 'M') { p.set('tipo', 'codigoPdm'); p.set('codigo', String(codigo)) } else p.set('codigoItemCatalogo', String(codigo))
-    if (filtros.uf) p.set('estado', filtros.uf)
-    if (filtros.de) p.set('dataCompraInicio', filtros.de)
-    if (filtros.ate) p.set('dataCompraFim', filtros.ate)
-    const r = await fetch(`${BASE}/${caminho}?${p}`, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-precos' }, signal: AbortSignal.timeout(25000) })
+    const r = await fetch(urlCompras(tipo, codigo, filtros, pagina), { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-precos' }, signal: AbortSignal.timeout(25000) })
+    // A fonte responde 404 quando o item não tem compras no período: é resultado vazio, não falha.
+    if (r.status === 404 && pagina === 1) return { todas: [], incompleto: false }
     if (!r.ok) throw Object.assign(new Error('A consulta de preços não respondeu. Tente novamente em instantes.'), { status: 502 })
     const j = await r.json()
     if (!Array.isArray(j.resultado)) throw Object.assign(new Error('A consulta de preços respondeu em formato inesperado.'), { status: 502 })
@@ -134,7 +154,7 @@ export default async function handler(req, res) {
   if (!base || !anon) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
   if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
   const q = req.query ?? {}
-  const tipo = q.tipo, codigo = Number(q.codigo), uf = q.uf ?? '', de = q.de ?? '', ate = q.ate ?? ''
+  const tipo = q.tipo, codigo = Number(q.codigo), uf = q.uf ?? '', de = q.de ?? '', ate = q.ate ?? '', exato = tipo === 'M' && q.exato === '1'
   if (!['M', 'S'].includes(tipo) || !Number.isInteger(codigo) || codigo <= 0) return res.status(400).json({ error: 'Escolha um material ou serviço do catálogo.' })
   if (uf && !UFS.has(uf)) return res.status(400).json({ error: 'UF inválida.' })
   if ((de && !dataValida(de)) || (ate && !dataValida(ate)) || (de && ate && de > ate)) return res.status(400).json({ error: 'Período inválido.' })
@@ -144,14 +164,14 @@ export default async function handler(req, res) {
     if (excedeuLimite('precos', usuario)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
     // A fonte é consultada uma vez por item, UF e período; os demais filtros valem sobre as compras guardadas,
     // e o resumo (mediana, marcas) é refeito só com as compras que passaram no filtro.
-    const base10 = await emCache('precos', `${tipo}|${codigo}|${uf}|${de}|${ate}`, 10 * 60_000, async () => {
-      const { todas, incompleto } = await buscarCompras(tipo, codigo, { uf, de, ate })
+    const base10 = await emCache('precos', `${tipo}|${codigo}|${exato ? 'x' : ''}|${uf}|${de}|${ate}`, 10 * 60_000, async () => {
+      const { todas, incompleto } = await buscarCompras(tipo, codigo, { uf, de, ate, exato })
       const linhas = todas.map(linhaDeCompra).filter(precoValido).sort((a, b) => String(b.data).localeCompare(String(a.data)))
-      return { incompleto, linhas, opcoes: opcoesFiltro(linhas) }
+      return { incompleto, linhas, opcoes: opcoesFiltro(linhas), pdm: pdmDasCompras(linhas) }
     })
     const filtros = lerFiltrosPreco(q)
     const filtradas = temFiltroPreco(filtros) ? filtrarLinhas(base10.linhas, filtros) : base10.linhas
-    const corpo = { tipo, codigo, incompleto: base10.incompleto, semFiltro: base10.linhas.length, opcoes: base10.opcoes, ...resumirLinhas(filtradas) }
+    const corpo = { tipo, codigo, exato, pdm: base10.pdm ?? null, incompleto: base10.incompleto, semFiltro: base10.linhas.length, opcoes: base10.opcoes, ...resumirLinhas(filtradas) }
     // Todas as propostas (não só a homologada) das compras que alguém trouxe do Compras.gov.br pelo botão favorito.
     const guardadas = await propostasGuardadas(base, anon, token, corpo.compras.map((c) => c.idCompra))
     guardarNoNavegador(res, 600)

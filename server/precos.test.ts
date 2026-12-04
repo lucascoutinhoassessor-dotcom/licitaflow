@@ -86,3 +86,15 @@ describe('filtros do histórico de preços', () => {
     expect(qtd.semFiltro).toBe(3)
   })
 })
+
+describe('busca pelo código exato do item (CATMAT)', () => {
+  it('monta a consulta por item exato, por família e de serviço', async () => {
+    const { urlCompras, pdmDasCompras, linhaDeCompra } = await import('./precos.js')
+    expect(urlCompras('M', 449107, { exato: true, de: '2025-12-04', ate: '2026-12-04' })).toContain('1_consultarMaterial?pagina=1&tamanhoPagina=500&tipo=codigoItemCatalogo&codigo=449107&dataCompraInicio=2025-12-04')
+    expect(urlCompras('M', 6492, {})).toContain('tipo=codigoPdm&codigo=6492')
+    expect(urlCompras('S', 1234, { exato: true })).toContain('3_consultarServico?pagina=1&tamanhoPagina=500&codigoItemCatalogo=1234')
+    const l = linhaDeCompra(compra({ siglaUnidadeFornecimento: 'BOB', capacidadeUnidadeFornecimento: 5000, codigoItemCatalogo: 474185, codigoPdm: 6492, nomePdm: 'EMBALAGEM PRODUTO FARMACÊUTICO' }))
+    expect(l).toMatchObject({ unidade: 'BOB', capacidade: 5000, codigoItem: 474185, codigoPdm: 6492 })
+    expect(pdmDasCompras([l, l])).toEqual({ codigo: 6492, nome: 'EMBALAGEM PRODUTO FARMACÊUTICO', n: 2 })
+  })
+})

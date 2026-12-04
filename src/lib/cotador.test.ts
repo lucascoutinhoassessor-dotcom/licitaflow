@@ -49,3 +49,17 @@ describe('Cotador', () => {
     expect(csv).toContain(';;;;;;TOTAL GERAL;245,00')
   })
 })
+
+describe('unidades e comparação com o órgão', () => {
+  it('normaliza siglas da fonte e nomes do edital', async () => {
+    const { unidadeCurta, capacidadeDaUnidade, comparacaoOrgao } = await import('./cotador')
+    expect(['Frasco-Ampola', 'FR-AM', 'FRASCO'].map(unidadeCurta)).toEqual(['FR', 'FR', 'FR'])
+    expect(['BOBINA 5000', 'BOB'].map(unidadeCurta)).toEqual(['BOB', 'BOB'])
+    expect(['Comprimido', 'CPR', 'AMPOLA', 'AM', 'metro quadrado', 'M2'].map(unidadeCurta)).toEqual(['COMP', 'COMP', 'AMP', 'AMP', 'M2', 'M2'])
+    expect(capacidadeDaUnidade('BOBINA 5000')).toBe(5000)
+    expect(capacidadeDaUnidade('UN')).toBeNull()
+    expect(comparacaoOrgao(33.5, 33)).toBe('Valor do órgão 1,5% acima da mediana do mercado')
+    expect(comparacaoOrgao(30, 33)).toBe('Valor do órgão 9,1% abaixo da mediana do mercado')
+    expect(comparacaoOrgao(null, 33)).toBeNull()
+  })
+})

@@ -1,4 +1,4 @@
-import {classificarCatalogo,estudarPrecos} from '@/lib/estudoPrecos'
+import {classificarCatalogo,estudarPrecos,type EstudoPreco} from '@/lib/estudoPrecos'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -10,8 +10,8 @@ import { useLista, useRegistro } from '@/hooks/useDados'
 import { formatarMoeda } from '@/lib/format'
 import { precoLimite, totalItens } from '@/lib/dominio'
 import { consultarItens } from '@/lib/filtrosOportunidades'
-import { buscarCatalogo, historicoPrecos, type ItemCatalogo } from '@/lib/precos'
-import { NOME_SITUACAO, itemDoEdital, planilhaProposta, sugerirPreco, termoDeBusca, type MercadoItem } from '@/lib/cotador'
+import { buscarCatalogo, historicoPrecos, type HistoricoPrecos, type ItemCatalogo } from '@/lib/precos'
+import { NOME_SITUACAO, comparacaoOrgao, itemDoEdital, planilhaProposta, sugerirPreco, termoDeBusca } from '@/lib/cotador'
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
@@ -26,6 +26,20 @@ async function itensDoPncp(controle: string) {
   const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(controle)
   if (!m) throw new Error('Este processo não tem o edital de origem vinculado.')
   return consultarItens({ orgaoEntidade: { cnpj: m[1] }, anoCompra: Number(m[3]), sequencialCompra: Number(m[2]) } as CompraPNCP)
+}
+
+type CodigoExato = { codigo: number; tipo: 'M' | 'S' }
+/** Código exato de cada item no catálogo do Compras.gov.br (CATMAT/CATSER), por número do item, como o edital informa no PNCP. */
+async function codigosDoEdital(controle: string | null | undefined): Promise<Map<number, CodigoExato>> {
+  const mapa = new Map<number, CodigoExato>()
+  if (!controle) return mapa
+  const itens = await itensDoPncp(controle).catch(() => [])
+  for (const i of itens) {
+    const codigo = Number(i.catalogoCodigoItem)
+    const doComprasGov = !i.catalogo || i.catalogo.id === 1 || /compras\.gov/i.test(i.catalogo.nome ?? '')
+    if (doComprasGov && Number.isInteger(codigo) && codigo > 0 && (i.materialOuServico === 'M' || i.materialOuServico === 'S')) mapa.set(i.numeroItem, { codigo, tipo: i.materialOuServico })
+  }
+  return mapa
 }
 
 /** Primeiro item do catálogo para a descrição, tentando com menos palavras se não achar. */
@@ -96,16 +110,18 @@ function LinhaItem({ i, salvarItem, aoTrocar }: { i: ProcessoItem; salvarItem: (
       <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
         <div><p className="text-muted-foreground">Valor do órgão</p><p className="text-sm font-medium tabular-nums">{i.valor_ref_unit ? formatarMoeda(i.valor_ref_unit) : 'não informado'}</p></div>
         <div className="col-span-1 sm:col-span-2">
-          <p className="text-muted-foreground">Mercado (12 meses)</p>
+          <p className="text-muted-foreground">Preço praticado no mercado</p>
           {m ? (
             <p className="text-sm"><span className="font-medium tabular-nums">{formatarMoeda(m.mediana)}</span> <span className="text-xs text-muted-foreground">mediana de {m.n} compra{m.n > 1 ? 's' : ''} · {formatarMoeda(m.minimo)} a {formatarMoeda(m.maximo)}</span>
+              {m.q1 != null && m.q3 != null && m.n >= 4 && <span className="block text-xs text-muted-foreground">Metade das compras entre {formatarMoeda(m.q1)} e {formatarMoeda(m.q3)}</span>}
+              {comparacaoOrgao(i.valor_ref_unit, m.mediana) && <span className="block text-xs font-medium">{comparacaoOrgao(i.valor_ref_unit, m.mediana)}</span>}
               {m.outra_unidade && <span className="block text-xs text-amber-600">Preços em "{m.unidade}", unidade diferente da do item</span>}</p>
-          ) : <p className="text-sm text-muted-foreground">{i.catalogo_codigo ? 'Sem compras no período' : 'Ainda não pesquisado'}</p>}
+          ) : <p className="text-sm text-muted-foreground">{i.catalogo_codigo ? 'Nenhuma compra comparável na mesma unidade' : 'Ainda não pesquisado'}</p>}
           <button type="button" className="text-xs text-primary hover:underline" onClick={aoTrocar}>{i.catalogo_nome ? `Catálogo: ${i.catalogo_nome.slice(0, 40)} · trocar` : 'Escolher item do catálogo'}</button>
         </div>
-        <div><p className="text-muted-foreground">Qualidade da amostra</p><p className="text-sm font-semibold text-primary">{!m?.metodo?'Aguardando estudo':m.incompleto?'Consulta parcial':(m.amostra??m.n)<3?'Poucas compras':'Conferir evidências'}</p></div>
+        <div><p className="text-muted-foreground">Base da comparação</p><p className="text-sm font-semibold text-primary">{!m?.metodo?'Aguardando estudo':(m.amostra??m.n)<3?'Poucas compras':m.base==='item_exato'?'Mesmo item do edital':m.base==='familia'?'Mesma família do catálogo':'Catálogo e unidade'}</p>{m?.codigo_item?<p className="text-[11px] text-muted-foreground">Código {i.catalogo_tipo==='S'?'CATSER':'CATMAT'} {m.codigo_item}</p>:null}{m?.incompleto&&<p className="text-[11px] text-amber-600">Consulta parcial da fonte</p>}</div>
       </div>
-      {m&&<div className="mt-3 space-y-2 rounded-lg border bg-muted/30 p-3 text-xs"><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><strong>{m.amostra??m.n} compras na amostra</strong><span>Consultado em {new Date(m.consultado_em).toLocaleDateString('pt-BR')}</span>{m.excluidos? <span>{m.excluidos} valor(es) atípico(s) separado(s)</span>:null}</div>{m.periodo&&<p>Período: {m.periodo.de} a {m.periodo.ate} · Fonte: contratos e preços públicos homologados.</p>}{m.avisos?.map(a=><p key={a} className="text-muted-foreground">{a}</p>)}{m.evidencias?.length?<details><summary className="cursor-pointer py-1 font-semibold text-primary">Conferir evidências ({m.evidencias.length}{(m.amostra??0)>m.evidencias.length?' primeiras':''})</summary><ul className="mt-2 max-h-80 space-y-2 overflow-y-auto">{m.evidencias.map(e=><li key={e.idCompra+':'+e.item} className="rounded-lg border bg-card p-2"><strong>{formatarMoeda(e.preco)} / {e.unidade}</strong><p className="break-words">{e.descricao}</p><p>{e.orgao} · {e.uf} · {e.data?.slice(0,10)} · Qtd. {e.quantidade??'não informada'}</p>{/^\d{15,20}$/.test(e.idCompra)&&<Link to={`/app/compras/${e.idCompra}`} className="inline-block py-1 text-primary underline">Abrir compra e conferir especificação</Link>}</li>)}</ul></details>:<p className="text-muted-foreground">Atualize a pesquisa para guardar as evidências deste estudo.</p>}</div>}
+      {m&&<div className="mt-3 space-y-2 rounded-lg border bg-muted/30 p-3 text-xs"><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><strong>{m.amostra??m.n} compras na amostra</strong><span>Consultado em {new Date(m.consultado_em).toLocaleDateString('pt-BR')}</span>{m.excluidos? <span>{m.excluidos} valor(es) atípico(s) separado(s)</span>:null}</div>{m.periodo&&<p>Período: {m.periodo.de.split('-').reverse().join('/')} a {m.periodo.ate.split('-').reverse().join('/')} · Fonte: Painel de Preços do Compras.gov.br (compras públicas homologadas){m.codigo_item?` · ${i.catalogo_tipo==='S'?'CATSER':'CATMAT'} ${m.codigo_item}`:''}.</p>}{!!m.marcas?.length&&<p><strong>Marcas mais vendidas:</strong> {m.marcas.map(x=>`${x.nome} (${x.n})`).join(', ')}</p>}{!!m.fornecedores?.length&&<p><strong>Fornecedores que mais venderam:</strong> {m.fornecedores.slice(0,3).map(x=>`${x.nome} (${x.n})`).join(', ')}</p>}{m.avisos?.map(a=><p key={a} className="text-muted-foreground">{a}</p>)}{m.evidencias?.length?<details><summary className="cursor-pointer py-1 font-semibold text-primary">Conferir evidências ({m.evidencias.length}{(m.amostra??0)>m.evidencias.length?' primeiras':''})</summary><ul className="mt-2 max-h-80 space-y-2 overflow-y-auto">{m.evidencias.map(e=><li key={e.idCompra+':'+e.item} className="rounded-lg border bg-card p-2"><strong>{formatarMoeda(e.preco)} / {e.unidade}</strong><p className="break-words">{e.descricao}</p><p>{e.orgao}{e.municipio?` · ${e.municipio}`:''} · {e.uf} · {e.data?.slice(0,10).split('-').reverse().join('/')} · Qtd. {e.quantidade?.toLocaleString('pt-BR')??'não informada'}</p>{(e.marca||e.fornecedor)&&<p>{e.marca?`Marca ${e.marca}`:''}{e.marca&&e.fornecedor?' · ':''}{e.fornecedor??''}</p>}{/^\d{15,20}$/.test(e.idCompra)&&<Link to={`/app/compras/${e.idCompra}`} className="inline-block py-1 text-primary underline">Abrir compra e conferir especificação</Link>}</li>)}</ul></details>:<p className="text-muted-foreground">Atualize a pesquisa para guardar as evidências deste estudo.</p>}</div>}
       <details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">Minha proposta e margem (opcional)</summary><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {campo('Seu custo (R$)', custo, setCusto, () => { const v = num(custo); if (v !== undefined) gravar({ custo_unit: v, preco_limite_unit: precoLimite(v, num(margem) ?? null) }) })}
         {campo('Margem mínima (%)', margem, setMargem, () => { const v = num(margem); if (v !== undefined && (v == null || v < 100)) gravar({ margem_min_pct: v, preco_limite_unit: precoLimite(num(custo) ?? null, v) }) })}
@@ -162,45 +178,73 @@ export default function Cotador() {
     } catch (e) { toast.error(mensagemErro(e)) } finally { setProgresso(null) }
   }
 
-  /** Casa cada item com o catálogo e busca o preço de mercado (uma consulta por item do catálogo, no ritmo do limite). */
-  async function pesquisar(alvo: ProcessoItem[] = lista) {
+  /**
+   * Estudo de preços de cada item, do mais preciso ao mais amplo, parando no primeiro com ao menos 3 compras comparáveis:
+   * 1. o código exato do item no catálogo (CATMAT/CATSER) que o edital informa no PNCP, últimos 12 meses;
+   * 2. o mesmo código, últimos 24 meses;
+   * 3. a família do catálogo (PDM) escolhida pelo texto ou à mão, últimos 12 meses.
+   * `manual`: o usuário trocou o catálogo à mão, então vale só a escolha dele.
+   */
+  async function pesquisar(alvo: ProcessoItem[] = lista, { manual = false } = {}) {
     if (!alvo.length) return
     try { await usar() } catch (e) { toast.error(mensagemErro(e)); return }
-    const de = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)
-    const ate = new Date().toISOString().slice(0, 10)
-    const casados = new Map<string, ProcessoItem & { cat: ItemCatalogo | null }>()
-    let feito = 0
-    const total = alvo.length * 2
+    const dia = (dias: number) => new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10)
+    const ate = dia(0), de12 = dia(365), de24 = dia(730)
+    let feito = 0, comPreco = 0, exatos = 0
+    const total = alvo.length
+    const consultas = new Map<string, HistoricoPrecos | null>()
+    const consultar = async (cat: Pick<ItemCatalogo, 'tipo' | 'codigo'>, exato: boolean, de: string) => {
+      const k = `${cat.tipo}${cat.codigo}|${exato ? 'x' : ''}|${de}`
+      if (consultas.has(k)) return consultas.get(k) ?? null
+      const filtros = { uf: '', de, ate, exato: exato && cat.tipo === 'M' ? '1' : '' }
+      let h: HistoricoPrecos | null = null
+      try { h = await historicoPrecos(cat, filtros) } catch (e) {
+        if (/muitas consultas/i.test(mensagemErro(e))) { setProgresso({ feito, total, texto: 'Pausa de 1 minuto pelo limite de consultas da fonte…' }); await esperar(61_000); h = await historicoPrecos(cat, filtros).catch(() => null) }
+      }
+      consultas.set(k, h)
+      await esperar(2100) // 30 consultas por minuto
+      return h
+    }
     try {
+      setProgresso({ feito: 0, total, texto: 'Lendo os códigos de catálogo informados no edital…' })
+      const codigos = manual ? new Map<number, CodigoExato>() : await codigosDoEdital(proc.data?.pncp_controle)
       for (const i of alvo) {
-        setProgresso({ feito: ++feito, total, texto: `Procurando no catálogo: item ${i.numero_item ?? ''}` })
-        let cat: ItemCatalogo | null = i.catalogo_codigo && i.catalogo_tipo ? { tipo: i.catalogo_tipo, codigo: i.catalogo_codigo, nome: i.catalogo_nome ?? '', classe: '' } : null
-        if (!cat) {
-          cat = await casarCatalogo(i.descricao, i.catalogo_tipo)
-          if (cat) {const {error}=await supabase.from('processo_itens').update({ catalogo_tipo: cat.tipo, catalogo_codigo: cat.codigo, catalogo_nome: cat.nome }).eq('id', i.id).eq('org_id',org!.id);if(error)throw error}
+        setProgresso({ feito: ++feito, total, texto: `Estudo de preços: item ${i.numero_item ?? ''}` })
+        const exato = i.numero_item != null ? codigos.get(i.numero_item) : undefined
+        let melhor: EstudoPreco | null = null, catSalvar: ItemCatalogo | null = null
+        const aceitar = (e: EstudoPreco | null, extra?: string) => {
+          if (!e) return false
+          if (extra) e.avisos = [extra, ...e.avisos]
+          if (!melhor || e.amostra > melhor.amostra) melhor = e
+          return e.amostra >= 3
         }
-        casados.set(i.id, { ...i, cat })
-      }
-      const porCodigo = new Map<string, Awaited<ReturnType<typeof historicoPrecos>> | null>()
-      for (const i of casados.values()) {
-        setProgresso({ feito: ++feito, total, texto: `Consultando preços: item ${i.numero_item ?? ''}` })
-        if (!i.cat) continue
-        const k = `${i.cat.tipo}${i.cat.codigo}`
-        if (!porCodigo.has(k)) {
-          try { porCodigo.set(k, await historicoPrecos(i.cat, { uf: '', de, ate })) } catch (e) {
-            const msg = mensagemErro(e)
-            if (/muitas consultas/i.test(msg)) { setProgresso({ feito, total, texto: 'Pausa de 1 minuto pelo limite de consultas…' }); await esperar(61_000); porCodigo.set(k, await historicoPrecos(i.cat, { uf: '', de, ate }).catch(() => null)) }
-            else porCodigo.set(k, null)
+        let pronto = false
+        if (exato) {
+          for (const [de, extra] of [[de12, ''], [de24, 'Poucas compras nos últimos 12 meses: o período foi ampliado para 24 meses.']] as const) {
+            const h = await consultar(exato, true, de)
+            if (!h) continue
+            if (!catSalvar) catSalvar = exato.tipo === 'M' && h.pdm ? { tipo: 'M', codigo: h.pdm.codigo, nome: h.pdm.nome, classe: '' } : exato.tipo === 'S' ? { tipo: 'S', codigo: exato.codigo, nome: i.catalogo_nome ?? h.compras[0]?.descricao?.slice(0, 120) ?? `Serviço ${exato.codigo}`, classe: '' } : null
+            pronto = aceitar(estudarPrecos(h, { ...i, catalogo_nome: catSalvar?.nome ?? i.catalogo_nome }, { de, ate }, { base: 'item_exato', codigo_item: exato.codigo }), extra || undefined)
+            if (pronto) { exatos++; break }
           }
-          await esperar(2100) // 30 consultas por minuto
         }
-        const h = porCodigo.get(k)
-        const estudo=h?estudarPrecos(h,{...i,catalogo_nome:i.cat?.nome??i.catalogo_nome},{de,ate}):null
-        const mercado:MercadoItem|null=estudo
-        const {error}=await supabase.from('processo_itens').update({mercado}).eq('id',i.id).eq('org_id',org!.id);if(error)throw error
+        if (!pronto) {
+          let cat: ItemCatalogo | null = i.catalogo_codigo && i.catalogo_tipo ? { tipo: i.catalogo_tipo, codigo: i.catalogo_codigo, nome: i.catalogo_nome ?? '', classe: '' } : (catSalvar?.tipo === 'M' ? catSalvar : null)
+          if (!cat && !manual) cat = await casarCatalogo(i.descricao, i.catalogo_tipo)
+          if (cat && !(exato?.tipo === 'S' && cat.tipo === 'S' && cat.codigo === exato.codigo)) {
+            const h = await consultar(cat, false, de12)
+            if (h) pronto = aceitar(estudarPrecos(h, { ...i, catalogo_nome: cat.nome }, { de: de12, ate }, { base: 'familia', codigo_item: exato?.codigo ?? null }))
+          }
+          if (!catSalvar && cat && !i.catalogo_codigo) catSalvar = cat
+        }
+        const dados: Partial<ProcessoItem> = { mercado: melhor }
+        if (catSalvar && !i.catalogo_codigo) Object.assign(dados, { catalogo_tipo: catSalvar.tipo, catalogo_codigo: catSalvar.codigo, catalogo_nome: catSalvar.nome })
+        const { error } = await supabase.from('processo_itens').update(dados).eq('id', i.id).eq('org_id', org!.id)
+        if (error) throw error
+        if (melhor) comPreco++
       }
-      const comPreco = [...casados.values()].filter(i=>{const h=i.cat&&porCodigo.get(`${i.cat.tipo}${i.cat.codigo}`);return h&&!!estudarPrecos(h,{...i,catalogo_nome:i.cat?.nome??i.catalogo_nome},{de,ate})}).length
-      toast.success(`Preço de mercado encontrado para ${comPreco} de ${alvo.length} itens.`)
+      if (comPreco) toast.success(`Estudo de preços pronto para ${comPreco} de ${alvo.length} itens${exatos ? ` (${exatos} pelo código exato do item no catálogo)` : ''}.`)
+      else toast.info('Nenhuma compra comparável encontrada no Painel de Preços. Escolha o item do catálogo à mão em "Escolher item do catálogo".')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setProgresso(null); await recarregar() }
   }
 
@@ -279,7 +323,7 @@ export default function Cotador() {
           setTrocando(null)
           const {error}=await supabase.from('processo_itens').update({ catalogo_tipo: c.tipo, catalogo_codigo: c.codigo, catalogo_nome: c.nome, mercado: null }).eq('id', alvo.id).eq('org_id',org!.id)
           if(error){toast.error(mensagemErro(error));return}
-          await pesquisar([{ ...alvo, catalogo_tipo: c.tipo, catalogo_codigo: c.codigo, catalogo_nome: c.nome }])
+          await pesquisar([{ ...alvo, catalogo_tipo: c.tipo, catalogo_codigo: c.codigo, catalogo_nome: c.nome }], { manual: true })
         }} />}
       </Modal>
     </>

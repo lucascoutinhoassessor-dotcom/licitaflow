@@ -7,6 +7,10 @@ export interface CompraPreco {
   fornecedor: string | null; cnpj: string | null; marca: string | null; orgao: string | null; uasg: string | null
   uf: string | null; municipio: string | null; modalidade: number | null; idCompra: string
   numeroItem: number | null; objeto: string | null; detalhe: string | null; dataCompra: string | null; unidadeCompradora: string | null
+  /** Conteúdo da embalagem (ex.: bobina com 5000 unidades) e a medida dele. */
+  capacidade?: number | null; medida?: string | null
+  /** Código do item no catálogo (CATMAT/CATSER) e a família (PDM) da compra. */
+  codigoItem?: number | null; codigoPdm?: number | null; nomePdm?: string | null
   /** Todas as propostas do item (qualquer colocação), quando alguém trouxe a compra do Compras.gov.br pelo botão favorito. */
   propostas?: PropostaPreco[]
 }
@@ -16,6 +20,8 @@ export interface PropostaPreco {
 }
 export interface HistoricoPrecos {
   tipo: 'M' | 'S'; codigo: number; incompleto: boolean; total: number
+  /** Busca pelo código exato do item (CATMAT) e a família do catálogo mais comum nas compras. */
+  exato?: boolean; pdm?: { codigo: number; nome: string; n: number } | null
   unidades: EstatisticaUnidade[]; marcas: { marca: string; n: number }[]; compras: CompraPreco[]
   /** Compras consultadas antes dos filtros (o total já vem filtrado). */
   semFiltro?: number
