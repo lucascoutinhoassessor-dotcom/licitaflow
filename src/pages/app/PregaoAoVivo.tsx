@@ -56,7 +56,7 @@ export default function PregaoAoVivo() {
             <ol className="space-y-2 text-sm">
               {PASSOS.map((p, i) => <li key={i} className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{p}</li>)}
             </ol>
-            <p className="mt-4 text-xs text-muted-foreground">Portais: {Object.values(PORTAIS).map((p) => p.nome + (p.disponivel ? '' : ' (em breve)')).join(', ')}.</p>
+            <p className="mt-4 text-xs text-muted-foreground">Portais: {Object.values(PORTAIS).map((p) => p.nome + (p.lances ? ' (acompanha e dá lances)' : p.disponivel ? ' (acompanha a sala)' : ' (em breve)')).join(', ')}.</p>
           </Card>
           <Card className="flex gap-3 p-5 text-sm text-muted-foreground">
             <ShieldCheck className="h-5 w-5 shrink-0 text-primary" />

@@ -131,10 +131,11 @@
       if (document.activeElement !== tipo) tipo.value = e.tipoDesconto
       casas4.checked = !!e.casas4; soNoFim.checked = !!e.soNoFim
       for (const i of [minimo, desconto, tipo]) i.disabled = !!e.ligado
+      botao.disabled = it.podeLances === false && !e.ligado
       botao.textContent = e.ligado ? '■ Parar' : '▶ Ligar'
       botao.className = e.ligado ? 'play ligado' : 'play'
       raiz.classList.toggle('executando', !!e.ligado)
-      motivo.textContent = e.ligado ? (it.decisao?.motivo ?? 'Ligado') : 'Parado'
+      motivo.textContent = e.ligado ? (it.decisao?.motivo ?? 'Ligado') : it.podeLances === false ? 'Neste portal o programa acompanha a sala e a classificação; os lances automáticos chegam em breve.' : 'Parado'
     }
     atual.raiz = raiz
     return atual
@@ -180,7 +181,7 @@
       vivos.add(gk)
       for (const it of p.itens) {
         const k = `${gk}:${it.item}`
-        const dados = { ...it, portal: p.portal, chave: p.chave }
+        const dados = { ...it, portal: p.portal, chave: p.chave, podeLances: p.podeLances !== false }
         let l = linhas.get(k)
         if (!l) { l = criarLinha(dados); linhas.set(k, l); g.corpo.append(l.raiz) }
         l.atualizar(dados)

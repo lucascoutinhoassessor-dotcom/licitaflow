@@ -14,7 +14,11 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
     alvos.set(wc.id, { win, parar })
     wc.setWindowOpenHandler(({ url }) => {
       if (!/^https:\/\//.test(url)) return { action: 'deny' }
-      if (conector.paginaDoPortal?.(url)) {
+      // Anexos/PDFs e qualquer link aberto de dentro da sala de disputa vão para outra janela (acompanhada):
+      // a sala aberta nunca é trocada por outra página no meio da disputa.
+      const arquivo = /\.(pdf|docx?|xlsx?|zip|rar|odt|png|jpe?g)(\?|$)|download|anexo|arquivo/i.test(url)
+      const naSala = /disputa|\/sala|lance/i.test(wc.getURL())
+      if (conector.paginaDoPortal?.(url) && !arquivo && !naSala) {
         const destino = win
         if (wc.getURL() !== url) void wc.loadURL(url).catch((e) => callbacks.aoErro?.(e.message))
         destino.show(); destino.focus()

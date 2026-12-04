@@ -35,8 +35,9 @@ function desenhar(s) {
     c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? 'logado' : p.aberto ? 'aguardando login' : 'fechado'))
     const acoes = el('div', 'acoes')
     acoes.append(botao(p.aberto ? 'Mostrar janela' : 'Abrir portal', '', (e) => agir(() => window.pav.abrirPortal(p.id, 'producao'), e.target)))
-    if (!p.aberto) acoes.append(botao('Treinamento', 'secundario', (e) => agir(() => window.pav.abrirPortal(p.id, 'treinamento'), e.target)))
+    if (!p.aberto && p.treinamento) acoes.append(botao('Treinamento', 'secundario', (e) => agir(() => window.pav.abrirPortal(p.id, 'treinamento'), e.target)))
     c.append(acoes)
+    if (p.soAcompanha) c.append(el('span', 'mudo nota-portal', 'Acompanha a sala, o chat e a classificação. Lances automáticos: em breve.'))
     portais.append(c)
   }
 
@@ -99,3 +100,6 @@ window.pav.aoTocar(({ forte }) => {
   a.play().catch(() => {})
 })
 window.pav.estado().then(desenhar)
+
+// A sala de um pregão foi reconhecida: mostra a máquina de lances.
+window.pav.aoIrParaDisputa(() => { const e = document.getElementById('disputa'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }) })

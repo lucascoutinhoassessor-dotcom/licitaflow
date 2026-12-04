@@ -21,6 +21,17 @@ describe('janelas do portal', () => {
     expect(abrir({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
   })
 
+  it('na sala de disputa, links e anexos abrem em outra janela e a sala não é trocada', () => {
+    const w = janela(1, 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/seguro/fornecedor/compras/15841905900122026/disputa')
+    janelas.acompanharJanelas(w, cg, vi.fn(), {}, vi.fn())
+    const abrir = w.webContents.setWindowOpenHandler.mock.calls[0][0]
+    expect(abrir({ url: cg.disputas.producao }).action).toBe('allow')
+    expect(w.webContents.loadURL).not.toHaveBeenCalled()
+    const fora = janela(2, cg.disputas.producao)
+    janelas.acompanharJanelas(fora, cg, vi.fn(), {}, vi.fn())
+    expect(fora.webContents.setWindowOpenHandler.mock.calls[0][0]({ url: 'https://cnetmobile.estaleiro.serpro.gov.br/x/edital.pdf' }).action).toBe('allow')
+  })
+
   it('acompanha o popup do login e usa a janela que recebeu a sessão e os itens', async () => {
     const w = janela(1, cg.entradas.producao)
     const filha = janela(2, cg.disputas.producao)

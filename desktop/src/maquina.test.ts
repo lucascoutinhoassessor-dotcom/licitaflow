@@ -103,3 +103,16 @@ describe('proteções contra resultado incerto',()=>{
   expect(t.executar).not.toHaveBeenCalled()
  })
 })
+
+describe('recusa por intervalo', () => {
+  it('o portal pede para aguardar: espera o tempo pedido e não conta como falha', async () => {
+    const t = montar({ simulacao: false, resposta: { ok: false, status: 422, mensagem: 'Aguarde 20 segundos para enviar um novo lance' } })
+    t.estrategias.mudar('comprasgov', CHAVE, '1', { ligado: true, minimo: 8, desconto: 0.5 })
+    for (let i = 0; i < 4; i++) { await Promise.all(t.m.avaliar('comprasgov', cg, t.ctx).envios); t.passar(3_100) }
+    expect(t.estrategias.de('comprasgov', CHAVE, '1').ligado).toBe(true) // não desligou
+    expect(t.executar).toHaveBeenCalledTimes(1) // aguardando os 20 s pedidos
+    t.passar(20_000)
+    await Promise.all(t.m.avaliar('comprasgov', cg, t.ctx).envios)
+    expect(t.executar).toHaveBeenCalledTimes(2)
+  })
+})

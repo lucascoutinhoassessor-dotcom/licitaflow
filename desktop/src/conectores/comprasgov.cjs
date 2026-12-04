@@ -268,4 +268,7 @@ function codigoEnviarLance({ apiBase, chave, item, valor, faseBruta }) {
   })()`
 }
 
-module.exports = { id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe }
+// Peças de leitura tolerante, reaproveitadas pelos conectores dos outros portais (generico.cjs).
+const interno = { objetos, pegar, textoDe, lerMensagem, lerItem, lerRanking, K_TEXTO }
+
+module.exports = { interno, id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe }

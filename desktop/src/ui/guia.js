@@ -17,7 +17,7 @@
       },
       {
         feito: g.salaAberta, titulo: 'Abra a sala de disputa',
-        texto: 'Os itens só aparecem durante uma disputa ao vivo: no horário da sessão, vá em "Compras" na janela do portal, abra o pregão e entre na sala de lances. O programa reconhece a compra sozinho. Sem disputa agora? Veja a demonstração.',
+        texto: 'No horário da sessão, clique em "Ir para as minhas compras", abra o pregão e entre na sala de disputa, tudo na mesma janela do portal. Assim que a sala abrir, o Pregão ao Vivo vem para a frente com os itens prontos para a máquina de lances. Sem disputa agora? Veja a demonstração.',
         acoes: [...(cg?.aberto ? [{ rotulo: 'Ir para as minhas compras', fn: () => window.pav.irParaDisputas('comprasgov') }] : []), { rotulo: s.demo ? 'Demonstração aberta abaixo' : 'Ver demonstração', secundario: !!cg?.aberto, fn: () => window.pav.demo(true) }],
       },
       {

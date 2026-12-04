@@ -69,6 +69,13 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
   }
 
   function falhou(idPortal, it, titulo, ctl, texto, valor) {
+    // Recusa por intervalo (o portal pede para aguardar): espera o tempo pedido e tenta de novo, sem contar como falha.
+    if (/interval|aguard|muito r[aá]pid|frequ[eê]ncia/i.test(texto)) {
+      const seg = Number((texto.match(/(\d{1,3})\s*s(?:eg|\b)/i) ?? [])[1])
+      ctl.esperaAte = agora() + (seg > 0 && seg <= 120 ? seg : 20) * 1000
+      registrar({ titulo, item: it.item, chave: it.chave, valor, enviado: false, recusado: true, texto: texto + ' A máquina tenta de novo assim que o portal permitir.' })
+      return
+    }
     ctl.erros = (ctl.erros ?? 0) + 1
     registrar({ titulo, item: it.item, chave: it.chave, valor, enviado: false, recusado: true, texto })
     // Três falhas seguidas: desliga o item por segurança e avisa.

@@ -42,6 +42,9 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
   if (!Number.isFinite(melhor) || !(melhor > 0)) return { acao: 'esperar', motivo: 'Aguardando o melhor lance da sala.' }
   if (item.posicao === 1 || (item.meu != null && Number(item.meu) <= melhor)) return { acao: 'esperar', motivo: 'Você está ganhando.' }
   if (controle.enviando) return { acao: 'esperar', motivo: 'Enviando lance…' }
+  if (controle.esperaAte && agora < controle.esperaAte) {
+    return { acao: 'esperar', motivo: `O portal pediu para aguardar: próximo lance em ${Math.ceil((controle.esperaAte - agora) / 1000)} s.` }
+  }
   // Só cobrimos a melhor oferta. O portal/conector determina o intervalo; configurações antigas do cliente são ignoradas.
   const intervalo = Math.max(0, Number(item.intervaloMinimoSeg) || 3) * 1000
   if (controle.ultimoEnvio && agora - controle.ultimoEnvio < intervalo) {

@@ -9,19 +9,17 @@ const { monitorar, criarAmostrador } = require('./monitor.cjs')
 const { acompanharJanelas } = require('./janelasPortal.cjs')
 const config = require('./config.cjs')
 const comprasgov = require('./conectores/comprasgov.cjs')
+const { bll, bnc, licitanet, pcp } = require('./conectores/generico.cjs')
 const { criarMaquina, moeda } = require('./maquina.cjs')
 const { criarEstrategias } = require('./estrategias.cjs')
 const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
 const { classificacao } = require('./classificacao.cjs')
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
-const CONECTORES = { comprasgov, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
+const CONECTORES = { comprasgov, bll, bnc, licitanet, pcp, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
 let demo = null
 let demoTimer = null
-const PORTAIS_FUTUROS = [
-  { id: 'bll', nome: 'BLL Compras' }, { id: 'bnc', nome: 'BNC' },
-  { id: 'licitanet', nome: 'Licitanet' }, { id: 'pcp', nome: 'Portal de Compras Públicas' },
-]
+const PORTAIS_FUTUROS = []
 
 // Registro local de erros (userData/registro.log), para o suporte entender um problema no computador do cliente.
 function registrar(...partes) {
@@ -50,7 +48,8 @@ let estrategias = null
 let maquina = null
 const historico = [] // lances da máquina (enviados e simulados), para a tela
 
-function enviarUi(canal, dados) { if (principal && !principal.isDestroyed()) principal.webContents.send(canal, dados) }
+let telaCongelada = false // autoteste: a tela de exemplo não é trocada pelo estado real
+function enviarUi(canal, dados) { if (telaCongelada && canal === 'estado') return; if (principal && !principal.isDestroyed()) principal.webContents.send(canal, dados) }
 
 function estadoUi() {
   return {
@@ -58,7 +57,7 @@ function estadoUi() {
     conta: nuvem?.org ? { org: nuvem.org } : null,
     status, sessoes: nuvem?.sessoes ?? [], recentes: recentes.slice(0, 80),
     portais: [
-      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: true, aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado })),
+      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: true, aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
@@ -95,7 +94,7 @@ function disputaUi() {
         const k = `${idConector}:${chave}:${it.item}`
         return { ...it, apiBase: undefined, estrategia: estrategias.de(idConector, chave, it.item), decisao: maquina?.decisaoDe(k) ?? null }
       })
-      lista.push({ portal: idConector, chave, titulo: nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave), itens })
+      lista.push({ portal: idConector, podeLances: conector.lances !== false, chave, titulo: nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave), itens })
     }
   }
   return lista
@@ -168,13 +167,30 @@ function abrirPortal(idConector, ambiente = 'producao') {
     contexto: () => { ctx.empresas = nuvem?.empresas ?? []; ctx.agora = new Date(); return ctx },
     amostrar: config.descoberta ? amostrar : null,
     aoLogin: () => { reg.logado = true; atualizarUi() },
-    aoChave: (chave) => { comecar(conector, chave).catch((e) => falha(e)) },
-    aoEventos: (chave, eventos) => { avaliar(idConector); receber(conector, chave, eventos).catch((e) => falha(e)) },
+    // Nos portais em fase de acompanhamento, a sessão nasce com o primeiro evento da sala (não a cada processo aberto).
+    aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
+    aoEventos: (chave, eventos) => { avaliar(idConector); anunciarSala(idConector, chave); receber(conector, chave, eventos).catch((e) => falha(e)) },
     aoErro: (m) => falha(new Error(m)),
   }, (wc) => { reg.ativo = wc })
   janela.on('closed', () => { reg.parar?.(); portais.delete(idConector); atualizarUi() })
   janela.loadURL(conector.entradas[ambiente] ?? conector.entradas.producao)
   atualizarUi()
+}
+
+/** Primeira vez que os itens de uma sala aparecem: traz o Pregão ao Vivo para a frente, já na máquina de lances. */
+function anunciarSala(idConector, chave) {
+  const reg = portais.get(idConector)
+  const conector = CONECTORES[idConector]
+  if (!reg || !chave) return
+  if (!reg.anunciadas) reg.anunciadas = new Set()
+  if (reg.anunciadas.has(chave) || !conector.itensDe(reg.ctx, chave).length) return
+  reg.anunciadas.add(chave)
+  const titulo = nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave)
+  if (Notification.isSupported()) new Notification({ title: 'Sala de disputa reconhecida', body: `${titulo}
+Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).show()
+  if (principal && !principal.isDestroyed()) { principal.show(); principal.focus() }
+  atualizarUi()
+  enviarUi('irParaDisputa', { portal: idConector, chave })
 }
 
 async function comecar(conector, chave) {
@@ -317,6 +333,7 @@ function registrarIpc() {
   })
   ipcMain.handle('estrategia', (_e, { portal, chave, item, parcial }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
+    if (parcial?.ligado && CONECTORES[portal].lances === false) throw new Error(`Lances automáticos no ${CONECTORES[portal].nome} ainda não estão disponíveis. Por enquanto o programa acompanha a sala, mostra a classificação e avisa você.`)
     const r = estrategias.mudar(portal, String(chave), String(item), parcial ?? {})
     avaliar(portal); atualizarUi(); void ciclo()
     return r
@@ -434,6 +451,7 @@ app.whenReady().then(async () => {
         estrategias.mudar('demo', CHAVE_DEMO, '1', { ligado: true })
         await new Promise((r) => setTimeout(r, 10_000))
         const exemplo = { ...estadoUi(), conta: { org: { nome: 'Org de exemplo' } }, status: { conectado: true, erro: '', ultimoEnvio: null } }
+        telaCongelada = true
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)
         await principal.webContents.executeJavaScript("document.getElementById('barraDemo').scrollIntoView()")
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'classificacao') await principal.webContents.executeJavaScript("document.querySelector('.link-classif').click()")
@@ -450,11 +468,12 @@ app.whenReady().then(async () => {
           ],
           simulacao: true,
           guia: { conta: true, portalAberto: true, portalLogado: true, salaAberta: false, maquinaLigada: false },
-          portais: [{ id: 'comprasgov', nome: 'Compras.gov.br', disponivel: true, aberto: true, logado: true }, { id: 'bll', nome: 'BLL Compras', disponivel: false }],
+          portais: estadoUi().portais.map((p) => (p.id === 'comprasgov' ? { ...p, aberto: true, logado: true } : p)),
           disputa: [{ portal: 'comprasgov', chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', itens: [
             { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa aberta', melhor: 5, meu: 18.59, posicao: 4, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, intervaloSeg: 20 }, decisao: { motivo: 'Intervalo mínimo: próximo lance em 12 s.' } },
             { item: '2', descricao: 'Caneta esferográfica azul', fase: 'Aguardando disputa', melhor: null, meu: null, posicao: null, estrategia: { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: true, soNoFim: true, intervaloSeg: 20 }, decisao: null },
           ] }] }
+        telaCongelada = true
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'disputa') await principal.webContents.executeJavaScript("document.getElementById('disputa').scrollIntoView()")
         await new Promise((r) => setTimeout(r, 300))

@@ -72,7 +72,7 @@ export default function InstalarPregaoAoVivo() {
           <Card className="p-5">
             <h2 className="mb-3 font-semibold">Portais</h2>
             <div className="flex flex-wrap gap-2">
-              {Object.values(PORTAIS).map((p) => <Badge key={p.nome} cor={p.disponivel ? 'verde' : 'neutro'}>{p.nome}{p.disponivel ? '' : ' · em breve'}</Badge>)}
+              {Object.values(PORTAIS).map((p) => <Badge key={p.nome} cor={p.lances ? 'verde' : p.disponivel ? 'azul' : 'neutro'}>{p.nome}{p.lances ? ' · acompanha e dá lances' : p.disponivel ? ' · acompanha a sala' : ' · em breve'}</Badge>)}
             </div>
           </Card>
 
