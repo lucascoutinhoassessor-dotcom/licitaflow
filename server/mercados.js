@@ -1,4 +1,5 @@
 import {consultaFts} from './turso-regras.js'
+import { anunciosReceita, FEED_RECEITA } from './receita-leiloes.js'
 import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import https from 'node:https'
@@ -88,7 +89,7 @@ export async function coletarMercados(banco,{ler=lerFeedPublico,turso}={}) {
  let etapa='leitura'
  try {
   const bytes=await ler(fonte.url);etapa='formato';const uf=['caixa','caixa-leilao'].includes(fonte.tipo)?fonte.id.slice(-2).toUpperCase():null
-  const itens=fonte.tipo==='caixa'?anunciosCaixa(bytes,uf):fonte.tipo==='caixa-leilao'?anunciosCaixa(bytes,uf).filter(a=>/leil[aã]o/i.test(a.modalidade??'')):anunciosJson(bytes),em=new Date().toISOString()
+  const itens=fonte.url===FEED_RECEITA?await anunciosReceita(bytes,{ler,somenteVeiculos:fonte.modulo==='veiculos'}):fonte.tipo==='caixa'?anunciosCaixa(bytes,uf):fonte.tipo==='caixa-leilao'?anunciosCaixa(bytes,uf).filter(a=>/leil[aã]o/i.test(a.modalidade??'')):anunciosJson(bytes),em=new Date().toISOString()
   if(!turso)throw erro('Catálogo de anúncios indisponível',503)
   etapa='catalogo';await prepararMercados(turso)
   etapa='gravacao';const r=await gravarAnuncios(turso,fonte,itens,em)

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { CheckCircle2, Clock, Landmark, Lock } from 'lucide-react'
 import { useOrg } from '@/providers/OrgProvider'
-import { contratarMercado, ORIGEM_EDITAIS, resumoFontes, rotaMercado, useCatalogoMercados, type Modulo } from '@/lib/mercados'
+import { contratarMercado, resumoFontes, rotaMercado, useCatalogoMercados, type Modulo } from '@/lib/mercados'
 import { formatarData, formatarMoeda } from '@/lib/format'
 import { Aviso, Badge, Button, Card, Carregando } from '@/components/ui'
 
@@ -26,7 +26,7 @@ export default function MercadosInicio() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Mercados especializados</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Veículos, imóveis, leilões e outros segmentos, com dados vindos direto das fontes de origem, como os editais públicos e a lista oficial de imóveis da Caixa. Cada mercado é contratado à parte do plano de licitações.</p>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Veículos, imóveis, leilões e outros segmentos, com dados vindos direto das fontes de origem, como os leilões da Receita Federal e a lista oficial de imóveis da Caixa. Cada mercado é contratado à parte do plano de licitações.</p>
       </div>
       {q.isLoading && <Carregando />}
       {q.isError && <Aviso>{q.error.message}</Aviso>}
@@ -69,9 +69,7 @@ function CartaoMercado({ m, children }: { m: Modulo; children?: React.ReactNode 
       </div>
       <p className="text-sm text-muted-foreground">{m.descricao}</p>
       <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-        {m.editais
-          ? <p className="flex items-center gap-1.5 font-medium"><Landmark className="h-4 w-4 text-primary" />{ORIGEM_EDITAIS}</p>
-          : r.provedores.length
+        {r.provedores.length
           ? <>
               <p className="flex items-center gap-1.5 font-medium"><Landmark className="h-4 w-4 text-primary" />{r.provedores.join(', ')}</p>
               <p className="mt-1 text-xs text-muted-foreground">{r.pronto ? `${r.anuncios.toLocaleString('pt-BR')} anúncios${r.atualizado ? ` · atualizado em ${formatarData(r.atualizado)}` : ''}` : 'Primeira carga em andamento'}</p>

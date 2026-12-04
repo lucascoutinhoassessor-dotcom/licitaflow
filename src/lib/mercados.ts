@@ -15,10 +15,8 @@ export interface Anuncio {
   tipo?: string | null; avaliacao?: number | null; desconto?: number | null; financiamento?: number | null
 }
 
-/** Mercado pronto para uso: pesquisa os editais (Veículos) ou já tem anúncios das plataformas de origem. */
-export const mercadoPronto = (m: Pick<Modulo, 'editais' | 'fontes'>) => !!m.editais || resumoFontes(m.fontes).pronto
-/** Origem dos dados mostrada ao cliente. */
-export const ORIGEM_EDITAIS = 'Editais publicados no PNCP e nos portais de compras'
+/** Mercado pronto para uso somente quando sua própria fonte possui anúncios. */
+export const mercadoPronto = (m: Pick<Modulo, 'editais' | 'fontes'>) => resumoFontes(m.fontes).pronto
 
 /** Nome da plataforma de origem a partir do nome da fonte ("CAIXA · SP" → Caixa Econômica Federal). */
 export function provedor(nomeFonte: string) {

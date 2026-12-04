@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { Landmark } from 'lucide-react'
 import { useOrg } from '@/providers/OrgProvider'
-import { mercadoPronto, ORIGEM_EDITAIS, resumoFontes, useCatalogoMercados } from '@/lib/mercados'
+import { mercadoPronto, resumoFontes, useCatalogoMercados } from '@/lib/mercados'
 import { formatarDataHora } from '@/lib/format'
 import { BuscaMercado } from '@/components/BuscaMercado'
 import { Aviso, Button, Card, Carregando } from '@/components/ui'
@@ -22,7 +22,7 @@ export default function MercadoPagina() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{modulo.nome}</h1>
         {modulo.descricao && <p className="mt-1 text-sm text-muted-foreground">{modulo.descricao}</p>}
-        {modulo.editais ? <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Landmark className="h-3.5 w-3.5" />Dados de: {ORIGEM_EDITAIS}</p> : r.provedores.length > 0 && (
+        {r.provedores.length > 0 && (
           <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <Landmark className="h-3.5 w-3.5" />Dados de: {r.provedores.join(', ')}
             {r.atualizado && <> · atualizado em {formatarDataHora(r.atualizado)}</>}
@@ -31,7 +31,7 @@ export default function MercadoPagina() {
       </div>
       {mercadoPronto(modulo)
         ? <BuscaMercado key={modulo.id} org={org.id} modulo={modulo} />
-        : <Aviso tipo="info">Os anúncios deste mercado estão sendo carregados das plataformas de origem. Volte em algumas horas.</Aviso>}
+        : <Aviso tipo="info">Os anúncios deste mercado estão sendo carregados das plataformas de origem. Consulte o suporte para saber a disponibilidade da fonte.</Aviso>}
     </div>
   )
 }

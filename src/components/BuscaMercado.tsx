@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
 import { ExternalLink, Landmark, SlidersHorizontal } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
 import { formatarData, formatarMoeda } from '@/lib/format'
 import { ORDENS, provedor, TIPOS_IMOVEL, TIPOS_VENDA, type Anuncio, type Modulo } from '@/lib/mercados'
 import { Aviso, Badge, Button, Card, Carregando, Input, Select } from '@/components/ui'
@@ -13,11 +11,11 @@ const VAZIO: Filtros = { busca: '', uf: '', cidade: '', tipo: '', venda: '', pre
 
 /**
  * Pesquisa dentro de um mercado. Mercados contratados à parte mostram só os anúncios das plataformas de origem
- * (lista oficial da CAIXA, catálogos autorizados). Mercados de editais (Veículos) mostram os editais abertos da base de licitações.
+ * (lista oficial da CAIXA, leilões da Receita Federal e catálogos autorizados).
  * O master usa a mesma tela como prévia (endpoint admin, sem organização).
  */
-export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: string; modulo: Modulo | { id: string; editais?: boolean }; admin?: boolean; editalNoPncp?: boolean }) {
-  const editais = !!modulo.editais
+export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Modulo | { id: string; editais?: boolean }; admin?: boolean }) {
+  const imoveis = ['imoveis', 'leiloes-extrajudiciais'].includes(modulo.id)
   const [form, setForm] = useState<Filtros>(VAZIO), [consulta, setConsulta] = useState<Filtros>(VAZIO), [pagina, setPagina] = useState(1)
   const [maisFiltros, setMaisFiltros] = useState(false)
   const r = useQuery({
@@ -25,13 +23,13 @@ export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: strin
     queryFn: async ({ signal }) => {
       const { data } = await supabase.auth.getSession()
       const res = await fetch(`/api/oportunidades?acao=${admin ? 'turso-mercado-admin' : 'turso-mercado'}`, {
-        method: 'POST', signal,
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
         headers: { Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ org, modulo: modulo.id, origem: editais ? 'editais' : 'anuncios', ...consulta, precoMax: Number(consulta.precoMax) || null, pagina }),
+        body: JSON.stringify({ org, modulo: modulo.id, origem: 'anuncios', ...consulta, precoMax: Number(consulta.precoMax) || null, pagina }),
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(j.error ?? 'Falha na consulta')
-      return j as { anuncios?: Anuncio[]; data?: CompraPNCP[]; total?: number; totalRegistros?: number }
+      return j as { anuncios?: Anuncio[]; total?: number; totalRegistros?: number }
     },
   })
   const total = r.data?.total ?? r.data?.totalRegistros ?? 0
@@ -46,19 +44,19 @@ export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: strin
       <Card className="space-y-3 p-4">
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); aplicar(form) }}>
           <div className="grid gap-2 sm:grid-cols-[1fr_6rem_auto]">
-            <Input aria-label="Palavra-chave" value={form.busca} maxLength={80} placeholder={editais ? 'Palavra-chave (ex.: caminhão, ônibus)' : 'Bairro, rua ou característica (ex.: piscina, 3 quartos)'} onChange={(e) => campo('busca', e.target.value)} />
+            <Input aria-label="Palavra-chave" value={form.busca} maxLength={80} placeholder={imoveis ? 'Bairro, rua ou característica' : 'Categoria ou palavra-chave (ex.: veículo, celular)'} onChange={(e) => campo('busca', e.target.value)} />
             <Input aria-label="UF" maxLength={2} placeholder="UF" value={form.uf} onChange={(e) => campo('uf', e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} />
-            <Button>Pesquisar</Button>
+            <Button carregando={r.isFetching}>Pesquisar</Button>
           </div>
-          {!editais && <>
+          <>
             <div className="grid gap-2 sm:grid-cols-3">
               <Select aria-label="Forma de venda" value={form.venda} onChange={(e) => trocar('venda', e.target.value)}>
                 {TIPOS_VENDA.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
               </Select>
-              <Select aria-label="Tipo de imóvel" value={form.tipo} onChange={(e) => trocar('tipo', e.target.value)}>
+              {imoveis && <Select aria-label="Tipo de imóvel" value={form.tipo} onChange={(e) => trocar('tipo', e.target.value)}>
                 <option value="">Todos os tipos</option>
                 {TIPOS_IMOVEL.map((t) => <option key={t} value={t}>{t}</option>)}
-              </Select>
+              </Select>}
               <Select aria-label="Ordenar" value={form.ordem} onChange={(e) => trocar('ordem', e.target.value)}>
                 {ORDENS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
               </Select>
@@ -70,29 +68,22 @@ export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: strin
               <div className="grid gap-2 sm:grid-cols-3">
                 <Input aria-label="Cidade" maxLength={60} placeholder="Cidade" value={form.cidade} onChange={(e) => campo('cidade', e.target.value)} />
                 <Input aria-label="Preço máximo (R$)" type="number" min="0" step="1000" placeholder="Preço máximo (R$)" value={form.precoMax} onChange={(e) => campo('precoMax', e.target.value)} />
-                <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={form.financiamento} onChange={(e) => campo('financiamento', e.target.checked)} />Aceita financiamento</label>
+                {imoveis && <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={form.financiamento} onChange={(e) => campo('financiamento', e.target.checked)} />Aceita financiamento</label>}
               </div>
             )}
-          </>}
+          </>
+        <Button type="button" variante="fantasma" onClick={() => { setForm(VAZIO); aplicar(VAZIO) }}>Limpar filtros</Button>
         </form>
       </Card>
 
       {r.isLoading && <Carregando />}
       {r.isError && <Aviso>{r.error.message}</Aviso>}
       {r.isSuccess && <p className="text-sm text-muted-foreground">{total.toLocaleString('pt-BR')} {total === 1 ? 'oportunidade encontrada' : 'oportunidades encontradas'}</p>}
-      {r.isSuccess && !total && <Card className="p-6 text-sm text-muted-foreground">{editais ? 'Nenhum edital aberto com esses filtros. Tente outra palavra ou outro estado.' : 'Nenhum anúncio com esses filtros. Tente outra cidade, outro tipo ou limpe os filtros.'}</Card>}
+      {r.isSuccess && !total && <Card className="p-6 text-sm text-muted-foreground">{'Nenhum anúncio com esses filtros. Tente outra cidade, outro tipo ou limpe os filtros.'}</Card>}
 
       <div className="grid gap-3 lg:grid-cols-2">
         {r.data?.anuncios?.map((a) => <CartaoAnuncio key={a.fonte + a.chave} a={a} />)}
-        {r.data?.data?.map((c) => (
-          <Card key={c.numeroControlePNCP} className="min-w-0 space-y-2 p-4">
-            {editalNoPncp
-              ? <a href={`https://pncp.gov.br/app/editais/${c.orgaoEntidade.cnpj}/${c.anoCompra}/${c.sequencialCompra}`} target="_blank" rel="noopener noreferrer" className="break-words font-semibold text-primary hover:underline">{c.objetoCompra}</a>
-              : <Link to={rotaOportunidade(c)} state={{ compra: c }} className="break-words font-semibold text-primary hover:underline">{c.objetoCompra}</Link>}
-            <p className="text-sm">{c.orgaoEntidade.razaoSocial} · {c.unidadeOrgao.municipioNome}/{c.unidadeOrgao.ufSigla}</p>
-            <p className="text-sm">{c.valorTotalEstimado ? formatarMoeda(c.valorTotalEstimado) : 'Valor não divulgado'}</p>
-          </Card>
-        ))}
+
       </div>
 
       {paginas > 1 && (

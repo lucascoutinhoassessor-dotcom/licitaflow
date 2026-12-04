@@ -46,7 +46,7 @@ ok(!!await falha(U2,`select public.mercados_catalogo($1)`,[org]),'outra organiza
 ok(!!await falha(U1,`select public.admin_salvar_mercado($1)`,[{id:'imoveis',nome:'Casa',termos:'casa',ativo:true}]),'cliente não ativa mercado')
 await como(U3,`select public.admin_salvar_mercado($1)`,[{id:'imoveis',nome:'Imóveis',termos:'casa;imovel',ativo:true,venda_ativa:true,preco_centavos:9900,dias:30}])
 ok(!!await falha(U1,`select public.mercado_contexto($1,'imoveis')`,[org]),'sem compra ou concessão não consulta anúncios pagos')
-ok(!(await como(U1,`select public.mercado_autorizado($1,'veiculos') a`,[org]))[0].a,'veículos virou mercado pago: sem compra não está incluído')
+ok(!(await como(U1,`select public.mercado_autorizado($1,'veiculos') a`,[org]))[0].a,'veículos avulsos exigem compra ou liberação do master')
 const id=(await como(U1,`select public.mercado_comprar($1,'imoveis') id`,[org]))[0].id
 ok((await como(U1,`select public.mercado_comprar($1,'imoveis') id`,[org]))[0].id===id,'duplo clique reaproveita a cobrança pendente')
 await db.query(`update public.plataforma_cobrancas set gateway_id='link_1' where id=$1`,[id])
@@ -79,4 +79,6 @@ const agendadas=(await como(U3,`select public.admin_agendar_mercado('imoveis') n
 ok(agendadas===27,'master solicita a atualização das 27 fontes sem apagar o histórico')
 ok((await db.query(`select count(*)::int n from public.mercados_fontes where modulo='imoveis' and ultima_coleta is not null and solicitada_em>ultima_coleta`)).rows[0].n===27,'agendamento preserva data da última coleta e torna fontes elegíveis')
 ok((await como(U3,`select public.admin_contexto_mercado('imoveis') m`))[0].m.id==='imoveis','master consulta o contexto do módulo sem compra')
+ok((await db.query(`select count(*)::int n from public.mercados_modulos where editais`)).rows[0].n===0,'nenhum mercado reutiliza licitações')
+ok((await db.query(`select count(*)::int n from public.mercados_fontes where id like 'receita-federal-%' and ativo`)).rows[0].n===2,'Receita possui fontes próprias para lotes e veículos')
 console.log(n+' verificações de mercados e cobrança passaram');await db.close()
