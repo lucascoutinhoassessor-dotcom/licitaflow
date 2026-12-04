@@ -1,5 +1,6 @@
 import {coberturaTurso} from './turso.js'
-import { buscarAnuncios,coletarMercados } from './mercados.js'
+import { buscarAnuncios,coletarMercados,importarCaixa } from './mercados.js'
+import { gunzipSync } from 'node:zlib'
 // /api/oportunidades: a pesquisa antiga (que percorria a fonte externa) saiu; clientes antigos recebem 410.
 // O mesmo endereço agora serve a base de editais no Turso (server/turso.js):
 //   POST ?acao=turso-coletar   (pg_cron, cabeçalho x-coleta conferido no banco) → grava no Turso o que mudou no PNCP
@@ -105,6 +106,21 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
           return res.json(await buscarAnuncios(turso,{modulo:b.modulo,busca,uf,pagina,cidade:String(b.cidade??'').trim().slice(0,60),tipo:String(b.tipo??'').slice(0,40),venda:String(b.venda??''),precoMin:b.precoMin,precoMax:b.precoMax,financiamento:b.financiamento===true,ordem:String(b.ordem??'recentes')}))
         }
         return res.status(429).json({error:'Aguarde um minuto antes de consultar novamente'})
+      }
+
+      // Lista oficial da CAIXA importada pelo master, um estado por chamada (a CAIXA recusa servidores de nuvem).
+      if (acao === 'turso-mercado-importar') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
+        if (!(await sessao) || !(await ehMaster())) return res.status(403).json({ error: 'Acesso restrito ao master' })
+        if (!turso || !env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({ error: 'Catálogo indisponível' })
+        const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+        if (!/^[A-Z]{2}$/.test(b.uf ?? '')) return res.status(400).json({ error: 'Estado inválido' })
+        const sv = async (path, op = {}) => { const r = await fetcher(base + path, { ...op, headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type': 'application/json', ...op.headers }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('Falha ao registrar a importação'); return r.status === 204 ? null : r.json() }
+        // O painel manda o texto do estado compactado (gzip + base64) para ficar longe do limite de 4,5 MB da Vercel.
+        let texto
+        try { texto = typeof b.gz === 'string' ? gunzipSync(Buffer.from(b.gz, 'base64'), { maxOutputLength: 8_000_000 }).toString('utf8') : b.texto } catch { return res.status(400).json({ error: 'Arquivo compactado inválido' }) }
+        try { return res.status(200).json(await importarCaixa(turso, sv, { uf: b.uf, texto })) }
+        catch (e) { if (e.status === 400) return res.status(400).json({ error: e.message }); throw e }
       }
 
       if (acao === 'turso-logs-registrar') {

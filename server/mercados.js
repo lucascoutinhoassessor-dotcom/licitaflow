@@ -37,7 +37,8 @@ export function csvLinhas(texto) {
 const moeda=v=>{const n=Number(String(v??'').replace(/\./g,'').replace(',','.'));return Number.isFinite(n)&&n>0?n:null}
 export function anunciosCaixa(bytes,uf) {
  if(!UFS.includes(uf))throw erro('Estado inválido')
- const texto=new TextDecoder('windows-1252').decode(bytes), geracao=texto.match(/Data de gera[çc][aã]o:;\s*(\d{2})\/(\d{2})\/(\d{4})/i)
+ // Texto já decodificado vem da importação pelo master (o navegador lê o arquivo oficial baixado da CAIXA).
+ const texto=typeof bytes==='string'?bytes:new TextDecoder('windows-1252').decode(bytes), geracao=texto.match(/Data de gera[çc][aã]o:;\s*(\d{2})\/(\d{2})\/(\d{4})/i)
  if(!geracao||!texto.includes('Link de acesso'))throw erro('Formato da lista CAIXA não reconhecido')
  const data=`${geracao[3]}-${geracao[2]}-${geracao[1]}`
  const itens=csvLinhas(texto).filter(l=>/^\d{8,18}$/.test(l[0]??'')).map(l=>{
@@ -95,8 +96,12 @@ export async function coletarMercados(banco,{ler=lerFeedPublico,turso}={}) {
   return {fonte:fonte.id,coletados:itens.length,...r}
  }catch(e){
   const codigo=String(e?.code??e?.fonteStatus??e?.status??'FALHA').replace(/[^A-Za-z0-9_]/g,'').slice(0,40)
-  const motivo=etapa==='leitura'?`a fonte não respondeu (${codigo})`:etapa==='formato'?'o arquivo veio num formato inesperado':`falha ao guardar (${codigo})`
-  await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({erro:`Não foi possível atualizar: ${motivo}. Os anúncios anteriores foram mantidos.`})})
+  const caixa=['caixa','caixa-leilao'].includes(fonte.tipo)
+  const motivo=etapa==='leitura'&&caixa&&codigo==='403'?'a CAIXA não permite leitura automática por servidores (403). Importe a lista oficial no master (Mercados → Atualizar a lista oficial da Caixa)'
+   :etapa==='leitura'?`a fonte não respondeu (${codigo})`:etapa==='formato'?'o arquivo veio num formato inesperado':`falha ao guardar (${codigo})`
+  // Bloqueio esperado da CAIXA com importação recente pelo master: a lista está em dia, não é erro a mostrar.
+  const importadaRecente=caixa&&codigo==='403'&&fonte.ultima_coleta&&Date.parse(fonte.ultima_coleta)>Date.now()-3*86400_000
+  if(!importadaRecente)await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({erro:`Não foi possível atualizar: ${motivo}. Os anúncios anteriores foram mantidos.`})})
   return {fonte:fonte.id,erro:true,etapa,codigo}
  }
 }
@@ -141,4 +146,24 @@ export async function buscarAnuncios(turso,{modulo,busca='',uf='',cidade='',tipo
  const ordenar=ORDENS[ordem]??ORDENS.recentes
  const [conta,anuncios]=await Promise.all([turso.consultar('select count(*) n from mercados_anuncios where '+onde.join(' and '),args),turso.consultar('select modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em,tipo,avaliacao,desconto,financiamento from mercados_anuncios where '+onde.join(' and ')+` order by ${ordenar},fonte,chave limit 20 offset ?`,[...args,(pagina-1)*20])])
  return {anuncios,total:Number(conta[0]?.n??0)}
+}
+
+export const ehLeilao=(a)=>/leil[aã]o/i.test(a.modalidade??'')
+
+/**
+ * Importação da lista oficial da CAIXA feita pelo master: a CAIXA recusa downloads vindos de servidores de nuvem,
+ * então o master baixa o arquivo no próprio navegador e o painel envia um estado por vez (texto já decodificado).
+ * Atualiza imóveis (lista inteira) e leilões extrajudiciais (só as modalidades de leilão) desse estado.
+ */
+export async function importarCaixa(turso,banco,{uf,texto}){
+ if(typeof texto!=='string'||texto.length>6_000_000)throw erro('Lista do estado ausente ou grande demais')
+ const itens=anunciosCaixa(texto,uf),em=new Date().toISOString(),sufixo=uf.toLowerCase()
+ await prepararMercados(turso)
+ const alvos=[[{id:`caixa-${sufixo}`,modulo:'imoveis'},itens],[{id:`caixa-leilao-${sufixo}`,modulo:'leiloes-extrajudiciais'},itens.filter(ehLeilao)]]
+ const resultado={uf,imoveis:itens.length,leiloes:alvos[1][1].length,gravados:0,removidos:0}
+ for(const [fonte,lista] of alvos){
+  const r=await gravarAnuncios(turso,fonte,lista,em);resultado.gravados+=r.gravados;resultado.removidos+=r.removidos
+  await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({ultima_coleta:em,ultima_tentativa:em,erro:null,registros:lista.length})})
+ }
+ return resultado
 }

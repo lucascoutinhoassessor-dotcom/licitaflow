@@ -2,7 +2,7 @@ import {createRequire} from 'node:module'
 const {DatabaseSync}=createRequire(import.meta.url)('node:sqlite')
 function local(){const db=new DatabaseSync(':memory:');return {pipeline:async(cs:[string,unknown[]?][])=>cs.map(([s,a=[]])=>db.prepare(s).all(...a)),transacao:async(cs:[string,unknown[]?][])=>{db.exec('begin');try{for(const[s,a=[]]of cs)db.prepare(s).all(...a);db.exec('commit')}catch(e){db.exec('rollback');throw e}},consultar:async(s:string,a:unknown[]=[])=>db.prepare(s).all(...a)}}
 import {describe,it,expect,vi} from 'vitest'
-import {anunciosCaixa,anunciosJson,csvLinhas,urlPublica,ipPublico,coletarMercados,buscarAnuncios,prepararMercados,gravarAnuncios} from './mercados.js'
+import {anunciosCaixa,anunciosJson,csvLinhas,urlPublica,ipPublico,coletarMercados,buscarAnuncios,prepararMercados,gravarAnuncios,importarCaixa} from './mercados.js'
 const csv='Lista de Imóveis da Caixa;;Data de geração:;26/11/2026\nN° do imóvel;UF;Cidade;Bairro;Endereço;Preço;Valor de avaliação;Desconto;Financiamento;Descrição;Modalidade de venda;Link de acesso\n1444421729441;SP;ADAMANTINA;CENTRO;RUA A;136.584,86;217.000,00;37;Sim;"Casa; dois quartos";Venda Direta Online;https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1444421729441\n'
 describe('fontes dos mercados',()=>{
  it('isola módulo, estado e palavras-chave antes de paginar',async()=>{const t=local();await prepararMercados(t);await t.pipeline([["insert into mercados_anuncios(modulo,fonte,chave,titulo,uf,url,coletado_em) values('imoveis','caixa-sp','1','Casa com quintal','SP','https://fonte.com/1','2026-11-29'),('imoveis','caixa-rj','2','Casa com quintal','RJ','https://fonte.com/2','2026-11-29'),('outro','caixa-sp','3','Casa com quintal','SP','https://fonte.com/3','2026-11-29')"]]);expect(await buscarAnuncios(t,{modulo:'imoveis',busca:'quintal',uf:'SP'})).toMatchObject({total:1});expect((await buscarAnuncios(t,{modulo:'imoveis',busca:'apartamento'})).total).toBe(0)})
@@ -47,4 +47,16 @@ describe('catálogo oficial dos mercados',()=>{
   expect((await buscarAnuncios(t,{modulo:'imoveis',financiamento:true})).anuncios.map(x=>x.chave)).toEqual(['1444421729441'])
   expect((await buscarAnuncios(t,{modulo:'imoveis',ordem:'maior_desconto'})).anuncios[0].chave).toBe('2')
  })
+})
+
+describe('importação da lista da CAIXA pelo master',()=>{
+ it('grava imóveis e leilões do estado e marca as duas fontes como atualizadas',async()=>{
+  const t=local(),banco=vi.fn().mockResolvedValue(null)
+  const texto=csv+csv.split('\n')[2].replace('1444421729441','1444421729442').replace('Venda Direta Online','Leilão SFI - Edital Único')+'\n'
+  expect(await importarCaixa(t,banco,{uf:'SP',texto})).toMatchObject({uf:'SP',imoveis:2,leiloes:1})
+  expect((await buscarAnuncios(t,{modulo:'imoveis'})).total).toBe(2)
+  expect((await buscarAnuncios(t,{modulo:'leiloes-extrajudiciais'})).total).toBe(1)
+  expect(banco.mock.calls.map(([u])=>u)).toEqual(['/rest/v1/mercados_fontes?id=eq.caixa-sp','/rest/v1/mercados_fontes?id=eq.caixa-leilao-sp'])
+ })
+ it('recusa estado diferente do arquivo',async()=>{await expect(importarCaixa(local(),vi.fn(),{uf:'RJ',texto:csv})).rejects.toThrow()})
 })

@@ -7,6 +7,7 @@ import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, 
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { MERCADO_DAS_LICITACOES, provedor } from '@/lib/mercados'
 import { BuscaMercado } from '@/components/BuscaMercado'
+import { ImportarCaixa } from '@/components/ImportarCaixa'
 import { cn } from '@/lib/utils'
 
 interface Modulo { id: string; nome: string; descricao: string; termos: string; ativo: boolean; incluso: boolean; coleta_ativa: boolean; venda_ativa: boolean; preco_centavos: number | null; dias: number }
@@ -138,6 +139,7 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
         <Button tamanho="sm" variante="contorno" disabled={ocupado || !m.coleta_ativa || !s.ativas} onClick={() => gravar('admin_agendar_mercado', { p_modulo: m.id })}><RefreshCw className="h-4 w-4" />Atualizar agora</Button>
         <Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={() => gravar('admin_coleta_mercado', { p_modulo: m.id, p_ativa: !m.coleta_ativa }, m.coleta_ativa ? 'Coleta pausada' : 'Coleta diária ligada')}>{m.coleta_ativa ? 'Pausar coleta' : 'Ligar coleta diária'}</Button>
       </div>}>
+      {fontes.some((f) => f.tipo.startsWith('caixa')) && <ImportarCaixa />}
       {!fontes.length && <Aviso tipo="info">Nenhuma plataforma de origem conectada. Este mercado só pode ser vendido depois de conectar um catálogo autorizado (leiloeiro, banco ou parceiro).</Aviso>}
       {s.grupos.map((g) => (
         <div key={g.nome} className="rounded-lg border p-3">
