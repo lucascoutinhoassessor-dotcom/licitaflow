@@ -326,8 +326,9 @@ describe('carga contínua e documentos compactados', () => {
     const ontem=new Date(Date.now()-86400_000).toISOString().slice(0,10).replaceAll('-','')
     await t.pipeline([["insert into coleta_estado values('carga',?,datetime('now'))",[`${ontem}:0:7`]], ["insert into coleta_estado values('carga_limite','20991231',datetime('now'))"]])
     const urls:string[]=[]
-    await coletarRodada(t as never,{intervaloMs:0,maxConsultas:2,fetcher:(async(url:string)=>{urls.push(url);return new Response(null,{status:204})}) as never})
-    expect(urls[0]).toContain('codigoModalidadeContratacao=6&pagina=7&')
+    await coletarRodada(t as never,{intervaloMs:0,maxConsultas:4,fetcher:(async(url:string)=>{urls.push(url);return new Response(null,{status:204})}) as never})
+    // As etapas rodam ao mesmo tempo: a varredura retoma a página 7 da modalidade em que parou.
+    expect(urls.find((u)=>u.includes('/contratacoes/proposta?'))).toContain('codigoModalidadeContratacao=6&pagina=7&')
   })
   it('compacta sem perder dados e pesquisa uma base com JSON antigo e gzip', async () => {
     const {compactarBase,compactarCompra,lerCompra,gravarEditais,recontarBase}=await import('./turso.js')
@@ -394,6 +395,75 @@ describe('ritmo do PNCP', () => {
     expect(feitos).toContainEqual({ etapa: 'publicacoes-recentes', pausado: true })
     expect((await turso.consultar("select valor from coleta_estado where chave = 'pausado_ate'"))[0].valor > new Date().toISOString()).toBe(true)
     expect(await coletarRodada(turso as never, { fetcher: fetcher as never })).toEqual([expect.objectContaining({ pausado: expect.any(String) })])
+  })
+})
+
+describe('coleta constante (todas as oportunidades, sem esperar o dia seguinte)', () => {
+  const diaBr = (ms = 0) => new Date(Date.now() + ms - 3 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '')
+  const pagina = (data: unknown[], totalPaginas = 1) => new Response(JSON.stringify({ data, totalPaginas }))
+  const devagar = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+  it('atualizações de pregão e dispensa rodam junto com a varredura, e a varredura lê 3 páginas por vez', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    await t.pipeline([["insert into coleta_estado values('carga',?,datetime('now'))", ['x:0:4:40']], ["insert into coleta_estado values('carga_limite','20991231',datetime('now'))"]])
+    const inicio: Record<string, number> = {}
+    const fetcher = vi.fn(async (url: string) => {
+      inicio[url] = Date.now()
+      await devagar(150) // PNCP lento: em sequência, 3 páginas + 4 atualizações levariam mais de 1 s
+      if (url.includes('/proposta?')) return pagina(Array.from({ length: 50 }, (_, k) => edital(1000 + Number(/pagina=(\d+)/.exec(url)![1]) * 50 + k)), 40)
+      if (url.includes('/atualizacao?') && url.includes('codigoModalidadeContratacao=8&')) return pagina([edital(7, { modalidadeId: 8, objetoCompra: 'Dispensa de toner' })])
+      return new Response(null, { status: 204 })
+    })
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0, prazo: Date.now() + 60_000 })
+    const carga = feitos.filter((x: { etapa: string }) => x.etapa === 'carga').slice(0, 3)
+    expect(carga.map((x: { pagina: number }) => x.pagina)).toEqual([4, 5, 6])
+    const atual = feitos.filter((x: { etapa: string }) => x.etapa === 'atualizacao').map((x: { modalidade: number }) => x.modalidade)
+    expect(atual).toEqual(expect.arrayContaining([6, 8]))
+    expect(atual).toHaveLength(4)
+    // As páginas da varredura e as atualizações saíram juntas (não uma depois da outra).
+    const urls = Object.keys(inicio)
+    const p4 = urls.find((u) => u.includes('/proposta?') && u.includes('pagina=4&'))!, d8 = urls.find((u) => u.includes('/atualizacao?') && u.includes('=8&'))!
+    expect(Math.abs(inicio[p4] - inicio[d8])).toBeLessThan(100)
+    expect(await t.consultar('select count(*) n from editais where sequencial = 7')).toEqual([{ n: 1 }])
+    expect((await t.consultar("select valor from coleta_estado where chave = 'carga'"))[0].valor).toMatch(/^x:0:\d+:40$/)
+  })
+
+  it('a varredura completa recomeça 1 h depois de terminar (não só no dia seguinte)', async () => {
+    const rodar = async (terminouHaMin: number) => {
+      const t = tursoLocal(); await t.prepararEsquema()
+      await t.pipeline([["insert into coleta_estado values('carga',?,datetime('now'))", [`${diaBr()}:13:1:0`]], ["insert into coleta_estado values('carga_limite','20991231',datetime('now'))"],
+        ["insert into coleta_estado values('carga_completa_em',?,datetime('now'))", [new Date(Date.now() - terminouHaMin * 60_000).toISOString()]]])
+      const urls: string[] = []
+      await coletarRodada(t as never, { intervaloMs: 0, fetcher: (async (url: string) => { urls.push(url); return new Response(null, { status: 204 }) }) as never })
+      return urls.filter((u) => u.includes('/proposta?'))
+    }
+    expect(await rodar(30)).toEqual([])
+    expect((await rodar(70))[0]).toContain('codigoModalidadeContratacao=6&pagina=1&')
+  })
+
+  it('na virada do dia termina as atualizações do dia anterior antes de começar o novo', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const ontem = diaBr(-86400_000), hoje = diaBr()
+    await t.pipeline([["insert into coleta_estado values('atualizacao-6',?,datetime('now'))", [`${ontem}:3`]]])
+    const urls: string[] = []
+    const fetcher = vi.fn(async (url: string) => {
+      urls.push(url)
+      if (url.includes('/atualizacao?') && url.includes(`dataInicial=${ontem}`) && url.includes('=6&pagina=3&')) return pagina(Array.from({ length: 50 }, (_, k) => edital(100 + k)), 4)
+      return new Response(null, { status: 204 })
+    })
+    await coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0 })
+    const seis = urls.filter((u) => u.includes('/atualizacao?') && u.includes('codigoModalidadeContratacao=6&'))
+    expect(seis.map((u) => [/dataInicial=(\d+)/.exec(u)![1], Number(/pagina=(\d+)/.exec(u)![1])])).toEqual([[ontem, 3], [ontem, 4], [hoje, 1]])
+    expect((await t.consultar("select valor from coleta_estado where chave = 'atualizacao-6'"))[0].valor).toBe(`${hoje}:1`)
+  })
+
+  it('cada página do PNCP pode levar mais de 20 s (a espera vai até perto do fim da rodada)', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const spy = vi.spyOn(AbortSignal, 'timeout')
+    await coletarRodada(t as never, { fetcher: (async () => new Response(null, { status: 204 })) as never, intervaloMs: 0, prazo: Date.now() + 50_000 })
+    const tempos = spy.mock.calls.map((c) => c[0] as number)
+    spy.mockRestore()
+    expect(Math.max(...tempos)).toBeGreaterThan(40_000)
   })
 })
 

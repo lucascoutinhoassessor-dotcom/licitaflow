@@ -31,12 +31,20 @@ Para desligar: `update licitaflow_turso.config set ativo = false where id;`
 
 ## Limites e próximos passos
 
-### Cada rodada (até ~40 s)
+### Cada rodada (até ~50 s)
 
-1. **Atualizações do dia:** lê uma página por modalidade e deixa a última aberta, para pegar o que entrar depois.
-2. **Carga completa:** uma vez por dia, lê todos os editais com proposta aberta (cerca de 32 mil, ou 650 páginas)
-   e continua de onde parou. Só grava o edital que é novo ou que mudou na fonte.
-3. **Histórico:** depois da carga do dia, lê até 3 páginas por rodada de `/contratacoes/publicacao`, do dia de
+As etapas que leem o PNCP rodam **ao mesmo tempo**: cada página leva de 15 a 40 s nas horas de pico (medido em
+04/12/2026). Antes, em sequência e com espera de 20 s, a carga sozinha comia a rodada, as atualizações quase nunca
+rodavam e o que saía durante o dia só entrava na carga do dia seguinte.
+
+1. **Atualizações do dia (Brasília):** pregão (6) e dispensa (8) em toda rodada; as outras modalidades, 2 por rodada
+   em rodízio. A última página lida fica aberta; uma modalidade atrasada lê até 3 páginas seguidas. Na virada do dia,
+   termina o dia anterior antes de começar o novo. Publicações recentes (inclusive as que ainda não abriram para
+   propostas) seguem numa etapa própria, uma modalidade por rodada.
+2. **Varredura completa:** lê todos os editais com proposta aberta (cerca de 36 mil, ou ~750 páginas), 3 páginas por
+   vez, e recomeça 1 h depois de terminar (antes: uma vez por dia). Pega o que as atualizações deixaram passar.
+   Cursor em `coleta_estado.carga` (`marca:modalidade:página:total de páginas`). Só grava o edital novo ou que mudou.
+3. **Histórico:** com a varredura em dia e parada (esperando a próxima), lê até 3 páginas por rodada de `/contratacoes/publicacao`, do dia de
    ontem para trás, até 12 meses. O cursor fica em `coleta_estado.historico` (`AAAAMMDD:modalidade:página`), e
    o fim fica em `historico_completo_em`. Dispensa (8) e inexigibilidade (9) ficam de fora, porque são ~65% do volume.
    Cada página do PNCP leva de 7 a 15 s, então a carga de 12 meses (~20 mil páginas) leva cerca de uma semana.
