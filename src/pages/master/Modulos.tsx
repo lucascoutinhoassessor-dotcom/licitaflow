@@ -67,7 +67,8 @@ export default function Modulos() {
     if (novo === 'oculto' && atual === 'liberado' && !confirm(`Ocultar "${mod.rotulo}"? Os clientes deixam de ver e de abrir este módulo (os dados continuam guardados).`)) return
     setOcupado(mod.id)
     try {
-      const { error } = await supabase.rpc('admin_salvar_modulo', { p_id: mod.id, p_estado: novo, p_orgs: orgsTeste ?? q.data?.[mod.id]?.orgs_teste ?? [], p_planos: planosEscolhidos ?? null })
+      const { error } = await supabase.rpc('admin_salvar_modulo', { p_id: mod.id, p_estado: novo, p_orgs: orgsTeste ?? q.data?.[mod.id]?.orgs_teste ?? [], // Só manda os planos quando há o que gravar ou apagar (o banco antigo não conhece p_planos).
+        ...(planosEscolhidos && (planosEscolhidos.length || q.data?.[mod.id]?.planos?.length) ? { p_planos: planosEscolhidos } : {}) })
       if (error) throw error
       await Promise.all([qc.invalidateQueries({ queryKey: ['admin-modulos'] }), qc.invalidateQueries({ queryKey: ['modulos-org'] })])
       toast.success(`${mod.rotulo}: ${ESTADOS.find((e) => e.id === novo)!.rotulo.toLowerCase()}.`)
