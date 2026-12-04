@@ -16,6 +16,11 @@ type ItemSino = NotificacaoCentral
 
 /** Número no ícone do app instalado e, quando tudo foi lido, limpa as notificações da bandeja do aparelho. */
 function sincronizarAparelho(n: number) {
+  // O worker serializa push e leituras para uma atualização antiga não repor o badge.
+  if (navigator.serviceWorker?.controller) {
+    navigator.serviceWorker.controller.postMessage({ tipo: 'sincronizar-badge', naoLidas: n })
+    return
+  }
   const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> }
   try {
     if (n > 0) void nav.setAppBadge?.(n).catch(() => undefined)
@@ -44,7 +49,7 @@ export default function SinoAvisos() {
   const itens = q.data?.itens ?? []
   const n = q.data?.naoLidas ?? 0
 
-  useEffect(() => { if (q.isSuccess) sincronizarAparelho(n) }, [n, q.isSuccess])
+  useEffect(() => { if (q.isSuccess) sincronizarAparelho(n) }, [n, q.isSuccess, q.dataUpdatedAt])
 
   // O push de um comunicado identifica o aviso. Um destino genérico nunca lê outros avisos da mesma tela.
   const { pathname, search } = useLocation()

@@ -17,7 +17,7 @@ import { publicarRascunhos } from './mentoriaAgente.js'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONTATO = 'https://licitaforce.com.br'
 /** Endereços da marca antiga (LicitaFlow): não recebem inscrições novas. */
-const ENDERECOS_ANTIGOS = /^https:\/\/licitaflow-(prod|master)\.vercel\.app$/
+const ENDERECOS_ANTIGOS = /^https:\/\/(?:licitaflow-(?:prod|master)|licitaforce-app)\.vercel\.app$/
 
 /** Texto curto para caber na notificação do celular. */
 export function resumo(texto, max = 180) {
@@ -175,7 +175,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         const s = body.inscricao
         if (!inscricaoValida(s)) return res.status(400).json({ error: 'Inscrição inválida' })
         // O Chrome mostra o endereço dono da inscrição em cada notificação: só o endereço novo inscreve.
-        if (ENDERECOS_ANTIGOS.test(String(req.headers.origin ?? ''))) return res.status(409).json({ error: 'Ative as notificações pelo endereço novo: licitaforce-app.vercel.app' })
+        if (ENDERECOS_ANTIGOS.test(String(req.headers.origin ?? ''))) return res.status(409).json({ error: 'Ative as notificações pelo endereço novo: licitaforce.com.br' })
         // O mesmo aparelho pode trocar de conta: a inscrição passa a ser de quem está logado agora.
         await chamar('/rest/v1/push_inscricoes?on_conflict=endpoint', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify({ user_id: eu.id, endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, aparelho: String(req.headers['user-agent'] ?? '').slice(0, 300) }) })

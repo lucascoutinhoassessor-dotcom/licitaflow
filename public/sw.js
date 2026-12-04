@@ -6,7 +6,7 @@ self.addEventListener('install', event => {
 })
 self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([
-    enderecoAntigo() ? largarInscricaoAntiga() : Promise.resolve(),
+    enderecoAntigo() ? limparEnderecoAntigo() : Promise.resolve(),
     caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('licitaflow-offline-') && k !== CACHE).map(k => caches.delete(k)))),
     self.clients.claim(),
   ]))
@@ -50,15 +50,58 @@ function largarInscricaoAntiga() {
   }).catch(() => undefined)
 }
 
+// Guarda só a contagem e os identificadores de entrega, sem sessão ou conteúdo.
+// O sino fornece a contagem oficial em toda consulta; novos pushes a incrementam
+// enquanto a janela está fechada. Reentregas da mesma notificação não somam de novo.
+let filaBadge = Promise.resolve()
+function enfileirarBadge(acao) {
+  filaBadge = filaBadge.catch(() => undefined).then(acao)
+  return filaBadge.catch(() => undefined)
+}
+async function atualizarBadge(total, tag) {
+  const cache = await caches.open('licitaforce-badge-v1')
+  const chave = new URL('/__badge', self.location.origin).href
+  const anterior = await cache.match(chave)
+  const estado = anterior ? await anterior.json() : { n: 0, tags: [] }
+  if (Number.isSafeInteger(total) && total >= 0) estado.n = total
+  else if (tag && !estado.tags.includes(tag)) {
+    estado.n++
+    estado.tags = [...estado.tags, tag].slice(-200)
+  }
+  await cache.put(chave, new Response(JSON.stringify(estado)))
+  try {
+    if (estado.n > 0) await self.navigator.setAppBadge?.(estado.n)
+    else await self.navigator.clearAppBadge?.()
+  } catch { /* Falta de suporte ou permissão não impede limpar a bandeja. */ }
+  if (total === 0) (await self.registration.getNotifications()).forEach(n => n.close())
+}
+self.addEventListener('message', event => {
+  if (event.data?.tipo !== 'sincronizar-badge' || !Number.isSafeInteger(event.data.naoLidas) || event.data.naoLidas < 0) return
+  event.waitUntil(enfileirarBadge(() => atualizarBadge(event.data.naoLidas)))
+})
+
+function limparEnderecoAntigo() {
+  return Promise.all([
+    largarInscricaoAntiga(),
+    self.registration.getNotifications().then(lista => lista.forEach(n => n.close())),
+    enfileirarBadge(() => atualizarBadge(0)),
+  ])
+}
+
 // Avisos por push: aparece na hora, mesmo com o app fechado. Estilo "app de mensagens": o título é
 // sempre o nome do app e o assunto do aviso vem no corpo, antes do texto.
 self.addEventListener('push', event => {
+  if (enderecoAntigo()) {
+    event.waitUntil(limparEnderecoAntigo())
+    return
+  }
   let d = {}
   try { d = event.data ? event.data.json() : {} } catch { d = { texto: event.data ? event.data.text() : '' } }
   const titulo = String(d.titulo || '').trim()
   const texto = String(d.texto || '').trim()
   const corpo = titulo && titulo !== NOME_APP ? (texto ? `${titulo}: ${texto}` : titulo) : texto
-  event.waitUntil(Promise.all([
+  event.waitUntil(enfileirarBadge(async () => {
+    await Promise.all([
     self.registration.showNotification(NOME_APP, {
       body: corpo,
       // Som do sistema (o "ping" do celular/computador). A Web Push não deixa escolher um arquivo de som.
@@ -75,8 +118,10 @@ self.addEventListener('push', event => {
     // Com o app aberto na tela, ele mesmo toca o som escolhido no aviso (src/lib/ping.ts, chamado em src/main.tsx).
     self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       .then(lista => lista.forEach(c => c.postMessage({ tipo: 'push-ping', som: d.som || 'principal' }))).catch(() => undefined),
-    enderecoAntigo() ? largarInscricaoAntiga() : Promise.resolve(),
-  ]))
+    ])
+    // Confirmações e testes não são itens não lidos do sino.
+    if (!String(d.tag || '').startsWith('licitaforce-teste-')) await atualizarBadge(undefined, d.tag || d.id)
+  }))
 })
 self.addEventListener('notificationclick', event => {
   event.notification.close()

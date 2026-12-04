@@ -13,6 +13,12 @@ describe('avisos conforme a permissão atual', () => {
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
+  it.each(['licitaflow-prod.vercel.app', 'licitaflow-master.vercel.app', 'licitaforce-app.vercel.app'])('não reativa push no domínio antigo %s', async (hostname) => {
+    vi.stubGlobal('location', { hostname })
+    permissao('granted')
+    expect(await sincronizarPush()).toBe('sem-suporte')
+  })
+
   it('pede para quem nunca permitiu ou revogou a permissão', async () => {
     expect(await estadoPush()).toBe('inativo')
     expect(devePedirNotificacoes('inativo', false)).toBe(true)

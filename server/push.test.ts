@@ -73,10 +73,10 @@ describe('push', () => {
     expect(ins.auth).toBe('Bearer servico')
   })
 
-  it('endereço antigo não inscreve aparelhos (o Chrome mostraria licitaflow-prod na notificação)', async () => {
+  it.each(['licitaflow-prod.vercel.app', 'licitaflow-master.vercel.app', 'licitaforce-app.vercel.app'])('endereço antigo %s não inscreve aparelhos', async (host) => {
     const { fetcher, chamadas } = banco()
     const { r, res } = resposta()
-    await criarHandler({ webpush: webpushFalso(), fetcher } as never)({ method: 'POST', headers: { authorization: 'Bearer t', origin: 'https://licitaflow-prod.vercel.app' }, body: { acao: 'inscrever', inscricao: { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'p', auth: 'a' } } } }, res)
+    await criarHandler({ webpush: webpushFalso(), fetcher } as never)({ method: 'POST', headers: { authorization: 'Bearer t', origin: `https://${host}` }, body: { acao: 'inscrever', inscricao: { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'p', auth: 'a' } } } }, res)
     expect(r.status).toBe(409)
     expect(chamadas.some(c => c.url.startsWith('/rest/v1/push_inscricoes') && c.method === 'POST')).toBe(false)
   })
