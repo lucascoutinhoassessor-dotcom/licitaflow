@@ -5,12 +5,12 @@ import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
-import { MERCADO_DAS_LICITACOES, provedor } from '@/lib/mercados'
+import { ORIGEM_EDITAIS, provedor } from '@/lib/mercados'
 import { BuscaMercado } from '@/components/BuscaMercado'
 import { ImportarCaixa } from '@/components/ImportarCaixa'
 import { cn } from '@/lib/utils'
 
-interface Modulo { id: string; nome: string; descricao: string; termos: string; ativo: boolean; incluso: boolean; coleta_ativa: boolean; venda_ativa: boolean; preco_centavos: number | null; dias: number }
+interface Modulo { id: string; nome: string; descricao: string; termos: string; ativo: boolean; incluso: boolean; editais?: boolean; coleta_ativa: boolean; venda_ativa: boolean; preco_centavos: number | null; dias: number }
 interface Fonte { id: string; modulo: string; nome: string; tipo: string; url: string; ativo: boolean; ultima_coleta: string | null; ultima_tentativa: string | null; solicitada_em: string | null; erro: string | null; registros: number }
 interface Acesso { org_id: string; modulo: string; valido_ate: string }
 interface Dados { modulos: Modulo[]; fontes: Fonte[]; acessos: Acesso[] }
@@ -52,7 +52,7 @@ export default function MercadosMaster() {
   if (q.isLoading) return <Carregando />
   if (q.isError) return <Aviso>{q.error.message}</Aviso>
   const dados = q.data!
-  const vendidos = dados.modulos.filter((m) => m.id !== MERCADO_DAS_LICITACOES)
+  const vendidos = dados.modulos.filter((m) => !m.incluso)
   const m = vendidos.find((v) => v.id === selecionado) ?? vendidos[0]
   const nomeOrg = (id: string) => orgs.data?.find((o) => o.id === id)?.nome ?? id
 
@@ -69,7 +69,7 @@ export default function MercadosMaster() {
           const s = situacao(dados.fontes.filter((f) => f.modulo === v.id)), clientes = dados.acessos.filter((a) => a.modulo === v.id && Date.parse(a.valido_ate) > Date.now()).length
           return <tr key={v.id} onClick={() => setSelecionado(v.id)} className={cn('cursor-pointer border-b last:border-0 hover:bg-muted/50', v.id === m?.id && 'bg-primary/5')}>
             <td className="p-3 font-medium">{v.nome}</td>
-            <td className="p-3"><Passo ok={s.pronto} alerta={s.problemas > 0} texto={s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.ativas ? 'Sem anúncios ainda' : 'Sem fonte'} /></td>
+            <td className="p-3">{v.editais ? <Passo ok texto="Editais" /> : <Passo ok={s.pronto} alerta={s.problemas > 0} texto={s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.ativas ? 'Sem anúncios ainda' : 'Sem fonte'} />}</td>
             <td className="p-3"><Passo ok={v.ativo} texto={v.ativo ? 'Sim' : 'Oculto'} /></td>
             <td className="p-3"><Passo ok={v.venda_ativa} texto={v.venda_ativa && v.preco_centavos ? `${formatarMoeda(v.preco_centavos / 100)} / ${v.dias} dias` : 'Desligada'} /></td>
             <td className="p-3"><Passo ok={clientes > 0} texto={`${clientes} com acesso`} /></td>
@@ -80,8 +80,6 @@ export default function MercadosMaster() {
 
     {m && <MercadoDetalhe key={m.id} m={m} dados={dados} ocupado={ocupado} gravar={gravar} orgs={orgs.data ?? []} nomeOrg={nomeOrg}
       editar={() => setEditar({ ...m })} conectar={() => setNovaFonte({ id: '', modulo: m.id, nome: '', tipo: 'json', url: '', ativo: true })} />}
-
-    <p className="mt-6 text-xs text-muted-foreground">Veículos continua como aba de Oportunidades, incluso no plano de licitações (usa os editais), e por isso não aparece aqui.</p>
 
     <Modal aberto={!!editar} aoFechar={() => setEditar(null)} titulo={editar?.id && dados.modulos.some((x) => x.id === editar.id) ? `Configurar ${editar.nome}` : 'Novo mercado'} largo>
       {editar && <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (e) => { e.preventDefault(); if (await gravar('admin_salvar_mercado', { p_dados: { ...editar, termos: editar.termos || editar.id } }, 'Mercado salvo')) setEditar(null) }}>
@@ -139,8 +137,9 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
         <Button tamanho="sm" variante="contorno" disabled={ocupado || !m.coleta_ativa || !s.ativas} onClick={() => gravar('admin_agendar_mercado', { p_modulo: m.id })}><RefreshCw className="h-4 w-4" />Atualizar agora</Button>
         <Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={() => gravar('admin_coleta_mercado', { p_modulo: m.id, p_ativa: !m.coleta_ativa }, m.coleta_ativa ? 'Coleta pausada' : 'Coleta diária ligada')}>{m.coleta_ativa ? 'Pausar coleta' : 'Ligar coleta diária'}</Button>
       </div>}>
+      {m.editais && <Aviso tipo="info">{ORIGEM_EDITAIS}: o cliente pesquisa os editais abertos com os termos deste mercado, sem precisar de catálogo próprio.</Aviso>}
       {fontes.some((f) => f.tipo.startsWith('caixa')) && <ImportarCaixa />}
-      {!fontes.length && <Aviso tipo="info">Nenhuma plataforma de origem conectada. Este mercado só pode ser vendido depois de conectar um catálogo autorizado (leiloeiro, banco ou parceiro).</Aviso>}
+      {!fontes.length && !m.editais && <Aviso tipo="info">Nenhuma plataforma de origem conectada. Este mercado só pode ser vendido depois de conectar um catálogo autorizado (leiloeiro, banco ou parceiro).</Aviso>}
       {s.grupos.map((g) => (
         <div key={g.nome} className="rounded-lg border p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -167,7 +166,7 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
         <div><p className="text-xs text-muted-foreground">Preço</p><strong>{m.preco_centavos != null ? `${formatarMoeda(m.preco_centavos / 100)} por ${m.dias} dias` : 'Não definido'}</strong></div>
         <div><p className="text-xs text-muted-foreground">Contratação pelo cliente</p><Passo ok={m.venda_ativa} texto={m.venda_ativa ? 'Ligada' : 'Desligada'} /></div>
       </div>
-      {m.ativo && !s.pronto && <Aviso tipo="info">O mercado está visível, mas ainda não tem anúncios. O cliente verá "carga em andamento".</Aviso>}
+      {m.ativo && !s.pronto && !m.editais && <Aviso tipo="info">O mercado está visível, mas ainda não tem anúncios. O cliente verá "carga em andamento".</Aviso>}
       <p className="text-xs text-muted-foreground">A contratação pelo cliente usa o Asaas de produção. Sem ele, libere o acesso manualmente no passo 3.</p>
     </Secao>
 

@@ -5,7 +5,7 @@ import { pagamentoAPI } from '@/lib/pagamentos'
 export interface FonteResumo { nome: string; ultima_coleta: string | null; registros: number; erro: string | null }
 /** Um mercado especializado do catálogo, com o acesso desta organização. */
 export interface Modulo {
-  id: string; nome: string; descricao: string; acesso: boolean; venda_ativa: boolean; incluso: boolean
+  id: string; nome: string; descricao: string; acesso: boolean; venda_ativa: boolean; incluso: boolean; editais?: boolean
   preco_centavos: number | null; dias: number
   fontes: FonteResumo[]
 }
@@ -15,8 +15,10 @@ export interface Anuncio {
   tipo?: string | null; avaliacao?: number | null; desconto?: number | null; financiamento?: number | null
 }
 
-/** Veículos fica dentro de Oportunidades (incluso no plano de licitações); os demais moram na área /mercados. */
-export const MERCADO_DAS_LICITACOES = 'veiculos'
+/** Mercado pronto para uso: pesquisa os editais (Veículos) ou já tem anúncios das plataformas de origem. */
+export const mercadoPronto = (m: Pick<Modulo, 'editais' | 'fontes'>) => !!m.editais || resumoFontes(m.fontes).pronto
+/** Origem dos dados mostrada ao cliente. */
+export const ORIGEM_EDITAIS = 'Editais publicados no PNCP e nos portais de compras'
 
 /** Nome da plataforma de origem a partir do nome da fonte ("CAIXA · SP" → Caixa Econômica Federal). */
 export function provedor(nomeFonte: string) {

@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, Outlet } from 'react-router-dom'
 import { Gavel, LogOut, Store } from 'lucide-react'
 import { useAuth } from '@/providers/AuthProvider'
 import { useOrg } from '@/providers/OrgProvider'
-import { MERCADO_DAS_LICITACOES, rotaMercado, useCatalogoMercados } from '@/lib/mercados'
+import { rotaMercado, useCatalogoMercados } from '@/lib/mercados'
 import { Carregando, Logo, Select } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
@@ -23,7 +23,7 @@ export default function MercadosLayout() {
 
   if (carregando) return <Carregando telaCheia />
   if (!org) return <Navigate to="/onboarding" replace />
-  const contratados = (catalogo.data ?? []).filter((m) => m.acesso && m.id !== MERCADO_DAS_LICITACOES)
+  const contratados = (catalogo.data ?? []).filter((m) => m.acesso)
   const link = ({ isActive }: { isActive: boolean }) => cn('inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary/40', isActive ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted')
 
   return (

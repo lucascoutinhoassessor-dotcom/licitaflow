@@ -100,9 +100,9 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         const contexto=await cr.json();if(!contexto)return res.status(404).json({error:'Mercado não encontrado'});const pagina=Math.min(10000,Math.max(1,Math.floor(Number(b.pagina))||1))
         const busca=String(b.busca??'').trim().slice(0,80),uf=/^[A-Z]{2}$/.test(b.uf??'')?b.uf:''
         if(!excedeuLimite('mercados',usuario,60)) {
-          // Licitações só no mercado incluso no plano de licitações (Veículos). Os mercados contratados à parte
+          // Licitações só nos mercados de editais (Veículos, contratado à parte). Os demais mercados
           // mostram apenas anúncios das fontes oficiais/autorizadas, sem misturar com a base de licitações.
-          if(b.origem==='editais'&&contexto.incluso)return res.json(await buscarTurso(turso,{busca,setorTermos:contexto.termos,uf,situacao:'abertas'},pagina))
+          if(b.origem==='editais'&&contexto.editais)return res.json(await buscarTurso(turso,{busca,setorTermos:contexto.termos,uf,situacao:'abertas'},pagina))
           return res.json(await buscarAnuncios(turso,{modulo:b.modulo,busca,uf,pagina,cidade:String(b.cidade??'').trim().slice(0,60),tipo:String(b.tipo??'').slice(0,40),venda:String(b.venda??''),precoMin:b.precoMin,precoMax:b.precoMax,financiamento:b.financiamento===true,ordem:String(b.ordem??'recentes')}))
         }
         return res.status(429).json({error:'Aguarde um minuto antes de consultar novamente'})

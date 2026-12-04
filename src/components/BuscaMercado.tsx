@@ -13,11 +13,11 @@ const VAZIO: Filtros = { busca: '', uf: '', cidade: '', tipo: '', venda: '', pre
 
 /**
  * Pesquisa dentro de um mercado. Mercados contratados à parte mostram só os anúncios das plataformas de origem
- * (lista oficial da CAIXA, catálogos autorizados). O mercado incluso nas licitações (Veículos) mostra os editais.
+ * (lista oficial da CAIXA, catálogos autorizados). Mercados de editais (Veículos) mostram os editais abertos da base de licitações.
  * O master usa a mesma tela como prévia (endpoint admin, sem organização).
  */
-export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: string; modulo: Modulo | { id: string; incluso?: boolean }; admin?: boolean; editalNoPncp?: boolean }) {
-  const editais = !!modulo.incluso
+export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: string; modulo: Modulo | { id: string; editais?: boolean }; admin?: boolean; editalNoPncp?: boolean }) {
+  const editais = !!modulo.editais
   const [form, setForm] = useState<Filtros>(VAZIO), [consulta, setConsulta] = useState<Filtros>(VAZIO), [pagina, setPagina] = useState(1)
   const [maisFiltros, setMaisFiltros] = useState(false)
   const r = useQuery({
@@ -80,7 +80,7 @@ export function BuscaMercado({ org, modulo, admin, editalNoPncp }: { org?: strin
       {r.isLoading && <Carregando />}
       {r.isError && <Aviso>{r.error.message}</Aviso>}
       {r.isSuccess && <p className="text-sm text-muted-foreground">{total.toLocaleString('pt-BR')} {total === 1 ? 'oportunidade encontrada' : 'oportunidades encontradas'}</p>}
-      {r.isSuccess && !total && <Card className="p-6 text-sm text-muted-foreground">Nenhum anúncio com esses filtros. Tente outra cidade, outro tipo ou limpe os filtros.</Card>}
+      {r.isSuccess && !total && <Card className="p-6 text-sm text-muted-foreground">{editais ? 'Nenhum edital aberto com esses filtros. Tente outra palavra ou outro estado.' : 'Nenhum anúncio com esses filtros. Tente outra cidade, outro tipo ou limpe os filtros.'}</Card>}
 
       <div className="grid gap-3 lg:grid-cols-2">
         {r.data?.anuncios?.map((a) => <CartaoAnuncio key={a.fonte + a.chave} a={a} />)}

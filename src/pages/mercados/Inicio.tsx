@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { CheckCircle2, Clock, Landmark, Lock } from 'lucide-react'
 import { useOrg } from '@/providers/OrgProvider'
-import { contratarMercado, MERCADO_DAS_LICITACOES, resumoFontes, rotaMercado, useCatalogoMercados, type Modulo } from '@/lib/mercados'
+import { contratarMercado, ORIGEM_EDITAIS, resumoFontes, rotaMercado, useCatalogoMercados, type Modulo } from '@/lib/mercados'
 import { formatarData, formatarMoeda } from '@/lib/format'
 import { Aviso, Badge, Button, Card, Carregando } from '@/components/ui'
 
@@ -14,7 +14,7 @@ export default function MercadosInicio() {
   const qc = useQueryClient()
   const q = useCatalogoMercados(org?.id)
   const [ocupado, setOcupado] = useState('')
-  const mercados = (q.data ?? []).filter((m) => m.id !== MERCADO_DAS_LICITACOES)
+  const mercados = q.data ?? []
   const meus = mercados.filter((m) => m.acesso), outros = mercados.filter((m) => !m.acesso)
 
   async function contratar(id: string) {
@@ -26,7 +26,7 @@ export default function MercadosInicio() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Mercados especializados</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Imóveis, leilões e outros segmentos com dados vindos direto das plataformas de origem, como a lista oficial de imóveis da Caixa. Cada mercado é contratado à parte do plano de licitações.</p>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Veículos, imóveis, leilões e outros segmentos, com dados vindos direto das fontes de origem, como os editais públicos e a lista oficial de imóveis da Caixa. Cada mercado é contratado à parte do plano de licitações.</p>
       </div>
       {q.isLoading && <Carregando />}
       {q.isError && <Aviso>{q.error.message}</Aviso>}
@@ -69,7 +69,9 @@ function CartaoMercado({ m, children }: { m: Modulo; children?: React.ReactNode 
       </div>
       <p className="text-sm text-muted-foreground">{m.descricao}</p>
       <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-        {r.provedores.length
+        {m.editais
+          ? <p className="flex items-center gap-1.5 font-medium"><Landmark className="h-4 w-4 text-primary" />{ORIGEM_EDITAIS}</p>
+          : r.provedores.length
           ? <>
               <p className="flex items-center gap-1.5 font-medium"><Landmark className="h-4 w-4 text-primary" />{r.provedores.join(', ')}</p>
               <p className="mt-1 text-xs text-muted-foreground">{r.pronto ? `${r.anuncios.toLocaleString('pt-BR')} anúncios${r.atualizado ? ` · atualizado em ${formatarData(r.atualizado)}` : ''}` : 'Primeira carga em andamento'}</p>
