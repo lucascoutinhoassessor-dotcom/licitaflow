@@ -56,7 +56,17 @@ export const rotaMercado = (id: string) => `/mercados/${id}`
 
 export const TIPOS_VENDA = [['', 'Todas as formas de venda'], ['venda', 'Venda direta / online'], ['leilao', 'Leilão'], ['licitacao', 'Licitação aberta']] as const
 export const TIPOS_IMOVEL = ['Apartamento', 'Casa', 'Terreno', 'Comercial', 'Prédio', 'Galpão', 'Loja', 'Sala', 'Gleba']
-export const ORDENS = [['recentes', 'Mais recentes'], ['menor_preco', 'Menor preço'], ['maior_desconto', 'Maior desconto']] as const
+export const ORDENS = [['recentes', 'Mais recentes'], ['maior_desconto', 'Maior desconto'], ['menor_preco', 'Menor preço'], ['maior_preco', 'Maior preço']] as const
+/** Atalhos de faixa de preço: [mínimo, máximo, rótulo]. */
+export const FAIXAS_PRECO = [['', '50000', 'Até 50 mil'], ['50000', '150000', '50 a 150 mil'], ['150000', '400000', '150 a 400 mil'], ['400000', '1000000', '400 mil a 1 mi'], ['1000000', '', 'Acima de 1 mi']] as const
+
+/** Leitura rápida do desconto sobre a avaliação (como o "compensa?" das vitrines de leilão). */
+export function seloDesconto(desconto: number | null | undefined): { rotulo: string; cor: string } | null {
+  if (desconto == null || desconto < 20) return null
+  if (desconto >= 50) return { rotulo: 'Desconto excelente', cor: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' }
+  if (desconto >= 35) return { rotulo: 'Ótimo desconto', cor: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }
+  return { rotulo: 'Bom desconto', cor: 'bg-lime-500/10 text-lime-700 dark:text-lime-300' }
+}
 
 /** Arquivo nacional oficial da CAIXA (o master baixa no navegador; a CAIXA recusa servidores de nuvem). */
 export const URL_LISTA_CAIXA = 'https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_geral.csv'

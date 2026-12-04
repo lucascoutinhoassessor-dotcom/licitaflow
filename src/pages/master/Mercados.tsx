@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Circle, Database, Eye, Landmark, Plus, RefreshCw, ShoppingCart, Users } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Circle, Database, Eye, EyeOff, Landmark, Package, Pencil, Plus, RefreshCw, ShoppingCart, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
-import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
+import { Abas, Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { provedor } from '@/lib/mercados'
 import { BuscaMercado } from '@/components/BuscaMercado'
@@ -61,22 +61,35 @@ export default function MercadosMaster() {
       descricao="Produtos vendidos à parte das licitações, na área licitaforce.com.br/mercados. Os anúncios vêm das plataformas de origem, não da base de licitações."
       acoes={<Button variante="contorno" onClick={() => setEditar({ ...NOVO })}><Plus className="h-4 w-4" />Novo mercado</Button>} />
 
-    {/* Visão geral: os 4 passos de cada mercado numa linha. */}
-    <Card className="mb-5 overflow-x-auto p-0">
-      <table className="w-full min-w-[44rem] text-sm">
-        <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-3">Mercado</th><th className="p-3">1. Dados</th><th className="p-3">2. Visível</th><th className="p-3">3. Venda</th><th className="p-3">4. Clientes</th></tr></thead>
-        <tbody>{vendidos.map((v) => {
-          const s = situacao(dados.fontes.filter((f) => f.modulo === v.id)), clientes = dados.acessos.filter((a) => a.modulo === v.id && Date.parse(a.valido_ate) > Date.now()).length
-          return <tr key={v.id} onClick={() => setSelecionado(v.id)} className={cn('cursor-pointer border-b last:border-0 hover:bg-muted/50', v.id === m?.id && 'bg-primary/5')}>
-            <td className="p-3 font-medium"><button type="button" aria-pressed={v.id === m?.id} className="rounded-lg px-2 py-1 text-left text-primary focus-visible:ring-2" onClick={() => setSelecionado(v.id)}>{v.nome} · Gerenciar</button></td>
-            <td className="p-3">{<Passo ok={s.pronto} alerta={s.problemas > 0} texto={s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.ativas ? 'Sem anúncios ainda' : 'Sem fonte'} />}</td>
-            <td className="p-3"><Passo ok={v.ativo} texto={v.ativo ? 'Sim' : 'Oculto'} /></td>
-            <td className="p-3"><Passo ok={v.venda_ativa} texto={v.venda_ativa && v.preco_centavos ? `${formatarMoeda(v.preco_centavos / 100)} / ${v.dias} dias` : 'Desligada'} /></td>
-            <td className="p-3"><Passo ok={clientes > 0} texto={`${clientes} com acesso`} /></td>
-          </tr>
-        })}</tbody>
-      </table>
-    </Card>
+    {/* Indicadores e um cartão por mercado, com mostrar/ocultar e venda em um clique. */}
+    <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {[
+        ['Mercados visíveis', `${vendidos.filter((v) => v.ativo).length} de ${vendidos.length}`, Eye],
+        ['Anúncios no catálogo', dados.fontes.filter((x) => x.ativo).reduce((n, x) => n + (x.registros || 0), 0).toLocaleString('pt-BR'), Package],
+        ['Clientes com acesso', String(new Set(dados.acessos.filter((a) => Date.parse(a.valido_ate) > Date.now()).map((a) => a.org_id)).size), Users],
+        ['Fontes com problema', String(dados.fontes.filter((x) => x.ativo && (x.erro || atrasada(x))).length), AlertTriangle],
+      ].map(([rotulo, valor, Icone]) => { const I = Icone as typeof Eye; return <Card key={rotulo as string} className="p-4"><p className="flex items-center gap-1.5 text-xs text-muted-foreground"><I className="h-3.5 w-3.5" />{rotulo as string}</p><p className="mt-1 text-2xl font-bold tabular-nums">{valor as string}</p></Card> })}
+    </div>
+    <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {vendidos.map((v) => {
+        const s = situacao(dados.fontes.filter((x) => x.modulo === v.id)), clientes = dados.acessos.filter((a) => a.modulo === v.id && Date.parse(a.valido_ate) > Date.now()).length
+        const escolhido = v.id === m?.id
+        return <div key={v.id} role="button" tabIndex={0} onClick={() => setSelecionado(v.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelecionado(v.id) } }}
+          className={cn('cursor-pointer rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', escolhido && 'border-primary ring-1 ring-primary')}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0"><p className="truncate font-semibold">{v.nome}</p><p className="line-clamp-1 text-xs text-muted-foreground">{v.descricao || 'Sem descrição'}</p></div>
+            <Badge cor={s.problemas ? 'amarelo' : s.pronto ? 'verde' : 'neutro'}>{s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.ativas ? 'Carregando' : 'Sem fonte'}</Badge>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" onClick={(e) => e.stopPropagation()}>
+            <Interruptor ligado={v.ativo} rotulo={v.ativo ? 'Visível' : 'Oculto'} disabled={ocupado} aoMudar={() => gravar('admin_salvar_mercado', { p_dados: { ...v, ativo: !v.ativo, venda_ativa: v.ativo ? false : v.venda_ativa } }, v.ativo ? `${v.nome} oculto` : `${v.nome} visível na vitrine`)} />
+            <Interruptor ligado={v.venda_ativa} rotulo={v.venda_ativa && v.preco_centavos ? `Venda · ${formatarMoeda(v.preco_centavos / 100)}` : 'Venda desligada'} disabled={ocupado || !v.ativo || !v.preco_centavos}
+              titulo={!v.preco_centavos ? 'Defina o preço primeiro' : !v.ativo ? 'Mostre o mercado primeiro' : undefined}
+              aoMudar={() => gravar('admin_salvar_mercado', { p_dados: { ...v, venda_ativa: !v.venda_ativa } }, v.venda_ativa ? 'Venda desligada' : 'Venda ligada')} />
+            <span className="ml-auto inline-flex items-center gap-1 text-muted-foreground"><Users className="h-3.5 w-3.5" />{clientes}</span>
+          </div>
+        </div>
+      })}
+    </div>
 
     {m && <MercadoDetalhe key={m.id} m={m} dados={dados} ocupado={ocupado} gravar={gravar} orgs={orgs.data ?? []} nomeOrg={nomeOrg}
       editar={() => setEditar({ ...m })} conectar={() => setNovaFonte({ id: '', modulo: m.id, nome: '', tipo: 'json', url: '', ativo: true })} />}
@@ -127,10 +140,27 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
 }) {
   const fontes = dados.fontes.filter((f) => f.modulo === m.id), s = situacao(fontes)
   const acessos = dados.acessos.filter((a) => a.modulo === m.id).sort((a, b) => b.valido_ate.localeCompare(a.valido_ate))
-  const [org, setOrg] = useState(''), [dias, setDias] = useState('30'), [verListas, setVerListas] = useState(false), [previa, setPrevia] = useState(false)
+  const [org, setOrg] = useState(''), [dias, setDias] = useState('30'), [verListas, setVerListas] = useState(false)
+  const [aba, setAba] = useState<'anuncios' | 'fontes' | 'venda' | 'clientes'>(s.pronto ? 'anuncios' : 'fontes')
+  const ativosAgora = acessos.filter((a) => Date.parse(a.valido_ate) > Date.now()).length
 
   return <section className="space-y-4">
-    <div><h2 className="text-xl font-semibold">{m.nome}</h2><p className="text-sm text-muted-foreground">{m.descricao}</p></div>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0"><h2 className="text-xl font-semibold">{m.nome}</h2><p className="text-sm text-muted-foreground">{m.descricao}</p></div>
+      <div className="flex flex-wrap gap-2">
+        <Button tamanho="sm" variante="contorno" onClick={editar}><Pencil className="h-4 w-4" />Editar</Button>
+        <Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={() => gravar('admin_salvar_mercado', { p_dados: { ...m, ativo: !m.ativo, venda_ativa: m.ativo ? false : m.venda_ativa } }, m.ativo ? 'Mercado ocultado' : 'Mercado visível')}>{m.ativo ? <><EyeOff className="h-4 w-4" />Ocultar</> : <><Eye className="h-4 w-4" />Mostrar na vitrine</>}</Button>
+        <Button tamanho="sm" disabled={ocupado || !m.coleta_ativa || !s.ativas} onClick={() => gravar('admin_agendar_mercado', { p_modulo: m.id })}><RefreshCw className="h-4 w-4" />Atualizar anúncios</Button>
+      </div>
+    </div>
+    <Abas<'anuncios' | 'fontes' | 'venda' | 'clientes'> atual={aba} aoTrocar={setAba} abas={[
+      { id: 'anuncios', rotulo: 'Anúncios', contagem: s.anuncios },
+      { id: 'fontes', rotulo: 'Fontes', contagem: s.problemas || undefined },
+      { id: 'venda', rotulo: 'Vitrine e venda' },
+      { id: 'clientes', rotulo: 'Clientes', contagem: ativosAgora },
+    ]} />
+    {aba === 'anuncios' && (s.pronto ? <BuscaMercado admin modulo={m} /> : <Aviso tipo="info">Ainda não há anúncios neste mercado. Veja a aba Fontes para conectar ou atualizar as plataformas de origem.</Aviso>)}
+    {aba === 'fontes' && <>
 
     <Secao numero={1} icone={Database} titulo="De onde vêm os dados"
       acoes={<div className="flex flex-wrap gap-2">
@@ -159,8 +189,9 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
       ))}
       <Button tamanho="sm" variante="fantasma" onClick={conectar}><Plus className="h-4 w-4" />Conectar catálogo autorizado</Button>
     </Secao>
+    </>}
 
-    <Secao numero={2} icone={ShoppingCart} titulo="Vitrine e venda" acoes={<Button tamanho="sm" variante="contorno" onClick={editar}>Configurar preço e descrição</Button>}>
+    {aba === 'venda' && <Secao numero={2} icone={ShoppingCart} titulo="Vitrine e venda" acoes={<Button tamanho="sm" variante="contorno" onClick={editar}>Configurar preço e descrição</Button>}>
       <div className="flex flex-wrap gap-2">
         <Button variante="contorno" disabled={ocupado} onClick={() => gravar('admin_salvar_mercado', { p_dados: { ...m, ativo: !m.ativo, venda_ativa: m.ativo ? false : m.venda_ativa } }, m.ativo ? 'Mercado ocultado' : 'Mercado visível')}>{m.ativo ? 'Ocultar mercado' : 'Mostrar na vitrine'}</Button>
         <Button variante="contorno" disabled={ocupado || !m.ativo || !m.preco_centavos} onClick={() => gravar('admin_salvar_mercado', { p_dados: { ...m, venda_ativa: !m.venda_ativa } }, m.venda_ativa ? 'Venda desligada' : 'Venda ligada')}>{m.venda_ativa ? 'Desligar venda' : 'Ligar venda'}</Button>
@@ -171,10 +202,10 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
         <div><p className="text-xs text-muted-foreground">Contratação pelo cliente</p><Passo ok={m.venda_ativa} texto={m.venda_ativa ? 'Ligada' : 'Desligada'} /></div>
       </div>
       {m.ativo && !s.pronto && <Aviso tipo="info">O mercado está visível, mas ainda não tem anúncios. O cliente verá "carga em andamento".</Aviso>}
-      <p className="text-xs text-muted-foreground">A contratação pelo cliente usa o Asaas de produção. Sem ele, libere o acesso manualmente no passo 3.</p>
-    </Secao>
+      <p className="text-xs text-muted-foreground">A contratação pelo cliente usa o Asaas de produção. Sem ele, libere o acesso manualmente na aba Clientes.</p>
+    </Secao>}
 
-    <Secao numero={3} icone={Users} titulo="Clientes com acesso">
+    {aba === 'clientes' && <Secao numero={3} icone={Users} titulo="Clientes com acesso">
       <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
         <Select aria-label="Cliente" value={org} onChange={(e) => setOrg(e.target.value)}><option value="">Escolha o cliente</option>{orgs.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}</Select>
         <Input aria-label="Dias de acesso" type="number" min="1" max="3660" value={dias} onChange={(e) => setDias(e.target.value)} />
@@ -187,10 +218,14 @@ function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, cone
           {valido && <Button tamanho="sm" variante="fantasma" disabled={ocupado} onClick={() => gravar('admin_acesso_mercado', { p_org: a.org_id, p_modulo: m.id, p_dias: 0 }, 'Acesso encerrado')}>Encerrar</Button>}
         </li>
       })}</ul> : <p className="text-sm text-muted-foreground">Nenhum cliente com liberação manual. Compras pagas pelo cliente valem até o vencimento.</p>}
-    </Secao>
-
-    <Secao numero={4} icone={Eye} titulo="Prévia do que o cliente vê" acoes={<Button tamanho="sm" variante="contorno" onClick={() => setPrevia((v) => !v)}>{previa ? 'Fechar prévia' : 'Abrir prévia'}</Button>}>
-      {previa ? <BuscaMercado admin modulo={m} /> : <p className="text-sm text-muted-foreground">Mostra os anúncios exatamente como aparecem para o cliente, com os mesmos filtros.</p>}
-    </Secao>
+    </Secao>}
   </section>
+}
+
+function Interruptor({ ligado, rotulo, aoMudar, disabled, titulo }: { ligado: boolean; rotulo: string; aoMudar: () => void; disabled?: boolean; titulo?: string }) {
+  return <button type="button" role="switch" aria-checked={ligado} disabled={disabled} title={titulo} onClick={aoMudar}
+    className="inline-flex items-center gap-1.5 rounded-full border px-2 py-1 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
+    <span className={cn('relative h-4 w-7 rounded-full transition-colors', ligado ? 'bg-emerald-500' : 'bg-muted-foreground/30')}><span className={cn('absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all', ligado ? 'left-3.5' : 'left-0.5')} /></span>
+    <span className="font-medium">{rotulo}</span>
+  </button>
 }

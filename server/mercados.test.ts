@@ -46,6 +46,12 @@ describe('catálogo oficial dos mercados',()=>{
   expect((await buscarAnuncios(t,{modulo:'imoveis',precoMax:100000})).anuncios.map(x=>x.chave)).toEqual(['2'])
   expect((await buscarAnuncios(t,{modulo:'imoveis',financiamento:true})).anuncios.map(x=>x.chave)).toEqual(['1444421729441'])
   expect((await buscarAnuncios(t,{modulo:'imoveis',ordem:'maior_desconto'})).anuncios[0].chave).toBe('2')
+  expect((await buscarAnuncios(t,{modulo:'imoveis',descontoMin:59})).anuncios.map(x=>x.chave)).toEqual(['2'])
+  expect((await buscarAnuncios(t,{modulo:'imoveis',ordem:'maior_preco'})).anuncios[0].chave).not.toBe('2')
+  const comFacetas=await buscarAnuncios(t,{modulo:'imoveis',uf:'SP',facetas:true})
+  expect(comFacetas.facetas.ufs.length).toBeGreaterThan(0)
+  expect(comFacetas.facetas.ufs.reduce((n,x)=>n+x.total,0)).toBeGreaterThanOrEqual(comFacetas.total)
+  expect((await buscarAnuncios(t,{modulo:'imoveis',pagina:2,facetas:true})).facetas).toBeUndefined()
  })
 })
 

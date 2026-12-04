@@ -28,13 +28,16 @@ function render(no: React.ReactNode, dados: [unknown[], unknown][]) {
 }
 
 describe('mercados remodelados', () => {
-  it('master mostra os 4 passos, agrupa as listas da CAIXA e esconde Veículos da tabela', () => {
+  it('master mostra indicadores, cartões interativos com interruptores e esconde Veículos', () => {
     const html = render(<MercadosMaster />, [[['admin-mercados'], { modulos, fontes, acessos: [{ org_id: 'org-1', modulo: 'imoveis', valido_ate: '2099-01-01T00:00:00Z' }] }], [['admin-orgs'], [{ id: 'org-1', nome: 'Empresa Teste' }]]])
-    expect(html).toContain('1. Dados')
+    expect(html).toContain('Mercados visíveis')
+    expect(html).toContain('1 de 2')
     expect(html).toContain('3.790 anúncios')
-    expect(html).toContain('Caixa Econômica Federal')
-    expect(html).toContain('1 de 2 listas em dia')
-    expect(html).toContain('Empresa Teste')
+    expect(html).toContain('Fontes com problema')
+    expect(html).toContain('role="switch"')
+    expect(html).toMatch(/Venda · R\$\s99,00/)
+    expect(html).toContain('Atualizar anúncios')
+    expect(html).toContain('>Fontes<')
     expect(html).not.toContain('>Veículos<')
   })
   it('vitrine separa meus mercados, mostra a plataforma de origem e o preço', () => {

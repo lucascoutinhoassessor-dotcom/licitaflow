@@ -102,7 +102,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if(!excedeuLimite('mercados',usuario,60)) {
           // Mercados avulsos consultam exclusivamente anúncios, inclusive em clientes antigos
           // que ainda enviam origem=editais. Nunca redirecionar para a base de licitações.
-          return res.json(await buscarAnuncios(turso,{modulo:b.modulo,busca,uf,pagina,cidade:String(b.cidade??'').trim().slice(0,60),tipo:String(b.tipo??'').slice(0,40),venda:String(b.venda??''),precoMin:b.precoMin,precoMax:b.precoMax,financiamento:b.financiamento===true,ordem:String(b.ordem??'recentes')}))
+          return res.json(await buscarAnuncios(turso,{modulo:b.modulo,busca,uf,pagina,cidade:String(b.cidade??'').trim().slice(0,60),tipo:String(b.tipo??'').slice(0,40),venda:String(b.venda??''),precoMin:b.precoMin,precoMax:b.precoMax,descontoMin:b.descontoMin,financiamento:b.financiamento===true,ordem:String(b.ordem??'recentes'),facetas:b.facetas===true}))
         }
         return res.status(429).json({error:'Aguarde um minuto antes de consultar novamente'})
       }

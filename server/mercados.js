@@ -127,12 +127,12 @@ export async function prepararMercados(turso){
  preparados.add(turso)
 }
 
-export const ORDENS={recentes:'data_fonte desc,coletado_em desc',menor_preco:'valor is null,valor asc',maior_desconto:'desconto is null,desconto desc'}
+export const ORDENS={recentes:'data_fonte desc,coletado_em desc',menor_preco:'valor is null,valor asc',maior_preco:'valor is null,valor desc',maior_desconto:'desconto is null,desconto desc'}
 export const TIPOS_VENDA={leilao:'%leil%',licitacao:'%licita%',venda:'%venda%'}
 const numero=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:null}
 
 /** Somente o handler que confirmou a compra e a organização pode chamar esta busca. */
-export async function buscarAnuncios(turso,{modulo,busca='',uf='',cidade='',tipo='',venda='',precoMax=null,precoMin=null,financiamento=false,ordem='recentes',pagina=1}){
+export async function buscarAnuncios(turso,{modulo,busca='',uf='',cidade='',tipo='',venda='',precoMax=null,precoMin=null,descontoMin=null,financiamento=false,ordem='recentes',pagina=1,facetas=false}){
  await prepararMercados(turso)
  const onde=['modulo=?'],args=[modulo],q=consultaFts(busca)
  if(busca&&!q)throw erro('Informe uma palavra-chave')
@@ -143,10 +143,17 @@ export async function buscarAnuncios(turso,{modulo,busca='',uf='',cidade='',tipo
  if(TIPOS_VENDA[venda]){onde.push('modalidade like ?');args.push(TIPOS_VENDA[venda])}
  if(numero(precoMin)){onde.push('valor>=?');args.push(numero(precoMin))}
  if(numero(precoMax)){onde.push('valor<=?');args.push(numero(precoMax))}
+ if(numero(descontoMin)){onde.push('desconto>=?');args.push(Math.min(99,numero(descontoMin)))}
  if(financiamento)onde.push('financiamento=1')
  const ordenar=ORDENS[ordem]??ORDENS.recentes
+ // Contagens dos filtros laterais (estados e tipos), só na primeira página: cada uma ignora o próprio filtro.
+ const semFiltro=(campo)=>{const i=onde.findIndex(c=>c===campo+'=?');if(i<0)return[onde,args];const pos=onde.slice(0,i).filter(c=>c.includes('?')).length;return[onde.filter((_,k)=>k!==i),args.filter((_,k)=>k!==pos)]}
+ const faceta=async(campo)=>{const[o,a]=semFiltro(campo);return (await turso.consultar(`select ${campo} v,count(*) n from mercados_anuncios where ${o.join(' and ')} and ${campo} is not null and ${campo}<>'' group by ${campo} order by n desc limit 40`,a)).map(x=>({valor:String(x.v),total:Number(x.n)}))}
+ const extras=facetas&&pagina===1?Promise.all([faceta('uf'),faceta('tipo')]):null
  const [conta,anuncios]=await Promise.all([turso.consultar('select count(*) n from mercados_anuncios where '+onde.join(' and '),args),turso.consultar('select modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em,tipo,avaliacao,desconto,financiamento from mercados_anuncios where '+onde.join(' and ')+` order by ${ordenar},fonte,chave limit 20 offset ?`,[...args,(pagina-1)*20])])
- return {anuncios,total:Number(conta[0]?.n??0)}
+ const res={anuncios,total:Number(conta[0]?.n??0)}
+ if(extras){const[ufs,tipos]=await extras;res.facetas={ufs,tipos}}
+ return res
 }
 
 export const ehLeilao=(a)=>/leil[aã]o/i.test(a.modalidade??'')
