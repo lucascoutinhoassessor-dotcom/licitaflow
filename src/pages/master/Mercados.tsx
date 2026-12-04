@@ -1,39 +1,191 @@
-import {useState} from 'react'
-import {useQuery,useQueryClient} from '@tanstack/react-query'
-import {Link} from 'react-router-dom'
-import {Building2,ChevronRight,Download,RefreshCw,Settings2,ShieldCheck} from 'lucide-react'
-import {toast} from 'sonner'
-import {supabase} from '@/lib/supabase'
-import {Aviso,Badge,Button,CabecalhoPagina,Card,Campo,Input,Select,Carregando,Modal} from '@/components/ui'
-import {formatarDataHora,formatarMoeda} from '@/lib/format'
-import {rotaOportunidade,type CompraPNCP} from '@/lib/pncp'
-interface Modulo {id:string;nome:string;descricao:string;termos:string;ativo:boolean;coleta_ativa:boolean;venda_ativa:boolean;preco_centavos:number|null;dias:number}
-interface Fonte {id:string;modulo:string;nome:string;tipo:string;url:string;ativo:boolean;ultima_coleta:string|null;ultima_tentativa:string|null;solicitada_em:string|null;erro:string|null;registros:number}
-interface Anuncio {chave:string;fonte:string;titulo:string;descricao:string;valor:number|null;uf:string|null;cidade:string|null;url:string;modalidade:string|null;data_fonte:string|null}
-const coletaAtrasada=(f:Fonte)=>!!f.ultima_coleta&&Date.parse(f.ultima_coleta)<Date.now()-26*60*60*1000
-const vazio:Modulo={id:'',nome:'',descricao:'',termos:'',ativo:false,coleta_ativa:true,venda_ativa:false,preco_centavos:null,dias:30}
-const TABS=[['oportunidades','Oportunidades'],['captacao','Captação diária'],['comercial','Venda e acesso'],['fontes','Integrações']] as const
-export default function MercadosMaster(){
- const qc=useQueryClient(),[selecionado,setSelecionado]=useState('imoveis'),[aba,setAba]=useState('oportunidades'),[editar,setEditar]=useState<Modulo|null>(null),[ocupado,setOcupado]=useState(false)
- const[org,setOrg]=useState(''),[dias,setDias]=useState('30'),[fonte,setFonte]=useState({id:'',modulo:'',nome:'',tipo:'json',url:'',ativo:true}),[novaFonte,setNovaFonte]=useState(false)
- const[origem,setOrigem]=useState('anuncios'),[busca,setBusca]=useState(''),[consulta,setConsulta]=useState(''),[pagina,setPagina]=useState(1)
- const q=useQuery({queryKey:['admin-mercados'],refetchInterval:30000,queryFn:async()=>{const{data,error}=await supabase.rpc('admin_mercados');if(error)throw error;return data as {modulos:Modulo[];fontes:Fonte[];acessos:{org_id:string;modulo:string;valido_ate:string}[]}}})
- const orgs=useQuery({queryKey:['admin-orgs'],queryFn:async()=>{const{data,error}=await supabase.rpc('admin_organizacoes');if(error)throw error;return data as {id:string;nome:string}[]}})
- const m=q.data?.modulos.find(v=>v.id===selecionado),fontes=q.data?.fontes.filter(f=>f.modulo===selecionado)??[],erros=fontes.filter(f=>f.ativo&&(f.erro||coletaAtrasada(f))).length
- const resultados=useQuery({queryKey:['admin-mercados-preview',selecionado,origem,consulta,pagina],enabled:!!m&&aba==='oportunidades',refetchInterval:60000,queryFn:async({signal})=>{const{data}=await supabase.auth.getSession();const r=await fetch('/api/oportunidades?acao=turso-mercado-admin',{method:'POST',headers:{Authorization:`Bearer ${data.session?.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({modulo:selecionado,origem,busca:consulta,pagina}),signal});const j=await r.json();if(!r.ok)throw Error(j.error??'Não foi possível carregar as oportunidades');return j as {anuncios?:Anuncio[];data?:CompraPNCP[];total?:number;totalRegistros?:number}}})
- async function gravar(rpc:string,args:Record<string,unknown>){setOcupado(true);try{const{data,error}=await supabase.rpc(rpc,args);if(error)throw error;await qc.invalidateQueries({queryKey:['admin-mercados']});await qc.invalidateQueries({queryKey:['mercados-catalogo']});toast.success(rpc==='admin_agendar_mercado'?`${data} fonte(s) agendada(s). O coletor trabalha em segundo plano.`:'Configuração salva');return true}catch(e){toast.error(e instanceof Error?e.message:'Não foi possível salvar');return false}finally{setOcupado(false)}}
- if(q.isLoading)return <Carregando/>
- const total=resultados.data?.total??resultados.data?.totalRegistros??0
- return <><CabecalhoPagina titulo="Mercados especializados" descricao="Acompanhe a captação e prepare cada módulo antes de vender o acesso." acoes={<Button variante="contorno" onClick={()=>setEditar(vazio)}><Settings2 className="h-4 w-4"/>Novo mercado</Button>}/>{q.isError&&<Aviso>{q.error.message}</Aviso>}
- <div className="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]"><nav aria-label="Escolher mercado" className="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible">{q.data?.modulos.map(v=><button key={v.id} aria-current={v.id===selecionado?'page':undefined} className={`flex min-w-[12rem] items-center gap-2 rounded-xl border p-3 text-left text-sm lg:min-w-0 ${v.id===selecionado?'border-primary bg-primary/10':'bg-card'}`} onClick={()=>{setSelecionado(v.id);setPagina(1);setConsulta('');setBusca('');setOrigem(q.data?.fontes.some(f=>f.modulo===v.id)?'anuncios':'editais')}}><Building2 className="h-4 w-4 shrink-0 text-primary"/><span className="min-w-0 flex-1"><strong className="block">{v.nome}</strong><span className="text-xs text-muted-foreground">{v.coleta_ativa?'Captação habilitada':'Captação pausada'}</span></span><ChevronRight className="h-4 w-4 shrink-0"/></button>)}</nav>
- {m&&<section className="min-w-0 space-y-4"><Card className="space-y-3 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">{m.nome}</h2><p className="mt-1 text-sm text-muted-foreground">{m.descricao}</p></div><Badge cor={m.coleta_ativa?'verde':'neutro'}>{m.coleta_ativa?'Captação diária':'Captação pausada'}</Badge></div><div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">Fontes cadastradas</p><strong>{fontes.length}</strong></div><div><p className="text-xs text-muted-foreground">Anúncios na última coleta</p><strong>{fontes.reduce((n,f)=>n+f.registros,0).toLocaleString('pt-BR')}</strong></div><div><p className="text-xs text-muted-foreground">Fontes que precisam de atenção</p><strong className={erros?'text-amber-700':''}>{erros}</strong></div><div><p className="text-xs text-muted-foreground">Venda avulsa</p><strong>{m.venda_ativa?'Habilitada':'Desativada'}</strong></div></div></Card>
- <div role="tablist" aria-label="Gestão do mercado" className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-1">{TABS.map(([id,nome])=><button key={id} role="tab" aria-selected={aba===id} className={`min-h-10 shrink-0 rounded-lg px-3 text-sm font-semibold ${aba===id?'bg-primary text-primary-foreground':'text-muted-foreground'}`} onClick={()=>setAba(id)}>{nome}</button>)}</div>
- {aba==='oportunidades'&&<><Card className="space-y-3 p-4"><form className="flex flex-col gap-2 sm:flex-row" onSubmit={e=>{e.preventDefault();setConsulta(busca);setPagina(1)}}><Input aria-label="Pesquisar oportunidades do mercado" value={busca} maxLength={80} placeholder="Pesquisar oportunidades captadas" onChange={e=>setBusca(e.target.value)}/><Select aria-label="Origem da prévia" value={origem} onChange={e=>{setOrigem(e.target.value);setPagina(1)}}><option value="anuncios">Anúncios das fontes cadastradas</option><option value="editais">Licitações captadas diariamente</option></Select><Button>Pesquisar</Button></form><p className="text-xs text-muted-foreground">A prévia do master funciona mesmo com a venda e o acesso do cliente desativados.</p></Card>{resultados.isLoading?<Carregando/>:resultados.isError?<Aviso>{resultados.error.message}</Aviso>:<><p className="text-sm">{total.toLocaleString('pt-BR')} oportunidades nesta consulta</p>{!total&&<Card className="space-y-3 p-4"><p className="text-sm">{origem==='anuncios'&&!fontes.length?'Este mercado ainda não tem uma fonte de anúncios integrada. A busca de licitações já usa o catálogo diário da plataforma.':'Nenhum registro disponível nesta consulta. Confira os termos, a captação e a última consulta das fontes.'}</p><Button variante="contorno" onClick={()=>setAba('captacao')}>Ver captação</Button>{origem==='anuncios'&&<Button variante="contorno" onClick={()=>setOrigem('editais')}>Consultar licitações</Button>}</Card>}{resultados.data?.anuncios?.map(a=><Card key={a.fonte+a.chave} className="space-y-2 p-4"><a href={a.url} target="_blank" rel="noopener noreferrer" className="break-words font-semibold text-primary underline">{a.titulo}</a><p className="line-clamp-3 break-words text-sm">{a.descricao}</p><p className="text-sm">{a.cidade}/{a.uf} · {a.valor!=null?formatarMoeda(a.valor):'Valor não divulgado'} · {a.modalidade}</p><p className="text-xs text-muted-foreground">Fonte: {a.fonte} · Data informada pela fonte: {a.data_fonte??'não informada'}</p></Card>)}{resultados.data?.data?.map(c=><Card key={c.numeroControlePNCP} className="p-4"><Link to={rotaOportunidade(c)} state={{compra:c}} className="font-semibold text-primary underline">{c.objetoCompra}</Link><p className="mt-2 text-xs text-muted-foreground">{c.orgaoEntidade.razaoSocial} · {c.unidadeOrgao.ufSigla}</p></Card>)}{total>20&&<div className="flex items-center justify-between gap-2"><Button variante="contorno" disabled={pagina<=1} onClick={()=>setPagina(v=>v-1)}>Anterior</Button><span className="text-sm">{pagina} / {Math.ceil(total/20)}</span><Button variante="contorno" disabled={pagina>=Math.ceil(total/20)} onClick={()=>setPagina(v=>v+1)}>Próxima</Button></div>}</>}</>}
- {aba==='captacao'&&<><Card className="space-y-3 p-4"><h3 className="flex items-center gap-2 font-semibold"><RefreshCw className="h-4 w-4"/>Captação automática</h3><p className="text-sm text-muted-foreground">A captação independe da venda. Fontes integradas são consultadas diariamente e continuam guardando oportunidades enquanto você prepara o módulo comercial.</p><div className="flex flex-wrap gap-2"><Button variante={m.coleta_ativa?'contorno':'primario'} disabled={ocupado} onClick={()=>gravar('admin_coleta_mercado',{p_modulo:m.id,p_ativa:!m.coleta_ativa})}>{m.coleta_ativa?'Pausar captação':'Ativar captação diária'}</Button><Button disabled={ocupado||!m.coleta_ativa||!fontes.some(f=>f.ativo)} onClick={()=>gravar('admin_agendar_mercado',{p_modulo:m.id})}><Download className="h-4 w-4"/>Solicitar atualização</Button></div>{!fontes.length&&<Aviso>Sem conector de anúncios cadastrado. As licitações deste segmento são consultadas no catálogo diário. Conecte uma fonte para ampliar os anúncios.</Aviso>}</Card><Card className="p-4"><h3 className="mb-3 font-semibold">Estado das fontes</h3><div className="space-y-2">{fontes.map(f=><div key={f.id} className="flex flex-wrap items-start gap-2 rounded-lg border p-3 text-sm"><div className="min-w-0 flex-1"><strong>{f.nome}</strong><p className="mt-1 text-xs text-muted-foreground">Última consulta concluída: {f.ultima_coleta?formatarDataHora(f.ultima_coleta):'aguardando primeira coleta'} · {f.registros} registros</p>{f.erro&&<p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{f.erro}</p>}</div><Badge cor={!f.ativo?'neutro':f.erro||coletaAtrasada(f)?'amarelo':f.ultima_coleta?'verde':'azul'}>{!f.ativo?'Pausada':f.erro?'Nova tentativa pendente':coletaAtrasada(f)?'Coleta atrasada':f.ultima_coleta?'Coletada':'Na fila'}</Badge><Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={()=>gravar('admin_fonte_mercado_ativa',{p_id:f.id,p_ativa:!f.ativo})}>{f.ativo?'Pausar':'Ativar'}</Button></div>)}</div></Card></>}
- {aba==='comercial'&&<><Card className="space-y-3 p-4"><h3 className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4"/>Venda e disponibilidade</h3><p className="text-sm">Acesso ao módulo: <strong>{m.ativo?'Disponível para liberações':'Oculto para clientes'}</strong></p><p className="text-sm">Compra avulsa: <strong>{m.venda_ativa?'Habilitada':'Desativada'}</strong> · {m.preco_centavos!=null?formatarMoeda(m.preco_centavos/100):'Preço ainda não definido'}</p><p className="text-xs text-muted-foreground">Ativar a venda exige preço e acesso configurados. As cobranças continuam separadas dos módulos incluídos no plano.</p><Button variante="contorno" onClick={()=>setEditar({...m})}>Configurar venda e descrição</Button></Card><Card className="space-y-3 p-4"><h3 className="font-semibold">Liberar acesso a um cliente</h3><div className="grid gap-2 sm:grid-cols-2"><Select aria-label="Cliente do módulo" value={org} onChange={e=>setOrg(e.target.value)}><option value="">Escolha o cliente</option>{orgs.data?.map(o=><option key={o.id} value={o.id}>{o.nome}</option>)}</Select><Input aria-label="Dias de acesso manual" type="number" min="0" max="3660" value={dias} onChange={e=>setDias(e.target.value)}/></div><p className="text-xs text-muted-foreground">Zero encerra a liberação manual. Uma compra paga continua válida até seu vencimento ou estorno.</p><Button disabled={ocupado||!org} onClick={()=>gravar('admin_acesso_mercado',{p_org:org,p_modulo:m.id,p_dias:Number(dias)})}>Aplicar acesso</Button>{q.data?.acessos.filter(a=>a.modulo===m.id).map(a=><p key={a.org_id} className="text-sm">{orgs.data?.find(o=>o.id===a.org_id)?.nome??a.org_id} · até {formatarDataHora(a.valido_ate)}</p>)}</Card></>}
- {aba==='fontes'&&<Card className="space-y-3 p-4"><h3 className="font-semibold">Integrações deste mercado</h3><p className="text-sm text-muted-foreground">As fontes oficiais integradas são captadas pelo sistema. Catálogos comerciais adicionais exigem um conector público ou autorizado. O cadastro de uma fonte não significa integração com todos os portais.</p><ul className="space-y-2 text-sm">{fontes.map(f=><li key={f.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><span>{f.nome} · {f.tipo}</span>{f.tipo==='json'&&<Button tamanho="sm" variante="contorno" onClick={()=>{setFonte({...f,tipo:'json'});setNovaFonte(true)}}>Editar</Button>}</li>)}</ul><Button variante="contorno" onClick={()=>{setFonte({id:'',nome:'',url:'',tipo:'json',modulo:m.id,ativo:true});setNovaFonte(true)}}>Conectar catálogo adicional</Button></Card>}
- </section>}</div>
- <Modal aberto={!!editar} aoFechar={()=>setEditar(null)} titulo={editar?.id?'Configurar mercado':'Novo mercado'} largo>{editar&&<form className="grid gap-3 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();if(await gravar('admin_salvar_mercado',{p_dados:editar}))setEditar(null)}}><Campo rotulo="Identificador" htmlFor="mercado-id"><Input id="mercado-id" required pattern="[a-z0-9-]{2,40}" value={editar.id} onChange={e=>setEditar({...editar,id:e.target.value})}/></Campo><Campo rotulo="Nome" htmlFor="mercado-nome"><Input id="mercado-nome" required value={editar.nome} onChange={e=>setEditar({...editar,nome:e.target.value})}/></Campo><Campo rotulo="Descrição" htmlFor="mercado-descricao"><Input id="mercado-descricao" value={editar.descricao} onChange={e=>setEditar({...editar,descricao:e.target.value})}/></Campo><Campo rotulo="Palavras-chave (alternativas com ;)" htmlFor="mercado-termos"><Input id="mercado-termos" required maxLength={300} value={editar.termos} onChange={e=>setEditar({...editar,termos:e.target.value})}/></Campo><Campo rotulo="Preço do acesso (R$)" htmlFor="mercado-preco"><Input id="mercado-preco" type="number" min="1" step="0.01" value={editar.preco_centavos===null?'':editar.preco_centavos/100} onChange={e=>setEditar({...editar,preco_centavos:e.target.value?Math.round(Number(e.target.value)*100):null})}/></Campo><Campo rotulo="Validade em dias" htmlFor="mercado-dias"><Input id="mercado-dias" required type="number" min="1" max="366" value={editar.dias} onChange={e=>setEditar({...editar,dias:Number(e.target.value)})}/></Campo><label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={editar.ativo} onChange={e=>setEditar({...editar,ativo:e.target.checked,venda_ativa:e.target.checked?editar.venda_ativa:false})}/>Disponibilizar aos clientes</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={!editar.ativo||editar.preco_centavos===null} checked={editar.venda_ativa} onChange={e=>setEditar({...editar,venda_ativa:e.target.checked})}/>Permitir compra avulsa</label><Button disabled={ocupado}>Salvar mercado</Button></form>}</Modal>
- <Modal aberto={novaFonte} aoFechar={()=>setNovaFonte(false)} titulo="Conectar catálogo autorizado" largo><form className="space-y-3" onSubmit={async e=>{e.preventDefault();if(await gravar('admin_fonte_mercado',{p_dados:fonte}))setNovaFonte(false)}}>{(['id','nome','url']as const).map(k=><Campo key={k} rotulo={k==='url'?'URL HTTPS do catálogo JSON':k==='id'?'Identificador':'Nome da fonte'} htmlFor={`fonte-${k}`}><Input id={`fonte-${k}`} required type={k==='url'?'url':'text'} value={fonte[k]} onChange={e=>setFonte({...fonte,[k]:e.target.value})}/></Campo>)}<p className="text-xs text-muted-foreground">Lista JSON com id, titulo, url, descricao, uf, cidade, valor e dataPublicacao. Não inclua senhas ou chaves na URL.</p><Button disabled={ocupado}>Salvar fonte</Button></form></Modal>
- </>
+import { useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, CheckCircle2, Circle, Database, Eye, Landmark, Plus, RefreshCw, ShoppingCart, Users } from 'lucide-react'
+import { toast } from 'sonner'
+import { supabase } from '@/lib/supabase'
+import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
+import { formatarDataHora, formatarMoeda } from '@/lib/format'
+import { MERCADO_DAS_LICITACOES, provedor } from '@/lib/mercados'
+import { BuscaMercado } from '@/components/BuscaMercado'
+import { cn } from '@/lib/utils'
+
+interface Modulo { id: string; nome: string; descricao: string; termos: string; ativo: boolean; incluso: boolean; coleta_ativa: boolean; venda_ativa: boolean; preco_centavos: number | null; dias: number }
+interface Fonte { id: string; modulo: string; nome: string; tipo: string; url: string; ativo: boolean; ultima_coleta: string | null; ultima_tentativa: string | null; solicitada_em: string | null; erro: string | null; registros: number }
+interface Acesso { org_id: string; modulo: string; valido_ate: string }
+interface Dados { modulos: Modulo[]; fontes: Fonte[]; acessos: Acesso[] }
+
+const NOVO: Modulo = { id: '', nome: '', descricao: '', termos: '', ativo: false, incluso: false, coleta_ativa: true, venda_ativa: false, preco_centavos: null, dias: 30 }
+const atrasada = (f: Fonte) => !!f.ultima_coleta && Date.parse(f.ultima_coleta) < Date.now() - 26 * 3600_000
+
+/** Situação das fontes de um mercado, agrupadas pela plataforma de origem (as 27 listas estaduais da CAIXA viram uma linha). */
+function situacao(fontes: Fonte[]) {
+  const ativas = fontes.filter((f) => f.ativo)
+  const anuncios = ativas.reduce((n, f) => n + (f.registros || 0), 0)
+  const problemas = ativas.filter((f) => f.erro || atrasada(f)).length
+  const grupos = [...new Set(fontes.map((f) => provedor(f.nome)))].map((nome) => {
+    const lista = fontes.filter((f) => provedor(f.nome) === nome)
+    const ok = lista.filter((f) => f.ativo && f.ultima_coleta && !f.erro)
+    return { nome, lista, ok: ok.length, ativas: lista.filter((f) => f.ativo).length, anuncios: lista.reduce((n, f) => n + (f.ativo ? f.registros || 0 : 0), 0),
+      atualizado: ok.map((f) => f.ultima_coleta!).sort().at(-1) ?? null, erros: lista.filter((f) => f.ativo && f.erro) }
+  })
+  return { ativas: ativas.length, anuncios, problemas, grupos, pronto: anuncios > 0 }
+}
+
+export default function MercadosMaster() {
+  const qc = useQueryClient()
+  const [selecionado, setSelecionado] = useState('imoveis'), [editar, setEditar] = useState<Modulo | null>(null), [ocupado, setOcupado] = useState(false)
+  const [novaFonte, setNovaFonte] = useState<{ id: string; modulo: string; nome: string; tipo: 'json'; url: string; ativo: boolean } | null>(null)
+  const q = useQuery({ queryKey: ['admin-mercados'], refetchInterval: 30_000, queryFn: async () => { const { data, error } = await supabase.rpc('admin_mercados'); if (error) throw error; return data as Dados } })
+  const orgs = useQuery({ queryKey: ['admin-orgs'], queryFn: async () => { const { data, error } = await supabase.rpc('admin_organizacoes'); if (error) throw error; return data as { id: string; nome: string }[] } })
+
+  async function gravar(rpc: string, args: Record<string, unknown>, ok = 'Salvo') {
+    setOcupado(true)
+    try {
+      const { data, error } = await supabase.rpc(rpc, args); if (error) throw error
+      await qc.invalidateQueries({ queryKey: ['admin-mercados'] }); await qc.invalidateQueries({ queryKey: ['mercados-catalogo'] })
+      toast.success(rpc === 'admin_agendar_mercado' ? `${data} lista(s) na fila. A coleta roda em segundo plano, uma lista por minuto.` : ok)
+      return true
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Não foi possível salvar'); return false } finally { setOcupado(false) }
+  }
+
+  if (q.isLoading) return <Carregando />
+  if (q.isError) return <Aviso>{q.error.message}</Aviso>
+  const dados = q.data!
+  const vendidos = dados.modulos.filter((m) => m.id !== MERCADO_DAS_LICITACOES)
+  const m = vendidos.find((v) => v.id === selecionado) ?? vendidos[0]
+  const nomeOrg = (id: string) => orgs.data?.find((o) => o.id === id)?.nome ?? id
+
+  return <>
+    <CabecalhoPagina titulo="Mercados especializados"
+      descricao="Produtos vendidos à parte das licitações, na área licitaforce.com.br/mercados. Os anúncios vêm das plataformas de origem, não da base de licitações."
+      acoes={<Button variante="contorno" onClick={() => setEditar({ ...NOVO })}><Plus className="h-4 w-4" />Novo mercado</Button>} />
+
+    {/* Visão geral: os 4 passos de cada mercado numa linha. */}
+    <Card className="mb-5 overflow-x-auto p-0">
+      <table className="w-full min-w-[44rem] text-sm">
+        <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-3">Mercado</th><th className="p-3">1. Dados</th><th className="p-3">2. Visível</th><th className="p-3">3. Venda</th><th className="p-3">4. Clientes</th></tr></thead>
+        <tbody>{vendidos.map((v) => {
+          const s = situacao(dados.fontes.filter((f) => f.modulo === v.id)), clientes = dados.acessos.filter((a) => a.modulo === v.id && Date.parse(a.valido_ate) > Date.now()).length
+          return <tr key={v.id} onClick={() => setSelecionado(v.id)} className={cn('cursor-pointer border-b last:border-0 hover:bg-muted/50', v.id === m?.id && 'bg-primary/5')}>
+            <td className="p-3 font-medium">{v.nome}</td>
+            <td className="p-3"><Passo ok={s.pronto} alerta={s.problemas > 0} texto={s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.ativas ? 'Sem anúncios ainda' : 'Sem fonte'} /></td>
+            <td className="p-3"><Passo ok={v.ativo} texto={v.ativo ? 'Sim' : 'Oculto'} /></td>
+            <td className="p-3"><Passo ok={v.venda_ativa} texto={v.venda_ativa && v.preco_centavos ? `${formatarMoeda(v.preco_centavos / 100)} / ${v.dias} dias` : 'Desligada'} /></td>
+            <td className="p-3"><Passo ok={clientes > 0} texto={`${clientes} com acesso`} /></td>
+          </tr>
+        })}</tbody>
+      </table>
+    </Card>
+
+    {m && <MercadoDetalhe key={m.id} m={m} dados={dados} ocupado={ocupado} gravar={gravar} orgs={orgs.data ?? []} nomeOrg={nomeOrg}
+      editar={() => setEditar({ ...m })} conectar={() => setNovaFonte({ id: '', modulo: m.id, nome: '', tipo: 'json', url: '', ativo: true })} />}
+
+    <p className="mt-6 text-xs text-muted-foreground">Veículos continua como aba de Oportunidades, incluso no plano de licitações (usa os editais), e por isso não aparece aqui.</p>
+
+    <Modal aberto={!!editar} aoFechar={() => setEditar(null)} titulo={editar?.id && dados.modulos.some((x) => x.id === editar.id) ? `Configurar ${editar.nome}` : 'Novo mercado'} largo>
+      {editar && <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (e) => { e.preventDefault(); if (await gravar('admin_salvar_mercado', { p_dados: { ...editar, termos: editar.termos || editar.id } }, 'Mercado salvo')) setEditar(null) }}>
+        {!dados.modulos.some((x) => x.id === editar.id) && <Campo rotulo="Identificador (sem espaços)" htmlFor="mercado-id"><Input id="mercado-id" required pattern="[a-z0-9-]{2,40}" placeholder="ex.: maquinas-agricolas" value={editar.id} onChange={(e) => setEditar({ ...editar, id: e.target.value })} /></Campo>}
+        <Campo rotulo="Nome para o cliente" htmlFor="mercado-nome"><Input id="mercado-nome" required minLength={3} value={editar.nome} onChange={(e) => setEditar({ ...editar, nome: e.target.value })} /></Campo>
+        <div className="sm:col-span-2"><Campo rotulo="Descrição na vitrine" htmlFor="mercado-descricao"><Input id="mercado-descricao" value={editar.descricao} onChange={(e) => setEditar({ ...editar, descricao: e.target.value })} /></Campo></div>
+        <Campo rotulo="Preço do acesso (R$)" htmlFor="mercado-preco"><Input id="mercado-preco" type="number" min="1" step="0.01" value={editar.preco_centavos === null ? '' : editar.preco_centavos / 100} onChange={(e) => setEditar({ ...editar, preco_centavos: e.target.value ? Math.round(Number(e.target.value) * 100) : null, venda_ativa: e.target.value ? editar.venda_ativa : false })} /></Campo>
+        <Campo rotulo="Dias de acesso por compra" htmlFor="mercado-dias"><Input id="mercado-dias" required type="number" min="1" max="366" value={editar.dias} onChange={(e) => setEditar({ ...editar, dias: Number(e.target.value) })} /></Campo>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={editar.ativo} onChange={(e) => setEditar({ ...editar, ativo: e.target.checked, venda_ativa: e.target.checked ? editar.venda_ativa : false })} />Visível para os clientes na vitrine</label>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" disabled={!editar.ativo || editar.preco_centavos === null} checked={editar.venda_ativa} onChange={(e) => setEditar({ ...editar, venda_ativa: e.target.checked })} />Cliente pode contratar sozinho (pagamento pelo Asaas)</label>
+        <div className="sm:col-span-2"><Button disabled={ocupado}>Salvar</Button></div>
+      </form>}
+    </Modal>
+
+    <Modal aberto={!!novaFonte} aoFechar={() => setNovaFonte(null)} titulo="Conectar catálogo autorizado" largo>
+      {novaFonte && <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (await gravar('admin_fonte_mercado', { p_dados: novaFonte }, 'Catálogo conectado. A primeira coleta entra na fila.')) setNovaFonte(null) }}>
+        <p className="text-sm text-muted-foreground">Use quando um leiloeiro, banco ou parceiro autorizar a divulgação e fornecer um link com a lista de anúncios em JSON (campos id, titulo, url, descricao, uf, cidade, valor, modalidade, dataPublicacao). O link é lido uma vez por dia.</p>
+        <Campo rotulo="Nome da plataforma (aparece para o cliente)" htmlFor="fonte-nome"><Input id="fonte-nome" required value={novaFonte.nome} onChange={(e) => setNovaFonte({ ...novaFonte, nome: e.target.value })} /></Campo>
+        <Campo rotulo="Identificador (sem espaços)" htmlFor="fonte-id"><Input id="fonte-id" required pattern="[a-z0-9-]{2,80}" value={novaFonte.id} onChange={(e) => setNovaFonte({ ...novaFonte, id: e.target.value })} /></Campo>
+        <Campo rotulo="Link HTTPS da lista em JSON" htmlFor="fonte-url"><Input id="fonte-url" required type="url" value={novaFonte.url} onChange={(e) => setNovaFonte({ ...novaFonte, url: e.target.value })} /></Campo>
+        <Button disabled={ocupado}>Conectar</Button>
+      </form>}
+    </Modal>
+  </>
+}
+
+function Passo({ ok, alerta, texto }: { ok: boolean; alerta?: boolean; texto: string }) {
+  const Icone = alerta ? AlertTriangle : ok ? CheckCircle2 : Circle
+  return <span className="inline-flex items-center gap-1.5"><Icone className={cn('h-4 w-4 shrink-0', alerta ? 'text-amber-600' : ok ? 'text-emerald-600' : 'text-muted-foreground')} />{texto}</span>
+}
+
+function Secao({ numero, icone: Icone, titulo, children, acoes }: { numero: number; icone: typeof Database; titulo: string; children: ReactNode; acoes?: ReactNode }) {
+  return <Card className="space-y-3 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="flex items-center gap-2 font-semibold"><span className="grid h-6 w-6 place-items-center rounded-full bg-primary/10 text-xs text-primary">{numero}</span><Icone className="h-4 w-4 text-primary" />{titulo}</h3>
+      {acoes}
+    </div>
+    {children}
+  </Card>
+}
+
+function MercadoDetalhe({ m, dados, ocupado, gravar, orgs, nomeOrg, editar, conectar }: {
+  m: Modulo; dados: Dados; ocupado: boolean; gravar: (rpc: string, args: Record<string, unknown>, ok?: string) => Promise<boolean>
+  orgs: { id: string; nome: string }[]; nomeOrg: (id: string) => string; editar: () => void; conectar: () => void
+}) {
+  const fontes = dados.fontes.filter((f) => f.modulo === m.id), s = situacao(fontes)
+  const acessos = dados.acessos.filter((a) => a.modulo === m.id).sort((a, b) => b.valido_ate.localeCompare(a.valido_ate))
+  const [org, setOrg] = useState(''), [dias, setDias] = useState('30'), [verListas, setVerListas] = useState(false), [previa, setPrevia] = useState(false)
+
+  return <section className="space-y-4">
+    <div><h2 className="text-xl font-semibold">{m.nome}</h2><p className="text-sm text-muted-foreground">{m.descricao}</p></div>
+
+    <Secao numero={1} icone={Database} titulo="De onde vêm os dados"
+      acoes={<div className="flex flex-wrap gap-2">
+        <Button tamanho="sm" variante="contorno" disabled={ocupado || !m.coleta_ativa || !s.ativas} onClick={() => gravar('admin_agendar_mercado', { p_modulo: m.id })}><RefreshCw className="h-4 w-4" />Atualizar agora</Button>
+        <Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={() => gravar('admin_coleta_mercado', { p_modulo: m.id, p_ativa: !m.coleta_ativa }, m.coleta_ativa ? 'Coleta pausada' : 'Coleta diária ligada')}>{m.coleta_ativa ? 'Pausar coleta' : 'Ligar coleta diária'}</Button>
+      </div>}>
+      {!fontes.length && <Aviso tipo="info">Nenhuma plataforma de origem conectada. Este mercado só pode ser vendido depois de conectar um catálogo autorizado (leiloeiro, banco ou parceiro).</Aviso>}
+      {s.grupos.map((g) => (
+        <div key={g.nome} className="rounded-lg border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 font-medium"><Landmark className="h-4 w-4 text-primary" />{g.nome}</p>
+            <Badge cor={g.erros.length && !g.ok ? 'vermelho' : g.erros.length ? 'amarelo' : g.ok ? 'verde' : 'azul'}>{g.ok ? `${g.ok} de ${g.ativas} listas em dia` : g.erros.length ? 'Falhando' : 'Na fila'}</Badge>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">{g.anuncios.toLocaleString('pt-BR')} anúncios{g.atualizado ? ` · última atualização ${formatarDataHora(g.atualizado)}` : ' · ainda sem coleta concluída'}</p>
+          {g.erros[0]?.erro && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{g.erros.length} lista(s) com falha: {g.erros[0].erro}</p>}
+          {g.lista.length > 1 && <button type="button" className="mt-2 text-xs font-medium text-primary" onClick={() => setVerListas((v) => !v)}>{verListas ? 'Esconder listas' : `Ver as ${g.lista.length} listas`}</button>}
+          {(verListas || g.lista.length === 1) && <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+            {g.lista.map((f) => <li key={f.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
+              <span className="min-w-0 truncate">{f.nome} · {f.registros.toLocaleString('pt-BR')}{f.erro ? ' · falha' : f.ultima_coleta ? '' : ' · na fila'}</span>
+              <button type="button" className="shrink-0 text-primary disabled:opacity-50" disabled={ocupado} onClick={() => gravar('admin_fonte_mercado_ativa', { p_id: f.id, p_ativa: !f.ativo }, f.ativo ? 'Lista pausada' : 'Lista ligada')}>{f.ativo ? 'Pausar' : 'Ligar'}</button>
+            </li>)}
+          </ul>}
+        </div>
+      ))}
+      <Button tamanho="sm" variante="fantasma" onClick={conectar}><Plus className="h-4 w-4" />Conectar catálogo autorizado</Button>
+    </Secao>
+
+    <Secao numero={2} icone={ShoppingCart} titulo="Vitrine e venda" acoes={<Button tamanho="sm" variante="contorno" onClick={editar}>Alterar</Button>}>
+      <div className="grid gap-3 text-sm sm:grid-cols-3">
+        <div><p className="text-xs text-muted-foreground">Na vitrine dos clientes</p><Passo ok={m.ativo} texto={m.ativo ? 'Visível' : 'Oculto'} /></div>
+        <div><p className="text-xs text-muted-foreground">Preço</p><strong>{m.preco_centavos != null ? `${formatarMoeda(m.preco_centavos / 100)} por ${m.dias} dias` : 'Não definido'}</strong></div>
+        <div><p className="text-xs text-muted-foreground">Contratação pelo cliente</p><Passo ok={m.venda_ativa} texto={m.venda_ativa ? 'Ligada' : 'Desligada'} /></div>
+      </div>
+      {m.ativo && !s.pronto && <Aviso tipo="info">O mercado está visível, mas ainda não tem anúncios. O cliente verá "carga em andamento".</Aviso>}
+      <p className="text-xs text-muted-foreground">A contratação pelo cliente usa o Asaas de produção. Sem ele, libere o acesso manualmente no passo 3.</p>
+    </Secao>
+
+    <Secao numero={3} icone={Users} titulo="Clientes com acesso">
+      <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
+        <Select aria-label="Cliente" value={org} onChange={(e) => setOrg(e.target.value)}><option value="">Escolha o cliente</option>{orgs.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}</Select>
+        <Input aria-label="Dias de acesso" type="number" min="1" max="3660" value={dias} onChange={(e) => setDias(e.target.value)} />
+        <Button disabled={ocupado || !org || !(Number(dias) > 0)} onClick={async () => { if (await gravar('admin_acesso_mercado', { p_org: org, p_modulo: m.id, p_dias: Number(dias) }, 'Acesso liberado')) setOrg('') }}>Liberar acesso</Button>
+      </div>
+      {acessos.length ? <ul className="divide-y rounded-lg border text-sm">{acessos.map((a) => {
+        const valido = Date.parse(a.valido_ate) > Date.now()
+        return <li key={a.org_id} className="flex flex-wrap items-center justify-between gap-2 p-2">
+          <span className="min-w-0">{nomeOrg(a.org_id)} <span className="text-xs text-muted-foreground">· {valido ? 'até' : 'encerrado em'} {formatarDataHora(a.valido_ate)}</span></span>
+          {valido && <Button tamanho="sm" variante="fantasma" disabled={ocupado} onClick={() => gravar('admin_acesso_mercado', { p_org: a.org_id, p_modulo: m.id, p_dias: 0 }, 'Acesso encerrado')}>Encerrar</Button>}
+        </li>
+      })}</ul> : <p className="text-sm text-muted-foreground">Nenhum cliente com liberação manual. Compras pagas pelo cliente valem até o vencimento.</p>}
+    </Secao>
+
+    <Secao numero={4} icone={Eye} titulo="Prévia do que o cliente vê" acoes={<Button tamanho="sm" variante="contorno" onClick={() => setPrevia((v) => !v)}>{previa ? 'Fechar prévia' : 'Abrir prévia'}</Button>}>
+      {previa ? <BuscaMercado admin modulo={m} /> : <p className="text-sm text-muted-foreground">Mostra os anúncios exatamente como aparecem para o cliente, com os mesmos filtros.</p>}
+    </Secao>
+  </section>
 }

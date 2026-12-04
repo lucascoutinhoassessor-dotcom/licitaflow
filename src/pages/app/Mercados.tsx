@@ -12,5 +12,5 @@ export default function Mercados({ fixo }: { fixo: string }) {
   if (q.isLoading) return <Carregando />
   if (q.isError) return <Aviso>{q.error.message}</Aviso>
   if (!modulo?.acesso || !org) return <Aviso tipo="info">Este mercado ainda não está disponível para a sua conta.</Aviso>
-  return <BuscaMercado org={org.id} modulo={modulo} origemInicial="editais" />
+  return <BuscaMercado org={org.id} modulo={modulo} />
 }

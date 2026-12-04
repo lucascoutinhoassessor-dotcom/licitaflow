@@ -1,4 +1,5 @@
 import {consultaFts} from './turso-regras.js'
+import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import https from 'node:https'
 import { isIP } from 'node:net'
@@ -41,7 +42,10 @@ export function anunciosCaixa(bytes,uf) {
  const data=`${geracao[3]}-${geracao[2]}-${geracao[1]}`
  const itens=csvLinhas(texto).filter(l=>/^\d{8,18}$/.test(l[0]??'')).map(l=>{
   if(l.length<12||l[1]!==uf||urlPublica(l[11]).hostname!=='venda-imoveis.caixa.gov.br')throw erro('Registro CAIXA inválido')
-  return {chave:l[0],titulo:l[9].slice(0,180)||'Imóvel CAIXA',descricao:`${l[4]} · ${l[3]} · ${l[9]}`,uf,cidade:l[2],valor:moeda(l[5]),url:l[11],modalidade:l[10],data_fonte:data}
+  // A descrição da CAIXA começa pelo tipo ("Casa, 111.70 de área total, ..."): vira título curto e filtro.
+  const tipo=(l[9].split(/[,;]/)[0]||'Imóvel').trim().slice(0,40),desconto=Number(String(l[7]??'').replace(',','.'))
+  return {chave:l[0],titulo:`${tipo} · ${l[3]||l[2]}`.slice(0,180),descricao:`${l[4]} · ${l[3]} · ${l[9]}`,uf,cidade:l[2],valor:moeda(l[5]),url:l[11],modalidade:l[10],data_fonte:data,
+   tipo,avaliacao:moeda(l[6]),desconto:Number.isFinite(desconto)&&desconto>0&&desconto<100?desconto:null,financiamento:/^sim$/i.test(l[8]??'')?1:/^n[aã]o$/i.test(l[8]??'')?0:null}
  });if(itens.length>10000)throw erro('Lista acima de 10 mil anúncios');return itens
 }
 export function anunciosJson(bytes) {
@@ -57,6 +61,26 @@ export function anunciosJson(bytes) {
   return {chave,titulo:l.titulo.slice(0,200),descricao:String(l.descricao??'').slice(0,8000),uf:UFS.includes(l.uf)?l.uf:null,cidade:String(l.cidade??'').slice(0,100),valor,url,modalidade:String(l.modalidade??'').slice(0,100),data_fonte:data}
  })
 }
+const COLUNAS=['titulo','descricao','uf','cidade','valor','url','modalidade','data_fonte','tipo','avaliacao','desconto','financiamento']
+const hashAnuncio=a=>createHash('sha1').update(JSON.stringify(COLUNAS.map(c=>a[c]??null))).digest('base64').slice(0,16)
+
+/**
+ * Grava só o que mudou desde a última coleta da fonte: lê as chaves e os hashes guardados, insere ou atualiza
+ * os anúncios novos/alterados e remove os que saíram da lista. As listas oficiais mudam pouco de um dia para o
+ * outro, então a cota de escrita do Turso (compartilhada com as licitações) quase não é tocada.
+ */
+export async function gravarAnuncios(turso,fonte,itens,em=new Date().toISOString()){
+ const guardados=new Map((await turso.consultar('select chave,hash from mercados_anuncios where modulo=? and fonte=?',[fonte.modulo,fonte.id])).map(l=>[l.chave,l.hash]))
+ const novos=new Set(),mudam=[]
+ for(const it of itens){novos.add(it.chave);const h=hashAnuncio(it);if(guardados.get(it.chave)!==h)mudam.push({...it,hash:h})}
+ const sair=[...guardados.keys()].filter(k=>!novos.has(k))
+ const campos=['modulo','fonte','chave',...COLUNAS,'hash','coletado_em']
+ const sql=`insert into mercados_anuncios(${campos.join(',')}) values(${campos.map(()=>'?').join(',')}) on conflict(modulo,fonte,chave) do update set ${[...COLUNAS,'hash','coletado_em'].map(c=>`${c}=excluded.${c}`).join(',')}`
+ for(let i=0;i<mudam.length;i+=200)await turso.transacao(mudam.slice(i,i+200).map(it=>[sql,[fonte.modulo,fonte.id,it.chave,...COLUNAS.map(c=>it[c]??null),it.hash,em]]))
+ for(let i=0;i<sair.length;i+=200){const lote=sair.slice(i,i+200);await turso.transacao([[`delete from mercados_anuncios where modulo=? and fonte=? and chave in(${lote.map(()=>'?').join(',')})`,[fonte.modulo,fonte.id,...lote]]])}
+ return {gravados:mudam.length,removidos:sair.length}
+}
+
 export async function coletarMercados(banco,{ler=lerFeedPublico,turso}={}) {
  const fonte=await banco('/rest/v1/rpc/mercados_retirar_fonte',{method:'POST',body:'{}'})
  if(!fonte)return {coletados:0}
@@ -66,11 +90,15 @@ export async function coletarMercados(banco,{ler=lerFeedPublico,turso}={}) {
   const itens=fonte.tipo==='caixa'?anunciosCaixa(bytes,uf):fonte.tipo==='caixa-leilao'?anunciosCaixa(bytes,uf).filter(a=>/leil[aã]o/i.test(a.modalidade??'')):anunciosJson(bytes),em=new Date().toISOString()
   if(!turso)throw erro('Catálogo de anúncios indisponível',503)
   etapa='catalogo';await prepararMercados(turso)
-  etapa='gravacao';for(let i=0;i<itens.length;i+=200)await turso.transacao(itens.slice(i,i+200).map(it=>['insert into mercados_anuncios(modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em) values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(modulo,fonte,chave) do update set titulo=excluded.titulo,descricao=excluded.descricao,uf=excluded.uf,cidade=excluded.cidade,valor=excluded.valor,url=excluded.url,modalidade=excluded.modalidade,data_fonte=excluded.data_fonte,coletado_em=excluded.coletado_em',[fonte.modulo,fonte.id,it.chave,it.titulo,it.descricao,it.uf,it.cidade,it.valor,it.url,it.modalidade,it.data_fonte,em]]))
-  etapa='conclusao';await turso.pipeline([['delete from mercados_anuncios where modulo=? and fonte=? and coletado_em < ?',[fonte.modulo,fonte.id,em]]])
+  etapa='gravacao';const r=await gravarAnuncios(turso,fonte,itens,em)
   await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({ultima_coleta:em,erro:null,registros:itens.length})})
-  return {fonte:fonte.id,coletados:itens.length}
- }catch(e){const codigo=String(e?.code??e?.fonteStatus??e?.status??'FALHA').replace(/[^A-Z0-9_]/g,'').slice(0,60);await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({erro:`Não foi possível atualizar a fonte (${etapa}). Os últimos registros foram preservados.`})});return {fonte:fonte.id,erro:true,etapa,codigo}}
+  return {fonte:fonte.id,coletados:itens.length,...r}
+ }catch(e){
+  const codigo=String(e?.code??e?.fonteStatus??e?.status??'FALHA').replace(/[^A-Za-z0-9_]/g,'').slice(0,40)
+  const motivo=etapa==='leitura'?`a fonte não respondeu (${codigo})`:etapa==='formato'?'o arquivo veio num formato inesperado':`falha ao guardar (${codigo})`
+  await banco('/rest/v1/mercados_fontes?id=eq.'+fonte.id,{method:'PATCH',body:JSON.stringify({erro:`Não foi possível atualizar: ${motivo}. Os anúncios anteriores foram mantidos.`})})
+  return {fonte:fonte.id,erro:true,etapa,codigo}
+ }
 }
 
 const ESQUEMA_MERCADOS=[
@@ -81,14 +109,36 @@ const ESQUEMA_MERCADOS=[
  `create trigger if not exists mercados_ad after delete on mercados_anuncios begin insert into mercados_fts(mercados_fts,rowid,titulo,descricao,cidade) values('delete',old.rowid,old.titulo,old.descricao,old.cidade); end`,
  `create trigger if not exists mercados_au after update on mercados_anuncios when old.titulo is not new.titulo or old.descricao is not new.descricao or old.cidade is not new.cidade begin insert into mercados_fts(mercados_fts,rowid,titulo,descricao,cidade) values('delete',old.rowid,old.titulo,old.descricao,old.cidade); insert into mercados_fts(rowid,titulo,descricao,cidade) values(new.rowid,new.titulo,new.descricao,new.cidade); end`,
 ]
-export async function prepararMercados(turso){await turso.pipeline(ESQUEMA_MERCADOS.map(s=>[s]))}
+/** Colunas acrescentadas depois da primeira versão (SQLite não tem "add column if not exists"). */
+const COLUNAS_NOVAS=[['tipo','text'],['avaliacao','real'],['desconto','real'],['financiamento','integer'],['hash','text']]
+const preparados=new WeakSet()
+export async function prepararMercados(turso){
+ if(preparados.has(turso))return
+ await turso.pipeline(ESQUEMA_MERCADOS.map(s=>[s]))
+ const existentes=new Set((await turso.consultar('select name from pragma_table_info(?)',['mercados_anuncios'])).map(l=>l.name))
+ const faltam=COLUNAS_NOVAS.filter(([c])=>!existentes.has(c)).map(([c,t])=>[`alter table mercados_anuncios add column ${c} ${t}`])
+ if(faltam.length)await turso.pipeline(faltam)
+ preparados.add(turso)
+}
+
+export const ORDENS={recentes:'data_fonte desc,coletado_em desc',menor_preco:'valor is null,valor asc',maior_desconto:'desconto is null,desconto desc'}
+export const TIPOS_VENDA={leilao:'%leil%',licitacao:'%licita%',venda:'%venda%'}
+const numero=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:null}
+
 /** Somente o handler que confirmou a compra e a organização pode chamar esta busca. */
-export async function buscarAnuncios(turso,{modulo,busca='',uf='',pagina=1}){
+export async function buscarAnuncios(turso,{modulo,busca='',uf='',cidade='',tipo='',venda='',precoMax=null,precoMin=null,financiamento=false,ordem='recentes',pagina=1}){
  await prepararMercados(turso)
  const onde=['modulo=?'],args=[modulo],q=consultaFts(busca)
  if(busca&&!q)throw erro('Informe uma palavra-chave')
  if(q){onde.push('rowid in(select rowid from mercados_fts where mercados_fts match ?)');args.push(q)}
  if(uf){onde.push('uf=?');args.push(uf)}
- const [conta,anuncios]=await Promise.all([turso.consultar('select count(*) n from mercados_anuncios where '+onde.join(' and '),args),turso.consultar('select * from mercados_anuncios where '+onde.join(' and ')+' order by data_fonte desc,coletado_em desc,fonte,chave limit 20 offset ?',[...args,(pagina-1)*20])])
+ if(cidade){onde.push('cidade like ?');args.push(`%${String(cidade).slice(0,60)}%`)}
+ if(tipo){onde.push('tipo=?');args.push(String(tipo).slice(0,40))}
+ if(TIPOS_VENDA[venda]){onde.push('modalidade like ?');args.push(TIPOS_VENDA[venda])}
+ if(numero(precoMin)){onde.push('valor>=?');args.push(numero(precoMin))}
+ if(numero(precoMax)){onde.push('valor<=?');args.push(numero(precoMax))}
+ if(financiamento)onde.push('financiamento=1')
+ const ordenar=ORDENS[ordem]??ORDENS.recentes
+ const [conta,anuncios]=await Promise.all([turso.consultar('select count(*) n from mercados_anuncios where '+onde.join(' and '),args),turso.consultar('select modulo,fonte,chave,titulo,descricao,uf,cidade,valor,url,modalidade,data_fonte,coletado_em,tipo,avaliacao,desconto,financiamento from mercados_anuncios where '+onde.join(' and ')+` order by ${ordenar},fonte,chave limit 20 offset ?`,[...args,(pagina-1)*20])])
  return {anuncios,total:Number(conta[0]?.n??0)}
 }
