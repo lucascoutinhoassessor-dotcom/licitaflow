@@ -4,7 +4,7 @@ O alerta enviado pelo usuário é um bloqueio do Avast enquanto o arquivo `old-u
 
 ## Publicar a próxima versão
 
-O workflow `.github/workflows/pregao-ao-vivo.yml` agora exige assinatura antes de publicar qualquer artefato novo. As versões antigas já publicadas permanecem disponíveis.
+O workflow `.github/workflows/pregao-ao-vivo.yml` assina e verifica a assinatura quando os secrets do certificado existem. Sem eles, por decisão do usuário em 04/12/2026 (sem gastar com certificado por enquanto), publica o instalador SEM assinatura e deixa um aviso na execução. As versões antigas já publicadas permanecem disponíveis.
 
 1. Obter um certificado de assinatura de código Windows emitido para a identidade responsável pelo LicitaForce. Este fluxo usa certificado exportável em PFX; certificados em hardware ou serviços de assinatura precisam de integração específica.
 2. Cadastrar no GitHub Actions os secrets `WINDOWS_CSC_LINK` (PFX codificado em base64, formato aceito por electron-builder) e `WINDOWS_CSC_KEY_PASSWORD` (senha do certificado). Nunca colocar esses valores no código ou enviar em chat.

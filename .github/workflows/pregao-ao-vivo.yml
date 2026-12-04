@@ -20,15 +20,17 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
-      - name: Exigir certificado de assinatura
+      # Assina quando o certificado estiver cadastrado; sem ele, publica sem assinatura (decisão do usuário em 04/12/2026,
+      # até comprar o certificado). Ver docs/assinatura-windows.md.
+      - name: Verificar certificado de assinatura
+        id: cert
         shell: pwsh
         env:
           CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
         run: |
-          if (-not $env:CSC_LINK -or -not $env:CSC_KEY_PASSWORD) {
-            throw 'Configure WINDOWS_CSC_LINK e WINDOWS_CSC_KEY_PASSWORD antes de publicar. Consulte docs/assinatura-windows.md.'
-          }
+          if ($env:CSC_LINK -and $env:CSC_KEY_PASSWORD) { "assinar=true" >> $env:GITHUB_OUTPUT }
+          else { "assinar=false" >> $env:GITHUB_OUTPUT; Write-Output '::warning::Sem certificado: o instalador será publicado SEM assinatura.' }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -37,13 +39,19 @@ jobs:
       - run: npm ci
       # Endereço e chave pública do Supabase lidos do site publicado (são os mesmos que o navegador recebe).
       - run: node scripts/config.mjs
-      # forceCodeSigning também impede a geração silenciosa de um pacote sem assinatura.
+      # forceCodeSigning impede a geração silenciosa de um pacote sem assinatura quando há certificado.
       # O NSIS do electron-builder assina o aplicativo, o desinstalador e o instalador.
-      - run: npx electron-builder --win nsis --publish never -c.forceCodeSigning=true
+      - if: steps.cert.outputs.assinar == 'true'
+        run: npx electron-builder --win nsis --publish never -c.forceCodeSigning=true
         env:
           CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+      - if: steps.cert.outputs.assinar != 'true'
+        run: npx electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verificar assinaturas antes da publicação
+        if: steps.cert.outputs.assinar == 'true'
         shell: pwsh
         run: |
           $executaveis = Get-ChildItem -LiteralPath release -Recurse -Filter '*.exe'
@@ -52,7 +60,7 @@ jobs:
             $assinatura = Get-AuthenticodeSignature -LiteralPath $arquivo.FullName
             if ($assinatura.Status -ne 'Valid') { throw "Assinatura inválida: $($arquivo.Name) ($($assinatura.Status))" }
           }
-      - name: Publicar somente os artefatos verificados
+      - name: Publicar os artefatos
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
