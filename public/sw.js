@@ -38,7 +38,7 @@ const NOME_APP = 'LicitaForce'
 // Endereços antigos (marca LicitaFlow). O Chrome mostra o endereço dono da inscrição embaixo de cada notificação,
 // então uma inscrição feita neles aparece como "licitaflow-prod.vercel.app". Ao receber um push num endereço
 // antigo, a inscrição é cancelada aqui e apagada no servidor: os avisos passam a sair só pelo endereço novo.
-const HOSTS_ANTIGOS = ['licitaforce-app.vercel.app', 'licitaflow-prod.vercel.app', 'licitaflow-master.vercel.app']
+const HOSTS_ANTIGOS = ['licitaforce-app.vercel.app', 'licitaflow-prod.vercel.app', 'licitaflow-master.vercel.app', 'licitaforce-master.vercel.app']
 const enderecoAntigo = () => HOSTS_ANTIGOS.includes(self.location.hostname)
 function largarInscricaoAntiga() {
   return self.registration.pushManager.getSubscription().then(sub => {

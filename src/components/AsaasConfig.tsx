@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { CheckCircle2, Copy, FlaskConical, KeyRound, Landmark } from 'lucide-react'
-import { URL_SITE, masterSeparado } from '@/lib/pwa'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { pagamentoAPI } from '@/lib/pagamentos'
@@ -38,7 +37,7 @@ export function AsaasConfig() {
   const [regras, setRegras] = useState({ dias: '5', bloquear: true })
   const [ocupado, setOcupado] = useState('')
   const [teste, setTeste] = useState<Partial<Record<Ambiente, { saldo: number | null; conta: string | null }>>>({})
-  const urlWebhook = `${masterSeparado() ? URL_SITE : window.location.origin}/api/asaas-webhook`
+  const urlWebhook = `${window.location.origin}/api/asaas-webhook`
   useEffect(() => { if (q.data) setRegras({ dias: String(q.data.dias_tolerancia), bloquear: q.data.bloquear_inadimplente }) }, [q.data])
   const recarregar = () => Promise.all([qc.invalidateQueries({ queryKey: ['asaas-status'] }), qc.invalidateQueries({ queryKey: ['admin-financeiro'] }), qc.invalidateQueries({ queryKey: ['gateways-config'] })])
 

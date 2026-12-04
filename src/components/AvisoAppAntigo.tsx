@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ExternalLink, X } from 'lucide-react'
-import { HOST_MASTER, URL_SITE, appAntigo } from '@/lib/pwa'
+import { URL_SITE, appAntigo } from '@/lib/pwa'
 
 const CHAVE = 'lf-aviso-app-antigo'
 
@@ -11,7 +11,7 @@ const CHAVE = 'lf-aviso-app-antigo'
 export default function AvisoAppAntigo({ master = false }: { master?: boolean }) {
   const [visivel, setVisivel] = useState(() => appAntigo() && sessionStorage.getItem(CHAVE) !== '1')
   if (!visivel) return null
-  const destino = master ? `https://${HOST_MASTER}/master` : URL_SITE
+  const destino = master ? `${URL_SITE}/master` : URL_SITE
   const fechar = () => { sessionStorage.setItem(CHAVE, '1'); setVisivel(false) }
   return (
     <div role="status" className="border-b border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-100">

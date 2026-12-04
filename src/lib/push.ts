@@ -8,7 +8,7 @@ export type EstadoPush = 'ativo' | 'inativo' | 'negado' | 'sem-suporte'
  * Endereços antigos (marca LicitaFlow). O Chrome mostra o endereço dono da inscrição em cada notificação, então
  * push nunca é ativado neles: quem abre o app instalado pelo endereço antigo vê o aviso para instalar o novo.
  */
-export const enderecoAntigoPush = () => typeof location !== 'undefined' && /^(?:licitaflow-(?:prod|master)|licitaforce-app)\.vercel\.app$/.test(location.hostname)
+export const enderecoAntigoPush = () => typeof location !== 'undefined' && /^(?:licitaflow-(?:prod|master)|licitaforce-(?:app|master))\.vercel\.app$/.test(location.hostname)
 
 export const pushSuportado = () =>
   typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !enderecoAntigoPush()

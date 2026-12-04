@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { Aviso, Button, Campo, Input, InputSenha } from '@/components/ui'
 import { AuthShell } from './AuthShell'
-import { masterSeparado } from '@/lib/pwa'
 import { useConteudoSite } from '@/hooks/useConteudoSite'
 import { useDiasTeste } from '@/hooks/useDiasTeste'
 import { comDias, linkSeguro } from '@/lib/conteudoSite'
@@ -28,8 +27,6 @@ export default function Entrar() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha })
       if (error) return setErro(mensagemErro(error))
-      // Em produção o master tem endereço e login próprios; aqui a conta entra no app do usuário.
-      if (masterSeparado()) return navigate(destino, { replace: true })
       // Conta de administração da plataforma vai direto para o console master.
       const { data: admin } = await consultarComLimite(signal => supabase.rpc('is_platform_admin').abortSignal(signal))
       navigate(admin === true && !voltar ? '/master' : destino, { replace: true })
