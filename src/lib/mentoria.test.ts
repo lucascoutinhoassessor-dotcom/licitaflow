@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import { avisoDaCompra, precisaAtencao, rotaOportunidade, taxaLeitura, taxaVitoria, type Metricas } from './mentoria'
+import { avisoDaCompra, percentualMeta, precisaAtencao, rotaOportunidade, taxaLeitura, taxaVitoria, type Metricas } from './mentoria'
 import { CartaoAvisoMentoria } from '@/components/MentoriaAviso'
 import type { CompraPNCP } from './pncp'
 
@@ -54,5 +54,11 @@ describe('mentoria', () => {
     expect(html).toContain('250.000,00')
     expect(html).toContain('Ver o edital')
     expect(html).toContain('href="/app/oportunidades/12345678000190/2026/123"')
+  })
+
+  it('percentual da meta fica entre 0 e 100', () => {
+    expect(percentualMeta(1, 4)).toBe(25)
+    expect(percentualMeta(7, 3)).toBe(100)
+    expect(percentualMeta(0, 0)).toBe(0)
   })
 })

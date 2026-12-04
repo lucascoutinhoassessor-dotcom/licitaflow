@@ -5,6 +5,7 @@ import { AlertTriangle, GraduationCap, Plus, Send, Trash2, UserMinus, Users } fr
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { Abas, Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { CartaoAvisoMentoria } from '@/components/MentoriaAviso'
+import { AssistenteMentoria } from '@/components/AssistenteMentoria'
 import { formatarData, formatarMoeda } from '@/lib/format'
 import { TIPOS_AVISO, enviarAviso, precisaAtencao, taxaLeitura, taxaVitoria, usePainelMentoria, type GrupoMentor, type TipoAviso } from '@/lib/mentoria'
 import { cn } from '@/lib/utils'
@@ -60,7 +61,7 @@ export default function Mentoria() {
 }
 
 function DetalheGrupo({ grupo, aoEditar, aoMudar }: { grupo: GrupoMentor; aoEditar: () => void; aoMudar: () => Promise<unknown> }) {
-  const [aba, setAba] = useState<'desempenho' | 'avisos'>('desempenho')
+  const [aba, setAba] = useState<'desempenho' | 'avisos' | 'assistente'>('desempenho')
   async function excluir() {
     if (!confirm(`Excluir o grupo "${grupo.nome}"? Os avisos já enviados continuam no sino dos mentorados, mas o histórico e o desempenho do grupo somem.`)) return
     const { error } = await supabase.rpc('mentoria_excluir_grupo', { p_id: grupo.id })
@@ -79,8 +80,8 @@ function DetalheGrupo({ grupo, aoEditar, aoMudar }: { grupo: GrupoMentor; aoEdit
       </div>
       <ResumoGrupo grupo={grupo} />
     </Card>
-    <Abas<'desempenho' | 'avisos'> abas={[{ id: 'desempenho', rotulo: 'Mentorados e desempenho', contagem: grupo.membros.length }, { id: 'avisos', rotulo: 'Avisos', contagem: grupo.avisos.length }]} atual={aba} aoTrocar={setAba} />
-    {aba === 'desempenho' ? <Mentorados grupo={grupo} aoMudar={aoMudar} /> : <Avisos grupo={grupo} aoMudar={aoMudar} />}
+    <Abas<'desempenho' | 'avisos' | 'assistente'> abas={[{ id: 'desempenho', rotulo: 'Mentorados e desempenho', contagem: grupo.membros.length }, { id: 'avisos', rotulo: 'Avisos', contagem: grupo.avisos.length }, { id: 'assistente', rotulo: 'Assistente (cobranças e metas)' }]} atual={aba} aoTrocar={setAba} />
+    {aba === 'desempenho' ? <Mentorados grupo={grupo} aoMudar={aoMudar} /> : aba === 'avisos' ? <Avisos grupo={grupo} aoMudar={aoMudar} /> : <AssistenteMentoria grupo={grupo.id} ativoGrupo={grupo.ativo} />}
   </div>
 }
 

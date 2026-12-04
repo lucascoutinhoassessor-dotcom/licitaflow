@@ -224,3 +224,19 @@ describe('push da mentoria', () => {
     expect(wp.sendNotification).not.toHaveBeenCalled()
   })
 })
+
+describe('agendador do agente da mentoria', () => {
+  it('exige o token do agendador', async () => {
+    const { r, res } = resposta()
+    await criarHandler({ webpush: webpushFalso(), fetcher: vi.fn() } as never)({ method: 'POST', headers: {}, body: { acao: 'mentoria-agente' } }, res)
+    expect(r.status).toBe(401)
+  })
+  it('publica os rascunhos com o token do agendador', async () => {
+    const urls: string[] = []
+    const fetcher = vi.fn(async (url: string) => { urls.push(url); return new Response(JSON.stringify(url.endsWith('rascunhos') ? [{ id: 'm1', itens: [] }] : null), { status: 200 }) })
+    const { r, res } = resposta()
+    await criarHandler({ webpush: webpushFalso(), fetcher, redigirMentoria: async () => null } as never)({ method: 'POST', headers: { 'x-coleta': 'a'.repeat(32) }, body: { acao: 'mentoria-agente' } }, res)
+    expect(r.body).toEqual({ ia: 0, prontas: 1 })
+    expect(urls.some((u) => u.endsWith('/rest/v1/rpc/mentoria_agente_publicar'))).toBe(true)
+  })
+})

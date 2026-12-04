@@ -91,3 +91,63 @@ export function precisaAtencao(m: Metricas, agora = Date.now()) {
   const leitura = taxaLeitura(m)
   return semAcesso || (leitura !== null && m.avisos >= 2 && leitura < 50)
 }
+
+// ---------- Assistente (agente) do grupo e metas ----------
+export type Indicador = 'processos' | 'propostas' | 'aproveitadas' | 'vitorias'
+export const INDICADORES: { id: Indicador; rotulo: string }[] = [
+  { id: 'processos', rotulo: 'Processos novos' },
+  { id: 'propostas', rotulo: 'Propostas enviadas' },
+  { id: 'aproveitadas', rotulo: 'Oportunidades do mentor nos processos' },
+  { id: 'vitorias', rotulo: 'Vitórias' },
+]
+export const rotuloIndicador = (i: string) => INDICADORES.find((x) => x.id === i)?.rotulo ?? i
+export const rotuloPeriodo = (p: string) => (p === 'semana' ? 'por semana' : 'por mês')
+
+export interface ConfigAgente {
+  grupo_id: string; ativo: boolean; nome: string; hora: number
+  cobrar_oportunidades: boolean; cobrar_metas: boolean; cobrar_prazos: boolean; cobrar_inatividade: boolean; parabenizar: boolean
+  dias_inatividade: number; canal_whatsapp: boolean; canal_email: boolean; ia_redigir: boolean; updated_at?: string
+}
+export interface Meta { id: string; titulo: string; indicador: Indicador; alvo: number; periodo: 'semana' | 'mes'; criada_em?: string; feito?: number; grupo_id?: string; empresas?: { org_id: string; nome: string; feito: number }[] }
+export interface MensagemAgente { id: string; empresa: string; titulo: string; texto: string; status: 'rascunho' | 'enviada'; ia: boolean; criada_em: string; lida: boolean; itens: { chave: string }[] }
+export interface PainelAgente { config: ConfigAgente | null; metas: Meta[]; mensagens: MensagemAgente[] }
+
+export const COBRANCAS: { campo: keyof ConfigAgente; rotulo: string; ajuda: string }[] = [
+  { campo: 'cobrar_oportunidades', rotulo: 'Oportunidades enviadas', ajuda: 'Cobra quem não colocou nos processos o edital que você mandou, enquanto as propostas estão abertas (a cada 2 dias).' },
+  { campo: 'cobrar_metas', rotulo: 'Metas do grupo', ajuda: 'Mostra quanto falta: metas da semana na quarta e na sexta; do mês nos dias 10, 20 e 27.' },
+  { campo: 'cobrar_prazos', rotulo: 'Prazos e disputas', ajuda: 'Disputa em 24 h, proposta com prazo em 48 h ainda em análise, documento vencendo em 7 dias e processo parado há 7 dias.' },
+  { campo: 'cobrar_inatividade', rotulo: 'Inatividade', ajuda: 'Chama quem está há vários dias sem entrar no LicitaForce, lembrando os avisos não lidos.' },
+  { campo: 'parabenizar', rotulo: 'Parabéns', ajuda: 'Comemora vitórias e metas batidas.' },
+]
+export const NOMES_COBRANCA: Record<string, string> = {
+  disputa_proxima: 'Disputa em 24 h', proposta_prazo: 'Prazo da proposta', oportunidade_parada: 'Oportunidade parada', documento_vencendo: 'Documento vencendo',
+  processo_parado: 'Processo parado', meta_pendente: 'Meta pendente', meta_batida: 'Meta batida', vitoria: 'Vitória', inatividade: 'Inatividade',
+}
+
+export function usePainelAgente(grupo: string) {
+  return useQuery({
+    queryKey: ['mentoria-agente', grupo],
+    queryFn: async () => { const { data, error } = await supabase.rpc('mentoria_agente_painel', { p_grupo: grupo }); if (error) throw error; return data as PainelAgente },
+  })
+}
+
+export function useMinhasMetas(org: string | undefined) {
+  return useQuery({
+    queryKey: ['mentoria-metas', org], enabled: !!org, staleTime: 60_000, retry: 1,
+    queryFn: async () => { const { data, error } = await supabase.rpc('mentoria_minhas_metas', { p_org: org! }); if (error) throw error; return (data ?? []) as Meta[] },
+  })
+}
+
+export function useMensagensAssistente(org: string | undefined) {
+  return useQuery({
+    queryKey: ['mentoria-assistente', org], enabled: !!org, staleTime: 60_000, retry: 1,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('mentoria_agente_mensagens').select('id,grupo_id,titulo,texto,enviada_em').eq('org_id', org!).eq('status', 'enviada').order('enviada_em', { ascending: false }).limit(20)
+      if (error) throw error
+      return (data ?? []) as { id: string; grupo_id: string; titulo: string; texto: string; enviada_em: string }[]
+    },
+  })
+}
+
+/** % da meta (0–100). */
+export const percentualMeta = (feito: number, alvo: number) => Math.min(100, Math.round((feito / Math.max(alvo, 1)) * 100))

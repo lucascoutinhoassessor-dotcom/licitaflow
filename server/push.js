@@ -12,6 +12,7 @@ import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notifi
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
 import { previaMensagens } from './mensagensIA.js'
+import { publicarRascunhos } from './mentoriaAgente.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONTATO = 'https://licitaforce.com.br'
@@ -31,7 +32,7 @@ export function inscricaoValida(s) {
     && typeof s.keys?.auth === 'string' && s.keys.auth.length > 0 && s.keys.auth.length <= 100
 }
 
-export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null } = {}) {
+export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null, redigirMentoria = undefined } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     const env = process.env
@@ -132,6 +133,16 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           return res.status(200).json(await entregarNotificacoes({ token: coleta, chamar, webpush, fetcher }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível entregar os lembretes' })
+        }
+      }
+      // Agente da mentoria com "IA redige": o agendador manda os rascunhos para a IA e publica cada um.
+      if (corpo.acao === 'mentoria-agente') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await publicarRascunhos({ token: coleta, chamar, ...(redigirMentoria ? { redigir: redigirMentoria } : {}) }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens do agente' })
         }
       }
       if (corpo.acao === 'resumo-agentes') {
