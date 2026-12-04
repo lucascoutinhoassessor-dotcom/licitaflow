@@ -8,7 +8,7 @@ import { emailRadar, enviarEmail, montarSmtp } from './email.js'
 import { filtrarPushAgente, registrarNoSino } from './pushAgentes.js'
 
 
-const CONTATO = 'https://licitaforce-app.vercel.app'
+const CONTATO = 'https://licitaforce.com.br'
 
 /** Texto do push de uma empresa: "Radar · 7 oportunidades para Papelaria Ana" / destaque. */
 export function mensagemRadar({ empresa, quantidade, destaque }) {

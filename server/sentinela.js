@@ -9,7 +9,7 @@ const CONSULTA = 'https://pncp.gov.br/api/consulta/v1/orgaos'
 const PNCP = 'https://pncp.gov.br/api/pncp/v1/orgaos'
 const CONTROLE = /^(\d{14})-1-0*(\d{1,9})\/(\d{4})$/
 const COMPLETO_A_CADA_MS = 6 * 3600e3 // relê a lista de arquivos ao menos a cada 6 h, mesmo sem mudança na compra
-const CONTATO = 'https://licitaforce-app.vercel.app'
+const CONTATO = 'https://licitaforce.com.br'
 // Situações da compra no PNCP: 1 Divulgada, 2 Revogada, 3 Anulada, 4 Suspensa.
 const SITUACOES = {
   1: { titulo: 'Compra divulgada', nivel: 'medio', orientacao: 'A compra está ativa no PNCP. Confira as datas e os documentos publicados.' },

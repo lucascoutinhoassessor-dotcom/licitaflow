@@ -54,7 +54,7 @@ export async function entregarNotificacoes({ token, chamar, env = process.env, w
   try { smtp = montarSmtp(smtpLinha, env); if (!smtp?.ativo) smtp = null } catch { smtp = null }
   try { whats = montarWhatsapp(cfgLinha, env) } catch { whats = null }
   const reserva = cfgLinha?.canal_reserva || 'email'
-  if (vapid) webpush.setVapidDetails('https://licitaforce-app.vercel.app', vapid.publica, vapid.privada)
+  if (vapid) webpush.setVapidDetails('https://licitaforce.com.br', vapid.publica, vapid.privada)
 
   async function porPush(item) {
     if (!vapid || !item.inscricoes?.length) return { ok: 0, mortas: [] }

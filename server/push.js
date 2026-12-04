@@ -14,7 +14,7 @@ import { enviarResumoAgentes } from './pushAgentes.js'
 import { previaMensagens } from './mensagensIA.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CONTATO = 'https://licitaforce-app.vercel.app'
+const CONTATO = 'https://licitaforce.com.br'
 /** Endereços da marca antiga (LicitaFlow): não recebem inscrições novas. */
 const ENDERECOS_ANTIGOS = /^https:\/\/licitaflow-(prod|master)\.vercel\.app$/
 

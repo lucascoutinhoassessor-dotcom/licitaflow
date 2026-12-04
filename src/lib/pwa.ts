@@ -3,11 +3,11 @@
  * e ter login independente do app do usuário (cada endereço guarda a sua sessão).
  * public/pwa.js repete esta regra antes do React carregar; aqui ela vale para navegações internas.
  */
-export const HOST_SITE = 'licitaforce-app.vercel.app'
+export const HOST_SITE = 'licitaforce.com.br'
 export const HOST_MASTER = 'licitaforce-master.vercel.app'
 export const URL_SITE = `https://${HOST_SITE}`
-/** Endereços de produção do app do usuário. Os antigos (marca LicitaFlow) levam ao novo. Prévias e localhost não redirecionam. */
-const HOSTS_SITE = [HOST_SITE, 'licitaflow-prod.vercel.app']
+/** Endereços de produção do app do usuário. Os antigos (licitaforce-app.vercel.app e a marca LicitaFlow) levam ao domínio próprio. Prévias e localhost não redirecionam. */
+const HOSTS_SITE = [HOST_SITE, 'licitaforce-app.vercel.app', 'licitaflow-prod.vercel.app']
 /** Endereços do painel master. Os que não forem HOST_MASTER levam a ele. */
 const HOSTS_MASTER = [HOST_MASTER, 'licitaflow-master.vercel.app']
 

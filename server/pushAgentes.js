@@ -33,7 +33,7 @@ export async function enviarResumoAgentes({ token, chamar, webpush = webpushPadr
   await rpc('push_agentes_autorizar', { p_token: token })
   const [chave] = (await chamar('/rest/v1/push_vapid?select=publica,privada&id=eq.true')) ?? []
   if (!chave) return { enviados: 0, falhas: 0 }
-  webpush.setVapidDetails('https://licitaforce-app.vercel.app', chave.publica, chave.privada)
+  webpush.setVapidDetails('https://licitaforce.com.br', chave.publica, chave.privada)
   const lote = (await rpc('push_agentes_lote', { p_token: token })) ?? []
   let enviados = 0, falhas = 0
   // Até 50 aparelhos por rodada; falhas transitórias ficam na fila para nova tentativa.

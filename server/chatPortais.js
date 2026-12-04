@@ -35,7 +35,7 @@ export async function enviarAlertasChat({token,rpc,chamar,webpush}){
  if(!fila.length)return {enviados:0,falhas:0}
  const[chave]=(await chamar('/rest/v1/push_vapid?select=publica,privada&id=eq.true'))??[]
  let enviados=0,falhas=0
- if(chave)webpush.setVapidDetails('https://licitaforce-app.vercel.app',chave.publica,chave.privada)
+ if(chave)webpush.setVapidDetails('https://licitaforce.com.br',chave.publica,chave.privada)
  for(let de=0;de<fila.length;de+=10)await Promise.all(fila.slice(de,de+10).map(async f=>{
   let status=503
   if(chave)try{await webpush.sendNotification({endpoint:f.endpoint,keys:{p256dh:f.p256dh,auth:f.auth}},JSON.stringify(f.payload),{TTL:1800,urgency:'high',timeout:10000});status=201;enviados++}catch(e){status=e?.statusCode||503;falhas++}

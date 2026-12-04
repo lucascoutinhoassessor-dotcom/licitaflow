@@ -2,11 +2,11 @@
 // separado (ícone e nome próprios, abre em /master) e guarda um login independente do app do usuário.
 // Mesma regra de src/lib/pwa.ts (que cobre as navegações internas). Arquivo próprio por causa da CSP.
 (function () {
-  var HOST_SITE = 'licitaforce-app.vercel.app';
+  var HOST_SITE = 'licitaforce.com.br';
   var MASTER = 'licitaforce-master.vercel.app';
   var SITE = 'https://' + HOST_SITE;
   // Endereços antigos (marca LicitaFlow) continuam no ar, mas as páginas levam aos novos.
-  var HOSTS_SITE = [HOST_SITE, 'licitaflow-prod.vercel.app'];
+  var HOSTS_SITE = [HOST_SITE, 'licitaforce-app.vercel.app', 'licitaflow-prod.vercel.app'];
   var HOSTS_MASTER = [MASTER, 'licitaflow-master.vercel.app'];
   var host = location.hostname, path = location.pathname, resto = location.search + location.hash;
   var rotaMaster = /^\/master(\/|$)/.test(path);
