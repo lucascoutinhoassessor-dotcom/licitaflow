@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Bot, Check, GraduationCap, Target } from 'lucide-react'
-import { Aviso, CabecalhoPagina, Card, Carregando, Vazio } from '@/components/ui'
+import { Bot, Check, GraduationCap, MessageCircle, Target } from 'lucide-react'
+import { Aviso, Button, CabecalhoPagina, Card, Carregando, Vazio } from '@/components/ui'
 import { CartaoAvisoMentoria } from '@/components/MentoriaAviso'
 import { useOrg } from '@/providers/OrgProvider'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
-import { percentualMeta, rotuloIndicador, rotuloPeriodo, taxaVitoria, useMensagensAssistente, useMinhaMentoria, useMinhasMetas, type GrupoMentorado, type Meta } from '@/lib/mentoria'
+import { percentualMeta, rotuloIndicador, rotuloPeriodo, taxaVitoria, useMensagensAssistente, useConvitesWhatsapp, useMinhaMentoria, useMinhasMetas, type GrupoMentorado, type Meta } from '@/lib/mentoria'
 
 /** Área do mentorado: avisos do mentor (oportunidades, dicas, metas) e o próprio desempenho comparado à média do grupo. */
 export default function Mentoria() {
@@ -13,6 +13,7 @@ export default function Mentoria() {
   const q = useMinhaMentoria(org?.id)
   const metas = useMinhasMetas(org?.id)
   const assistente = useMensagensAssistente(org?.id)
+  const convites = useConvitesWhatsapp({ org: org?.id })
   const { hash } = useLocation()
   const alvo = hash.slice(1)
   // Notificação do sino abre /app/mentoria#<aviso>: rola até o aviso.
@@ -24,16 +25,19 @@ export default function Mentoria() {
   if (!grupos.length) return <Vazio icone={GraduationCap} titulo="Você ainda não está em um grupo de mentoria" texto="Quando o seu mentor incluir a sua empresa num grupo, os avisos de oportunidades, dicas e metas aparecem aqui e no sino." />
   return <>
     <CabecalhoPagina titulo="Mentoria" descricao="Oportunidades, dicas e metas enviadas pelo seu mentor, e como está o seu desempenho no grupo." />
-    <div className="space-y-8">{grupos.map((g) => <Grupo key={g.id} grupo={g} alvo={alvo} metas={(metas.data ?? []).filter((m) => m.grupo_id === g.id)} mensagens={(assistente.data ?? []).filter((m) => m.grupo_id === g.id)} />)}</div>
+    <div className="space-y-8">{grupos.map((g) => <Grupo key={g.id} grupo={g} alvo={alvo} metas={(metas.data ?? []).filter((m) => m.grupo_id === g.id)} mensagens={(assistente.data ?? []).filter((m) => m.grupo_id === g.id)} convite={convites.data?.find((c) => c.grupo_id === g.id)?.whatsapp_convite} />)}</div>
   </>
 }
 
 type MsgAssistente = { id: string; titulo: string; texto: string; enviada_em: string }
-function Grupo({ grupo, alvo, metas, mensagens }: { grupo: GrupoMentorado; alvo: string; metas: Meta[]; mensagens: MsgAssistente[] }) {
+function Grupo({ grupo, alvo, metas, mensagens, convite }: { grupo: GrupoMentorado; alvo: string; metas: Meta[]; mensagens: MsgAssistente[]; convite?: string }) {
   return <section className="space-y-4">
-    <div>
-      <h2 className="text-lg font-bold">{grupo.nome}</h2>
-      <p className="text-sm text-muted-foreground">Mentor: {grupo.mentor}{grupo.descricao ? ` · ${grupo.descricao}` : ''}</p>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-bold">{grupo.nome}</h2>
+        <p className="text-sm text-muted-foreground">Mentor: {grupo.mentor}{grupo.descricao ? ` · ${grupo.descricao}` : ''}</p>
+      </div>
+      {convite && <a href={convite} target="_blank" rel="noopener noreferrer"><Button tamanho="sm"><MessageCircle className="h-4 w-4" />Entrar no grupo do WhatsApp</Button></a>}
     </div>
     {grupo.eu && <Desempenho grupo={grupo} />}
     {metas.length > 0 && <Metas metas={metas} />}

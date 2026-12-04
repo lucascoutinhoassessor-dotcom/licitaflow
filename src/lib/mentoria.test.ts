@@ -62,3 +62,17 @@ describe('mentoria', () => {
     expect(percentualMeta(0, 0)).toBe(0)
   })
 })
+
+describe('WhatsApp dos grupos', () => {
+  it('monta a mensagem com título em negrito e link completo', async () => {
+    const { textoWhatsapp } = await import('./mentoria')
+    expect(textoWhatsapp('Pregão de notebooks', 'Propostas até sexta', '/app/oportunidades/1')).toBe('*Pregão de notebooks*\nPropostas até sexta\n\nhttps://licitaforce.com.br/app/oportunidades/1')
+    expect(textoWhatsapp('Só título')).toBe('*Só título*')
+  })
+  it('aceita só link de convite de grupo e tira o final ?…', async () => {
+    const { normalizarConvite, linkCompartilharWhatsapp } = await import('./mentoria')
+    expect(normalizarConvite(' https://chat.whatsapp.com/AbC123?mode=r ')).toBe('https://chat.whatsapp.com/AbC123')
+    expect(normalizarConvite('https://exemplo.com/x')).toBeNull()
+    expect(linkCompartilharWhatsapp('a b')).toBe('https://wa.me/?text=a%20b')
+  })
+})

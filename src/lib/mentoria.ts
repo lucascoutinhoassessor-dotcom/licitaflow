@@ -151,3 +151,39 @@ export function useMensagensAssistente(org: string | undefined) {
 
 /** % da meta (0–100). */
 export const percentualMeta = (feito: number, alvo: number) => Math.min(100, Math.round((feito / Math.max(alvo, 1)) * 100))
+
+// ---------- WhatsApp dos grupos (criados à mão pelo mentor; envio automático pela Z-API fica em espera) ----------
+const SITE = 'https://licitaforce.com.br'
+const CONVITE = /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/
+
+/** Mensagem no formato do WhatsApp: título em negrito, texto e o link completo do LicitaForce. */
+export function textoWhatsapp(titulo: string, texto?: string | null, link?: string | null): string {
+  const corpo = (texto ?? '').trim()
+  const l = (link ?? '').trim()
+  const endereco = !l ? '' : l.startsWith('https://') ? l : SITE + l
+  return [`*${titulo.trim()}*`, corpo, endereco && `\n${endereco}`].filter(Boolean).join('\n').slice(0, 4000)
+}
+
+/** Abre o WhatsApp com a mensagem pronta; lá o mentor escolhe o grupo. */
+export const linkCompartilharWhatsapp = (mensagem: string) => `https://wa.me/?text=${encodeURIComponent(mensagem)}`
+
+/** Link de convite colado pelo mentor: tira o "?…" do final; null se não for de grupo do WhatsApp. */
+export function normalizarConvite(bruto: string): string | null {
+  const v = bruto.trim().split('?')[0]
+  return CONVITE.test(v) ? v : null
+}
+
+/** Links dos grupos de WhatsApp (por empresa num grupo de mentoria, ou por grupo para o mentorado). */
+export function useConvitesWhatsapp(filtro: { grupo?: string; org?: string }) {
+  return useQuery({
+    queryKey: ['mentoria-convites', filtro.grupo ?? '', filtro.org ?? ''], enabled: !!(filtro.grupo || filtro.org), staleTime: 60_000,
+    queryFn: async () => {
+      let q = supabase.from('mentoria_membros').select('grupo_id,org_id,whatsapp_convite').not('whatsapp_convite', 'is', null)
+      if (filtro.grupo) q = q.eq('grupo_id', filtro.grupo)
+      if (filtro.org) q = q.eq('org_id', filtro.org)
+      const { data, error } = await q
+      if (error) throw error
+      return (data ?? []) as { grupo_id: string; org_id: string; whatsapp_convite: string }[]
+    },
+  })
+}

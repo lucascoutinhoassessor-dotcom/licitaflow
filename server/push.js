@@ -13,6 +13,7 @@ import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
 import { previaMensagens } from './mensagensIA.js'
 import { publicarRascunhos } from './mentoriaAgente.js'
+import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONTATO = 'https://licitaforce.com.br'
@@ -143,6 +144,16 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           return res.status(200).json(await publicarRascunhos({ token: coleta, chamar, ...(redigirMentoria ? { redigir: redigirMentoria } : {}) }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens do agente' })
+        }
+      }
+      // Fila dos grupos de WhatsApp da mentoria (Z-API): o banco chama quando entra mensagem nova.
+      if (corpo.acao === 'mentoria-whatsapp') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await entregarFilaWhatsapp({ token: coleta, chamar, fetcher }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível entregar as mensagens nos grupos' })
         }
       }
       if (corpo.acao === 'resumo-agentes') {
@@ -277,6 +288,89 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         } catch (e) { return res.status(400).json({ error: e.message }) }
         await chamar('/rest/v1/notificacoes_config?id=eq.true', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ whatsapp_testado_em: new Date().toISOString() }) })
         return res.status(200).json({ ok: true })
+      }
+
+      // Z-API (WhatsApp dos grupos da mentoria): credenciais cifradas aqui; o navegador nunca recebe os tokens.
+      if (body.acao === 'zapi_salvar' || body.acao === 'zapi_status' || body.acao === 'zapi_testar') {
+        const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
+        if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
+        const [linha] = await chamar('/rest/v1/notificacoes_config?select=*&id=eq.true')
+        if (body.acao === 'zapi_salvar') {
+          const dados = { updated_at: new Date().toISOString() }
+          const inst = String(body.instancia ?? '').trim(), tk = String(body.token ?? '').trim(), ct = String(body.client_token ?? '').trim()
+          if (inst) { if (!/^[A-Za-z0-9_-]{6,80}$/.test(inst)) return res.status(400).json({ error: 'ID da instância inválido' }); dados.zapi_instancia = inst; dados.zapi_testado_em = null }
+          if (tk) { if (!/^[A-Za-z0-9_-]{6,200}$/.test(tk)) return res.status(400).json({ error: 'Token da instância inválido' }); dados.zapi_token_cifrado = cifrar(tk, process.env); dados.zapi_testado_em = null }
+          if (ct) { if (!/^[A-Za-z0-9_-]{6,200}$/.test(ct)) return res.status(400).json({ error: 'Token de segurança inválido' }); dados.zapi_client_token_cifrado = cifrar(ct, process.env) }
+          if (body.client_token === null) dados.zapi_client_token_cifrado = null
+          if (body.telefone_mentor !== undefined) {
+            const t = String(body.telefone_mentor ?? '').trim()
+            if (t) { const n = telefoneWhatsapp(t); if (!n) return res.status(400).json({ error: 'Seu celular: informe com DDD' }); dados.zapi_telefone_mentor = n } else dados.zapi_telefone_mentor = null
+          }
+          if (typeof body.ativo === 'boolean') dados.zapi_ativo = body.ativo
+          const completo = (dados.zapi_instancia || linha?.zapi_instancia) && (dados.zapi_token_cifrado || linha?.zapi_token_cifrado)
+          if (dados.zapi_ativo && !completo) return res.status(400).json({ error: 'Informe a instância e o token antes de ativar' })
+          await chamar('/rest/v1/notificacoes_config?id=eq.true', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(dados) })
+          return res.status(200).json({ ok: true })
+        }
+        let cfg = null
+        try { cfg = montarZapi(linha, process.env) } catch { cfg = null }
+        if (!cfg) return res.status(400).json({ error: 'Salve a instância e o token da Z-API primeiro' })
+        if (body.acao === 'zapi_status') {
+          try { return res.status(200).json(await statusZapi(cfg, fetcher)) } catch (e) { return res.status(400).json({ error: e.message }) }
+        }
+        const para = telefoneWhatsapp(body.telefone)
+        if (!para) return res.status(400).json({ error: 'Informe um celular com DDD' })
+        try {
+          await enviarTexto(cfg, para, '*Teste do LicitaForce*\nSe você recebeu esta mensagem, o WhatsApp dos grupos da mentoria está funcionando.', fetcher)
+        } catch (e) { return res.status(400).json({ error: e.message }) }
+        await chamar('/rest/v1/notificacoes_config?id=eq.true', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ zapi_testado_em: new Date().toISOString() }) })
+        return res.status(200).json({ ok: true })
+      }
+
+      // Grupo de WhatsApp de uma empresa mentorada: criar (ou incluir quem faltou) e mandar mensagem de teste.
+      if (body.acao === 'zapi_grupo') {
+        const grupoId = String(body.grupo ?? ''), orgId = String(body.org ?? '')
+        if (!UUID.test(grupoId) || !UUID.test(orgId)) return res.status(400).json({ error: 'Grupo inválido' })
+        const gere = await chamar('/rest/v1/rpc/mentoria_pode_gerir', { method: 'POST', body: JSON.stringify({ p_grupo: grupoId }) }, false)
+        if (gere !== true) return res.status(403).json({ error: 'Acesso restrito ao mentor' })
+        const [[linha], [membro], [grupo], [org]] = await Promise.all([
+          chamar('/rest/v1/notificacoes_config?select=*&id=eq.true'),
+          chamar(`/rest/v1/mentoria_membros?select=whatsapp_grupo_id,whatsapp_convite&grupo_id=eq.${grupoId}&org_id=eq.${orgId}`),
+          chamar(`/rest/v1/mentoria_grupos?select=nome&id=eq.${grupoId}`),
+          chamar(`/rest/v1/organizations?select=nome&id=eq.${orgId}`),
+        ].map((p) => p.then((x) => x ?? [])))
+        if (!membro || !grupo || !org) return res.status(404).json({ error: 'Empresa não está neste grupo' })
+        let cfg = null
+        try { cfg = montarZapi(linha, process.env) } catch { cfg = null }
+        if (!cfg) return res.status(400).json({ error: 'Configure a Z-API primeiro (Mentoria → WhatsApp dos grupos)' })
+        try {
+          if (body.operacao === 'testar') {
+            if (!membro.whatsapp_grupo_id) return res.status(400).json({ error: 'Crie o grupo desta empresa primeiro' })
+            await enviarTexto(cfg, membro.whatsapp_grupo_id, `*Teste do LicitaForce*\nEste é o grupo de mentoria da ${org.nome}. As cobranças do assistente e os avisos do mentor chegam aqui.`, fetcher)
+            return res.status(200).json({ ok: true })
+          }
+          // Celulares de quem é da empresa (perfil) e o do mentor.
+          const membros = (await chamar(`/rest/v1/memberships?select=user_id&org_id=eq.${orgId}`)) ?? []
+          const ids = membros.map((m) => m.user_id).filter((x) => UUID.test(String(x)))
+          const perfis = ids.length ? (await chamar(`/rest/v1/profiles?select=telefone&id=in.(${ids.join(',')})`)) ?? [] : []
+          const daEmpresa = [...new Set(perfis.map((p) => telefoneWhatsapp(p.telefone)).filter(Boolean))]
+          const fones = [...new Set([...daEmpresa, linha.zapi_telefone_mentor].filter(Boolean))]
+          if (!fones.length) return res.status(400).json({ error: 'Ninguém da empresa tem celular no perfil e o seu celular não está na configuração da Z-API' })
+          if (membro.whatsapp_grupo_id) {
+            await zapi(cfg, 'add-participant', { method: 'POST', body: { autoInvite: true, groupId: membro.whatsapp_grupo_id, phones: fones }, fetcher })
+            return res.status(200).json({ ok: true, grupo: membro.whatsapp_grupo_id, convite: membro.whatsapp_convite, participantes: fones.length, sem_celular: ids.length - daEmpresa.length })
+          }
+          const r = await zapi(cfg, 'create-group', { method: 'POST', body: { autoInvite: true, groupName: nomeGrupo(grupo.nome, org.nome), phones: fones }, fetcher })
+          const idGrupo = /^[0-9]{6,40}-group$/.test(String(r?.phone ?? '')) ? r.phone : null
+          if (!idGrupo) return res.status(502).json({ error: 'A Z-API não devolveu o grupo criado' })
+          let convite = String(r?.invitationLink ?? '').split('?')[0]
+          if (!/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/.test(convite)) convite = null
+          await chamar(`/rest/v1/mentoria_membros?grupo_id=eq.${grupoId}&org_id=eq.${orgId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ whatsapp_grupo_id: idGrupo, whatsapp_convite: convite, whatsapp_criado_em: new Date().toISOString() }) })
+          await enviarTexto(cfg, idGrupo, `*Bem-vindos ao grupo de mentoria*\nAqui chegam os avisos do mentor e as cobranças do assistente da ${org.nome}: oportunidades, metas, prazos e disputas.`, fetcher).catch(() => undefined)
+          const fora = Array.isArray(r?.phonesNotAdded) ? r.phonesNotAdded.length : 0
+          return res.status(200).json({ ok: true, grupo: idGrupo, convite, participantes: fones.length - fora, nao_adicionados: fora, sem_celular: ids.length - daEmpresa.length })
+        } catch (e) { return res.status(400).json({ error: e.message }) }
       }
 
       return res.status(400).json({ error: 'Ação inválida' })

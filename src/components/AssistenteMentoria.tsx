@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bot, Check, Sparkles, Target, X } from 'lucide-react'
+import { Bot, Check, Play, Sparkles, Target, X } from 'lucide-react'
+import { BotaoWhatsapp } from '@/components/BotaoWhatsapp'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { Aviso, Badge, Button, Campo, Card, Carregando, Input, Select } from '@/components/ui'
 import { formatarDataHora } from '@/lib/format'
 import {
-  COBRANCAS, INDICADORES, NOMES_COBRANCA, percentualMeta, rotuloIndicador, rotuloPeriodo, usePainelAgente,
+  COBRANCAS, INDICADORES, NOMES_COBRANCA, percentualMeta, rotuloIndicador, rotuloPeriodo, textoWhatsapp, usePainelAgente,
   type ConfigAgente, type Indicador, type MensagemAgente, type Meta,
 } from '@/lib/mentoria'
 
@@ -36,6 +37,17 @@ function Configuracao({ grupo, inicial }: { grupo: string; inicial: ConfigAgente
       if (error) throw error
       await qc.invalidateQueries({ queryKey: ['mentoria-agente', grupo] }); toast.success('Assistente atualizado.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
+  }
+  const [rodando, setRodando] = useState(false)
+  async function rodar() {
+    setRodando(true)
+    try {
+      const { data, error } = await supabase.rpc('mentoria_agente_rodar', { p_grupo: grupo })
+      if (error) throw error
+      const r = data as { mensagens: number; rascunhos: number }
+      await qc.invalidateQueries({ queryKey: ['mentoria-agente', grupo] })
+      toast.success(r.mensagens ? `O assistente mandou ${r.mensagens} mensagem(ns)${r.rascunhos ? ' (a IA está redigindo)' : ''}. Veja abaixo em "O que o assistente mandou".` : 'Nada a cobrar agora: nenhuma pendência nova (o que já foi cobrado não se repete).')
+    } catch (e) { toast.error(mensagemErro(e)) } finally { setRodando(false) }
   }
   return <Card className="space-y-4 p-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -73,7 +85,10 @@ function Configuracao({ grupo, inicial }: { grupo: string; inicial: ConfigAgente
       <input type="checkbox" className="mt-0.5" checked={cfg.ia_redigir} onChange={(e) => mudar({ ia_redigir: e.target.checked })} />
       <span><span className="inline-flex items-center gap-1 font-medium"><Sparkles className="h-4 w-4" />A IA escreve as mensagens</span><span className="block text-xs text-muted-foreground">Com a chave da IA cadastrada na Vercel, cada mensagem é reescrita no tom de um mentor, só com os fatos. Sem a chave (ou se a IA falhar), sai o texto pronto, no máximo 30 minutos depois.</span></span>
     </label>
-    <div className="flex justify-end"><Button onClick={salvar} carregando={ocupado} disabled={!mudou}>Salvar assistente</Button></div>
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variante="contorno" onClick={rodar} carregando={rodando} disabled={mudou || !inicial.ativo} title={mudou ? 'Salve antes de rodar' : undefined}><Play className="h-4 w-4" />Rodar agora (teste)</Button>
+      <Button onClick={salvar} carregando={ocupado} disabled={!mudou}>Salvar assistente</Button>
+    </div>
   </Card>
 }
 
@@ -131,6 +146,7 @@ function Historico({ mensagens }: { mensagens: MensagemAgente[] }) {
         </div>
         <p className="mt-1 font-medium">{m.titulo}</p>
         <p className="whitespace-pre-wrap text-muted-foreground">{m.texto}</p>
+        {m.status === 'enviada' && <div className="mt-1.5"><BotaoWhatsapp mensagem={textoWhatsapp(m.titulo, m.texto)} rotulo={`Mandar no grupo da ${m.empresa}`} /></div>}
       </li>)}
     </ul>}
   </Card>

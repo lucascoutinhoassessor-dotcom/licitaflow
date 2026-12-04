@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, GraduationCap, Plus, Send, Trash2, UserMinus, Users } from 'lucide-react'
+import { AlertTriangle, GraduationCap, Link2, MessageCircle, Plus, Send, Trash2, UserMinus, Users } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { Abas, Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { CartaoAvisoMentoria } from '@/components/MentoriaAviso'
 import { AssistenteMentoria } from '@/components/AssistenteMentoria'
+import { BotaoWhatsapp } from '@/components/BotaoWhatsapp'
 import { formatarData, formatarMoeda } from '@/lib/format'
-import { TIPOS_AVISO, enviarAviso, precisaAtencao, taxaLeitura, taxaVitoria, usePainelMentoria, type GrupoMentor, type TipoAviso } from '@/lib/mentoria'
+import { TIPOS_AVISO, enviarAviso, normalizarConvite, textoWhatsapp, useConvitesWhatsapp, precisaAtencao, taxaLeitura, taxaVitoria, usePainelMentoria, type GrupoMentor, type TipoAviso } from '@/lib/mentoria'
 import { cn } from '@/lib/utils'
 
 export default function Mentoria() {
@@ -113,6 +114,21 @@ function Mentorados({ grupo, aoMudar }: { grupo: GrupoMentor; aoMudar: () => Pro
       toast.success(incluir ? 'Mentorado incluído. Ele passa a ver a aba Mentoria e a receber os avisos.' : 'Mentorado retirado do grupo.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
+  const convites = useConvitesWhatsapp({ grupo: grupo.id })
+  const [editando, setEditando] = useState<{ org: string; nome: string; link: string } | null>(null)
+  async function salvarConvite(e: FormEvent) {
+    e.preventDefault()
+    if (!editando) return
+    const link = editando.link.trim() ? normalizarConvite(editando.link) : null
+    if (editando.link.trim() && !link) { toast.error('Cole o link de convite do grupo (https://chat.whatsapp.com/...)'); return }
+    setOcupado(true)
+    try {
+      const { error } = await supabase.rpc('mentoria_definir_whatsapp', { p_grupo: grupo.id, p_org: editando.org, p_convite: link })
+      if (error) throw error
+      await convites.refetch(); setEditando(null)
+      toast.success(link ? 'Grupo do WhatsApp ligado. A empresa vê o botão "Entrar no grupo" na Mentoria.' : 'Link do grupo removido.')
+    } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
+  }
   const ordenados = [...grupo.membros].sort((a, b) => Number(b.valor_ganho) - Number(a.valor_ganho) || b.ganhos - a.ganhos || b.processos - a.processos)
   return <div className="space-y-3">
     <Card className="flex flex-col gap-2 p-3 sm:flex-row sm:items-end">
@@ -126,7 +142,7 @@ function Mentorados({ grupo, aoMudar }: { grupo: GrupoMentor; aoMudar: () => Pro
         <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground"><tr>
             <th className="p-2.5">Mentorado</th><th className="p-2.5 text-right">Avisos lidos</th><th className="p-2.5 text-right">Oport. aproveitadas</th><th className="p-2.5 text-right">Processos novos</th>
-            <th className="p-2.5 text-right">Em andamento</th><th className="p-2.5 text-right">Ganhos / perdidos</th><th className="p-2.5 text-right">Valor ganho</th><th className="p-2.5">Último acesso</th><th />
+            <th className="p-2.5 text-right">Em andamento</th><th className="p-2.5 text-right">Ganhos / perdidos</th><th className="p-2.5 text-right">Valor ganho</th><th className="p-2.5">Último acesso</th><th className="p-2.5">WhatsApp</th><th />
           </tr></thead>
           <tbody>{ordenados.map((m) => {
             const leitura = taxaLeitura(m), vitoria = taxaVitoria(m), atencao = precisaAtencao(m)
@@ -139,13 +155,31 @@ function Mentorados({ grupo, aoMudar }: { grupo: GrupoMentor; aoMudar: () => Pro
               <td className="p-2.5 text-right tabular-nums">{m.ganhos} / {m.perdidos}{vitoria !== null && <span className="text-xs text-muted-foreground"> ({vitoria}%)</span>}</td>
               <td className="p-2.5 text-right tabular-nums">{formatarMoeda(Number(m.valor_ganho))}</td>
               <td className="p-2.5 text-xs">{m.ultimo_acesso ? formatarData(m.ultimo_acesso) : 'nunca'}</td>
+              <td className="p-2.5">{(() => {
+                const c = convites.data?.find((x) => x.org_id === m.org_id)?.whatsapp_convite
+                return <div className="flex items-center gap-1">
+                  {c && <a href={c} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-success hover:underline"><MessageCircle className="h-3.5 w-3.5" />Abrir grupo</a>}
+                  <Button tamanho="sm" variante="fantasma" onClick={() => setEditando({ org: m.org_id, nome: m.nome, link: c ?? '' })}><Link2 className="h-3.5 w-3.5" />{c ? 'Trocar' : 'Colar link'}</Button>
+                </div>
+              })()}</td>
               <td className="p-2.5"><Button tamanho="icone" variante="fantasma" aria-label={`Retirar ${m.nome}`} disabled={ocupado} onClick={() => { if (confirm(`Retirar ${m.nome} do grupo?`)) void definir(m.org_id, false) }}><UserMinus className="h-4 w-4" /></Button></td>
             </tr>
           })}</tbody>
         </table>
       </Card>
     )}
-    <p className="text-xs text-muted-foreground">Contado desde a entrada de cada empresa no grupo. "Oportunidades aproveitadas" = editais que você enviou e que o mentorado colocou nos processos. "Precisa de atenção" = sem acesso há mais de 7 dias ou lendo menos da metade dos avisos.</p>
+    <Modal aberto={!!editando} aoFechar={() => setEditando(null)} titulo={`Grupo do WhatsApp · ${editando?.nome ?? ''}`}>
+      <form onSubmit={salvarConvite} className="space-y-3">
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>No WhatsApp, crie um grupo com você e as pessoas da empresa.</li>
+          <li>Abra o grupo → Convidar via link → Copiar link.</li>
+          <li>Cole aqui. A empresa vê o botão "Entrar no grupo" na tela de Mentoria.</li>
+        </ol>
+        <Campo rotulo="Link de convite" htmlFor="convite-link" ajuda="Deixe vazio para remover."><Input id="convite-link" placeholder="https://chat.whatsapp.com/..." value={editando?.link ?? ''} onChange={(e) => setEditando((x) => x && { ...x, link: e.target.value })} /></Campo>
+        <div className="flex justify-end gap-2"><Button type="button" variante="contorno" onClick={() => setEditando(null)}>Cancelar</Button><Button type="submit" carregando={ocupado}>Salvar</Button></div>
+      </form>
+    </Modal>
+    <p className="text-xs text-muted-foreground">WhatsApp: crie o grupo de cada empresa no seu WhatsApp e cole o link aqui; para mandar um aviso ou uma cobrança no grupo, use "Mandar no WhatsApp" (abre o WhatsApp com a mensagem pronta, sem custo). Contado desde a entrada de cada empresa no grupo. "Oportunidades aproveitadas" = editais que você enviou e que o mentorado colocou nos processos. "Precisa de atenção" = sem acesso há mais de 7 dias ou lendo menos da metade dos avisos.</p>
   </div>
 }
 
@@ -177,7 +211,7 @@ function Avisos({ grupo, aoMudar }: { grupo: GrupoMentor; aoMudar: () => Promise
         <div className="flex justify-end"><Button type="submit" carregando={ocupado} disabled={!grupo.ativo || !grupo.membros.length}><Send className="h-4 w-4" />Enviar a {grupo.membros.length} empresa(s)</Button></div>
       </form>
     </Card>
-    {grupo.avisos.length ? grupo.avisos.map((a) => <CartaoAvisoMentoria key={a.id} aviso={a} rodape={<p className="mt-2 text-xs text-muted-foreground">Entregue a {a.entregues} empresa(s) · lido por {a.lidos}</p>} />)
+    {grupo.avisos.length ? grupo.avisos.map((a) => <CartaoAvisoMentoria key={a.id} aviso={a} rodape={<div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Entregue a {a.entregues} empresa(s) · lido por {a.lidos}</p><BotaoWhatsapp mensagem={textoWhatsapp(a.titulo, a.texto, a.link || `/app/mentoria#${a.id}`)} /></div>} />)
       : <Card className="p-6 text-center text-sm text-muted-foreground">Nenhum aviso enviado ainda.</Card>}
   </div>
 }
