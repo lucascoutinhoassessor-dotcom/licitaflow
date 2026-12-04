@@ -11,7 +11,7 @@ import { buscarAnuncios,coletarMercados } from './mercados.js'
 //   GET  ?acao=turso-logs&tipo=&horas=&usuario=&busca=&antes= (master)         → logs de uso dos clientes
 import { emCache, usuarioLogado, excedeuLimite } from './protecao.js'
 import { consultarLogs, registrarLogs } from './logs-uso.js'
-import { BloqueioTurso, buscarTurso, clienteTurso, coletarRodada, CotaTurso, FiltroInvalido, iminenciaPCPTurso, itensTurso, nivelConhecido, orgaosTurso, situacaoTurso } from './turso.js'
+import { BloqueioTurso, buscarTurso, clienteTurso, coletarRodada, CotaTurso, fetchPncp, FiltroInvalido, iminenciaPCPTurso, itensTurso, nivelConhecido, orgaosTurso, situacaoTurso } from './turso.js'
 import { peloMenos } from './turso-cota.js'
 import { modalidadesResumo, perfilHoje, resumoHoje } from './turso.js'
 
@@ -47,7 +47,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (ok !== true) return res.status(401).json({ error: 'Não autorizado' })
         if (!turso) return res.status(503).json({ error: 'Turso não configurado' })
         const sv=async(path,op={})=>{const r=await fetcher(base+path,{...op,headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,'Content-Type':'application/json',...op.headers},signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('Falha na coleta de mercados');return r.status===204?null:r.json()}
-        const [mercados,feitos]=await Promise.all([coletarMercados(sv,{turso}).catch(()=>({erro:true})),coletarRodada(turso,{fetcher})])
+        const [mercados,feitos]=await Promise.all([coletarMercados(sv,{turso}).catch(()=>({erro:true})),coletarRodada(turso,{fetcher:fetcher===fetch?fetchPncp:fetcher})])
         return res.status(200).json({mercados,feitos})
       }
       const token = req.headers.authorization

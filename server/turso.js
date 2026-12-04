@@ -5,6 +5,7 @@
 // (modo "por data de abertura") lê daqui, com os mesmos filtros do buscar_oportunidades do Postgres.
 // Conversa com o Turso pela API HTTP (/v2/pipeline), sem dependência nova. Passo a passo em docs/turso.md.
 import { createHash } from 'node:crypto'
+import { Agent, fetch as fetchUndici } from 'undici'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminencia.js'
 import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
@@ -432,9 +433,14 @@ export function pncpComLimite(fetcher, maximo = 20, intervaloMs = 300) {
  * 5. histórico (só com a varredura parada), limpeza dos encerrados há mais de 2 dias e o resto.
  * Uma falha do PNCP numa etapa não derruba as outras; um 429 para a rodada e pausa a coleta por 3 minutos.
  */
+// O fetch do Node desiste de abrir a conexão em 10 s (UND_ERR_CONNECT_TIMEOUT). Nas horas de pico o PNCP demora mais
+// que isso só para aceitar a conexão (04/12/2026: a maioria dos "fetch failed" da coleta). Até 30 s para conectar.
+const conexaoPncp = new Agent({ connect: { timeout: 30_000 }, headersTimeout: 0, bodyTimeout: 0 })
+export const fetchPncp = (url, opcoes = {}) => fetchUndici(url, { ...opcoes, dispatcher: conexaoPncp })
+
 export const INTERVALO_VARREDURA_MS = 60 * 60_000
 export const MODALIDADES_SEMPRE = [6, 8]
-export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetcher = fetch, hoje = new Date(), maxConsultas = 45, intervaloMs = 300 } = {}) {
+export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetcher = fetchPncp, hoje = new Date(), maxConsultas = 45, intervaloMs = 300 } = {}) {
   let estadoLinhas
   try { estadoLinhas = await turso.consultar('select chave, valor from coleta_estado') } catch { estadoLinhas = [] }
   let estado = Object.fromEntries(estadoLinhas.map((l) => [l.chave, l.valor]))
