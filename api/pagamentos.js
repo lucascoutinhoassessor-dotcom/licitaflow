@@ -377,7 +377,15 @@ export default async function handler(req,res) {
           cliente=c.id
         }
         const retorno=`${(env.BILLING_PUBLIC_URL || URL_SITE).replace(/\/$/,'')}/obrigado?org=${a.org_id}`
-        criada=await asaas(cfg,'/subscriptions',{method:'POST',body:{...corpoAssinatura(a,cliente,plano?.nome ?? a.plano_id),callback:{successUrl:retorno,autoRedirect:true}}})
+        const corpo=corpoAssinatura(a,cliente,plano?.nome ?? a.plano_id)
+        try { criada=await asaas(cfg,'/subscriptions',{method:'POST',body:{...corpo,callback:{successUrl:retorno,autoRedirect:true}}}) }
+        catch(e) {
+          // O Asaas só aceita successUrl no domínio cadastrado em Minha Conta → Informações. Sem ele, a cobrança
+          // segue sem o redirecionamento: a liberação vem do webhook e a tela do checkout acompanha o pagamento.
+          if(e.status!==400 || !/successUrl|dom[ií]nio/i.test(e.message)) throw e
+          console.warn('Asaas recusou o successUrl; assinatura criada sem redirecionamento:',e.message)
+          criada=await asaas(cfg,'/subscriptions',{method:'POST',body:corpo})
+        }
         const pagamentos=await asaas(cfg,`/subscriptions/${encodeURIComponent(criada.id)}/payments`).catch(()=>({data:[]}))
         const primeiro=(pagamentos.data ?? []).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))[0]
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,proximo_vencimento:criada.nextDueDate ?? hojeSP(),link_pagamento:primeiro?.invoiceUrl?.startsWith('https://')?primeiro.invoiceUrl:null,erro:null})
