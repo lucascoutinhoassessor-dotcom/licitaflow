@@ -2,7 +2,7 @@ import { Suspense, useEffect, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LimiteDeErro } from '@/components/LimiteDeErro'
 import { Carregando } from '@/components/ui'
-import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen } from 'lucide-react'
+import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen, GraduationCap } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useFinanceiro } from './Financeiro'
@@ -39,6 +39,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/logs', rotulo: 'Logs', icone: ScrollText },
   ] },
   { titulo: 'Relacionamento', abas: [
+    { rota: '/master/mentoria', rotulo: 'Mentoria', icone: GraduationCap },
     { rota: '/master/suporte', rotulo: 'Suporte e sugestões', icone: Headphones },
     { rota: '/master/quadro', rotulo: 'Quadro informativo', icone: BookOpen },
     { rota: '/master/sugestoes', rotulo: 'Sugestões para usuários', icone: Lightbulb },

@@ -174,3 +174,53 @@ describe('push', () => {
     expect(r.status).toBe(401)
   })
 })
+
+describe('push da mentoria', () => {
+  function bancoMentoria({ gere = true, livre = true } = {}) {
+    const chamadas: Chamada[] = []
+    const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+      const u = url.replace('https://db', ''), method = init.method ?? 'GET'
+      chamadas.push({ url: u, method, body: init.body ? JSON.parse(String(init.body)) : null, auth: String((init.headers as Record<string, string>).Authorization) })
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 })
+      if (u === '/auth/v1/user') return ok({ id: 'm1' })
+      if (u.startsWith('/rest/v1/mentoria_avisos') && method === 'GET') return ok([{ id: AVISO, grupo_id: 'g1' }])
+      if (u.startsWith('/rest/v1/rpc/mentoria_pode_gerir')) return ok(gere)
+      if (u.startsWith('/rest/v1/mentoria_avisos') && method === 'PATCH') return ok(livre ? [{ id: AVISO, titulo: 'Pregão de notebooks', texto: 'Bom encaixe' }] : [])
+      if (u.startsWith('/rest/v1/mentoria_entregas')) return ok([{ org_id: 'o1' }, { org_id: 'o2' }])
+      if (u.startsWith('/rest/v1/memberships')) return ok([{ user_id: 'u1' }, { user_id: 'u2' }])
+      if (u.startsWith('/rest/v1/push_vapid')) return ok([{ publica: 'PUB', privada: 'PRIV' }])
+      if (u.startsWith('/rest/v1/push_inscricoes') && method === 'GET') return ok([{ id: 'a', endpoint: 'https://fcm.googleapis.com/a', p256dh: 'p', auth: 'k' }])
+      return new Response(null, { status: 204 })
+    })
+    return { fetcher, chamadas }
+  }
+  const enviar = async (fetcher: unknown, wp = webpushFalso()) => {
+    const { r, res } = resposta()
+    await criarHandler({ webpush: wp, fetcher } as never)({ method: 'POST', headers: { authorization: 'Bearer t' }, body: { acao: 'mentoria', aviso: AVISO } }, res)
+    return { r, wp }
+  }
+
+  it('o mentor manda o push às empresas do grupo, com link para a mentoria', async () => {
+    const { fetcher, chamadas } = bancoMentoria()
+    const { r, wp } = await enviar(fetcher)
+    expect(r.body).toEqual({ enviados: 1, falhas: 0 })
+    const [, payload] = wp.sendNotification.mock.calls[0] as unknown as [unknown, string]
+    expect(JSON.parse(payload)).toMatchObject({ titulo: 'Pregão de notebooks', url: `/app/mentoria#${AVISO}` })
+    expect(chamadas.find(c => c.url.startsWith('/rest/v1/memberships'))?.url).toContain('org_id=in.(o1,o2)')
+    // A leitura do aviso e a conferência do mentor usam o login de quem chamou, não a chave de serviço.
+    expect(chamadas.find(c => c.url.startsWith('/rest/v1/mentoria_avisos') && c.method === 'GET')?.auth).toBe('Bearer t')
+    expect(chamadas.find(c => c.method === 'PATCH')?.url).toContain('push_enviado_em=is.null')
+  })
+
+  it('quem não administra o grupo não dispara', async () => {
+    const { r, wp } = await enviar(bancoMentoria({ gere: false }).fetcher)
+    expect(r.status).toBe(403)
+    expect(wp.sendNotification).not.toHaveBeenCalled()
+  })
+
+  it('não manda o mesmo aviso duas vezes', async () => {
+    const { r, wp } = await enviar(bancoMentoria({ livre: false }).fetcher)
+    expect(r.body).toMatchObject({ enviados: 0 })
+    expect(wp.sendNotification).not.toHaveBeenCalled()
+  })
+})

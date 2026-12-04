@@ -2,6 +2,8 @@ const MercadosLayout = lazy(() => import('@/pages/mercados/MercadosLayout'))
 const MercadosInicio = lazy(() => import('@/pages/mercados/Inicio'))
 const MercadoPagina = lazy(() => import('@/pages/mercados/Mercado'))
 const MasterMercados = lazy(() => import('@/pages/master/Mercados'))
+const MasterMentoria = lazy(() => import('@/pages/master/Mentoria'))
+const MentoriaCliente = lazy(() => import('@/pages/app/Mentoria'))
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazy, preCarregarPaginas } from '@/lib/carregarPagina'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
@@ -229,6 +231,7 @@ export default function App() {
             <Route path="pregao-ao-vivo/instalar" element={<InstalarPregaoAoVivo />} />
             <Route path="avisos" element={<Avisos />} />
             <Route path="quadro" element={<QuadroInformativo />} />
+            <Route path="mentoria" element={<MentoriaCliente />} />
             <Route path="sugestoes" element={<SugestoesCliente />} />
             <Route path="relatorios" element={<RelatoriosCliente />} />
             <Route path="plano" element={<MeuPlano />} />
@@ -258,6 +261,7 @@ export default function App() {
             <Route path="ranking" element={<MasterRanking />} />
             <Route path="funcionalidades" element={<MasterModulos />} />
             <Route path="mercados" element={<MasterMercados />} />
+            <Route path="mentoria" element={<MasterMentoria />} />
             <Route path="consumo-ia" element={<MasterConsumoIA />} />
             <Route path="ias" element={<MasterIAsPlataforma />} />
             <Route path="ias-agentes" element={<MasterIAsPlataforma />} />

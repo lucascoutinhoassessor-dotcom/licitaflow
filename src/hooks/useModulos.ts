@@ -37,9 +37,26 @@ export function useRecursos() {
   return { estados, estado: (id: string) => estadoRecurso(estados, id) }
 }
 
+/** A organização está em algum grupo de mentoria? (falha ou migração pendente = não está) */
+export function useParticipaMentoria() {
+  const { org } = useOrg()
+  return useQuery({
+    queryKey: ['mentoria-participa', org?.id],
+    enabled: !!org,
+    staleTime: 300_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('mentoria_membros').select('grupo_id').eq('org_id', org!.id).limit(1)
+      return !error && !!data?.length
+    },
+  })
+}
+
 /** Navegação do cliente já filtrada pelo que o master liberou. */
 export function useNavegacao() {
   const { estados } = useModulos()
+  const mentoria = useParticipaMentoria()
   const [ia] = filtrarItens([IA], estados)
-  return { grupos: filtrarGrupos(GRUPOS_NAV, estados), ia: ia ?? null, conta: filtrarItens(NAV_CONTA, estados) }
+  const conta = filtrarItens(NAV_CONTA, estados).filter((i) => i.rota !== '/app/mentoria' || mentoria.data === true)
+  return { grupos: filtrarGrupos(GRUPOS_NAV, estados), ia: ia ?? null, conta }
 }

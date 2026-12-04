@@ -24,6 +24,7 @@ import {
   MapPinned,
   Scale,
   FileText,
+  GraduationCap,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -177,6 +178,7 @@ export const NAV_CONTA: ItemNav[] = [
   { rota: '/app/equipe', rotulo: 'Equipe', icone: Users },
   { rota: '/app/plano', rotulo: 'Meu plano e uso', icone: CreditCard },
   { rota: '/cobrancas', rotulo: 'Cobranças do LicitaForce', icone: Wallet },
+  { rota: '/app/mentoria', rotulo: 'Mentoria', icone: GraduationCap, descricao: 'Oportunidades, dicas e metas do seu mentor e o seu desempenho no grupo. Aparece só para quem está num grupo de mentoria.' },
   { rota: '/app/quadro', rotulo: 'Quadro informativo', icone: Bell },
   { rota: '/app/sugestoes', rotulo: 'Minhas sugestões', icone: Headphones },
   { rota: '/app/avisos', rotulo: 'Avisos', icone: Bell },

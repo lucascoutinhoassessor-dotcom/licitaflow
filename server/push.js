@@ -196,6 +196,30 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         return res.status(200).json(r ?? { enviados: 0, falhas: 0, motivo: 'já enviado, agendado ou arquivado' })
       }
 
+      // Aviso de mentoria recém-enviado: push para os aparelhos das empresas do grupo, uma vez só.
+      if (body.acao === 'mentoria') {
+        if (!UUID.test(String(body.aviso ?? ''))) return res.status(400).json({ error: 'Aviso inválido' })
+        // Com o login do mentor: as políticas só mostram o aviso a quem administra ou participa do grupo.
+        const [visto] = await chamar(`/rest/v1/mentoria_avisos?select=id,grupo_id&id=eq.${body.aviso}`, {}, false)
+        if (!visto) return res.status(404).json({ error: 'Aviso não encontrado' })
+        const gere = await chamar('/rest/v1/rpc/mentoria_pode_gerir', { method: 'POST', body: JSON.stringify({ p_grupo: visto.grupo_id }) }, false)
+        if (gere !== true) return res.status(403).json({ error: 'Acesso restrito ao mentor' })
+        const limite = new Date(Date.now() - 3600_000).toISOString()
+        const [aviso] = await chamar(`/rest/v1/mentoria_avisos?id=eq.${body.aviso}&push_enviado_em=is.null&created_at=gt.${limite}&select=id,titulo,texto`,
+          { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ push_enviado_em: new Date().toISOString() }) })
+        if (!aviso) return res.status(200).json({ enviados: 0, falhas: 0, motivo: 'já enviado' })
+        const entregas = await chamar(`/rest/v1/mentoria_entregas?select=org_id&aviso_id=eq.${aviso.id}`)
+        const orgs = (entregas ?? []).map((e) => e.org_id)
+        if (!orgs.length) return res.status(200).json({ enviados: 0, falhas: 0 })
+        const membros = await chamar(`/rest/v1/memberships?select=user_id&org_id=in.(${orgs.join(',')})`)
+        const usuarios = [...new Set((membros ?? []).map((m) => m.user_id))]
+        let inscricoes = []
+        for (let i = 0; i < usuarios.length; i += 100) inscricoes = inscricoes.concat(await chamar(`/rest/v1/push_inscricoes?select=id,endpoint,p256dh,auth&user_id=in.(${usuarios.slice(i, i + 100).join(',')})`))
+        if (!inscricoes.length) return res.status(200).json({ enviados: 0, falhas: 0 })
+        const r = await disparar(inscricoes, { id: aviso.id, titulo: aviso.titulo, texto: resumo(aviso.texto || 'Novo aviso do seu mentor'), url: `/app/mentoria#${aviso.id}`, tag: `mentoria-${aviso.id}` })
+        return res.status(200).json({ enviados: r.enviados, falhas: r.falhas })
+      }
+
       // Mensagens da IA pedidas na hora: devolve a prévia redigida para cada cliente; o envio é feito pelo
       // painel (admin_mensagens_ia_enviar) depois que o master revisa.
       if (body.acao === 'ia_previa') {

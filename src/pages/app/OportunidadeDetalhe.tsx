@@ -1,4 +1,5 @@
 import { TarefasProcesso } from '@/components/TarefasProcesso'
+import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -113,6 +114,7 @@ export default function OportunidadeDetalhe() {
           {origem && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
           <BotaoArquivos />
           {estadoModulo('/app/agentes') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
+          <EnviarAosMentorados compra={compra} />
         </div>
       </Card>
 
