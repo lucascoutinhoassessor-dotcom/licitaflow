@@ -335,7 +335,23 @@ export async function gravarEditais(turso, lista, agora = agoraIso()) {
 
 // O PNCP leva de 15 a 40 s numa página de 50 nas horas de pico (medido em 04/12/2026). Com 20 s de espera as
 // páginas caíam em série, a carga do dia não terminava e editais novos ficavam de fora.
+// A conexão com o PNCP também cai no meio ("fetch failed", sem resposta): uma nova tentativa logo em seguida, se
+// ainda houver tempo, costuma passar (em 04/12/2026 a maioria das rodadas perdia alguma página assim).
 async function lerPagina(fetcher, url, ms = 45_000) {
+  const fim = Date.now() + ms
+  try { return await lerPaginaUmaVez(fetcher, url, ms) } catch (e) {
+    const restante = fim - Date.now() - 1_000
+    if (!caiuAConexao(e) || restante < 15_000) throw e
+    return lerPaginaUmaVez(fetcher, url, restante)
+  }
+}
+
+/** Falha de rede (sem resposta do PNCP), não um código HTTP, o tempo esgotado nem o limite da rodada. */
+export function caiuAConexao(e) {
+  return e instanceof TypeError && !e.status && !e.fim && !e.pausa
+}
+
+async function lerPaginaUmaVez(fetcher, url, ms) {
   const r = await fetcher(url, { headers: UA, signal: AbortSignal.timeout(Math.max(5_000, ms)) })
   if (r.status === 204) return { lista: [], paginas: 0 }
   if (r.status === 429) throw Object.assign(new Error('PNCP pediu para esperar'), { pausa: true })
@@ -484,7 +500,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     try { await fn() } catch (e) {
       if (e.bloqueado) throw e // banco bloqueado pelo Turso: encerra a rodada (o endereço responde "bloqueado")
       if (e.pausa) { pausar = true; pncp.parar(); feitos.push({ etapa: nome, pausado: true }) }
-      else if (!e.fim) feitos.push({ etapa: nome, erro: String(e.message ?? e).slice(0, 120) })
+      else if (!e.fim) feitos.push({ etapa: nome, erro: `${e.message ?? e}${e.cause?.code ? ` (${e.cause.code})` : ''}`.slice(0, 120) })
     }
   }
 

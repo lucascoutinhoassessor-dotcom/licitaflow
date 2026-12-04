@@ -465,6 +465,23 @@ describe('coleta constante (todas as oportunidades, sem esperar o dia seguinte)'
     spy.mockRestore()
     expect(Math.max(...tempos)).toBeGreaterThan(40_000)
   })
+
+  it('conexão com o PNCP caída ("fetch failed") é tentada de novo na mesma rodada; a causa aparece no erro', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    await t.pipeline([["insert into coleta_estado values('carga',?,datetime('now'))", ['x:0:4:40']], ["insert into coleta_estado values('carga_limite','20991231',datetime('now'))"]])
+    const caiu = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+    const tentativas: Record<string, number> = {}
+    const fetcher = vi.fn(async (url: string) => {
+      tentativas[url] = (tentativas[url] ?? 0) + 1
+      if (url.includes('/proposta?') && url.includes('pagina=4&') && tentativas[url] === 1) throw caiu()
+      if (url.includes('/proposta?')) return pagina([edital(5000 + Number(/pagina=(\d+)/.exec(url)![1]))], 40)
+      if (url.includes('/atualizacao?') && url.includes('=8&')) throw caiu() // cai sempre
+      return new Response(null, { status: 204 })
+    })
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0 })
+    expect(feitos).toContainEqual(expect.objectContaining({ etapa: 'carga', modalidade: 6, pagina: 4 }))
+    expect(feitos).toContainEqual({ etapa: 'atualizacao', erro: 'fetch failed (ECONNRESET)' })
+  })
 })
 
 describe('endereço /api/oportunidades', () => {
