@@ -1,4 +1,11 @@
 // Mantém os links do portal na janela existente e acompanha também o popup de autenticação.
+
+/**
+ * Código -3 (ERR_ABORTED) do Chromium: a página trocou de endereço antes de terminar de carregar
+ * (o Compras.gov faz isso depois do login, ao passar pelo intro.htm). Não é erro: a navegação seguiu.
+ */
+const carregamentoInterrompido = (e) => e?.errno === -3 || e?.code === 'ERR_ABORTED' || /\(-3\)|ERR_ABORTED/.test(String(e?.message ?? e))
+
 function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, particao = `persist:portal-${conector.id}`) {
   const alvos = new Map()
   function ligar(win) {
@@ -20,7 +27,7 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
       const naSala = /disputa|\/sala|lance/i.test(wc.getURL())
       if (conector.paginaDoPortal?.(url) && !arquivo && !naSala) {
         const destino = win
-        if (wc.getURL() !== url) void wc.loadURL(url).catch((e) => callbacks.aoErro?.(e.message))
+        if (wc.getURL() !== url) void wc.loadURL(url).catch((e) => { if (!carregamentoInterrompido(e)) callbacks.aoErro?.(e.message) })
         destino.show(); destino.focus()
         return { action: 'deny' }
       }
@@ -45,4 +52,4 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
     alvos.clear()
   }
 }
-module.exports = { acompanharJanelas }
+module.exports = { acompanharJanelas, carregamentoInterrompido }

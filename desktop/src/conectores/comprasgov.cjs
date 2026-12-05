@@ -64,7 +64,7 @@ const K_ITEM = ['numeroItem', 'numero', 'item', 'numeroItemCompra', 'nrItem']
 const K_FASE = ['situacaoItem', 'descricaoSituacao', 'situacao', 'faseItem', 'fase', 'statusItem', 'status', 'etapa']
 const K_MELHOR = ['melhorValor', 'valorMelhorLance', 'melhorLance', 'menorValor', 'valorMelhor', 'melhorValorGeral']
 const K_POSICAO = ['posicao', 'posicaoFornecedor', 'classificacao', 'colocacao', 'posicaoParticipante']
-const K_MEU = ['valorMeuLance', 'meuLance', 'valorUltimoLanceFornecedor', 'meuMelhorLance', 'valorLanceFornecedor']
+const K_MEU = ['melhorValorFornecedor', 'valorMeuLance', 'meuLance', 'valorUltimoLanceFornecedor', 'meuMelhorLance', 'valorLanceFornecedor']
 
 function* objetos(v, prof = 0) {
   if (prof > 6 || v == null || typeof v !== 'object') return
@@ -116,10 +116,43 @@ const faseAberta = (fase) => !!fase && /abert|disputa|aleat|prorrog|lance|final|
 /** Encerramento aleatório ou minutos finais: hora de usar o modo "só no fim". */
 const faseFinal = (fase) => faseAberta(fase) && /aleat|prorrog|final|encerramento/i.test(fase)
 
+/**
+ * Data e hora de Brasília sem fuso ("2026-09-16T16:22:00.345583", como o portal manda) em milissegundos.
+ * O relógio do portal e o fim da contagem vêm no mesmo formato, então a diferença entre eles é exata.
+ */
+function horaBrasilia(v) {
+  const m = String(v ?? '').replace(/^"|"$/g, '').match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,3})?\d*(Z|[+-]\d{2}:?\d{2})?$/)
+  if (!m) return undefined
+  const t = Date.parse(m[1] + (m[2] ?? '') + (m[3] ?? '-03:00'))
+  return Number.isFinite(t) ? t : undefined
+}
+
+// A lista de itens de cada situação tem endereço próprio; o campo "fase" vem só como código ("E", "AS"…).
+const FASE_DA_URL = [
+  [/itens\/em-disputa/, 'Em disputa'],
+  [/itens\/disputa-encerrada/, 'Disputa encerrada'],
+  [/itens\/aguardando-disputa/, 'Aguardando disputa'],
+  [/itens\/aguardando-abertura/, 'Aguardando abertura da sessão'],
+  [/itens\/em-selecao-fornecedores/, 'Em seleção de fornecedores'],
+]
+const FASE_CODIGO = { AS: 'Aguardando abertura da sessão', E: 'Disputa encerrada' }
+
+/** Fase em texto: campo descritivo quando existe; senão, pela lista de onde veio; senão, pelo código conhecido. */
+function faseDe(o, url) {
+  for (const k of K_FASE) {
+    const t = textoDe(o[k])
+    if (t && /[a-zà-ú]{3,}/i.test(t) && !/^[A-Z]{1,3}$/.test(t)) return t
+  }
+  const caminho = String(url ?? '').replace(/\?.*/, '')
+  for (const [re, nome] of FASE_DA_URL) if (re.test(caminho)) return nome
+  const codigo = textoDe(o.fase)
+  return codigo && FASE_CODIGO[codigo] ? FASE_CODIGO[codigo] : undefined
+}
+
 /** Itens da disputa: compara com o último estado visto (por pregão e item) e gera fase, melhor lance e posição. */
-function lerItem(o, ctx, chave, apiBase) {
+function lerItem(o, ctx, chave, apiBase, url) {
   const item = textoDe(pegar(o, K_ITEM))
-  const fase = textoDe(pegar(o, K_FASE))
+  const fase = faseDe(o, url)
   const melhor = numeroDe(pegar(o, K_MELHOR))
   const posicao = numeroDe(pegar(o, K_POSICAO))
   const meu = numeroDe(pegar(o, K_MEU))
@@ -148,10 +181,22 @@ function lerItem(o, ctx, chave, apiBase) {
   const faseBruta = pegar(o, K_FASE_BRUTA)
   const variacao = numeroDe(pegar(o, K_VARIACAO))
   const tipoVar = textoDe(pegar(o, K_TIPO_VARIACAO))
+  // A sua proposta no item (lista de participação) e o valor estimado, para mostrar ao lado dos lances.
+  const proposta = numeroDe(o.propostaItem?.valores?.valorPropostaInicial?.valorInformado ?? o.propostaItem?.valores?.valorPropostaInicial)
+  const fim = horaBrasilia(pegar(o, ['dataHoraFimContagem', 'dataHoraFimDisputa', 'dataHoraEncerramento']))
+  const melhorMudou = melhor != null && melhor !== ant.melhor
   ctx.estado.set(k, {
     chave, item,
     descricao: limpar(textoDe(pegar(o, K_DESCRICAO)) ?? ant.descricao ?? '', 200),
     fase: fase ?? ant.fase, melhor: melhor ?? ant.melhor, posicao: posicao ?? ant.posicao, meu: meu ?? ant.meu,
+    // Quando a sala mostrou este melhor lance (para o tempo de reação em milissegundos).
+    melhorDesde: melhorMudou ? (ctx.agora ?? new Date()).getTime() : ant.melhorDesde,
+    fimContagem: fim ?? ant.fimContagem,
+    // Veio da sala de disputa (serviço comprasnet-disputa), não só da consulta da proposta.
+    sala: url ? /\/comprasnet-disputa\//.test(String(url)) || !!ant.sala : true,
+    proposta: proposta ?? ant.proposta,
+    estimado: numeroDe(pegar(o, ['valorEstimadoUnitario', 'valorEstimado'])) ?? ant.estimado,
+    quantidade: numeroDe(pegar(o, ['quantidadeSolicitada'])) ?? ant.quantidade,
     faseBruta: typeof faseBruta === 'string' || typeof faseBruta === 'number' ? faseBruta : (faseBruta?.codigo ?? faseBruta?.id ?? ant.faseBruta),
     variacao: variacao ?? ant.variacao, variacaoPercentual: tipoVar ? /percent|%/i.test(tipoVar) : ant.variacaoPercentual,
     intervaloMinimoSeg: numeroDe(pegar(o, ['intervaloMinimoEntreLances', 'intervaloMinimoLancesSegundos'])) ?? ant.intervaloMinimoSeg,
@@ -211,10 +256,63 @@ function apiBaseDe(url) {
  * Lê uma resposta JSON de um serviço da sala. ctx = { estado: Map, apis?: Map, empresas, agora }.
  * Devolve { chave, eventos }.
  */
+/** Chave de 17 dígitos a partir dos campos da compra (UASG, modalidade, número e ano). */
+function chaveDaCompra(c) {
+  const uasg = Number(c?.numeroUasg), mod = Number(c?.modalidade), num = Number(c?.numero), ano = Number(c?.ano)
+  if (!(uasg > 0 && uasg < 1e6 && mod >= 0 && mod < 100 && num > 0 && num < 1e5 && ano > 1999 && ano < 10000)) return null
+  return String(uasg).padStart(6, '0') + String(mod).padStart(2, '0') + String(num).padStart(5, '0') + String(ano)
+}
+
+const SITUACAO_COMPRA = { PD: 'Publicada', SU: 'Suspensa', EN: 'Encerrada', HO: 'Homologada', RE: 'Revogada', AN: 'Anulada' }
+
+/**
+ * "Minhas participações" do fornecedor (a lista que a própria página pede, com o captcha do usuário).
+ * Fica em ctx.participacoes (Map por chave): é o espelho das propostas mostrado no programa.
+ */
+function lerParticipacoes(json, ctx, url) {
+  if (!Array.isArray(json)) return
+  if (!ctx.participacoes) ctx.participacoes = new Map()
+  const origem = (String(url).match(/^https:\/\/[^/]+/) ?? [])[0] ?? null
+  for (const x of json.slice(0, 200)) {
+    const c = x?.compra ?? x
+    const chave = chaveDaCompra(c)
+    if (!chave) continue
+    const ant = ctx.participacoes.get(chave) ?? {}
+    ctx.participacoes.set(chave, {
+      ...ant, chave, origem,
+      uasg: String(c.numeroUasg), orgao: limpar(c.nomeOrgao ?? c.nomeUasg ?? '', 120), unidade: limpar(c.nomeUasg ?? '', 120),
+      numero: `${c.numero}/${c.ano}`, modalidade: Number(c.modalidade),
+      objeto: limpar(c.objetoCompra ?? c.objeto ?? '', 300),
+      situacao: SITUACAO_COMPRA[c.situacaoCompraFaseExterna] ?? (c.situacaoCompraFaseExterna ? String(c.situacaoCompraFaseExterna) : ''),
+      abertura: c.dataHoraAbertura ?? c.dataHoraPrevisaoAbertura ?? null,
+      fimDisputa: c.dataHoraFimDisputa ?? null,
+      fimPropostas: c.dataHoraFimPropostas ?? null,
+      julgamentoIniciado: !!c.julgamentoIniciado,
+      diligencia: !!x?.possuiDiligenciaEmAndamento,
+      linkPncp: /^https:\/\//.test(String(c.linkPncp ?? '')) ? c.linkPncp : null,
+      vistoEm: (ctx.agora ?? new Date()).toISOString(),
+    })
+  }
+}
+
 function lerResposta(url, corpo, ctx) {
   const chave = chaveDaUrl(url)
   let json
   try { json = typeof corpo === 'string' ? JSON.parse(corpo) : corpo } catch { return { chave, eventos: [] } }
+  const caminho = String(url).replace(/\?.*/, '')
+  // Relógio do portal (também chega pelo WebSocket a cada segundo): diferença para o relógio do computador.
+  if (/datahorabrasilia\/?$/i.test(caminho)) {
+    const t = horaBrasilia(json)
+    if (t != null) ctx.relogioMs = t - (ctx.agora ?? new Date()).getTime()
+    return { chave: null, eventos: [] }
+  }
+  if (/\/compras\/participacoes$/.test(caminho)) { lerParticipacoes(json, ctx, url); ctx.participacoesEm = Date.now(); return { chave: null, eventos: [] } }
+  // Dados da compra para o fornecedor logado: guarda a empresa escolhida no login.
+  if (/\/compras\/\d{17}\/participacao$/.test(caminho)) {
+    const p = json?.participante
+    if (p?.nome) ctx.empresaPortal = { nome: limpar(p.nome, 120), cnpj: String(p.identificacao ?? '').replace(/\D/g, '').slice(0, 14) }
+    return { chave, eventos: [] }
+  }
   const chat = /comprasnet-mensagem|\/chat|mensage/i.test(url)
   if (!ctx.apis) ctx.apis = new Map()
   const apiBase = apiBaseDe(url) ?? (chave ? ctx.apis.get(chave) : null) ?? null
@@ -225,7 +323,7 @@ function lerResposta(url, corpo, ctx) {
   for (const o of objetos(json)) {
     if (doRanking.has(o)) continue
     const ev = chat || pegar(o, K_TEXTO) ? lerMensagem(o, ctx, url) : null
-    const lista = ev ? [ev] : chat ? [] : lerItem(o, ctx, chave, apiBase)
+    const lista = ev ? [ev] : chat ? [] : lerItem(o, ctx, chave, apiBase, url)
     for (const e of lista) if (!vistos.has(e.impressao)) { vistos.add(e.impressao); eventos.push(e) }
   }
   return { chave, eventos }
@@ -268,7 +366,20 @@ function codigoEnviarLance({ apiBase, chave, item, valor, faseBruta }) {
   })()`
 }
 
+/**
+ * Endereço da sala de disputa de uma compra, no mesmo servidor da lista de compras (produção ou treinamento).
+ * Ainda não confirmado numa disputa real: se a sala não abrir, o programa mostra a janela do portal.
+ */
+function salaDe(origem, chave) {
+  if (!/^https:\/\/[a-z0-9.-]+\.serpro\.gov\.br$/.test(String(origem)) || !/^\d{17}$/.test(String(chave))) return null
+  return `${origem}/comprasnet-web/seguro/fornecedor/compras/${chave}/disputa`
+}
+
+/** Participações vistas (mais recentes primeiro, as com sessão marcada antes). */
+const participacoesDe = (ctx) => [...(ctx.participacoes?.values() ?? [])]
+  .sort((a, b) => String(b.abertura ?? b.fimPropostas ?? '').localeCompare(String(a.abertura ?? a.fimPropostas ?? '')))
+
 // Peças de leitura tolerante, reaproveitadas pelos conectores dos outros portais (generico.cjs).
 const interno = { objetos, pegar, textoDe, lerMensagem, lerItem, lerRanking, K_TEXTO }
 
-module.exports = { interno, id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe }
+module.exports = { interno, id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe, horaBrasilia, chaveDaCompra, salaDe, participacoesDe, faseDe }

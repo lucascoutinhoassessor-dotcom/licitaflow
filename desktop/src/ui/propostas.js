@@ -1,0 +1,65 @@
+// "Minhas propostas no Compras.gov.br": espelho da lista que a própria página do portal recebeu depois do
+// login (empresa escolhida e captcha resolvidos pelo usuário). A janela do portal fica escondida; daqui o
+// usuário abre a sala de disputa de cada compra e configura os lances na máquina.
+/* global window, document */
+;(function () {
+  const novo = (tag, cls, texto) => { const e = document.createElement(tag); if (cls) e.className = cls; if (texto != null) e.textContent = texto; return e }
+  const erroDe = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  // Datas do portal vêm em horário de Brasília, sem fuso.
+  const data = (s) => {
+    if (!s) return ''
+    const d = new Date(String(s).slice(0, 19) + '-03:00')
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  }
+  function botao(texto, cls, fn) {
+    const b = novo('button', cls, texto)
+    b.addEventListener('click', async () => { b.disabled = true; try { await fn() } catch (e) { window.alert(erroDe(e)) } finally { b.disabled = false } })
+    return b
+  }
+
+  window.desenharPropostas = function (s) {
+    const cartao = document.getElementById('cartaoPropostas')
+    if (!cartao) return
+    const p = s.propostas
+    cartao.classList.toggle('oculto', !p)
+    if (!p) return
+
+    const acoes = document.getElementById('acoesPropostas')
+    const pref = novo('label', 'interruptor')
+    const chk = novo('input'); chk.type = 'checkbox'; chk.checked = s.ocultarPortal !== false
+    chk.addEventListener('change', () => window.pav.ocultarPortal(chk.checked))
+    pref.append(chk, document.createTextNode(' Esconder o portal depois do login'))
+    acoes.replaceChildren(
+      pref,
+      p.oculto ? botao('Mostrar portal', 'secundario', () => window.pav.mostrarPortal('comprasgov'))
+        : botao('Esconder portal', 'secundario', () => window.pav.esconderPortal('comprasgov')),
+      ...(p.logado ? [botao('Atualizar lista', 'secundario', () => window.pav.atualizarPropostas('comprasgov'))] : []),
+    )
+
+    const info = document.getElementById('infoPropostas')
+    info.replaceChildren()
+    if (p.empresa) info.append(document.createTextNode('Empresa: '), novo('span', 'empresa-portal', p.empresa.nome + (p.empresa.cnpj ? ` (${p.empresa.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')})` : '')), document.createTextNode(' · '))
+    info.append(document.createTextNode(
+      !p.logado ? 'Faça o login como fornecedor na janela do portal e escolha a empresa. Depois a janela sai da frente e as suas propostas aparecem aqui.'
+        : !p.vistoEm ? 'Login feito. Carregando a sua lista de compras no portal… (se o portal pedir captcha, resolva na janela dele).'
+          : `${p.oculto ? 'Portal escondido, acompanhando em segundo plano.' : 'Janela do portal visível.'} Lista lida às ${new Date(p.vistoEm).toLocaleTimeString('pt-BR')}.` + (p.ambiente === 'treinamento' ? ' Ambiente de treinamento.' : ''),
+    ))
+
+    const lista = document.getElementById('propostas')
+    lista.replaceChildren()
+    if (p.logado && p.vistoEm && !p.lista.length) lista.append(novo('li', 'vazio', 'Nenhuma participação na lista do portal. Se você tem propostas, clique em "Atualizar lista".'))
+    for (const x of p.lista) {
+      const li = novo('li', 'proposta' + (x.sala ? ' na-sala' : ''))
+      const corpo = novo('div')
+      corpo.append(novo('strong', null, x.titulo))
+      corpo.append(novo('div', 'mudo', [x.orgao, x.situacao, x.abertura ? 'sessão ' + data(x.abertura) : x.fimPropostas ? 'propostas até ' + data(x.fimPropostas) : '', x.diligencia ? 'diligência em andamento' : ''].filter(Boolean).join(' · ')))
+      if (x.objeto) corpo.append(novo('p', 'objeto', x.objeto.length > 220 ? x.objeto.slice(0, 220) + '…' : x.objeto))
+      const lado = novo('div', 'acoes')
+      if (x.sala) lado.append(novo('span', 'selo ok', 'na máquina'))
+      if (p.salaAbrindo === x.chave) lado.append(novo('span', 'selo alerta', 'abrindo a sala…'))
+      else lado.append(botao(x.sala ? 'Recarregar sala' : 'Abrir sala', x.sala ? 'secundario' : '', () => window.pav.abrirSala('comprasgov', x.chave)))
+      li.append(corpo, lado)
+      lista.append(li)
+    }
+  }
+})()

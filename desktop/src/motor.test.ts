@@ -83,3 +83,35 @@ describe('estratégias da tela', () => {
     expect(estr.limparEstrategia({ minimo: '-1', ligado: 'sim' } as never)).toEqual({ minimo: null, ligado: false })
   })
 })
+
+describe('tempos em milissegundos', () => {
+  const agora = 2_000_000
+  const sala = { ...aberto, melhorDesde: agora - 100 }
+  it('reação: espera X ms depois do lance do concorrente', () => {
+    expect(decidir({ ...cfg, reacaoMs: 300 }, sala, {}, agora).acao).toBe('esperar')
+    expect(decidir({ ...cfg, reacaoMs: 300 }, sala, {}, agora + 250)).toMatchObject({ acao: 'enviar', valor: 9.5 })
+    expect(decidir({ ...cfg, reacaoMs: 0 }, sala, {}, agora).acao).toBe('enviar')
+  })
+  it('intervalo próprio em ms nunca fica abaixo do mínimo do portal', () => {
+    expect(decidir({ ...cfg, intervaloMs: 5000 }, aberto, { ultimoEnvio: agora - 4000 }, agora).acao).toBe('esperar')
+    expect(decidir({ ...cfg, intervaloMs: 5000 }, aberto, { ultimoEnvio: agora - 5001 }, agora).acao).toBe('enviar')
+    expect(decidir({ ...cfg, intervaloMs: 500 }, { ...aberto, intervaloMinimoSeg: 3 }, { ultimoEnvio: agora - 1000 }, agora).acao).toBe('esperar')
+  })
+  it('lance faltando X ms para o fim da contagem, pelo relógio do portal', () => {
+    const fim = { ...aberto, fimContagem: agora + 1500 }
+    expect(decidir({ ...cfg, faltandoMs: 800 }, aberto, {}, agora).acao).toBe('esperar')
+    expect(decidir({ ...cfg, faltandoMs: 800 }, fim, {}, agora).acao).toBe('esperar')
+    expect(decidir({ ...cfg, faltandoMs: 800 }, fim, {}, agora + 800).acao).toBe('enviar')
+    // Relógio do portal 1 s adiantado: já falta só 500 ms.
+    expect(decidir({ ...cfg, faltandoMs: 800 }, fim, { relogioMs: 1000 }, agora).acao).toBe('enviar')
+  })
+  it('sem posição, o seu melhor lance basta para confirmar a sala', () => {
+    const recente = { fase: 'Em disputa', melhor: 10, meu: 12, atualizadoEm: new Date(agora).toISOString() }
+    expect(decidir(cfg, recente, { exigirRecencia: true }, agora).acao).toBe('enviar')
+    expect(decidir(cfg, { ...recente, meu: undefined }, { exigirRecencia: true }, agora).acao).toBe('esperar')
+  })
+  it('a tela guarda os tempos como inteiros de 0 a 10 minutos', () => {
+    expect(estr.limparEstrategia({ reacaoMs: '350', intervaloMs: '1.500', faltandoMs: '' } as never)).toEqual({ reacaoMs: 350, intervaloMs: 1500, faltandoMs: 0 })
+    expect(estr.limparEstrategia({ reacaoMs: -5, faltandoMs: 9e9 } as never)).toEqual({ reacaoMs: 0, faltandoMs: 600000 })
+  })
+})

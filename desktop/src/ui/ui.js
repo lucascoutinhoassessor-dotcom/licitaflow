@@ -32,7 +32,7 @@ function desenhar(s) {
     const c = el('div', 'portal' + (p.disponivel ? '' : ' desligado'))
     c.append(el('strong', null, p.nome))
     if (!p.disponivel) { c.append(el('span', 'selo', 'em breve')); portais.append(c); continue }
-    c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? 'logado' : p.aberto ? 'aguardando login' : 'fechado'))
+    c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? (p.oculto ? 'logado · escondido' : 'logado') : p.aberto ? 'aguardando login' : 'fechado'))
     const acoes = el('div', 'acoes')
     acoes.append(botao(p.aberto ? 'Mostrar janela' : 'Abrir portal', '', (e) => agir(() => window.pav.abrirPortal(p.id, 'producao'), e.target)))
     if (!p.aberto && p.treinamento) acoes.append(botao('Treinamento', 'secundario', (e) => agir(() => window.pav.abrirPortal(p.id, 'treinamento'), e.target)))
@@ -75,6 +75,7 @@ function desenhar(s) {
     ? `Versão ${a.versao ?? 'nova'} baixada. O programa reinicia sozinho para atualizar quando a máquina de lances estiver parada.`
     : `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`
   $('botaoAtualizar').classList.toggle('oculto', a.estado !== 'pronta')
+  window.desenharPropostas?.(s)
   window.desenharDisputa?.(s)
 
   $('rodape').textContent = `Computador ${s.computador} · versão ${s.versao}` + (s.pendentes ? ` · ${s.pendentes} evento(s) aguardando envio` : '') +
@@ -103,3 +104,4 @@ window.pav.estado().then(desenhar)
 
 // A sala de um pregão foi reconhecida: mostra a máquina de lances.
 window.pav.aoIrParaDisputa(() => { const e = document.getElementById('disputa'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }) })
+window.pav.aoIrParaPropostas(() => { const e = document.getElementById('cartaoPropostas'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }) })

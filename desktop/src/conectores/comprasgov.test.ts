@@ -91,3 +91,49 @@ describe('Compras.gov.br', () => {
     expect(cg.lerResposta(`${base}/comprasnet-disputa/api/v1/x`, '<html>', ctx()).eventos).toHaveLength(0)
   })
 })
+
+describe('espelho das propostas e tempos (formato real visto no treinamento)', () => {
+  const tre = 'https://tre-cnetmobile.estaleiro.serpro.gov.br'
+  const novo = () => ({ estado: new Map(), empresas: [], agora: new Date('2026-12-05T13:00:00Z') }) as never
+
+  it('lê "minhas participações" e monta a chave de 17 dígitos', () => {
+    const c: any = novo()
+    const corpo = [{ compra: { numeroUasg: 929735, modalidade: 5, numero: 4, ano: 2027, nomeUasg: 'FUNDO ESPECIAL', nomeOrgao: 'TRIBUNAL DE JUSTICA DE MATO GROSSO DO SUL', situacaoCompraFaseExterna: 'PD', objetoCompra: ' Camas hospitalares ', dataHoraPrevisaoAbertura: '2027-01-04T16:18:00', linkPncp: 'https://treina.pncp.gov.br/app/editais/x' }, possuiDiligenciaEmAndamento: false }]
+    const r = cg.lerResposta(`${tre}/comprasnet-fase-externa/api/v1/compras/participacoes?captcha=x&pagina=0`, JSON.stringify(corpo), c)
+    expect(r.eventos).toHaveLength(0)
+    expect(c.estado.size).toBe(0)
+    const [p] = cg.participacoesDe(c)
+    expect(p).toMatchObject({ chave: '92973505000042027', origem: tre, numero: '4/2027', situacao: 'Publicada', objeto: 'Camas hospitalares', abertura: '2027-01-04T16:18:00' })
+    expect(cg.salaDe(p.origem, p.chave)).toBe(`${tre}/comprasnet-web/seguro/fornecedor/compras/92973505000042027/disputa`)
+    expect(cg.salaDe('https://exemplo.com', p.chave)).toBeNull()
+  })
+
+  it('guarda a empresa escolhida no login', () => {
+    const c: any = novo()
+    cg.lerResposta(`${tre}/comprasnet-fase-externa/api/v1/compras/92973505000042027/participacao`, JSON.stringify({ numeroUasg: 929735, numero: 4, participante: { identificacao: '08696925000120', nome: 'Fornecedor Jurídico 1' } }), c)
+    expect(c.empresaPortal).toEqual({ nome: 'Fornecedor Jurídico 1', cnpj: '08696925000120' })
+    expect(c.estado.size).toBe(0)
+  })
+
+  it('item da participação traz a proposta; a fase vem do endereço da lista, não do código', () => {
+    const c: any = novo()
+    const chave = '92973505000042027'
+    cg.lerResposta(`${tre}/comprasnet-fase-externa/api/v1/compras/${chave}/itens/1/participacao`, JSON.stringify([{ numero: 1, descricao: 'Cama Hospitalar', situacao: '1', fase: 'AS', quantidadeSolicitada: 8, valorEstimadoUnitario: 15000, propostaItem: { valores: { valorPropostaInicial: { valorInformado: 14500, valorCalculado: { valorUnitario: 14500 } } } } }]), c)
+    expect(cg.itensDe(c, chave)[0]).toMatchObject({ item: '1', fase: 'Aguardando abertura da sessão', proposta: 14500, estimado: 15000, quantidade: 8 })
+    cg.lerResposta(`${tre}/comprasnet-disputa/api/v1/compras/${chave}/itens/em-disputa?pagina=0`, JSON.stringify([{ numero: 1, situacao: '1', fase: 'D', melhorValorGeral: { valorInformado: 14000, valorCalculado: 14000 }, melhorValorFornecedor: { valorInformado: 14500, valorCalculado: 14500 }, dataHoraFimContagem: '2026-12-05T10:00:30', variacaoMinimaEntreLances: 250, tipoVariacaoMinimaEntreLances: 'V' }]), c)
+    const it = cg.itensDe(c, chave)[0]
+    expect(it).toMatchObject({ fase: 'Em disputa', melhor: 14000, meu: 14500, proposta: 14500, variacao: 250, fimContagem: Date.parse('2026-12-05T10:00:30-03:00') })
+    expect(it.melhorDesde).toBe(c.agora.getTime())
+    expect(cg.faseAberta(it.fase)).toBe(true)
+    cg.lerResposta(`${tre}/comprasnet-disputa/api/v1/compras/${chave}/itens/disputa-encerrada`, JSON.stringify([{ numero: 1, situacao: '1', fase: 'E', melhorValorGeral: { valorCalculado: 13000 } }]), c)
+    expect(cg.itensDe(c, chave)[0].fase).toBe('Disputa encerrada')
+  })
+
+  it('relógio do portal pela API e pelo WebSocket', () => {
+    const c: any = novo()
+    cg.lerResposta(`${tre}/comprasnet-disputa/api/v1/datahorabrasilia`, '"2026-12-05T10:00:02.500123456"', c)
+    expect(c.relogioMs).toBe(2500)
+    cg.lerQuadroWs('MESSAGE\ndestination:/topic/dataHoraBrasilia\ncontent-type:application/json\n\n"2026-12-05T09:59:59.000"\u0000', c)
+    expect(c.relogioMs).toBe(-1000)
+  })
+})

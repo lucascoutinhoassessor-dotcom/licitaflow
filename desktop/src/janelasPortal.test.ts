@@ -54,3 +54,11 @@ describe('janelas do portal', () => {
     expect(cg.paginaDoPortal('https://sso.acesso.gov.br/')).toBe(false)
   })
 })
+
+describe('navegação interrompida (-3)', () => {
+  it('não vira erro na tela', () => {
+    expect(janelas.carregamentoInterrompido(Object.assign(new Error("ERR_ABORTED (-3) loading 'https://www.comprasnet.gov.br/intro.htm'"), { errno: -3, code: 'ERR_ABORTED' }))).toBe(true)
+    expect(janelas.carregamentoInterrompido(new Error("(-3) loading 'https://www.comprasnet.gov.br/intro.htm'"))).toBe(true)
+    expect(janelas.carregamentoInterrompido(new Error("ERR_NAME_NOT_RESOLVED (-105) loading 'https://x'"))).toBe(false)
+  })
+})

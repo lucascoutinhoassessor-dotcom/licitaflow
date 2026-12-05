@@ -72,6 +72,15 @@
     fechar.focus()
   }
 
+  // Contagem regressiva até o fim da contagem do item, pelo relógio do portal (atualizada a cada 100 ms).
+  function atualizarContagem(span) {
+    const fim = Number(span.dataset.fim)
+    if (!span.dataset.fim || !Number.isFinite(fim)) { span.textContent = '—'; return }
+    const resta = fim - (Date.now() + Number(span.dataset.relogio || 0))
+    span.textContent = resta <= 0 ? 'encerrada' : resta < 60_000 ? `${(resta / 1000).toFixed(1).replace('.', ',')} s` : `${Math.floor(resta / 60_000)} min ${Math.floor((resta % 60_000) / 1000)} s`
+  }
+  setInterval(() => { for (const s of document.querySelectorAll('.contagem')) atualizarContagem(s) }, 100)
+
   function campo(rotulo, input) { const l = novo('label', 'campo-disputa'); l.append(novo('span', null, rotulo), input); return l }
 
   function criarLinha(it) {
@@ -83,7 +92,9 @@
 
     const valores = novo('div', 'valores')
     const melhor = novo('span'); const meu = novo('span'); const pos = novo('span')
-    valores.append(novo('span', 'mudo', 'Melhor lance'), melhor, novo('span', 'mudo', 'Meu lance'), meu, novo('span', 'mudo', 'Posição'), pos)
+    const proposta = novo('span'); const estimado = novo('span'); const contagem = novo('span', 'contagem')
+    valores.append(novo('span', 'mudo', 'Melhor lance'), melhor, novo('span', 'mudo', 'Meu lance'), meu, novo('span', 'mudo', 'Posição'), pos,
+      novo('span', 'mudo', 'Minha proposta'), proposta, novo('span', 'mudo', 'Estimado'), estimado, novo('span', 'mudo', 'Fim da contagem'), contagem)
 
     const minimo = novo('input'); minimo.inputMode = 'decimal'; minimo.placeholder = '0,00'
     const desconto = novo('input'); desconto.inputMode = 'decimal'; desconto.placeholder = '0,01'
@@ -98,9 +109,16 @@
     const opcoes = novo('div', 'opcoes')
     const op = (input, texto) => { const l = novo('label'); l.append(input, document.createTextNode(' ' + texto)); return l }
     opcoes.append(op(casas4, 'Lances com 4 casas decimais'), op(soNoFim, 'Só no fim (aleatório ou prorrogação)'))
+    // Tempos em milissegundos (vazio ou 0 = desligado).
+    const ms = (titulo) => { const i = novo('input'); i.inputMode = 'numeric'; i.placeholder = '0'; i.title = titulo; return i }
+    const reacao = ms('Espera depois do lance do concorrente antes de cobrir (0 = na hora)')
+    const intervalo = ms('Tempo mínimo entre os seus lances. O portal tem o próprio mínimo, que sempre vale.')
+    const faltando = ms('Só dá lance quando faltar até este tempo para o fim da contagem do item (relógio do portal)')
+    const tempos = novo('div', 'tempos')
+    tempos.append(novo('span', 'titulo-tempos', 'Tempos (ms):'), campo('Reação', reacao), campo('Intervalo entre lances', intervalo), campo('Lance faltando', faltando))
     const motivo = novo('p', 'motivo mudo')
     const linha = novo('div', 'linha-controles'); linha.append(ctrl, botao)
-    raiz.append(cab, valores, linha, opcoes, motivo)
+    raiz.append(cab, valores, linha, tempos, opcoes, motivo)
 
     const atual = { it }
     verClassif.addEventListener('click', () => abrirClassificacao(atual.it))
@@ -109,6 +127,9 @@
     tipo.addEventListener('change', () => mudar(atual.it, { tipoDesconto: tipo.value }))
     casas4.addEventListener('change', () => mudar(atual.it, { casas4: casas4.checked }))
     soNoFim.addEventListener('change', () => mudar(atual.it, { soNoFim: soNoFim.checked }))
+    reacao.addEventListener('change', () => mudar(atual.it, { reacaoMs: reacao.value }))
+    intervalo.addEventListener('change', () => mudar(atual.it, { intervaloMs: intervalo.value }))
+    faltando.addEventListener('change', () => mudar(atual.it, { faltandoMs: faltando.value }))
     botao.addEventListener('click', () => {
       const e = atual.it.estrategia
       if (e.ligado) return mudar(atual.it, { ligado: false })
@@ -127,10 +148,15 @@
       selo.className = 'selo ' + (it.melhor == null ? '' : ganhando ? 'ok' : 'perigo')
       fase.textContent = it.fase ?? ''
       melhor.textContent = moeda(it.melhor); meu.textContent = moeda(it.meu); pos.textContent = it.posicao ? `${it.posicao}º` : '—'
+      proposta.textContent = moeda(it.proposta); estimado.textContent = moeda(it.estimado)
+      contagem.dataset.fim = Number.isFinite(it.fimContagem) ? String(it.fimContagem) : ''
+      contagem.dataset.relogio = String(Number(it.relogioMs) || 0)
+      atualizarContagem(contagem)
       valorSemFoco(minimo, numeroBr(e.minimo)); valorSemFoco(desconto, numeroBr(e.desconto))
+      valorSemFoco(reacao, e.reacaoMs ? String(e.reacaoMs) : ''); valorSemFoco(intervalo, e.intervaloMs ? String(e.intervaloMs) : ''); valorSemFoco(faltando, e.faltandoMs ? String(e.faltandoMs) : '')
       if (document.activeElement !== tipo) tipo.value = e.tipoDesconto
       casas4.checked = !!e.casas4; soNoFim.checked = !!e.soNoFim
-      for (const i of [minimo, desconto, tipo]) i.disabled = !!e.ligado
+      for (const i of [minimo, desconto, tipo, reacao, intervalo, faltando]) i.disabled = !!e.ligado
       botao.disabled = it.podeLances === false && !e.ligado
       botao.textContent = e.ligado ? '■ Parar' : '▶ Ligar'
       botao.className = e.ligado ? 'play ligado' : 'play'
@@ -181,7 +207,7 @@
       vivos.add(gk)
       for (const it of p.itens) {
         const k = `${gk}:${it.item}`
-        const dados = { ...it, portal: p.portal, chave: p.chave, podeLances: p.podeLances !== false }
+        const dados = { ...it, portal: p.portal, chave: p.chave, podeLances: p.podeLances !== false, relogioMs: p.relogioMs }
         let l = linhas.get(k)
         if (!l) { l = criarLinha(dados); linhas.set(k, l); g.corpo.append(l.raiz) }
         l.atualizar(dados)

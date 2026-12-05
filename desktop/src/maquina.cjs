@@ -33,7 +33,7 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
       }
       // A confirmação é assíncrona: preço, configuração e parada podem ter mudado enquanto aguardávamos.
       const atual = [...ctx.estado.values()].find(x => x.chave === it.chave && x.item === it.item)
-      const revisao = decidir(estrategias.de(idPortal, it.chave, it.item), atual, { ...ctl, enviando: false, exigirRecencia: true }, agora())
+      const revisao = decidir(estrategias.de(idPortal, it.chave, it.item), atual, { ...ctl, enviando: false, exigirRecencia: true, relogioMs: ctx.relogioMs }, agora())
       ctl.decisao = revisao
       if (revisao.acao !== 'enviar') return
       it = atual; valor = revisao.valor
@@ -100,7 +100,7 @@ function criarMaquina({ estrategias, executar, registrar, notificar, tituloDe, a
         ctl.erros = 0
         continue
       }
-      const d = decidir(cfg, it, { ...ctl, exigirRecencia: !simulado(idPortal) }, agora())
+      const d = decidir(cfg, it, { ...ctl, exigirRecencia: !simulado(idPortal), relogioMs: ctx.relogioMs }, agora())
       if (ctl.decisao?.motivo !== d.motivo) mudou = true
       ctl.decisao = d
       const titulo = tituloDe(idPortal, it.chave)

@@ -135,3 +135,27 @@ Além de `estrategias_lance`, `lances_disputa` e `maquinas_lances` do plano ante
   - No Windows do GitHub, o workflow monta o instalador e publica a versão com `LicitaForce-Pregao-ao-Vivo-Setup.exe`, `latest.yml` e `.blockmap`.
   - O endereço e a chave pública do Supabase são lidos do site publicado (`scripts/config.mjs`). Sem `.env`, nenhum segredo é necessário.
 - O autoteste (`LICITAFORCE_AUTOTESTE`) usa um perfil separado, para não mexer no programa instalado.
+
+## 10. Portal escondido, espelho das propostas e tempos em milissegundos (0.2.8, 05/12/2026)
+
+- **Erro "(-3) loading …/intro.htm":** depois do login, o Compras.gov passa pelo `intro.htm` e troca de endereço antes de terminar de carregar. O Chromium chama isso de ERR_ABORTED (-3). Não é erro e não aparece mais na tela (`carregamentoInterrompido` em `janelasPortal.cjs`).
+- **Portal escondido:** quando a página recebe "minhas participações" (`comprasnet-fase-externa/api/v1/compras/participacoes`), o login já foi feito, a empresa escolhida e o captcha resolvido. Nesse momento a janela do portal some e o programa mostra o cartão "Minhas propostas".
+  - Essa lista exige o token do hCaptcha na própria chamada, por isso o programa não a pede sozinho: só espelha o que a página recebeu.
+  - Logado e sem a lista em 8 s: o programa leva a janela para "minhas compras".
+  - A janela volta sozinha quando o portal pede login ou captcha de novo, ou quando a sessão cai durante a máquina ligada.
+  - A janela escondida roda com `backgroundThrottling: false`, para a página não desacelerar.
+  - Há uma opção "Esconder o portal depois do login" (padrão ligado). Também há os botões "Mostrar portal" e "Esconder portal" e um item no menu da bandeja.
+- **Abrir sala:** carrega `/comprasnet-web/seguro/fornecedor/compras/{chave}/disputa` na janela escondida. Esse endereço **ainda não foi confirmado numa disputa real**. Se em 20 s não chegar nada da sala, a janela do portal aparece para o usuário entrar pela página; o programa reconhece a sala e esconde a janela de novo. O programa recusa trocar de sala com a máquina ligada em outro pregão.
+- **Leitura ajustada às amostras reais** (treinamento, 29/11 e 01/12):
+  - O campo `fase` vem como código (`E`, `AS`) e `situacao` como `"1"`. A fase agora sai do endereço da lista (`itens/em-disputa`, `itens/disputa-encerrada`, `itens/aguardando-disputa`…).
+  - O seu lance vem em `melhorValorFornecedor`.
+  - A proposta vem em `propostaItem.valores.valorPropostaInicial`.
+  - O fim da contagem vem em `dataHoraFimContagem`.
+  - O relógio do portal vem de `datahorabrasilia` (REST e WebSocket).
+  - O Compras.gov não manda a posição. Com o seu melhor lance conhecido, o motor já sabe se você está ganhando.
+- **Tempos em milissegundos por item:**
+  - Reação: espera depois do lance do concorrente.
+  - Intervalo entre os seus lances: nunca abaixo do mínimo do portal.
+  - Lance faltando X ms para o fim da contagem: usa o relógio do portal.
+  - O motor confere os itens a cada 50 ms. A precisão real depende da latência até o portal, que costuma ficar em dezenas de ms.
+- Item só consultado (proposta vista) não vai para a máquina nem chama "Sala reconhecida". Isso só vale para itens vindos do serviço `comprasnet-disputa` com a disputa por vir ou em andamento.

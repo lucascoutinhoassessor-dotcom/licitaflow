@@ -105,3 +105,13 @@ button.play.ligado { background: #7f1d1d; border-color: #b91c1c; }
 .tabela-classif td.valor { font-variant-numeric: tabular-nums; font-weight: 600; }
 .tabela-classif tr:first-child td { color: #fcd34d; }
 .tabela-classif tr.meu td { color: #6ee7b7; background: rgba(16, 185, 129, .08); }
+
+/* Minhas propostas (espelho do portal) */
+.propostas .proposta { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; border: 1px solid #263248; border-radius: 12px; padding: 10px 12px; }
+.proposta .objeto { margin: 2px 0 0; font-size: 13px; }
+.proposta.na-sala { border-color: var(--verde); }
+.empresa-portal { color: var(--texto); font-weight: 600; }
+.tempos { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.tempos .campo-disputa input { width: 110px; }
+.tempos .titulo-tempos { font-size: 12px; color: var(--mudo); align-self: center; }
+.contagem { font-variant-numeric: tabular-nums; color: #fcd34d; font-weight: 700; }

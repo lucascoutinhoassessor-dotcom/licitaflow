@@ -11,13 +11,13 @@
       { feito: g.conta, titulo: 'Conta conectada', texto: `Você entrou como ${s.conta?.org?.nome ?? ''}. O site LicitaForce recebe tudo o que acontecer.` },
       {
         feito: g.portalLogado, titulo: 'Entre no portal',
-        texto: g.portalAberto ? 'Faça o login na janela do Compras.gov.br (senha e captcha são sempre seus). Quando o login terminar, este passo fica verde.' : 'Abra o Compras.gov.br numa janela do programa e faça o login como fornecedor.',
+        texto: g.portalAberto ? 'Faça o login na janela do Compras.gov.br e escolha a empresa (senha e captcha são sempre seus). Depois a janela do portal some sozinha e este passo fica verde.' : 'Abra o Compras.gov.br numa janela do programa e faça o login como fornecedor.',
         acoes: g.portalAberto ? [{ rotulo: 'Mostrar a janela do portal', fn: () => window.pav.abrirPortal('comprasgov', 'producao') }]
           : [{ rotulo: 'Abrir Compras.gov.br', fn: () => window.pav.abrirPortal('comprasgov', 'producao') }, { rotulo: 'Treinamento', secundario: true, fn: () => window.pav.abrirPortal('comprasgov', 'treinamento') }, { rotulo: 'Ver demonstração', secundario: true, fn: () => window.pav.demo(true) }],
       },
       {
         feito: g.salaAberta, titulo: 'Abra a sala de disputa',
-        texto: 'No horário da sessão, clique em "Ir para as minhas compras", abra o pregão e entre na sala de disputa, tudo na mesma janela do portal. Assim que a sala abrir, o Pregão ao Vivo vem para a frente com os itens prontos para a máquina de lances. Sem disputa agora? Veja a demonstração.',
+        texto: s.propostas?.vistoEm ? 'A janela do portal saiu da frente e as suas propostas estão em "Minhas propostas", logo abaixo. No horário da sessão, clique em "Abrir sala" na compra: os itens entram na máquina de lances sem você ver o portal.' : 'Depois do login e da escolha da empresa, a janela do portal sai da frente e as suas propostas aparecem em "Minhas propostas". Se a lista não aparecer, clique em "Ir para as minhas compras". Sem disputa agora? Veja a demonstração.',
         acoes: [...(cg?.aberto ? [{ rotulo: 'Ir para as minhas compras', fn: () => window.pav.irParaDisputas('comprasgov') }] : []), { rotulo: s.demo ? 'Demonstração aberta abaixo' : 'Ver demonstração', secundario: !!cg?.aberto, fn: () => window.pav.demo(true) }],
       },
       {

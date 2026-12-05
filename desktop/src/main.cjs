@@ -6,7 +6,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { criarNuvem } = require('./nuvem.cjs')
 const { monitorar, criarAmostrador } = require('./monitor.cjs')
-const { acompanharJanelas } = require('./janelasPortal.cjs')
+const { acompanharJanelas, carregamentoInterrompido } = require('./janelasPortal.cjs')
 const config = require('./config.cjs')
 const comprasgov = require('./conectores/comprasgov.cjs')
 const { bll, bnc, licitanet, pcp } = require('./conectores/generico.cjs')
@@ -57,7 +57,7 @@ function estadoUi() {
     conta: nuvem?.org ? { org: nuvem.org } : null,
     status, sessoes: nuvem?.sessoes ?? [], recentes: recentes.slice(0, 80),
     portais: [
-      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: true, aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
+      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: true, aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
@@ -67,6 +67,25 @@ function estadoUi() {
     simulacao: estrategias?.simulacao ?? true,
     disputa: disputaUi(),
     historico: historico.slice(0, 40),
+    ocultarPortal: estrategias?.ocultarPortal ?? true,
+    propostas: propostasUi(),
+  }
+}
+
+/** Espelho das propostas do fornecedor no Compras.gov.br (a lista que a página do portal recebeu). */
+function propostasUi() {
+  const reg = portais.get('comprasgov')
+  if (!reg) return null
+  const ctx = reg.ctx
+  return {
+    logado: reg.logado, oculto: !!reg.oculto, ambiente: reg.ambiente,
+    empresa: ctx.empresaPortal ?? null,
+    vistoEm: ctx.participacoesEm ? new Date(ctx.participacoesEm).toISOString() : null,
+    salaAbrindo: reg.salaAbrindo?.chave ?? null,
+    lista: comprasgov.participacoesDe(ctx).slice(0, 60).map((p) => ({
+      ...p, sala: comprasgov.itensDe(ctx, p.chave).some((it) => it.sala),
+      titulo: nuvem?.sessaoPorChave('comprasgov', p.chave)?.titulo ?? `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`,
+    })),
   }
 }
 
@@ -78,7 +97,7 @@ function guiaUi() {
     conta: !!nuvem?.org,
     portalAberto: regs.length > 0,
     portalLogado: regs.some((r) => r.logado),
-    salaAberta: itens.length > 0,
+    salaAberta: itens.some((it) => it.sala),
     maquinaLigada: itens.some((it) => it.chave && estrategias?.de(CONECTORES.comprasgov.id, it.chave, it.item).ligado),
   }
 }
@@ -90,11 +109,16 @@ function disputaUi() {
     const conector = CONECTORES[idConector]
     const chaves = [...new Set([...reg.ctx.estado.values()].map((x) => x.chave).filter(Boolean))]
     for (const chave of chaves) {
-      const itens = conector.itensDe(reg.ctx, chave).map((it) => {
+      const brutos = conector.itensDe(reg.ctx, chave)
+      // Compras só consultadas (proposta vista, disputa já encerrada) não entram na máquina, a não ser com item ligado.
+      const algumLigado = brutos.some((it) => estrategias.de(idConector, chave, it.item).ligado)
+      const naMaquina = idConector === 'demo' || algumLigado || reg.anunciadas?.has(chave) || brutos.some((it) => it.sala && !/encerrad|sele[cç][aã]o/i.test(it.fase ?? ''))
+      if (!naMaquina) continue
+      const itens = brutos.map((it) => {
         const k = `${idConector}:${chave}:${it.item}`
         return { ...it, apiBase: undefined, estrategia: estrategias.de(idConector, chave, it.item), decisao: maquina?.decisaoDe(k) ?? null }
       })
-      lista.push({ portal: idConector, podeLances: conector.lances !== false, chave, titulo: nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave), itens })
+      lista.push({ portal: idConector, podeLances: conector.lances !== false, chave, relogioMs: reg.ctx.relogioMs ?? null, titulo: nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave), itens })
     }
   }
   return lista
@@ -123,6 +147,7 @@ function criarBandeja() {
   bandeja.setToolTip('LicitaForce Pregão ao Vivo')
   bandeja.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir o Pregão ao Vivo', click: () => { principal.show(); principal.focus() } },
+    { label: 'Mostrar a janela do portal', click: () => { for (const id of portais.keys()) mostrarPortal(id, true) } },
     { type: 'separator' },
     { label: 'Sair', click: () => { saindo = true; app.quit() } },
   ]))
@@ -149,31 +174,119 @@ function abrirPortal(idConector, ambiente = 'producao') {
   const conector = CONECTORES[idConector]
   if (!conector) throw new Error('Portal ainda não disponível.')
   const aberto = portais.get(idConector)
-  if (aberto && !aberto.janela.isDestroyed()) { aberto.janela.show(); aberto.janela.focus(); return }
+  if (aberto && !aberto.janela.isDestroyed()) { mostrarPortal(idConector, true); return }
 
   const particao = `persist:portal-${idConector}`
   const janela = new BrowserWindow({
     width: 1280, height: 860, title: `${conector.nome} — Pregão ao Vivo`, icon: icone, autoHideMenuBar: true,
-    webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+    // A janela pode ficar escondida durante a disputa: sem isso o Chromium desacelera a página escondida.
+    webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
   })
   // Agente de navegador comum (alguns portais recusam o "Electron" no identificador).
   janela.webContents.setUserAgent(janela.webContents.getUserAgent().replace(/\s(Electron|licitaforce[^/]*)\/\S+/gi, ''))
   const ctx = { estado: new Map(), apis: new Map(), empresas: [] }
-  const reg = { janela, ativo: janela.webContents, logado: false, ctx, parar: null, ambiente }
+  const reg = { janela, ativo: janela.webContents, logado: false, ctx, parar: null, ambiente, oculto: false, mostradoPeloUsuario: false, vistoParticipacoes: 0 }
   portais.set(idConector, reg)
   const amostrar = criarAmostrador(path.join(app.getPath('userData'), 'descoberta', idConector))
+
+  // Escondida, a janela volta sozinha quando o portal pede o usuário (login de novo, captcha, gov.br).
+  janela.webContents.on('did-navigate', (_e, url) => {
+    if (reg.oculto && /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i.test(url)) {
+      reg.logado = false
+      mostrarPortal(idConector, false, 'O portal pediu o login de novo. Entre na janela do portal; depois ela some sozinha.')
+    }
+  })
 
   reg.parar = acompanharJanelas(janela, conector, monitorar, {
     contexto: () => { ctx.empresas = nuvem?.empresas ?? []; ctx.agora = new Date(); return ctx },
     amostrar: config.descoberta ? amostrar : null,
-    aoLogin: () => { reg.logado = true; atualizarUi() },
+    aoLido: () => {
+      // A lista "minhas participações" chegou: login feito, empresa escolhida e captcha resolvido.
+      if (ctx.participacoesEm && ctx.participacoesEm !== reg.vistoParticipacoes) {
+        reg.vistoParticipacoes = ctx.participacoesEm
+        esconderPortal(idConector)
+        atualizarUi()
+      }
+    },
+    aoLogin: () => {
+      const primeira = !reg.logado
+      reg.logado = true
+      atualizarUi()
+      // Logado e sem a lista de compras depois de alguns segundos: leva a janela para "minhas compras".
+      if (primeira && conector.disputas) {
+        clearTimeout(reg.timerLista)
+        reg.timerLista = setTimeout(() => {
+          if (janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
+          carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
+        }, 8_000)
+      }
+    },
     // Nos portais em fase de acompanhamento, a sessão nasce com o primeiro evento da sala (não a cada processo aberto).
     aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
     aoEventos: (chave, eventos) => { avaliar(idConector); anunciarSala(idConector, chave); receber(conector, chave, eventos).catch((e) => falha(e)) },
     aoErro: (m) => falha(new Error(m)),
   }, (wc) => { reg.ativo = wc })
-  janela.on('closed', () => { reg.parar?.(); portais.delete(idConector); atualizarUi() })
-  janela.loadURL(conector.entradas[ambiente] ?? conector.entradas.producao)
+  janela.on('closed', () => { clearTimeout(reg.timerLista); clearTimeout(reg.salaAbrindo?.timer); reg.parar?.(); portais.delete(idConector); atualizarUi() })
+  carregar(reg, conector.entradas[ambiente] ?? conector.entradas.producao)
+  atualizarUi()
+}
+
+/** Carrega um endereço na janela do portal; a navegação interrompida (-3) não é erro. */
+function carregar(reg, url) {
+  if (reg.janela.isDestroyed()) return
+  reg.janela.loadURL(url).catch((e) => { if (!carregamentoInterrompido(e)) falha(e) })
+}
+
+/** Esconde a janela do portal (preferência do usuário) e traz o Pregão ao Vivo para a frente. */
+function esconderPortal(idConector, forcar = false) {
+  const reg = portais.get(idConector)
+  if (!reg || reg.janela.isDestroyed() || reg.oculto) return
+  if (!forcar && (!estrategias.ocultarPortal || reg.mostradoPeloUsuario)) return
+  // Janela filha aberta (popup do gov.br, captcha): o usuário ainda está usando o portal.
+  if (!forcar && reg.janela.getChildWindows().some((w) => !w.isDestroyed() && w.isVisible())) return
+  reg.janela.hide()
+  reg.oculto = true
+  if (principal && !principal.isDestroyed()) { principal.show(); principal.focus() }
+  enviarUi('irParaPropostas', { portal: idConector })
+  atualizarUi()
+}
+
+/** Mostra a janela do portal. pedido = o usuário clicou (não esconde sozinha de novo até ele mandar). */
+function mostrarPortal(idConector, pedido, aviso) {
+  const reg = portais.get(idConector)
+  if (!reg || reg.janela.isDestroyed()) return
+  reg.oculto = false
+  if (pedido) reg.mostradoPeloUsuario = true
+  reg.janela.show(); reg.janela.focus()
+  if (aviso) {
+    if (Notification.isSupported()) new Notification({ title: `${CONECTORES[idConector].nome}: precisa de você`, body: aviso, icon: icone }).show()
+    enviarUi('tocar', { forte: true })
+  }
+  atualizarUi()
+}
+
+/** Abre a sala de disputa de uma compra da lista, com a janela do portal escondida. */
+function abrirSala(idConector, chave) {
+  const reg = portais.get(idConector)
+  const conector = CONECTORES[idConector]
+  if (!reg || reg.janela.isDestroyed() || !reg.logado) throw new Error('Entre no portal primeiro.')
+  const p = reg.ctx.participacoes?.get(chave)
+  const url = p ? conector.salaDe?.(p.origem, chave) : null
+  if (!url) throw new Error('Compra não encontrada na sua lista do portal.')
+  // A máquina dá lances pela página aberta: trocar de sala no meio de uma disputa ligada a interromperia.
+  const ligadaEmOutra = [...reg.ctx.estado.values()].some((it) => it.chave && it.chave !== chave && estrategias.de(idConector, it.chave, it.item).ligado)
+  if (ligadaEmOutra) throw new Error('A máquina de lances está ligada em outro pregão. Pare os itens dele antes de abrir outra sala.')
+  clearTimeout(reg.salaAbrindo?.timer)
+  reg.salaAbrindo = {
+    chave,
+    // A sala não respondeu: mostra o portal para o usuário entrar nela pela própria página.
+    timer: setTimeout(() => {
+      reg.salaAbrindo = null
+      if (reg.janela.isDestroyed() || conector.itensDe(reg.ctx, chave).some((it) => it.sala)) return atualizarUi()
+      mostrarPortal(idConector, false, 'Não consegui abrir a sala sozinho. Entre na sala de disputa desta compra na janela do portal: o programa reconhece e esconde a janela de novo.')
+    }, 20_000),
+  }
+  carregar(reg, url)
   atualizarUi()
 }
 
@@ -183,8 +296,12 @@ function anunciarSala(idConector, chave) {
   const conector = CONECTORES[idConector]
   if (!reg || !chave) return
   if (!reg.anunciadas) reg.anunciadas = new Set()
-  if (reg.anunciadas.has(chave) || !conector.itensDe(reg.ctx, chave).length) return
+  // Só sala de verdade (serviço da disputa) e com disputa por vir ou em andamento; resultado já encerrado não chama.
+  if (reg.anunciadas.has(chave) || !conector.itensDe(reg.ctx, chave).some((it) => it.sala && !/encerrad|sele[cç][aã]o/i.test(it.fase ?? ''))) return
   reg.anunciadas.add(chave)
+  if (reg.salaAbrindo?.chave === chave) { clearTimeout(reg.salaAbrindo.timer); reg.salaAbrindo = null }
+  // Sala reconhecida: a janela do portal sai da frente (o usuário configura tudo aqui).
+  if (reg.logado && !reg.mostradoPeloUsuario && !reg.oculto) esconderPortal(idConector)
   const titulo = nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave)
   if (Notification.isSupported()) new Notification({ title: 'Sala de disputa reconhecida', body: `${titulo}
 Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).show()
@@ -347,8 +464,31 @@ function registrarIpc() {
     const reg = portais.get(String(id))
     const conector = CONECTORES[String(id)]
     if (!reg || reg.janela.isDestroyed() || !conector?.disputas) throw new Error('Abra o portal primeiro.')
-    reg.janela.loadURL(conector.disputas[reg.ambiente] ?? conector.disputas.producao)
-    reg.janela.show(); reg.janela.focus()
+    carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
+    if (!reg.oculto) { reg.janela.show(); reg.janela.focus() }
+  })
+  ipcMain.handle('mostrarPortal', (_e, id) => {
+    if (!portais.has(String(id))) throw new Error('Abra o portal primeiro.')
+    mostrarPortal(String(id), true)
+  })
+  ipcMain.handle('esconderPortal', (_e, id) => {
+    const reg = portais.get(String(id))
+    if (!reg) throw new Error('Abra o portal primeiro.')
+    reg.mostradoPeloUsuario = false
+    esconderPortal(String(id), true)
+  })
+  ipcMain.handle('ocultarPortal', (_e, ligado) => { estrategias.definirOcultarPortal(ligado !== false); atualizarUi() })
+  ipcMain.handle('abrirSala', (_e, { portal, chave }) => {
+    if (!/^\d{17}$/.test(String(chave))) throw new Error('Compra inválida')
+    abrirSala(String(portal), String(chave))
+  })
+  ipcMain.handle('atualizarPropostas', (_e, id) => {
+    const reg = portais.get(String(id))
+    const conector = CONECTORES[String(id)]
+    if (!reg || reg.janela.isDestroyed() || !conector?.disputas) throw new Error('Abra o portal primeiro.')
+    const ligada = [...reg.ctx.estado.values()].some((it) => it.chave && estrategias.de(String(id), it.chave, it.item).ligado)
+    if (ligada) throw new Error('A máquina de lances está ligada: a janela do portal fica na sala até você parar os itens.')
+    carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
   })
   ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi(); void ciclo() })
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
@@ -424,7 +564,11 @@ app.whenReady().then(async () => {
       const wc = reg.ativo
       if (!wc || wc.isDestroyed() || !CONECTORES[idPortal].paginaDoPortal?.(wc.getURL())) return false
       const presente = await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))")
-      if (!presente) { reg.logado = false; atualizarUi() }
+      if (!presente) {
+        reg.logado = false
+        if (reg.oculto) mostrarPortal(idPortal, false, 'A sessão do portal terminou. Entre de novo na janela do portal para a máquina continuar.')
+        atualizarUi()
+      }
       return presente === true
     },
     registrar: registrarLance,
@@ -468,14 +612,20 @@ app.whenReady().then(async () => {
           ],
           simulacao: true,
           guia: { conta: true, portalAberto: true, portalLogado: true, salaAberta: false, maquinaLigada: false },
-          portais: estadoUi().portais.map((p) => (p.id === 'comprasgov' ? { ...p, aberto: true, logado: true } : p)),
+          portais: estadoUi().portais.map((p) => (p.id === 'comprasgov' ? { ...p, aberto: true, logado: true, oculto: true } : p)),
+          ocultarPortal: true,
+          propostas: { logado: true, oculto: true, ambiente: 'producao', empresa: { nome: 'EXEMPLO COMERCIO LTDA', cnpj: '12345678000190' }, vistoEm: agora, salaAbrindo: null, lista: [
+            { chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', orgao: 'INSTITUTO FEDERAL DE EXEMPLO', situacao: 'Publicada', abertura: '2026-12-05T10:00:00', objeto: 'Aquisição de papel A4 e material de expediente para as unidades.', sala: true },
+            { chave: '92973505000042027', titulo: 'FUNDO ESPECIAL · Pregão 4/2027', orgao: 'TRIBUNAL DE JUSTICA DE MATO GROSSO DO SUL', situacao: 'Publicada', abertura: '2027-01-04T16:18:00', objeto: 'Camas hospitalares elétricas.', sala: false },
+          ] },
           disputa: [{ portal: 'comprasgov', chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', itens: [
-            { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa aberta', melhor: 5, meu: 18.59, posicao: 4, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, intervaloSeg: 20 }, decisao: { motivo: 'Intervalo mínimo: próximo lance em 12 s.' } },
+            { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa', melhor: 5, meu: 18.59, posicao: null, proposta: 21.5, estimado: 24.9, fimContagem: Date.now() + 95_000, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 350, intervaloMs: 0, faltandoMs: 1500 }, decisao: { motivo: 'Lance programado para quando faltar 1,5 s para o fim da contagem.' } },
             { item: '2', descricao: 'Caneta esferográfica azul', fase: 'Aguardando disputa', melhor: null, meu: null, posicao: null, estrategia: { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: true, soNoFim: true, intervaloSeg: 20 }, decisao: null },
           ] }] }
         telaCongelada = true
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'disputa') await principal.webContents.executeJavaScript("document.getElementById('disputa').scrollIntoView()")
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'propostas') await principal.webContents.executeJavaScript("document.getElementById('cartaoPropostas').scrollIntoView()")
         await new Promise((r) => setTimeout(r, 300))
       }
       principal.show(); principal.focus(); principal.moveTop()
@@ -488,7 +638,8 @@ app.whenReady().then(async () => {
   }
   setInterval(ciclo, 60_000)
   setInterval(enviarEventos, 3_000)
-  // Motor de lances: além de reagir a cada novidade da sala, confere os itens ligados a cada segundo.
-  setInterval(() => { for (const id of portais.keys()) avaliar(id); if (demo) avaliar('demo') }, 250)
+  // Motor de lances: além de reagir a cada novidade da sala, confere os itens ligados a cada 50 ms
+  // (os tempos de reação e de "faltando X ms" são configurados em milissegundos).
+  setInterval(() => { for (const id of portais.keys()) avaliar(id); if (demo) avaliar('demo') }, 50)
   atualizacoes()
 })

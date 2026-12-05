@@ -7,7 +7,14 @@
 //  - quem está ganhando não dá lance.
 const { faseAberta, faseFinal } = require('./conectores/comprasgov.cjs')
 
-const PADRAO = { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: false, soNoFim: false }
+// Tempos em milissegundos (0 = desligado):
+//  reacaoMs    — espera depois que um concorrente cobre, antes de responder (0 = na hora);
+//  intervaloMs — intervalo entre os seus próprios lances (nunca menor que o do portal);
+//  faltandoMs  — só dá lance quando faltar até este tempo para o fim da contagem do item.
+const PADRAO = { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 0, intervaloMs: 0, faltandoMs: 0 }
+
+/** "1,5 s" ou "350 ms", para as mensagens da tela. */
+const tempo = (ms) => (ms >= 1000 ? `${(Math.ceil(ms / 100) / 10).toLocaleString('pt-BR')} s` : `${Math.max(0, Math.ceil(ms))} ms`)
 
 /** Arredonda para baixo nas casas decimais (sem os erros de ponto flutuante). */
 function paraBaixo(v, casas) {
@@ -36,7 +43,8 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
   if (controle.exigirRecencia) {
     const em = Date.parse(item.atualizadoEm)
     if (!Number.isFinite(em) || em > agora + 1000 || agora - em > 15000) return { acao: 'esperar', motivo: 'Aguardando informação recente da sala (até 15 segundos).' }
-    if (!Number.isInteger(item.posicao) || item.posicao < 1) return { acao: 'esperar', motivo: 'Aguardando sua classificação na sala.' }
+    // A posição ou o seu próprio melhor lance (o Compras.gov manda o valor, não a posição) dizem se você está ganhando.
+    if ((!Number.isInteger(item.posicao) || item.posicao < 1) && !(Number(item.meu) > 0)) return { acao: 'esperar', motivo: 'Aguardando sua classificação na sala.' }
   }
   const melhor = Number(item.melhor)
   if (!Number.isFinite(melhor) || !(melhor > 0)) return { acao: 'esperar', motivo: 'Aguardando o melhor lance da sala.' }
@@ -45,10 +53,22 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
   if (controle.esperaAte && agora < controle.esperaAte) {
     return { acao: 'esperar', motivo: `O portal pediu para aguardar: próximo lance em ${Math.ceil((controle.esperaAte - agora) / 1000)} s.` }
   }
-  // Só cobrimos a melhor oferta. O portal/conector determina o intervalo; configurações antigas do cliente são ignoradas.
-  const intervalo = Math.max(0, Number(item.intervaloMinimoSeg) || 3) * 1000
+  // Segundos finais: só quando faltar até X ms para o fim da contagem que o portal informa (relógio do portal).
+  const faltando = Number(c.faltandoMs) || 0
+  if (faltando > 0) {
+    if (!Number.isFinite(item.fimContagem)) return { acao: 'esperar', motivo: `Lance quando faltar ${tempo(faltando)}: aguardando o portal informar o fim da contagem.` }
+    const resta = item.fimContagem - (agora + (Number(controle.relogioMs) || 0))
+    if (resta > faltando) return { acao: 'esperar', motivo: `Lance programado para quando faltar ${tempo(faltando)} para o fim da contagem.` }
+  }
+  // Tempo de reação: espera X ms depois que o concorrente cobriu, antes de responder.
+  const reacao = Number(c.reacaoMs) || 0
+  if (reacao > 0 && Number.isFinite(item.melhorDesde) && agora - item.melhorDesde < reacao) {
+    return { acao: 'esperar', motivo: `Reação programada: cobre ${tempo(reacao)} depois do lance do concorrente.` }
+  }
+  // Só cobrimos a melhor oferta. O intervalo é o do portal, ou o seu (em ms) se for maior.
+  const intervalo = Math.max(Math.max(0, Number(item.intervaloMinimoSeg) || 3) * 1000, Number(c.intervaloMs) || 0)
   if (controle.ultimoEnvio && agora - controle.ultimoEnvio < intervalo) {
-    return { acao: 'esperar', motivo: `Intervalo do portal: próximo lance em ${Math.ceil((intervalo - (agora - controle.ultimoEnvio)) / 1000)} s.` }
+    return { acao: 'esperar', motivo: `Intervalo entre os seus lances: ${tempo(intervalo)}.` }
   }
   if (controle.ultimoValor != null && melhor >= controle.ultimoValor) return { acao: 'esperar', motivo: 'Aguardando a classificação do lance enviado ou uma oferta melhor do concorrente.' }
   if (!Number.isFinite(Number(item.variacao ?? 0)) || Number(item.variacao ?? 0) < 0) return { acao: 'erro', motivo: 'Variação do portal inválida.' }
@@ -68,4 +88,4 @@ function decidir(configParcial, item, controle = {}, agora = Date.now()) {
   return { acao: 'enviar', valor, motivo: `Cobrindo o melhor lance (${melhor}).` }
 }
 
-module.exports = { decidir, PADRAO, paraBaixo }
+module.exports = { decidir, PADRAO, paraBaixo, tempo }

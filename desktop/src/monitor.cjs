@@ -26,7 +26,7 @@ function criarAmostrador(pasta) {
  *  aoEventos(chave, eventos)        — novidades lidas pelo conector
  *  aoErro(mensagem)
  */
-function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, amostrar }) {
+function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, aoLido, amostrar }) {
   const dbg = wc.debugger
   const respostas = new Map()
   const sockets = new Map()
@@ -42,7 +42,8 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
     return c
   }
 
-  const tratar = (chave, r) => { const c = r.chave ?? chave ?? ultimaChave; if (c && r.eventos.length) aoEventos?.(c, r.eventos) }
+  // aoLido: depois de cada resposta lida (o espelho das propostas não gera eventos, mas muda a tela).
+  const tratar = (chave, r) => { const c = r.chave ?? chave ?? ultimaChave; if (c && r.eventos.length) aoEventos?.(c, r.eventos); aoLido?.() }
 
   dbg.on('message', async (_ev, metodo, p) => {
     try {
