@@ -120,6 +120,11 @@ $('botaoAtualizarJa').addEventListener('click', () => agir(() => window.pav.atua
 $('botaoAdiar').addEventListener('click', () => agir(() => window.pav.adiarAtualizacao(), $('botaoAdiar')))
 
 window.pav.aoEstado(desenhar)
+// Som do aviso: o áudio enviado no master (igual ao do site) ou, sem ele, o padrão que vem no programa.
+const SOM_PADRAO = 'sons/aviso.mp3'
+function usarSom(url) { const a = $('som'); const novo = url || SOM_PADRAO; if (a.getAttribute('src') !== novo) a.src = novo }
+window.pav.som?.().then(usarSom).catch(() => {})
+window.pav.aoSom?.(usarSom)
 window.pav.aoTocar(({ forte }) => {
   const a = $('som'); a.currentTime = 0; a.volume = forte ? 1 : 0.6
   a.play().catch(() => {})

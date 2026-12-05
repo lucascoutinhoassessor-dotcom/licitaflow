@@ -52,11 +52,18 @@
       const li = novo('li', 'proposta' + (x.sala ? ' na-sala' : ''))
       const corpo = novo('div')
       corpo.append(novo('strong', null, x.titulo))
-      corpo.append(novo('div', 'mudo', [x.orgao, x.situacao, x.abertura ? 'sessão ' + data(x.abertura) : x.fimPropostas ? 'propostas até ' + data(x.fimPropostas) : '', x.diligencia ? 'diligência em andamento' : ''].filter(Boolean).join(' · ')))
+      // Disputa de lances já acabou (julgamento, homologada ou compra encerrada): não há sala para a máquina.
+      const semDisputa = !x.sala && (x.homologada || x.julgamentoIniciado || /encerrad|homolog|revog|anulad/i.test(x.situacao ?? ''))
+      const situacao = x.homologada ? 'Homologada' : x.julgamentoIniciado && !/encerrad|revog|anulad/i.test(x.situacao ?? '') ? 'Em julgamento (seleção do fornecedor)' : x.situacao
+      corpo.append(novo('div', 'mudo', [x.orgao, situacao, x.abertura ? 'sessão ' + data(x.abertura) : x.fimPropostas ? 'propostas até ' + data(x.fimPropostas) : '', x.diligencia ? 'diligência em andamento' : ''].filter(Boolean).join(' · ')))
       if (x.objeto) corpo.append(novo('p', 'objeto', x.objeto.length > 220 ? x.objeto.slice(0, 220) + '…' : x.objeto))
       const lado = novo('div', 'acoes')
       if (x.sala) lado.append(novo('span', 'selo ok', 'na máquina'))
-      if (p.salaAbrindo === x.chave) lado.append(novo('span', 'selo alerta', 'abrindo a sala…'))
+      if (semDisputa) {
+        lado.append(novo('span', 'selo', 'disputa encerrada'))
+        lado.append(botao('Ver no portal', 'secundario', () => window.pav.mostrarPortal('comprasgov')))
+        lado.title = 'A disputa de lances desta compra já terminou: agora o pregoeiro analisa as propostas e a habilitação. Acompanhe pelo portal.'
+      } else if (p.salaAbrindo === x.chave) lado.append(novo('span', 'selo alerta', 'abrindo a sala…'))
       else lado.append(botao(x.sala ? 'Recarregar sala' : 'Abrir sala', x.sala ? 'secundario' : '', () => window.pav.abrirSala('comprasgov', x.chave)))
       li.append(corpo, lado)
       lista.append(li)

@@ -27,4 +27,6 @@ contextBridge.exposeInMainWorld('pav', {
   aoEstado: (fn) => ipcRenderer.on('estado', (_e, d) => fn(d)),
   aoIrParaDisputa: (fn) => ipcRenderer.on('irParaDisputa', (_e, d) => fn(d)),
   aoTocar: (fn) => ipcRenderer.on('tocar', (_e, d) => fn(d)),
+  som: () => ipcRenderer.invoke('som'),
+  aoSom: (fn) => ipcRenderer.on('som', (_e, d) => fn(d)),
 })

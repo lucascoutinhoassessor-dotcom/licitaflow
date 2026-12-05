@@ -288,6 +288,7 @@ function lerParticipacoes(json, ctx, url) {
       fimDisputa: c.dataHoraFimDisputa ?? null,
       fimPropostas: c.dataHoraFimPropostas ?? null,
       julgamentoIniciado: !!c.julgamentoIniciado,
+      homologada: !!c.homologada,
       diligencia: !!x?.possuiDiligenciaEmAndamento,
       linkPncp: /^https:\/\//.test(String(c.linkPncp ?? '')) ? c.linkPncp : null,
       vistoEm: (ctx.agora ?? new Date()).toISOString(),

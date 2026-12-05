@@ -15,6 +15,8 @@ const { criarEstrategias } = require('./estrategias.cjs')
 const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
 const { classificacao } = require('./classificacao.cjs')
 const { criarReinicio } = require('./reinicio.cjs')
+const { criarSom } = require('./som.cjs')
+let som = null
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
 const CONECTORES = { comprasgov, bll, bnc, licitanet, pcp, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
@@ -429,6 +431,7 @@ async function enviarEventos() {
 }
 
 function registrarIpc() {
+  ipcMain.handle('som', () => som?.atual ?? null)
   ipcMain.handle('estado', () => estadoUi())
   ipcMain.handle('entrar', async (_e, { email, senha }) => {
     if (typeof email !== 'string' || typeof senha !== 'string') throw new Error('Dados inválidos')
@@ -586,6 +589,10 @@ app.whenReady().then(async () => {
     arquivoSessao: path.join(app.getPath('userData'), 'conta.bin'),
   })
   estrategias = criarEstrategias(app.getPath('userData'))
+  // Som do aviso igual ao do site (o áudio enviado no master), conferido a cada 10 minutos.
+  som = criarSom({ supabaseUrl: config.supabaseUrl, pasta: app.getPath('userData'), aoMudar: (url) => enviarUi('som', url) })
+  void som.atualizar()
+  setInterval(() => void som.atualizar(), 10 * 60_000)
   maquina = criarMaquina({
     estrategias,
     executar: (idPortal, codigo) => {
@@ -653,6 +660,7 @@ app.whenReady().then(async () => {
           propostas: { logado: true, oculto: true, ambiente: 'producao', empresa: { nome: 'EXEMPLO COMERCIO LTDA', cnpj: '12345678000190' }, vistoEm: agora, salaAbrindo: null, lista: [
             { chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', orgao: 'INSTITUTO FEDERAL DE EXEMPLO', situacao: 'Publicada', abertura: '2026-12-05T10:00:00', objeto: 'Aquisição de papel A4 e material de expediente para as unidades.', sala: true },
             { chave: '92973505000042027', titulo: 'FUNDO ESPECIAL · Pregão 4/2027', orgao: 'TRIBUNAL DE JUSTICA DE MATO GROSSO DO SUL', situacao: 'Publicada', abertura: '2027-01-04T16:18:00', objeto: 'Camas hospitalares elétricas.', sala: false },
+            { chave: '24010606002972022', titulo: 'INPE · Pregão 297/2022', orgao: 'INSTIT.NAC.DE PESQ.ESPACIAIS-S.J.CAMPOS - MCT', situacao: 'Publicada', julgamentoIniciado: true, abertura: '2022-12-09T08:00:01', objeto: 'Discos de armazenamento de dados.', sala: false },
           ] },
           disputa: [{ portal: 'comprasgov', chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', itens: [
             { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa', melhor: 5, meu: 18.59, posicao: null, proposta: 21.5, estimado: 24.9, fimContagem: Date.now() + 95_000, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 350, intervaloMs: 0, faltandoMs: 1500 }, decisao: { motivo: 'Lance programado para quando faltar 1,5 s para o fim da contagem.' } },
@@ -670,6 +678,7 @@ app.whenReady().then(async () => {
       const img = await principal.webContents.capturePage()
       require('node:fs').writeFileSync(process.env.LICITAFORCE_AUTOTESTE, img.toPNG())
       console.log('AUTOTESTE', await principal.webContents.executeJavaScript('document.body.innerText.slice(0, 600)'))
+      console.log('AUTOTESTE_SOM', await principal.webContents.executeJavaScript("document.getElementById('som').src.slice(0, 40)"))
       saindo = true; app.quit()
     }, 1500))
   }
