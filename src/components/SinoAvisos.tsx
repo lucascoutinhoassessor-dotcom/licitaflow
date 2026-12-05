@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { fecharNotificacoesLidas } from '@/lib/sinoSincronia'
+import { espelharBarra, fecharNotificacoesLidas } from '@/lib/sinoSincronia'
 import { useQueryClient } from '@tanstack/react-query'
 import * as Popover from '@radix-ui/react-popover'
 import { Bell, Check, CheckCheck, Sparkles } from 'lucide-react'
@@ -49,7 +49,13 @@ export default function SinoAvisos() {
   const itens = q.data?.itens ?? []
   const n = q.data?.naoLidas ?? 0
 
-  useEffect(() => { if (q.isSuccess) sincronizarAparelho(n) }, [n, q.isSuccess, q.dataUpdatedAt])
+  // O ícone do Android conta as notificações da barra: além do número, a barra fica só com o que o sino tem não lido.
+  useEffect(() => {
+    if (!q.isSuccess) return
+    sincronizarAparelho(n)
+    espelharBarra(itens, n, q.dataUpdatedAt)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n, q.isSuccess, q.dataUpdatedAt])
 
   // O push de um comunicado identifica o aviso. Um destino genérico nunca lê outros avisos da mesma tela.
   const { pathname, search } = useLocation()

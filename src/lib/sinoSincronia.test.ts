@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caminhoDaNotificacao, itensDaTela, notificacoesDosItens } from './sinoSincronia'
+import { caminhoDaNotificacao, itensDaTela, notificacoesDosItens, notificacoesExcedentes } from './sinoSincronia'
 
 const radar = { tipo: 'mensagem' as const, link: '/app/agentes/radar', id: 'r' }
 const sentinela = { tipo: 'mensagem' as const, link: '/app/processos/123e4567-e89b-12d3-a456-426614174000', id: 's' }
@@ -34,5 +34,41 @@ describe('sincronia entre sino e barra do celular', () => {
   it('comunicado identificado só fecha o próprio aviso, sem fechar outro da mesma tela',()=>{
     const barra=[{data:{url:'/app/avisos',aviso:'a'}},{data:{url:'/app/avisos',aviso:'outro'}}]
     expect(notificacoesDosItens(barra,[aviso],'https://licitaforce-app.vercel.app')).toEqual([barra[0]])
+  })
+})
+
+describe('barra do celular espelha o sino', () => {
+  const o = 'https://licitaforce.com.br'
+  const t = (n: number) => 1000 + n
+  it('fecha o que já foi lido e deixa o número igual ao do sino', () => {
+    const barra = [
+      { timestamp: t(4), data: { url: '/app/agentes/radar' } },
+      { timestamp: t(3), data: { url: '/app/avisos', aviso: 'a' } },
+      { timestamp: t(2), data: { url: '/app/agentes/radar' } },
+      { timestamp: t(1), data: { url: '/app/processos/x' } },
+    ]
+    // Sino: 1 do Radar e o aviso "a" não lidos → fica a do Radar mais nova e o aviso.
+    expect(notificacoesExcedentes(barra, [radar, aviso], 2, true, 5000, o)).toEqual([barra[2], barra[3]])
+  })
+  it('comunicado já lido sai mesmo havendo outro aviso não lido', () => {
+    const barra = [{ timestamp: t(1), data: { url: '/app/avisos', aviso: 'lido' } }]
+    expect(notificacoesExcedentes(barra, [aviso], 1, true, 5000, o)).toEqual([barra[0]])
+  })
+  it('compara a tela sem os filtros do link', () => {
+    const comFiltro = { tipo: 'mensagem' as const, link: '/app/oportunidades?q=pneu', id: 'f' }
+    const barra = [{ timestamp: t(1), data: { url: '/app/oportunidades?q=pneu' } }]
+    expect(notificacoesExcedentes(barra, [comFiltro], 1, true, 5000, o)).toEqual([])
+  })
+  it('não toca no que chegou depois da consulta do sino', () => {
+    const barra = [{ timestamp: 9000, data: { url: '/app/agentes/radar' } }, { timestamp: t(1), data: { url: '/app/agentes/radar' } }]
+    expect(notificacoesExcedentes(barra, [], 0, true, 5000, o)).toEqual([barra[1]])
+  })
+  it('sino com tudo lido limpa a barra', () => {
+    const barra = [{ timestamp: t(1), data: { url: '/app' } }, { timestamp: t(2), data: null }]
+    expect(notificacoesExcedentes(barra, [], 0, true, 5000, o)).toEqual(barra)
+  })
+  it('lista incompleta: só aplica o teto, fechando as mais antigas', () => {
+    const barra = [1, 2, 3].map((i) => ({ timestamp: t(i), data: { url: `/app/x${i}` } }))
+    expect(notificacoesExcedentes(barra, [], 2, false, 5000, o)).toEqual([barra[0]])
   })
 })
