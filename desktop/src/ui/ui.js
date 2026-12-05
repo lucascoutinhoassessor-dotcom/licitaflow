@@ -75,7 +75,7 @@ function desenhar(s) {
   const a = s.atualizacao ?? {}
   $('faixaAtualizacao').classList.toggle('oculto', a.estado !== 'baixando' && a.estado !== 'pronta')
   $('textoAtualizacao').textContent = a.estado !== 'pronta'
-    ? `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`
+    ? (a.progresso >= 100 ? `Conferindo a versão ${a.versao ?? 'nova'} baixada…` : `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`)
     : a.aguardandoMaquina
       ? `Versão ${a.versao ?? 'nova'} baixada. A contagem para atualizar começa quando a máquina de lances parar.`
       : a.adiadoAte

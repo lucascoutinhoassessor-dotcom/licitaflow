@@ -10,6 +10,15 @@
   const novo = (tag, cls, texto) => { const e = document.createElement(tag); if (cls) e.className = cls; if (texto != null) e.textContent = texto; return e }
   let simulacao = true
 
+  // "Quando dar lances": o que cada escolha faz, em palavras do cliente.
+  const QUANDO = {
+    ja: { rotulo: 'Já: cobrir sempre que for superado', explica: 'Começa assim que o item abre para lances e cobre o melhor lance toda vez que alguém passar na sua frente, até o seu lance mínimo. Bom para garantir a primeira posição o tempo todo.' },
+    fim: { rotulo: 'Só no encerramento (aleatório ou prorrogação)', explica: 'Fica parada enquanto a disputa principal corre e só começa quando o item entra no encerramento: o tempo aleatório (até 10 minutos, no modo aberto e fechado) ou a prorrogação (no modo aberto, cada lance nos últimos 2 minutos prorroga). Assim você não mostra o seu preço cedo.' },
+    segundos: { rotulo: 'Só nos segundos finais da contagem', explica: 'Só dá lance quando faltar o tempo escolhido para o fim da contagem do item, pelo relógio do portal. Ex.: 30 segundos = lances apenas nos últimos 30 s. Se o portal não mostrar a contagem, a máquina espera.' },
+  }
+  const modoQuando = (e) => (Number(e.faltandoMs) > 0 ? 'segundos' : e.soNoFim ? 'fim' : 'ja')
+  const segundosDe = (v) => { const n = Number(String(v ?? '').replace(',', '.').trim()); return Number.isFinite(n) && n > 0 ? Math.min(n, 600) : 30 }
+
   async function mudar(it, parcial) {
     try { await window.pav.estrategia(it.portal, it.chave, it.item, parcial) } catch (e) {
       window.alert(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
@@ -100,25 +109,34 @@
     const desconto = novo('input'); desconto.inputMode = 'decimal'; desconto.placeholder = '0,01'
     const tipo = novo('select'); tipo.append(new Option('R$', 'valor'), new Option('%', 'percentual'))
     const casas4 = novo('input'); casas4.type = 'checkbox'
-    const soNoFim = novo('input'); soNoFim.type = 'checkbox'
     const botao = novo('button', 'play')
 
     const ctrl = novo('div', 'controles')
     const desc = novo('div', 'desconto'); desc.append(desconto, tipo)
     ctrl.append(campo('Lance mínimo (R$)', minimo), campo('Desconto por lance', desc))
+
+    // Quando dar lances: já, só no encerramento, ou só nos segundos finais da contagem.
+    const quando = novo('select')
+    for (const [v, t] of Object.entries(QUANDO)) quando.append(new Option(t.rotulo, v))
+    const segundos = novo('input'); segundos.inputMode = 'decimal'; segundos.placeholder = '30'; segundos.className = 'campo-segundos'
+    const blocoSeg = novo('label', 'segundos-finais'); blocoSeg.append(document.createTextNode('Faltando '), segundos, document.createTextNode(' segundos'))
+    const explica = novo('p', 'explica-quando mudo')
+    const blocoQuando = novo('div', 'bloco-quando')
+    const linhaQuando = novo('div', 'linha-quando'); linhaQuando.append(campo('Quando dar lances', quando), blocoSeg)
+    blocoQuando.append(linhaQuando, explica)
+
     const opcoes = novo('div', 'opcoes')
     const op = (input, texto) => { const l = novo('label'); l.append(input, document.createTextNode(' ' + texto)); return l }
-    opcoes.append(op(casas4, 'Lances com 4 casas decimais'), op(soNoFim, 'Só no fim (aleatório ou prorrogação)'))
+    opcoes.append(op(casas4, 'Lances com 4 casas decimais'))
     // Tempos em milissegundos (vazio ou 0 = desligado).
     const ms = (titulo) => { const i = novo('input'); i.inputMode = 'numeric'; i.placeholder = '0'; i.title = titulo; return i }
     const reacao = ms('Espera depois do lance do concorrente antes de cobrir (0 = na hora)')
     const intervalo = ms('Tempo mínimo entre os seus lances. O portal tem o próprio mínimo, que sempre vale.')
-    const faltando = ms('Só dá lance quando faltar até este tempo para o fim da contagem do item (relógio do portal)')
     const tempos = novo('div', 'tempos')
-    tempos.append(novo('span', 'titulo-tempos', 'Tempos (ms):'), campo('Reação', reacao), campo('Intervalo entre lances', intervalo), campo('Lance faltando', faltando))
+    tempos.append(novo('span', 'titulo-tempos', 'Ajuste fino (ms):'), campo('Reação', reacao), campo('Intervalo entre lances', intervalo))
     const motivo = novo('p', 'motivo mudo')
     const linha = novo('div', 'linha-controles'); linha.append(ctrl, botao)
-    raiz.append(cab, valores, linha, tempos, opcoes, motivo)
+    raiz.append(cab, valores, linha, blocoQuando, tempos, opcoes, motivo)
 
     const atual = { it }
     verClassif.addEventListener('click', () => abrirClassificacao(atual.it))
@@ -126,10 +144,19 @@
     desconto.addEventListener('change', () => mudar(atual.it, { desconto: desconto.value }))
     tipo.addEventListener('change', () => mudar(atual.it, { tipoDesconto: tipo.value }))
     casas4.addEventListener('change', () => mudar(atual.it, { casas4: casas4.checked }))
-    soNoFim.addEventListener('change', () => mudar(atual.it, { soNoFim: soNoFim.checked }))
+    const aplicarQuando = (modo) => {
+      if (modo === 'fim') return mudar(atual.it, { soNoFim: true, faltandoMs: 0 })
+      if (modo === 'segundos') return mudar(atual.it, { soNoFim: false, faltandoMs: Math.round(segundosDe(segundos.value) * 1000) })
+      return mudar(atual.it, { soNoFim: false, faltandoMs: 0 })
+    }
+    quando.addEventListener('change', () => { mostrarQuando(quando.value); aplicarQuando(quando.value) })
+    segundos.addEventListener('change', () => aplicarQuando('segundos'))
     reacao.addEventListener('change', () => mudar(atual.it, { reacaoMs: reacao.value }))
     intervalo.addEventListener('change', () => mudar(atual.it, { intervaloMs: intervalo.value }))
-    faltando.addEventListener('change', () => mudar(atual.it, { faltandoMs: faltando.value }))
+    function mostrarQuando(modo) {
+      blocoSeg.classList.toggle('oculto', modo !== 'segundos')
+      explica.textContent = QUANDO[modo].explica
+    }
     botao.addEventListener('click', () => {
       const e = atual.it.estrategia
       if (e.ligado) return mudar(atual.it, { ligado: false })
@@ -153,15 +180,17 @@
       contagem.dataset.relogio = String(Number(it.relogioMs) || 0)
       atualizarContagem(contagem)
       valorSemFoco(minimo, numeroBr(e.minimo)); valorSemFoco(desconto, numeroBr(e.desconto))
-      valorSemFoco(reacao, e.reacaoMs ? String(e.reacaoMs) : ''); valorSemFoco(intervalo, e.intervaloMs ? String(e.intervaloMs) : ''); valorSemFoco(faltando, e.faltandoMs ? String(e.faltandoMs) : '')
+      valorSemFoco(reacao, e.reacaoMs ? String(e.reacaoMs) : ''); valorSemFoco(intervalo, e.intervaloMs ? String(e.intervaloMs) : '')
+      valorSemFoco(segundos, Number(e.faltandoMs) > 0 ? numeroBr(Number(e.faltandoMs) / 1000) : '30')
       if (document.activeElement !== tipo) tipo.value = e.tipoDesconto
-      casas4.checked = !!e.casas4; soNoFim.checked = !!e.soNoFim
-      for (const i of [minimo, desconto, tipo, reacao, intervalo, faltando]) i.disabled = !!e.ligado
+      if (document.activeElement !== quando) { quando.value = modoQuando(e); mostrarQuando(quando.value) }
+      casas4.checked = !!e.casas4
+      for (const i of [minimo, desconto, tipo, reacao, intervalo]) i.disabled = !!e.ligado
       botao.disabled = it.podeLances === false && !e.ligado
       botao.textContent = e.ligado ? '■ Parar' : '▶ Ligar'
       botao.className = e.ligado ? 'play ligado' : 'play'
       raiz.classList.toggle('executando', !!e.ligado)
-      motivo.textContent = e.ligado ? (it.decisao?.motivo ?? 'Ligado') : it.podeLances === false ? 'Neste portal o programa acompanha a sala e a classificação; os lances automáticos chegam em breve.' : 'Parado'
+      motivo.textContent = e.ligado ? (it.decisao?.motivo ?? 'Ligado') : it.podeLances === false ? 'Neste portal o programa acompanha a sala e a classificação; os lances automáticos chegam em breve.' : 'Parado. Defina o lance mínimo, escolha quando dar lances e clique em ▶ Ligar.'
     }
     atual.raiz = raiz
     return atual

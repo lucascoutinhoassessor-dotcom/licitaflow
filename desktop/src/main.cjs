@@ -507,7 +507,19 @@ function registrarIpc() {
 const atualizacao = { estado: 'nenhuma', versao: null, progresso: 0 }
 let atualizador = null
 
-const maquinaOcupada = () => (estrategias?.ligados() ?? []).some((k) => !k.startsWith('demo:'))
+// Ocupada = item ligado numa sala que está aberta agora, numa janela de portal aberta, e que ainda não acabou.
+// Item ligado de um pregão antigo (sala fechada) não conta: antes ele segurava a atualização para sempre.
+function maquinaOcupada() {
+  if (!estrategias) return false
+  for (const [id, reg] of portais) {
+    if (!reg?.janela || reg.janela.isDestroyed()) continue
+    for (const it of reg.ctx.estado.values()) {
+      if (!it.chave || it.item == null || !estrategias.de(id, it.chave, it.item).ligado) continue
+      if (!/encerrad|fechad|cancel|desert|fracass|homolog|adjudic|julg|aceit|habilit/i.test(it.fase ?? '')) return true
+    }
+  }
+  return false
+}
 
 const reinicio = criarReinicio({
   ocupada: maquinaOcupada,
@@ -551,10 +563,14 @@ function atualizacoes() {
       }
       reinicio.conferir()
     })
-    autoUpdater.on('error', (e) => registrar('atualizacao', e))
+    // Falha no download ou na conferência do arquivo: a faixa não fica parada em "100%"; tenta de novo na próxima busca.
+    autoUpdater.on('error', (e) => {
+      registrar('atualizacao', e)
+      if (atualizacao.estado === 'baixando') { Object.assign(atualizacao, { estado: 'nenhuma', progresso: 0 }); atualizarUi() }
+    })
     const procurar = () => { if (atualizacao.estado === 'nenhuma') autoUpdater.checkForUpdates().catch((e) => registrar('atualizacao', e)) }
     procurar()
-    setInterval(procurar, 30 * 60_000)
+    setInterval(procurar, 15 * 60_000)
     // Atualização baixada esperando a máquina parar ou adiada: confere a cada 15 segundos.
     setInterval(() => { if (atualizacao.estado === 'pronta') reinicio.conferir() }, 15_000)
   } catch (e) { registrar('atualizador', e) }
