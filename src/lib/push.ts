@@ -43,14 +43,32 @@ async function chamar(corpo: object) {
   return json
 }
 
+/**
+ * O push mora no registro com o escopo do app do cliente instalado (/cliente/). No Android, só a notificação
+ * mostrada por um serviço dentro do escopo do app é atribuída a ele e conta no número do ícone; com o serviço na
+ * raiz ela sai como notificação do Chrome. O master e a landing usam este mesmo registro para o push.
+ */
+export const ESCOPO_PUSH = '/cliente/'
+const doEscopoPush = (r?: ServiceWorkerRegistration | null) => (r && new URL(r.scope).pathname === ESCOPO_PUSH ? r : undefined)
+/** Registro do push, se já existe (sem criar). */
+export async function registroPushExistente() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined
+  return doEscopoPush(await navigator.serviceWorker.getRegistration(ESCOPO_PUSH).catch(() => undefined))
+}
 async function registro() {
-  return (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }))
+  return (await registroPushExistente()) || (await navigator.serviceWorker.register('/sw.js', { scope: ESCOPO_PUSH, updateViaCache: 'none' }))
+}
+/** Inscrição feita antes no registro da raiz (/), que o Android não atribui ao app instalado. */
+async function inscricaoNaRaiz() {
+  const regs = await navigator.serviceWorker.getRegistrations().catch(() => [] as readonly ServiceWorkerRegistration[])
+  const raiz = regs.find((r) => new URL(r.scope).pathname === '/')
+  return (await raiz?.pushManager?.getSubscription().catch(() => null)) ?? null
 }
 
 export async function estadoPush(): Promise<EstadoPush> {
   if (!pushSuportado()) return 'sem-suporte'
   if (Notification.permission === 'denied') return 'negado'
-  const reg = await navigator.serviceWorker.getRegistration()
+  const reg = await registroPushExistente()
   const sub = await reg?.pushManager.getSubscription()
   return sub && Notification.permission === 'granted' ? 'ativo' : 'inativo'
 }
@@ -70,7 +88,7 @@ async function inscreverPush(confirmar: boolean): Promise<EstadoPush> {
   if (!r.ok) throw new Error('Não foi possível ativar agora')
   const { chave } = await r.json()
   const reg = await registro()
-  await navigator.serviceWorker.ready
+  await esperarAtivo(reg)
   let sub = await reg.pushManager.getSubscription()
   // Inscrição feita com outra chave (ex.: chaves trocadas no servidor) não recebe nada: refaz.
   const atual = sub?.options.applicationServerKey
@@ -89,11 +107,16 @@ async function inscreverPush(confirmar: boolean): Promise<EstadoPush> {
 export async function sincronizarPush(): Promise<EstadoPush> {
   if (enderecoAntigoPush()) { await largarInscricaoAntiga(); return 'sem-suporte' }
   const estado = await estadoPush()
-  if (estado === 'inativo' && notificacoesPermitidas()) return inscreverPush(false).catch(() => estado)
+  if (estado === 'inativo' && notificacoesPermitidas()) {
+    const novo = await inscreverPush(false).catch(() => estado)
+    if (novo === 'ativo') await largarInscricaoDaRaiz()
+    return novo
+  }
   if (estado !== 'ativo') return estado
-  const reg = await navigator.serviceWorker.getRegistration()
+  const reg = await registroPushExistente()
   const sub = await reg?.pushManager.getSubscription()
   if (sub) await chamar({ acao: 'inscrever', inscricao: sub.toJSON() }).catch(() => undefined)
+  await largarInscricaoDaRaiz()
   return 'ativo'
 }
 
@@ -116,6 +139,26 @@ export function observarPermissao(aoMudar: () => void) {
   }
 }
 
+/** Espera o serviço do registro ficar ativo (o serviceWorker.ready só olha o registro que controla a página). */
+async function esperarAtivo(reg: ServiceWorkerRegistration) {
+  if (reg.active) return
+  const sw = reg.installing || reg.waiting
+  if (!sw) return
+  await new Promise<void>((ok) => {
+    const ver = () => { if (sw.state === 'activated' || sw.state === 'redundant') { sw.removeEventListener('statechange', ver); ok() } }
+    sw.addEventListener('statechange', ver)
+    ver()
+  })
+}
+
+/** Depois de inscrito no escopo do app, a inscrição antiga da raiz sai (aqui e no servidor), sem push repetido. */
+async function largarInscricaoDaRaiz() {
+  const sub = await inscricaoNaRaiz()
+  if (!sub) return
+  await chamar({ acao: 'cancelar', endpoint: sub.endpoint }).catch(() => undefined)
+  await sub.unsubscribe().catch(() => undefined)
+}
+
 /** Endereço antigo: cancela a inscrição deste aparelho (aqui e no servidor) sem pedir nada. */
 async function largarInscricaoAntiga() {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
@@ -127,7 +170,8 @@ async function largarInscricaoAntiga() {
 }
 
 export async function desativarPush() {
-  const reg = await navigator.serviceWorker.getRegistration()
+  await largarInscricaoDaRaiz()
+  const reg = await registroPushExistente()
   const sub = await reg?.pushManager.getSubscription()
   if (!sub) return
   await chamar({ acao: 'cancelar', endpoint: sub.endpoint }).catch(() => undefined)

@@ -50,10 +50,11 @@ describe('avisos conforme a permissão atual', () => {
     permissao('granted')
     const sub = { toJSON: () => ({ endpoint: 'https://push.test/1' }) }
     const reg = {
+      scope: 'https://licitaforce.com.br/cliente/', active: {},
       pushManager: { getSubscription: vi.fn().mockResolvedValue(null), subscribe: vi.fn().mockResolvedValue(sub) },
       showNotification: vi.fn(),
     }
-    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => reg, ready: Promise.resolve(reg) } })
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => reg, getRegistrations: async () => [reg], ready: Promise.resolve(reg) } })
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ chave: 'AQID' }) })
     vi.stubGlobal('fetch', fetchMock)
     expect(await sincronizarPush()).toBe('ativo')
@@ -96,5 +97,24 @@ describe('avisos conforme a permissão atual', () => {
     status.dispatchEvent(new Event('change'))
     janela.dispatchEvent(new Event('focus'))
     expect(mudou).toHaveBeenCalledOnce()
+  })
+
+  it('inscrição antiga na raiz passa para o escopo do app instalado, sem push repetido', async () => {
+    permissao('granted')
+    const antiga = { endpoint: 'https://push.test/raiz', unsubscribe: vi.fn().mockResolvedValue(true) }
+    const raiz = { scope: 'https://licitaforce.com.br/', pushManager: { getSubscription: vi.fn().mockResolvedValue(antiga) } }
+    const nova = { toJSON: () => ({ endpoint: 'https://push.test/app' }) }
+    const app = { scope: 'https://licitaforce.com.br/cliente/', active: {}, pushManager: { getSubscription: vi.fn().mockResolvedValue(null), subscribe: vi.fn().mockResolvedValue(nova) }, showNotification: vi.fn() }
+    let registrado = false
+    const register = vi.fn(async (_u: string, o: { scope: string }) => { expect(o.scope).toBe('/cliente/'); registrado = true; return app })
+    // Antes de registrar, a página só acha o registro da raiz.
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => (registrado ? app : raiz), getRegistrations: async () => (registrado ? [raiz, app] : [raiz]), register } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ chave: 'AQID' }) }))
+    expect(await sincronizarPush()).toBe('ativo')
+    expect(register).toHaveBeenCalledOnce()
+    expect(app.pushManager.subscribe).toHaveBeenCalledOnce()
+    expect(antiga.unsubscribe).toHaveBeenCalledOnce()
+    const corpos = vi.mocked(fetch).mock.calls.map((c) => (c[1] as RequestInit | undefined)?.body).filter(Boolean).map((b) => JSON.parse(String(b)))
+    expect(corpos).toEqual(expect.arrayContaining([expect.objectContaining({ acao: 'inscrever' }), { acao: 'cancelar', endpoint: 'https://push.test/raiz' }]))
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caminhoDaNotificacao, itensDaTela, notificacoesDosItens, notificacoesExcedentes } from './sinoSincronia'
+import { caminhoDaNotificacao, itensDaTela, notificacoesDosItens, notificacoesExcedentes, planoDaBarra } from './sinoSincronia'
 
 const radar = { tipo: 'mensagem' as const, link: '/app/agentes/radar', id: 'r' }
 const sentinela = { tipo: 'mensagem' as const, link: '/app/processos/123e4567-e89b-12d3-a456-426614174000', id: 's' }
@@ -70,5 +70,29 @@ describe('barra do celular espelha o sino', () => {
   it('lista incompleta: só aplica o teto, fechando as mais antigas', () => {
     const barra = [1, 2, 3].map((i) => ({ timestamp: t(i), data: { url: `/app/x${i}` } }))
     expect(notificacoesExcedentes(barra, [], 2, false, 5000, o)).toEqual([barra[0]])
+  })
+})
+
+describe('barra repõe o que está no sino', () => {
+  const o = 'https://licitaforce.com.br'
+  it('item não lido sem notificação na barra é reposto', () => {
+    const barra = [{ timestamp: 1001, data: { url: '/app/agentes/radar' } }]
+    const { fechar, repor } = planoDaBarra(barra, [radar, sentinela, aviso], 3, true, 5000, o)
+    expect(fechar).toEqual([])
+    expect(repor).toEqual([sentinela, aviso])
+  })
+  it('notificação reposta casa pelo item e sai quando ele é lido', () => {
+    const barra = [{ timestamp: 1001, data: { url: '/app/agentes/radar', item: 'mensagem:r' } }]
+    expect(planoDaBarra(barra, [radar], 1, true, 5000, o)).toEqual({ fechar: [], repor: [] })
+    expect(planoDaBarra(barra, [], 0, true, 5000, o).fechar).toEqual(barra)
+    expect(notificacoesDosItens(barra, [radar], o)).toEqual(barra)
+  })
+  it('não repõe com lista incompleta nem enquanto chega notificação nova', () => {
+    expect(planoDaBarra([], [radar], 30, false, 5000, o).repor).toEqual([])
+    expect(planoDaBarra([{ timestamp: 9000, data: { url: '/app' } }], [radar], 1, true, 5000, o).repor).toEqual([])
+  })
+  it('duas notificações da mesma tela para um item só: a mais antiga sai', () => {
+    const barra = [{ timestamp: 1001, data: { url: '/app/agentes/radar' } }, { timestamp: 1002, data: { url: '/app/agentes/radar' } }]
+    expect(planoDaBarra(barra, [radar], 1, true, 5000, o)).toEqual({ fechar: [barra[0]], repor: [] })
   })
 })
