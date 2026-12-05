@@ -19,13 +19,16 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
       aoEventos: (...args) => { ativo(); callbacks.aoEventos?.(...args) },
     })
     alvos.set(wc.id, { win, parar })
-    wc.setWindowOpenHandler(({ url }) => {
+    wc.setWindowOpenHandler(({ url, disposition, features }) => {
       if (!/^https:\/\//.test(url)) return { action: 'deny' }
+      // Popup de verdade (window.open com tamanho, como o aviso do SICAF depois de escolher o CNPJ): abre em
+      // janela própria. Carregado na janela do portal, ele tomava o lugar da página e o login ficava preso.
+      const popup = disposition === 'new-window' || /(^|,)\s*(width|height|popup)\b/i.test(features ?? '')
       // Anexos/PDFs e qualquer link aberto de dentro da sala de disputa vão para outra janela (acompanhada):
       // a sala aberta nunca é trocada por outra página no meio da disputa.
       const arquivo = /\.(pdf|docx?|xlsx?|zip|rar|odt|png|jpe?g)(\?|$)|download|anexo|arquivo/i.test(url)
       const naSala = /disputa|\/sala|lance/i.test(wc.getURL())
-      if (conector.paginaDoPortal?.(url) && !arquivo && !naSala) {
+      if (conector.paginaDoPortal?.(url) && !arquivo && !naSala && !popup) {
         const destino = win
         if (wc.getURL() !== url) void wc.loadURL(url).catch((e) => { if (!carregamentoInterrompido(e)) callbacks.aoErro?.(e.message) })
         destino.show(); destino.focus()

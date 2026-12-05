@@ -21,6 +21,16 @@ describe('janelas do portal', () => {
     expect(abrir({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' })
   })
 
+  it('popup do portal (aviso do SICAF depois do CNPJ) abre em janela própria e não toma o lugar do login', () => {
+    const w = janela(1, 'https://www.comprasnet.gov.br/seguro/loginPortal.asp')
+    janelas.acompanharJanelas(w, cg, vi.fn(), {}, vi.fn())
+    const abrir = w.webContents.setWindowOpenHandler.mock.calls[0][0]
+    const aviso = 'https://www.comprasnet.gov.br/avisos/sicaf.htm'
+    expect(abrir({ url: aviso, disposition: 'new-window', features: 'width=600,height=400' }).action).toBe('allow')
+    expect(abrir({ url: aviso, disposition: 'foreground-tab', features: 'width=600' }).action).toBe('allow')
+    expect(w.webContents.loadURL).not.toHaveBeenCalled()
+  })
+
   it('na sala de disputa, links e anexos abrem em outra janela e a sala não é trocada', () => {
     const w = janela(1, 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/seguro/fornecedor/compras/15841905900122026/disputa')
     janelas.acompanharJanelas(w, cg, vi.fn(), {}, vi.fn())
@@ -60,5 +70,14 @@ describe('navegação interrompida (-3)', () => {
     expect(janelas.carregamentoInterrompido(Object.assign(new Error("ERR_ABORTED (-3) loading 'https://www.comprasnet.gov.br/intro.htm'"), { errno: -3, code: 'ERR_ABORTED' }))).toBe(true)
     expect(janelas.carregamentoInterrompido(new Error("(-3) loading 'https://www.comprasnet.gov.br/intro.htm'"))).toBe(true)
     expect(janelas.carregamentoInterrompido(new Error("ERR_NAME_NOT_RESOLVED (-105) loading 'https://x'"))).toBe(false)
+  })
+})
+
+describe('janela que fechou no meio de um comando', () => {
+  it('não vira erro na tela', async () => {
+    const { alvoSumiu } = (await import('./monitor.cjs')).default
+    expect(alvoSumiu(new Error('target closed while handling command'))).toBe(true)
+    expect(alvoSumiu(new Error('No resource with given identifier found'))).toBe(true)
+    expect(alvoSumiu(new Error('Protocol error: Network.enable: something else'))).toBe(false)
   })
 })

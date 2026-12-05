@@ -15,6 +15,9 @@ async function agir(fn, botaoAlvo) {
 function mostrarErro(m) { const f = $('erroGeral'); f.textContent = m; f.classList.toggle('oculto', !m) }
 
 function desenhar(s) {
+  // O aviso da atualização aparece em qualquer tela, até na de entrar.
+  avisoAtualizacao = s.atualizacao?.estado === 'pronta' && s.atualizacao.reiniciarEm ? s.atualizacao : null
+  desenharContagem()
   const logado = !!s.conta
   $('entrar').classList.toggle('oculto', logado)
   $('painel').classList.toggle('oculto', !logado)
@@ -71,9 +74,13 @@ function desenhar(s) {
   window.desenharGuia?.(s)
   const a = s.atualizacao ?? {}
   $('faixaAtualizacao').classList.toggle('oculto', a.estado !== 'baixando' && a.estado !== 'pronta')
-  $('textoAtualizacao').textContent = a.estado === 'pronta'
-    ? `Versão ${a.versao ?? 'nova'} baixada. O programa reinicia sozinho para atualizar quando a máquina de lances estiver parada.`
-    : `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`
+  $('textoAtualizacao').textContent = a.estado !== 'pronta'
+    ? `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`
+    : a.aguardandoMaquina
+      ? `Versão ${a.versao ?? 'nova'} baixada. A contagem para atualizar começa quando a máquina de lances parar.`
+      : a.adiadoAte
+        ? `Versão ${a.versao ?? 'nova'} baixada. Atualização adiada até ${new Date(a.adiadoAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
+        : `Versão ${a.versao ?? 'nova'} baixada. O programa reinicia em instantes para atualizar.`
   $('botaoAtualizar').classList.toggle('oculto', a.estado !== 'pronta')
   window.desenharPropostas?.(s)
   window.desenharDisputa?.(s)
@@ -94,6 +101,23 @@ $('verSite').addEventListener('click', () => window.pav.abrirSite('/app/pregao-a
 $('botaoAtualizar').addEventListener('click', () => {
   if (window.confirm('Reiniciar agora para atualizar? A máquina de lances para durante a atualização (menos de 1 minuto).')) agir(() => window.pav.atualizarAgora())
 })
+
+// Aviso de atualização na tela, com a contagem até o programa reiniciar (a hora vem do processo principal).
+let avisoAtualizacao = null
+const TOTAL_CONTAGEM = 60
+function desenharContagem() {
+  const a = avisoAtualizacao
+  $('avisoAtualizacao').classList.toggle('oculto', !a)
+  if (!a) return
+  const restam = Math.max(0, Math.ceil((a.reiniciarEm - Date.now()) / 1000))
+  $('tituloAvisoAtualizacao').textContent = `Nova versão ${a.versao ?? ''} disponível`.replace('  ', ' ')
+  $('textoAvisoAtualizacao').textContent = restam > 0 ? 'O Pregão ao Vivo vai atualizar e reiniciar em:' : 'Atualizando e reiniciando…'
+  $('contagemAtualizacao').textContent = `${Math.floor(restam / 60)}:${String(restam % 60).padStart(2, '0')}`
+  $('barraContagem').style.width = `${Math.min(100, (restam / TOTAL_CONTAGEM) * 100)}%`
+}
+setInterval(desenharContagem, 1000)
+$('botaoAtualizarJa').addEventListener('click', () => agir(() => window.pav.atualizarAgora(), $('botaoAtualizarJa')))
+$('botaoAdiar').addEventListener('click', () => agir(() => window.pav.adiarAtualizacao(), $('botaoAdiar')))
 
 window.pav.aoEstado(desenhar)
 window.pav.aoTocar(({ forte }) => {

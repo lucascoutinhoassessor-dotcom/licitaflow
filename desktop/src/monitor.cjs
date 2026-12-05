@@ -6,6 +6,8 @@ const path = require('node:path')
 
 const LIMITE_CORPO = 2_000_000
 const LIMITE_AMOSTRA_DIA = 20 * 1024 * 1024
+// A janela (ou o popup do portal) fechou ou trocou de processo no meio de um comando: não é erro do usuário.
+const alvoSumiu = (e) => /target closed|No resource with given identifier|No data found|not attached|detached/i.test(String(e?.message ?? e))
 
 function criarAmostrador(pasta) {
   // Modo descoberta: guarda no computador do cliente amostras do que o portal mandou, para ajustar o conector.
@@ -34,7 +36,7 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
   let ultimaChave = null
 
   try { dbg.attach('1.3') } catch (e) { aoErro?.('Não foi possível acompanhar a janela: ' + e.message); return () => {} }
-  dbg.sendCommand('Network.enable', { maxResourceBufferSize: 5_000_000, maxTotalBufferSize: 50_000_000 }).catch((e) => aoErro?.(e.message))
+  dbg.sendCommand('Network.enable', { maxResourceBufferSize: 5_000_000, maxTotalBufferSize: 50_000_000 }).catch((e) => { if (!alvoSumiu(e)) aoErro?.(e.message) })
 
   const chaveVista = (url) => {
     const c = conector.chaveDaUrl(url)
@@ -75,7 +77,7 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
       }
     } catch (e) {
       // Corpo já descartado pela página ou janela fechada: segue sem esse pedaço.
-      if (!/No resource with given identifier|Target closed|No data found/i.test(e.message)) aoErro?.(e.message)
+      if (!alvoSumiu(e)) aoErro?.(e.message)
     }
   })
 
@@ -86,4 +88,4 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
   return () => { try { dbg.detach() } catch { /* já fechada */ } }
 }
 
-module.exports = { monitorar, criarAmostrador }
+module.exports = { monitorar, criarAmostrador, alvoSumiu }

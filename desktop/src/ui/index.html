@@ -87,6 +87,20 @@
 
   <audio id="som" src="sons/aviso.mp3" preload="auto"></audio>
   <script src="guia.js"></script>
+  <div class="fundo-aviso oculto" id="avisoAtualizacao" role="alertdialog" aria-labelledby="tituloAvisoAtualizacao">
+    <section class="cartao aviso-atualizacao">
+      <h2 id="tituloAvisoAtualizacao">Nova atualização disponível</h2>
+      <p id="textoAvisoAtualizacao"></p>
+      <div class="relogio-atualizacao" id="contagemAtualizacao">1:00</div>
+      <div class="barra-contagem"><span id="barraContagem"></span></div>
+      <p class="mudo">O programa fecha, instala a versão nova e abre de novo sozinho, em menos de 1 minuto. As janelas dos portais precisam ser abertas de novo.</p>
+      <div class="acoes-aviso">
+        <button id="botaoAtualizarJa">Atualizar agora</button>
+        <button class="secundario" id="botaoAdiar">Adiar 10 minutos</button>
+      </div>
+    </section>
+  </div>
+
   <script src="disputa.js"></script>
   <script src="propostas.js"></script>
   <script src="ui.js"></script>

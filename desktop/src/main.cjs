@@ -14,6 +14,7 @@ const { criarMaquina, moeda } = require('./maquina.cjs')
 const { criarEstrategias } = require('./estrategias.cjs')
 const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
 const { classificacao } = require('./classificacao.cjs')
+const { criarReinicio } = require('./reinicio.cjs')
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
 const CONECTORES = { comprasgov, bll, bnc, licitanet, pcp, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
@@ -61,7 +62,7 @@ function estadoUi() {
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
-    atualizacao,
+    atualizacao: { ...atualizacao, ...reinicio.estado },
     guia: guiaUi(),
     demo: !!demo,
     simulacao: estrategias?.simulacao ?? true,
@@ -211,6 +212,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
     aoLogin: () => {
       const primeira = !reg.logado
       reg.logado = true
+      status.erro = '' // erro antigo do acompanhamento não fica na tela depois de um login que deu certo
       atualizarUi()
       // Logado e sem a lista de compras depois de alguns segundos: leva a janela para "minhas compras".
       if (primeira && conector.disputas) {
@@ -493,17 +495,35 @@ function registrarIpc() {
   ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi(); void ciclo() })
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
   ipcMain.handle('atualizarAgora', () => { if (!instalarAtualizacao(true)) throw new Error('Nenhuma atualização pronta.') })
+  ipcMain.handle('adiarAtualizacao', () => reinicio.adiar())
   ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
 }
 
 // ---------- atualização automática ----------
-// Procura versão nova ao abrir e a cada 30 minutos, baixa em segundo plano e reinicia sozinho para instalar
-// quando a máquina de lances está parada. Com itens ligados, espera a disputa acabar (ou o botão "Atualizar agora").
+// Procura versão nova ao abrir e a cada 30 minutos e baixa em segundo plano. Baixada, o aviso aparece na tela
+// com a contagem de 60 s e o programa reinicia na versão nova. Com itens ligados, espera a disputa acabar
+// (ou o botão "Atualizar agora").
 const atualizacao = { estado: 'nenhuma', versao: null, progresso: 0 }
 let atualizador = null
 
 const maquinaOcupada = () => (estrategias?.ligados() ?? []).some((k) => !k.startsWith('demo:'))
+
+const reinicio = criarReinicio({
+  ocupada: maquinaOcupada,
+  instalar: () => instalarAtualizacao(false),
+  aoMudar: ({ comecou }) => {
+    if (comecou) {
+      // O aviso com a contagem precisa ser visto: traz a janela principal para a frente, mesmo vinda da bandeja.
+      if (principal && !principal.isDestroyed()) { if (principal.isMinimized()) principal.restore(); principal.show(); principal.focus() }
+      if (Notification.isSupported()) {
+        new Notification({ title: `Nova versão ${atualizacao.versao ?? ''} do Pregão ao Vivo`, body: 'O programa vai atualizar e reiniciar em 1 minuto.', icon: icone }).show()
+      }
+      enviarUi('tocar', { forte: false })
+    }
+    atualizarUi()
+  },
+})
 
 function instalarAtualizacao(forcar = false) {
   if (!atualizador || atualizacao.estado !== 'pronta') return false
@@ -526,17 +546,17 @@ function atualizacoes() {
     autoUpdater.on('update-downloaded', (i) => {
       Object.assign(atualizacao, { estado: 'pronta', versao: i?.version ?? atualizacao.versao, progresso: 100 })
       atualizarUi()
-      if (Notification.isSupported()) {
-        new Notification({ title: `Pregão ao Vivo ${atualizacao.versao ?? ''} pronto`, body: maquinaOcupada() ? 'A atualização entra quando a máquina de lances estiver parada.' : 'O programa vai reiniciar em 1 minuto para atualizar.', icon: icone, silent: true }).show()
+      if (maquinaOcupada() && Notification.isSupported()) {
+        new Notification({ title: `Nova versão ${atualizacao.versao ?? ''} do Pregão ao Vivo`, body: 'A atualização entra quando a máquina de lances estiver parada.', icon: icone, silent: true }).show()
       }
-      setTimeout(() => instalarAtualizacao(false), 60_000)
+      reinicio.conferir()
     })
     autoUpdater.on('error', (e) => registrar('atualizacao', e))
     const procurar = () => { if (atualizacao.estado === 'nenhuma') autoUpdater.checkForUpdates().catch((e) => registrar('atualizacao', e)) }
     procurar()
     setInterval(procurar, 30 * 60_000)
-    // Atualização baixada esperando a máquina parar: confere a cada 2 minutos.
-    setInterval(() => instalarAtualizacao(false), 2 * 60_000)
+    // Atualização baixada esperando a máquina parar ou adiada: confere a cada 15 segundos.
+    setInterval(() => { if (atualizacao.estado === 'pronta') reinicio.conferir() }, 15_000)
   } catch (e) { registrar('atualizador', e) }
 }
 
@@ -622,6 +642,7 @@ app.whenReady().then(async () => {
             { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa', melhor: 5, meu: 18.59, posicao: null, proposta: 21.5, estimado: 24.9, fimContagem: Date.now() + 95_000, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 350, intervaloMs: 0, faltandoMs: 1500 }, decisao: { motivo: 'Lance programado para quando faltar 1,5 s para o fim da contagem.' } },
             { item: '2', descricao: 'Caneta esferográfica azul', fase: 'Aguardando disputa', melhor: null, meu: null, posicao: null, estrategia: { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: true, soNoFim: true, intervaloSeg: 20 }, decisao: null },
           ] }] }
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'atualizacao') exemplo.atualizacao = { estado: 'pronta', versao: '0.2.9', progresso: 100, reiniciarEm: Date.now() + 42_000, adiadoAte: null, aguardandoMaquina: false }
         telaCongelada = true
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'disputa') await principal.webContents.executeJavaScript("document.getElementById('disputa').scrollIntoView()")
