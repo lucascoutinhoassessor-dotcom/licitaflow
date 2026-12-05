@@ -7,6 +7,8 @@ export interface FonteResumo { nome: string; ultima_coleta: string | null; regis
 export interface Modulo {
   id: string; nome: string; descricao: string; acesso: boolean; venda_ativa: boolean; incluso: boolean; editais?: boolean
   preco_centavos: number | null; dias: number
+  /** Liberação igual à aba Funcionalidades: em_breve aparece sem abrir nem vender. */
+  estado?: 'liberado' | 'teste' | 'em_breve' | 'oculto'
   fontes: FonteResumo[]
 }
 export interface Anuncio {

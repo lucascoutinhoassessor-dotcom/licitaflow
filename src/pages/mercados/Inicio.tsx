@@ -65,7 +65,7 @@ function CartaoMercado({ m, children }: { m: Modulo; children?: React.ReactNode 
     <Card className="flex flex-col gap-3 p-5">
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-lg font-semibold">{m.nome}</h3>
-        {m.acesso ? <Badge cor="verde"><CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />Contratado</Badge> : <Badge><Lock className="mr-1 inline h-3.5 w-3.5" />Não contratado</Badge>}
+        {m.estado === 'em_breve' ? <Badge cor="amarelo"><Clock className="mr-1 inline h-3.5 w-3.5" />Em breve</Badge> : m.acesso ? <Badge cor="verde"><CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />{m.estado === 'liberado' || !m.venda_ativa ? 'Liberado' : 'Contratado'}</Badge> : <Badge><Lock className="mr-1 inline h-3.5 w-3.5" />Não contratado</Badge>}
       </div>
       <p className="text-sm text-muted-foreground">{m.descricao}</p>
       <div className="rounded-lg border bg-muted/40 p-3 text-sm">
@@ -77,7 +77,7 @@ function CartaoMercado({ m, children }: { m: Modulo; children?: React.ReactNode 
           : <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-4 w-4" />Plataformas de origem em integração</p>}
       </div>
       <div className="mt-auto space-y-2 pt-1">
-        {m.acesso ? <Link to={rotaMercado(m.id)}><Button className="w-full">Abrir mercado</Button></Link> : children}
+        {m.estado === 'em_breve' ? <p className="text-sm text-muted-foreground">Em breve neste mercado. Avisaremos quando abrir.</p> : m.acesso ? <Link to={rotaMercado(m.id)}><Button className="w-full">Abrir mercado</Button></Link> : children}
       </div>
     </Card>
   )
