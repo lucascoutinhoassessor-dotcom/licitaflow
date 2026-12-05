@@ -26,15 +26,26 @@
   if (instalado) document.documentElement.classList.add('lf-instalado');
   // O Chrome avisa que dá para instalar (só acontece quando o app ainda não está instalado). Guardamos o pedido
   // desde já para o botão "Instalar app" aparecer na hora e abrir a instalação direto (InstalacaoProvider).
-  function lembrarInstalacao(valor) {
+  function lembrarInstalacao(valor, painel) {
     try {
-      var chave = 'lf-app-instalado-' + (rotaMaster ? 'master' : 'usuario');
+      var chave = 'lf-app-instalado-' + (painel || (rotaMaster ? 'master' : 'usuario'));
       if (valor) localStorage.setItem(chave, '1');
       else localStorage.removeItem(chave);
     } catch (_) { /* armazenamento indisponível */ }
   }
-  if (instalado) lembrarInstalacao(true);
-  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); lembrarInstalacao(false); window.__lfInstalar = e; });
+  // Qual app foi aberto pelo ícone. O do usuário também cobre /master (mesmo domínio), então o caminho atual
+  // não basta: vale a primeira página da janela (o start_url de cada app).
+  if (instalado) {
+    var aberto = null;
+    try { aberto = sessionStorage.getItem('lf-app-aberto'); } catch (_) { /* indisponível */ }
+    if (aberto !== 'master' && aberto !== 'usuario') {
+      aberto = rotaMaster ? 'master' : 'usuario';
+      try { sessionStorage.setItem('lf-app-aberto', aberto); } catch (_) { /* indisponível */ }
+    }
+    lembrarInstalacao(true, aberto);
+  }
+  // O pedido vale para o app cujo manifesto estava ativo quando o Chrome o disparou.
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); lembrarInstalacao(false); window.__lfInstalar = e; window.__lfInstalarMaster = rotaMaster; });
   window.addEventListener('appinstalled', function () { lembrarInstalacao(true); window.__lfInstalar = null; });
   var head = document.head;
   function link(rel, href) {

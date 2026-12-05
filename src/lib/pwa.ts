@@ -38,4 +38,6 @@ export function usarAppDoPainel(master: boolean) {
   trocar('link[rel="apple-touch-icon"]', 'href', master ? '/icons/master-192.png' : '/icons/icone-192.png')
   trocar('meta[name="apple-mobile-web-app-title"]', 'content', master ? 'LF Master' : 'LicitaForce')
   trocar('meta[name="theme-color"]', 'content', master ? '#09090b' : '#0f172a')
+  // O InstalacaoProvider fica fora do roteador: avisa que o painel mudou.
+  window.dispatchEvent(new CustomEvent('lf-painel', { detail: master }))
 }

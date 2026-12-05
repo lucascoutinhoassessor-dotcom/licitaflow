@@ -1,27 +1,61 @@
 import { emAppInstalado } from './pwa'
 
-const chave = () => `lf-app-instalado-${location.pathname.startsWith('/master') ? 'master' : 'usuario'}`
+/**
+ * Os dois apps (LicitaForce e LicitaForce Master) moram no mesmo domínio. O escopo do app do usuário é "/",
+ * que também cobre /master: com ele instalado, o Chrome não oferece o Master ("Abrir no app" no lugar de
+ * "Instalar"). Por isso cada painel guarda a sua própria evidência e o master sabe quando o app do usuário
+ * está "na frente".
+ */
+export type Painel = 'usuario' | 'master'
 
-/** Evidência local de instalação; nunca é compartilhada com outros aparelhos da conta. */
-export function instalacaoLembrada() {
-  if (emAppInstalado()) return true
-  try { return localStorage.getItem(chave()) === '1' } catch { return false }
+export const painelAtual = (): Painel => location.pathname.startsWith('/master') ? 'master' : 'usuario'
+const chave = (painel: Painel = painelAtual()) => `lf-app-instalado-${painel}`
+const manifestoDo = (painel: Painel) => painel === 'master' ? '/master.webmanifest' : '/manifest.webmanifest'
+
+/** Qual app está aberto pelo ícone (public/pwa.js grava ao abrir); null no navegador comum. */
+export function appAberto(): Painel | null {
+  if (!emAppInstalado()) return null
+  try {
+    const valor = sessionStorage.getItem('lf-app-aberto')
+    if (valor === 'master' || valor === 'usuario') return valor
+  } catch { /* armazenamento indisponível */ }
+  return painelAtual()
 }
 
-export function lembrarInstalacao(instalado: boolean) {
+/** Evidência local de instalação; nunca é compartilhada com outros aparelhos da conta. */
+export function instalacaoLembrada(painel: Painel = painelAtual()) {
+  if (appAberto() === painel) return true
+  try { return localStorage.getItem(chave(painel)) === '1' } catch { return false }
+}
+
+export function lembrarInstalacao(instalado: boolean, painel: Painel = painelAtual()) {
   try {
-    if (instalado) localStorage.setItem(chave(), '1')
-    else localStorage.removeItem(chave())
+    if (instalado) localStorage.setItem(chave(painel), '1')
+    else localStorage.removeItem(chave(painel))
   } catch { /* armazenamento indisponível */ }
 }
 
-export async function appJaInstalado() {
-  if (emAppInstalado()) { lembrarInstalacao(true); return true }
+async function appsRelacionados(): Promise<string[] | null> {
   const nav = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<{ platform: string; url?: string; id?: string }[]> }
   try {
-    const manifesto = new URL(location.pathname.startsWith('/master') ? '/master.webmanifest' : '/manifest.webmanifest', location.href).href
     const apps = await nav.getInstalledRelatedApps?.()
-    if (apps?.some(a => a.platform === 'webapp' && a.url && new URL(a.url, location.href).href === manifesto)) lembrarInstalacao(true)
-  } catch { /* usa a última evidência quando a consulta não está disponível */ }
-  return instalacaoLembrada()
+    if (!apps) return null
+    return apps.filter(a => a.platform === 'webapp' && a.url).map(a => new URL(a.url!, location.href).pathname)
+  } catch { return null }
+}
+
+export async function appJaInstalado(painel: Painel = painelAtual()) {
+  if (appAberto() === painel) { lembrarInstalacao(true, painel); return true }
+  const apps = await appsRelacionados()
+  if (apps?.includes(manifestoDo(painel))) lembrarInstalacao(true, painel)
+  // Sem a API (ou quando ela falha) usa a última evidência guardada.
+  return instalacaoLembrada(painel)
+}
+
+/** O app do usuário está instalado neste aparelho (e por isso o Chrome não oferece o Master). */
+export async function appUsuarioInstalado() {
+  if (appAberto() === 'usuario') return true
+  const apps = await appsRelacionados()
+  if (apps?.includes(manifestoDo('usuario'))) return true
+  return instalacaoLembrada('usuario')
 }

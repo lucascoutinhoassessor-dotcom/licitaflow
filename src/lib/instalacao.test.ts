@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appJaInstalado, instalacaoLembrada, lembrarInstalacao } from './instalacao'
+import { appAberto, appJaInstalado, appUsuarioInstalado, instalacaoLembrada, lembrarInstalacao } from './instalacao'
 
 describe('instalação lembrada neste aparelho', () => {
   let dados: Map<string, string>
@@ -55,5 +55,40 @@ describe('instalação lembrada neste aparelho', () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('bloqueado') }, setItem: () => { throw new Error('bloqueado') } })
     expect(() => lembrarInstalacao(true)).not.toThrow()
     expect(await appJaInstalado()).toBe(false)
+  })
+})
+
+describe('dois apps no mesmo domínio', () => {
+  let dados: Map<string, string>
+  let sessao: Map<string, string>
+  beforeEach(() => {
+    dados = new Map(); sessao = new Map()
+    vi.stubGlobal('location', { pathname: '/master', href: 'https://app.test/master' })
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) })
+    vi.stubGlobal('navigator', {})
+    const armazem = (m: Map<string, string>) => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) })
+    vi.stubGlobal('localStorage', armazem(dados))
+    vi.stubGlobal('sessionStorage', armazem(sessao))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('o /master aberto dentro do app do usuário não conta como Master instalado', async () => {
+    vi.stubGlobal('navigator', { standalone: true })
+    sessao.set('lf-app-aberto', 'usuario')
+    expect(appAberto()).toBe('usuario')
+    expect(await appJaInstalado()).toBe(false)
+    expect(await appUsuarioInstalado()).toBe(true)
+  })
+
+  it('detecta o app do usuário a partir da página do master', async () => {
+    vi.stubGlobal('navigator', { getInstalledRelatedApps: async () => [{ platform: 'webapp', url: 'https://app.test/manifest.webmanifest' }] })
+    expect(await appJaInstalado()).toBe(false)
+    expect(await appUsuarioInstalado()).toBe(true)
+  })
+
+  it('o app Master aberto pelo ícone conta como instalado', async () => {
+    vi.stubGlobal('navigator', { standalone: true })
+    sessao.set('lf-app-aberto', 'master')
+    expect(await appJaInstalado()).toBe(true)
   })
 })
