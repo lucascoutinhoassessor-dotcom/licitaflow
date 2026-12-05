@@ -8,8 +8,9 @@ import { toast } from 'sonner'
 import { Badge, Button, CabecalhoPagina, Campo, Card, Input, Select, Vazio } from '@/components/ui'
 import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import { useOrg } from '@/providers/OrgProvider'
-import { useLista, useSalvar } from '@/hooks/useDados'
-import { dadosProcesso, rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
+import { useLista } from '@/hooks/useDados'
+import { useAdicionarOportunidade } from '@/hooks/useAdicionarOportunidade'
+import { rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
 import { normalizarSelecoes, comUfs, filtrosExtras, MODALIDADES, nomeModoDisputa, atualizarPeriodoRapido, PERIODOS_ABERTURA, PERIODOS_PUBLICACAO, periodoAbertura, periodoEntre, periodoPublicacao, periodoRapidoDe, resumoFiltros, ufsDe, validarFiltros, type FiltrosOportunidades as Filtros } from '@/lib/filtrosOportunidades'
 import {buscaHistorica,pesquisarIndice,pesquisarOrgaos,type ResultadoIndice} from '@/lib/buscaIndice'
 import CategoriasObjeto from '@/components/CategoriasObjeto'
@@ -98,7 +99,7 @@ export default function Oportunidades() {
   useEffect(()=>{try{sessionStorage.setItem(CHAVE_BUSCA,JSON.stringify({f,consulta,pagina,rapidoF:periodoRapidoDe(f),rapidoC:consulta?periodoRapidoDe(consulta):undefined}))}catch{/* armazenamento indisponível */}},[f,consulta,pagina])
   const navigate=useNavigate()
   const processos=useLista<Processo>('processos',{porEmpresa:false})
-  const {salvar}=useSalvar('processos',['processo_eventos','prazos'])
+  const importacao=useAdicionarOportunidade()
   // Filtros que o master não liberou voltam ao padrão (ex.: valor guardado de uma busca anterior).
   const {estados}=useFiltrosLiberados()
   const efetiva=useMemo(()=>consulta&&filtrosParaConsulta(consulta,estados),[consulta,estados])
@@ -152,7 +153,7 @@ export default function Oportunidades() {
   const periodoAtual=periodoRapidoDe(fv)
   async function importar(c:CompraPNCP) {
     if(!empresaId){toast.error('Selecione a empresa para importar.');return}
-    try{const p=await salvar.mutateAsync({dados:dadosProcesso(c,empresaId)});toast.success('Oportunidade importada.');navigate(`/app/processos/${p.id}`)}catch{/* useSalvar apresenta o erro */}
+    try{const p=await importacao.adicionar(c,empresaId);navigate(`/app/processos/${p.id}`)}catch{/* useSalvar apresenta o erro */}
   }
   return <>
     <CabecalhoPagina titulo="Oportunidades" descricao="Encontre editais e consulte seus itens." acoes={<AtalhosOportunidades aoEscolher={usarAtalho} />} />
@@ -215,7 +216,7 @@ export default function Oportunidades() {
           <div className="mt-2.5 flex flex-wrap items-center gap-2"><Badge cor="verde">{c.modalidadeNome}</Badge>{c.srp===true&&<Badge cor="azul">Registro de preço</Badge>}{nomeModoDisputa(c.modoDisputaId)&&<Badge>{nomeModoDisputa(c.modoDisputaId)}</Badge>}{c.materialOuServico&&<Badge title={c.tipoEstimado?'Deduzido pelo objeto do edital; confirme nos itens.':undefined}>{c.materialOuServico==='M'?'Material':c.materialOuServico==='S'?'Serviço':'Material e serviço'}{c.tipoEstimado?' (estimado)':''}</Badge>}<Badge>{c.valorTotalEstimado?formatarMoeda(c.valorTotalEstimado):'Valor não divulgado'}</Badge></div>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{c.dataEncerramentoProposta&&new Date(c.dataEncerramentoProposta).getTime()<Date.now()?<><span className="font-semibold">Disputa em {new Date(c.dataEncerramentoProposta).toLocaleDateString('pt-BR')}</span><Badge>Encerrado</Badge></>:<ContagemDisputa data={c.dataEncerramentoProposta} />}</div>
           <div className="mt-2 flex flex-wrap gap-2"><Badge className="gap-1.5"><IconePortal id={portalCompra(c)[0]} nome={portalCompra(c)[1]} />{portalCompra(c)[1]}</Badge><Badge>{c.unidadeOrgao.municipioNome}/{c.unidadeOrgao.ufSigla}</Badge><CodigoComprasnet compra={c} /></div>
-          <div className="mt-3 flex flex-wrap items-center gap-3"><Link to={`${rotaOportunidade(c)}#itens`} state={{compra:c}} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver itens</Link>{existente?<Link className="text-sm text-primary hover:underline" to={`/app/processos/${existente.id}`}>Abrir processo</Link>:podeEditar&&<RecursoLiberado id="recurso-importar-oportunidade"><Button tamanho="sm" disabled={processos.isLoading||processos.isError||salvar.isPending} onClick={()=>importar(c)}>Adicionar aos processos</Button></RecursoLiberado>}</div>
+          <div className="mt-3 flex flex-wrap items-center gap-3"><Link to={`${rotaOportunidade(c)}#itens`} state={{compra:c}} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver itens</Link>{existente?<Link className="text-sm text-primary hover:underline" to={`/app/processos/${existente.id}`}>Abrir processo</Link>:podeEditar&&<RecursoLiberado id="recurso-importar-oportunidade"><Button tamanho="sm" disabled={processos.isLoading||processos.isError||importacao.ocupado} onClick={()=>importar(c)}>Adicionar aos processos</Button></RecursoLiberado>}</div>
         </Card>
       })}</div>}
       {processos.isError&&<p role="alert" className="mt-3 text-sm text-destructive">Não foi possível verificar os processos já importados. <button className="underline" onClick={()=>processos.refetch()}>Tentar novamente</button></p>}

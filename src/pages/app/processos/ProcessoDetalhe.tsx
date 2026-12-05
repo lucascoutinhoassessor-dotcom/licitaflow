@@ -17,13 +17,15 @@ import { toast } from 'sonner'
 import { Abas, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { BadgeEtapa, BadgePrazo } from '@/components/Situacoes'
 import { PrazoForm } from '@/components/PrazoForm'
-import { ETAPAS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
+import { ETAPAS, ETAPAS_FINAIS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
 import { formatarData, formatarDataHora, formatarMoeda } from '@/lib/format'
 import { useLista, useNomeEmpresa, useRegistro, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
 import type { Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { ProcessoForm } from './ProcessoForm'
+import { PuxarDadosEdital, SeletorEtapa } from './ProcessoExtras'
+import { partesControle } from '@/lib/importarOportunidade'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { TextoIA } from '@/components/TextoIA'
 
@@ -273,7 +275,14 @@ function Prazos({ processo, podeEditar }: { processo: Processo; podeEditar: bool
 }
 
 function Documentos({ processo }: { processo: Processo; podeEditar: boolean }) {
- return <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>
+  // Edital vindo do PNCP: arquivos publicados (edital, TR, ETP, anexos) abertos aqui dentro, junto dos anexos da equipe.
+  const edital = partesControle(processo.pncp_controle)
+  return (
+    <>
+      {edital && <ArquivosEdital cnpj={edital.cnpj} ano={edital.ano} seq={edital.seq} linkFonte={processo.link_edital ?? undefined} />}
+      <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>
+    </>
+  )
 }
 
 function Historico({ processoId, podeEditar }: { processoId: string; podeEditar: boolean }) {
@@ -344,9 +353,12 @@ export default function ProcessoDetalhe() {
   const p = q.data
   if (!p) return <NaoEncontrada embutida />
 
-  const mudarEtapa = async (etapa: Etapa) => {
-    await salvar.mutateAsync({ id: p.id, dados: { etapa, coluna_id: null } }) // mudar a etapa tira o cartão da coluna personalizada do Kanban
-    toast.success(`Etapa: ${ETAPAS[etapa]}`)
+  // Etapa oficial tira o cartão da coluna personalizada; coluna personalizada mantém a etapa (igual a arrastar no Kanban).
+  const mudarEtapa = async (dados: { etapa?: Etapa; coluna_id: string | null }, nome: string) => {
+    await salvar.mutateAsync({ id: p.id, dados })
+    toast.success(dados.etapa && ETAPAS_FINAIS.includes(dados.etapa)
+      ? `Etapa: ${nome}. No Kanban, aparece marcando "Mostrar ganhos, concluídos, perdidos e desistências".`
+      : `Movido para ${nome}.`)
   }
 
   const campos: [string, string | null][] = [
@@ -382,12 +394,9 @@ export default function ProcessoDetalhe() {
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {podeEditar && (
-            <Select value={p.etapa} onChange={(e) => mudarEtapa(e.target.value as Etapa)} className="h-9 w-44" aria-label="Mudar etapa">
-              {Object.entries(ETAPAS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
-              ))}
-            </Select>
+            <SeletorEtapa processo={p} aoMudar={mudarEtapa} />
           )}
+          {podeEditar && <PuxarDadosEdital processo={p} className="h-9" />}
           {p.link_edital && (
             <a href={p.link_edital} target="_blank" rel="noopener noreferrer">
               <Button variante="contorno" tamanho="sm" className="h-9"><ExternalLink className="h-4 w-4" /> Edital</Button>
@@ -402,11 +411,6 @@ export default function ProcessoDetalhe() {
 
       {estadoModulo('/app/agentes') === 'liberado' && <SentinelaNoProcesso processo={p} />}
 
-      {(() => {
-        // Edital vindo do PNCP: arquivos (edital, TR, ETP, anexos) abertos aqui dentro.
-        const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(p.pncp_controle ?? '')
-        return m && <ArquivosEdital cnpj={m[1]} ano={m[3]} seq={m[2]} linkFonte={p.link_edital ?? undefined} />
-      })()}
 
       {p.etapa === 'homologado' && (
         <Card className="mb-6 flex flex-col gap-3 border-success/30 bg-success/5 p-4 sm:flex-row sm:items-center">

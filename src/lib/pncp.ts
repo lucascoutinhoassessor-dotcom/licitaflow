@@ -47,7 +47,25 @@ export function dadosProcesso(c: CompraPNCP, empresaId: string) {
     orgao_nome: c.orgaoEntidade.razaoSocial, orgao_cnpj: c.orgaoEntidade.cnpj,
     uf: c.unidadeOrgao?.ufSigla ?? null, municipio: c.unidadeOrgao?.municipioNome ?? null,
     pncp_controle: c.numeroControlePNCP, portal: portalCompra(c)[1], link_edital: linkCompra(c),
-    valor_estimado: c.valorTotalEstimado, data_publicacao: c.dataPublicacaoPncp,
-    data_abertura: c.dataAberturaProposta, data_limite_proposta: c.dataEncerramentoProposta,
+    valor_estimado: c.valorTotalEstimado, data_publicacao: dataPncp(c.dataPublicacaoPncp),
+    // Sessão pública = fim do recebimento de propostas no PNCP (o início dele é só quando o portal passa a aceitar propostas).
+    data_abertura: dataPncp(c.dataEncerramentoProposta ?? c.dataAberturaProposta), data_limite_proposta: dataPncp(c.dataEncerramentoProposta),
   }
+}
+
+const COM_FUSO = /(?:[zZ]|[+-]\d{2}:?\d{2})$/
+/**
+ * O PNCP manda data e hora de Brasília sem fuso ("2026-12-07T09:00:00"). Gravada assim, o banco lê como UTC e a
+ * sessão aparece 3 horas antes. Converte para ISO com o fuso de Brasília (sem horário de verão desde 2019).
+ */
+export function dataPncp(s: string | null | undefined): string | null {
+  if (!s) return null
+  const t = Date.parse(COM_FUSO.test(s) ? s : /T\d/.test(s) ? `${s}-03:00` : `${s}T00:00:00-03:00`)
+  return Number.isNaN(t) ? null : new Date(t).toISOString()
+}
+
+/** Como a data do PNCP foi gravada antes da correção acima (sem fuso, lida como UTC): para reconhecer e acertar. */
+export function dataPncpComoUtc(s: string | null | undefined): number {
+  if (!s) return NaN
+  return Date.parse(COM_FUSO.test(s) ? s : `${s}Z`)
 }

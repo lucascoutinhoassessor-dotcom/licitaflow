@@ -17,8 +17,10 @@ import EmpresasDisputa from '@/components/EmpresasDisputa'
 import ArquivosEdital, { BotaoArquivos } from '@/components/ArquivosEdital'
 import CategoriasObjeto from '@/components/CategoriasObjeto'
 import { useOrg } from '@/providers/OrgProvider'
-import { useLista, useSalvar } from '@/hooks/useDados'
-import { dadosProcesso, linkCompra, type CompraPNCP } from '@/lib/pncp'
+import { useLista } from '@/hooks/useDados'
+import { linkCompra, type CompraPNCP } from '@/lib/pncp'
+import { buscarCompra, itensCompletos } from '@/lib/importarOportunidade'
+import { useAdicionarOportunidade } from '@/hooks/useAdicionarOportunidade'
 import { itensDoEdital } from '@/lib/itensIndice'
 import { consultarItens, nomeModoDisputa } from '@/lib/filtrosOportunidades'
 import { codigoComprasnet, portalCompra, urlOrigem } from '@/lib/portais'
@@ -31,23 +33,6 @@ import { comGrupos } from '@/lib/itensEdital'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
 import { gruposDaCompra, idCompraComprasnet, resultadosDoEdital } from '@/lib/resultadosEdital'
-
-async function buscarCompra(cnpj: string, ano: string, seq: string, signal?: AbortSignal): Promise<CompraPNCP> {
-  const r = await fetch(`https://pncp.gov.br/api/consulta/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${encodeURIComponent(ano)}/${encodeURIComponent(seq)}`, { signal })
-  if (!r.ok) throw new Error('Não foi possível abrir este edital na fonte oficial.')
-  const c = await r.json()
-  if (!c?.numeroControlePNCP || !c?.orgaoEntidade?.cnpj) throw new Error('A fonte retornou o edital em formato inesperado.')
-  return c as CompraPNCP
-}
-
-/** Itens com a descrição completa direto do PNCP (se a fonte falhar, usa a cópia resumida da base), com o grupo do Compras.gov quando houver. */
-async function itensCompletos(compra: CompraPNCP, signal?: AbortSignal) {
-  const id = idCompraComprasnet(compra)
-  const grupos = id ? gruposDaCompra(id, signal).catch(() => ({})) : Promise.resolve({})
-  let itens
-  try { itens = await consultarItens(compra, signal) } catch (e) { if (signal?.aborted) throw e; itens = await itensDoEdital(compra, signal) }
-  return comGrupos(itens, await grupos)
-}
 
 export default function OportunidadeDetalhe() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
@@ -71,7 +56,7 @@ export default function OportunidadeDetalhe() {
   const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: encerrada && !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
   const atasJuntas = juntarAtas(atasPncp.data, enviadas.data)
   const processos = useLista<Processo>('processos', { porEmpresa: false })
-  const { salvar } = useSalvar('processos', ['processo_eventos', 'prazos'])
+  const importacao = useAdicionarOportunidade()
   // "Ver itens" na lista abre a página já na seção de itens.
   useEffect(() => {
     if (local.hash === '#itens' && itens.isSuccess) document.getElementById('itens')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -86,7 +71,7 @@ export default function OportunidadeDetalhe() {
   async function adicionar() {
     const empresa = empresaId || padrao
     if (!empresa) { toast.error('Selecione a empresa.'); return }
-    try { const p = await salvar.mutateAsync({ dados: dadosProcesso(compra!, empresa) }); toast.success('Edital adicionado aos processos.'); navigate(`/app/processos/${p.id}`) } catch { /* useSalvar mostra o erro */ }
+    try { const p = await importacao.adicionar(compra!, empresa); navigate(`/app/processos/${p.id}`) } catch { /* useSalvar mostra o erro */ }
   }
 
   return (
@@ -128,7 +113,7 @@ export default function OportunidadeDetalhe() {
           <>
             <p className="text-sm text-muted-foreground">Para acompanhar prazos, itens e documentos deste edital, adicione-o aos seus processos.</p>
             <div className="w-full max-w-sm"><SeletorEmpresa id="detalhe-empresa" valor={empresaId || padrao} aoMudar={setEmpresaId} /></div>
-            <Button onClick={adicionar} carregando={salvar.isPending} disabled={processos.isLoading}><Plus className="h-4 w-4" />Adicionar aos processos</Button>
+            <Button onClick={adicionar} carregando={importacao.ocupado} disabled={processos.isLoading}><Plus className="h-4 w-4" />Adicionar aos processos</Button>
           </>
         ) : <p className="text-sm text-muted-foreground">Peça a um administrador para adicionar este edital aos processos.</p>}
       </Card>

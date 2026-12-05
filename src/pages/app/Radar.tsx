@@ -10,6 +10,7 @@ import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { textoLimite } from '@/lib/agentesIA'
 import { haQuanto } from '@/lib/agentesProcesso'
 import { dadosProcesso, rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
+import { preencherProcesso, resumoPreenchimento } from '@/lib/importarOportunidade'
 import { MODALIDADES } from '@/lib/filtrosOportunidades'
 import { UFS } from '@/lib/pecasJuridicas'
 import { aderencia, faltam, lerPalavras, lerValor, type EmpresaRadar, type PerfilRadar, type ResumoRadar, type SugestaoRadar } from '@/lib/radar'
@@ -111,7 +112,7 @@ export default function Radar() {
   const abrindoOrgEmail = !!orgEmail && orgEmail !== org?.id && organizacoes.some((o) => o.id === orgEmail)
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { salvar } = useSalvar('processos', ['processo_eventos', 'prazos'])
+  const { salvar } = useSalvar('processos', ['processo_eventos', 'prazos', 'processo_itens', 'tarefas'])
   const [aba, setAba] = useState<'nova' | 'adicionada' | 'descartada'>('nova')
   const [filtroEmpresa, setFiltroEmpresa] = useState(empresaEmail)
   useEffect(() => { setFiltroEmpresa(empresaEmail) }, [empresaEmail])
@@ -171,7 +172,9 @@ export default function Radar() {
       const p = await salvar.mutateAsync({ dados: dadosProcesso(compra, s.empresa_id) })
       const { error } = await supabase.rpc('radar_decidir', { p_id: s.id, p_status: 'adicionada', p_processo: p.id })
       if (error) throw error
-      toast.success('Adicionado ao funil, na coluna Captação.', { action: { label: 'Abrir', onClick: () => navigate(`/app/processos/${p.id}`) } })
+      // Itens, prazos e tarefas do edital; se falhar, o processo fica criado e dá para puxar depois na tela dele.
+      const extra = await preencherProcesso(p, compra).then(resumoPreenchimento, () => 'Para itens e prazos, use "Puxar dados do edital" no processo.')
+      toast.success(`Adicionado ao funil, na coluna Captação. ${extra}`, { action: { label: 'Abrir', onClick: () => navigate(`/app/processos/${p.id}`) } })
       await atualizar()
     } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado(null) }
   }
