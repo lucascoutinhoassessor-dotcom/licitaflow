@@ -127,11 +127,16 @@ self.addEventListener('notificationclick', event => {
   event.notification.close()
   // de=push: o app marca no sino, como lido, o item desta tela (src/components/SinoAvisos.tsx).
   const destino = new URL((event.notification.data && event.notification.data.url) || '/app/avisos', self.location.origin)
+  // O app do usuário instalado vale só para /cliente/ (o /master é outro app): o push abre dentro dele.
+  const paraMaster = /^\/master(\/|$)/.test(destino.pathname)
+  if (destino.origin === self.location.origin && !paraMaster && !/^\/cliente(\/|$)/.test(destino.pathname)) destino.pathname = '/cliente' + destino.pathname
   destino.searchParams.set('de', 'push')
   if (event.notification.data?.aviso) destino.searchParams.set('aviso', event.notification.data.aviso)
   const url = destino.href
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(lista => {
-    const aberta = lista.find(c => c.url.startsWith(self.location.origin))
+    // Janela do mesmo app: o push do usuário não vira o painel master, nem o contrário.
+    const doPainel = c => paraMaster === /^\/master(\/|$)/.test(new URL(c.url).pathname)
+    const aberta = lista.find(c => c.url.startsWith(self.location.origin) && doPainel(c))
     if (aberta) return aberta.focus().then(c => (c || aberta).navigate(url)).catch(() => self.clients.openWindow(url))
     return self.clients.openWindow(url)
   }))

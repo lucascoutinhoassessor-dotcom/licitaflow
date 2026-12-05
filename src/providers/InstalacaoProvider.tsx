@@ -211,9 +211,9 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
           </div>
           {modo === 'conflito'
             ? <ol className="mt-4 space-y-3 text-sm">
-                {passo(1, <>Na tela inicial, segure o ícone <b>LicitaForce</b> (azul) e toque em <b>Desinstalar</b>. Nada da conta se perde.</>)}
+                {passo(1, <>Abra o app <b>LicitaForce</b> (azul) uma vez pelo ícone. Ele se atualiza sozinho para não cobrir mais o master; o Chrome pode levar até um dia para isso.</>)}
                 {passo(2, <>Volte a esta página (<b>licitaforce.com.br/master</b>) no Chrome, toque no menu <MoreVertical className="inline h-4 w-4 align-[-2px]"/> e em <b>Instalar app</b>: entra o <b>LicitaForce Master</b>.</>)}
-                {passo(3, <>Depois abra <b>licitaforce.com.br</b> no Chrome e instale o <b>LicitaForce</b> de novo. Nessa ordem os dois ficam instalados.</>)}
+                {passo(3, <>Com pressa? Segure o ícone <b>LicitaForce</b>, toque em <b>Desinstalar</b> (nada da conta se perde), instale o Master e depois instale o LicitaForce de novo.</>)}
               </ol>
             : modo === 'noApp'
             ? <ol className="mt-4 space-y-3 text-sm">
@@ -234,7 +234,7 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
           {modo === 'noApp' && <button onClick={abrirNoNavegador} className={`mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium ${botao}`}><ExternalLink className="h-4 w-4"/>Abrir no {ios ? 'navegador' : 'Chrome'}</button>}
           <p className="mt-4 text-xs leading-relaxed text-slate-400">
             {master && modo === 'manual'
-              ? 'Se o Chrome mostrar só "Abrir no app LicitaForce", o app dos clientes está cobrindo este endereço: desinstale-o, instale o Master primeiro e depois o LicitaForce de novo.'
+              ? 'Se o Chrome mostrar só "Abrir no app LicitaForce", abra o app LicitaForce uma vez pelo ícone para ele se atualizar e tente de novo (pode levar até um dia), ou desinstale-o, instale o Master e depois o LicitaForce de novo.'
               : 'Depois, abra pelo ícone criado na tela inicial. Navegadores internos de outros apps (Instagram, WhatsApp) não oferecem a instalação.'}
           </p>
         </Dialog.Content>

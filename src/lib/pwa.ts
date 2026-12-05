@@ -10,6 +10,17 @@ const HOSTS_SITE = ['licitaforce-app.vercel.app', 'licitaflow-prod.vercel.app']
 /** Endereços antigos do painel master: a raiz deles abre /master no domínio. */
 const HOSTS_MASTER = ['licitaforce-master.vercel.app', 'licitaflow-master.vercel.app']
 
+/**
+ * Prefixo do app do usuário instalado. O escopo dele é /cliente/, separado do /master (outro app): com escopos
+ * aninhados o Android trata o /master como parte do app do usuário e não deixa instalar o Master.
+ */
+export const PREFIXO_CLIENTE = '/cliente'
+/** Base do roteador: '/cliente' quando a página foi aberta por esse prefixo; senão as rotas de sempre. */
+export const baseDoRoteador = () => {
+  const p = typeof location === 'undefined' ? '' : location.pathname
+  return p === PREFIXO_CLIENTE || p.startsWith(PREFIXO_CLIENTE + '/') ? PREFIXO_CLIENTE : undefined
+}
+
 /** Aberto pelo ícone do app instalado (não pela aba do navegador). */
 export const emAppInstalado = () => typeof window !== 'undefined' && (
   (navigator as Navigator & { standalone?: boolean }).standalone === true

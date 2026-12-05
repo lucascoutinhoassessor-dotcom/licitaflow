@@ -10,7 +10,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { useAuth } from '@/providers/AuthProvider'
 import { OrgProvider, useOrg } from '@/providers/OrgProvider'
 import { supabaseNaoConfigurado } from '@/lib/supabase'
-import { emAppInstalado, enderecoCorreto } from '@/lib/pwa'
+import { baseDoRoteador, emAppInstalado, enderecoCorreto, PREFIXO_CLIENTE } from '@/lib/pwa'
 import { useEhAdmin } from '@/hooks/useAdmin'
 import { Carregando } from '@/components/ui'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -155,6 +155,12 @@ function ExigeMaster() {
 function TrocaDeEndereco() {
   const { pathname, search, hash } = useLocation()
   useEffect(() => {
+    // Master e área do cliente são apps (escopos) diferentes: cruzar a fronteira recarrega no endereço certo.
+    // Dentro de /cliente o master sai para /master; fora dele (landing → entrar) a área do cliente vai para /cliente.
+    const master = /^\/master(\/|$)/.test(pathname)
+    const base = baseDoRoteador()
+    if (base && master) { window.location.replace(pathname + search + hash); return }
+    if (!base && !master && pathname !== '/') { window.location.replace(PREFIXO_CLIENTE + pathname + search + hash); return }
     const destino = enderecoCorreto(window.location.hostname, pathname, search + hash, emAppInstalado())
     if (destino) window.location.replace(destino)
   }, [pathname, search, hash])
@@ -172,7 +178,7 @@ export default function App() {
   if (supabaseNaoConfigurado) return <ConfiguracaoPendente />
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={baseDoRoteador()}>
       <TrocaDeEndereco />
       <LimiteDeErroDaRota>
       <Suspense fallback={<Carregando telaCheia />}>
