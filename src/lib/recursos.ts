@@ -7,6 +7,8 @@ export interface RecursoCatalogo {
   /** Tela onde o recurso aparece (vira o grupo no painel master). */
   tela: string
   descricao?: string
+  /** Estado enquanto o master não salvar nenhum (recurso que já existia antes de virar controlável nasce liberado). */
+  padrao?: EstadoModulo
 }
 
 /**
@@ -23,7 +25,13 @@ export const CATALOGO_RECURSOS: RecursoCatalogo[] = [
   { id: 'recurso-inverter-ordem', tela: 'Listas', rotulo: 'Inverter ordem', descricao: 'Botão que inverte a ordem das listas (mais recentes/mais antigas, mais próximas/mais distantes).' },
   { id: 'recurso-monitorar-processo', tela: 'Processos', rotulo: 'Monitorar com IA', descricao: 'Opção no cartão do Kanban para ligar ou desligar a Sentinela naquele processo.' },
   { id: 'recurso-exportar-csv', tela: 'Relatórios', rotulo: 'Exportar CSV', descricao: 'Baixar o funil de processos em planilha CSV.' },
+  { id: 'recurso-anotacoes', tela: 'Oportunidades e processos', rotulo: 'Anotações da equipe', descricao: 'Caderno de anotações em cada oportunidade e processo (texto, listas, tabelas e imagens). A IA usa o texto no Planejar com IA, no Acompanhar e no chat.', padrao: 'liberado' },
 ]
+
+/** Estado de quem ainda não foi salvo pelo master (por padrão, oculto). */
+export function padraoRecurso(id: string): EstadoModulo | undefined {
+  return CATALOGO_RECURSOS.find((r) => r.id === id)?.padrao
+}
 
 /** Atalhos de "Itens sem vencedor" por portal, na ordem do menu (id do portal em portais.ts). */
 export const ATALHOS_PORTAIS = ['pcp', 'comprasnet', 'mg', 'bll', 'licitanet'] as const
@@ -37,6 +45,6 @@ export function estadoRecurso(estados: Estados, id: string): EstadoModulo {
   if (estados === undefined) return 'liberado'
   if (estados === null) return 'oculto'
   if (!Object.keys(estados).some((k) => k.startsWith('recurso-'))) return 'liberado'
-  const e = estados[id]
+  const e = estados[id] ?? padraoRecurso(id)
   return e === 'liberado' || e === 'em_breve' ? e : 'oculto'
 }

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ArrowLeft, ArrowRight, Ban, BellRing, CalendarClock, CheckCircle2, CircleDollarSign, ExternalLink, FileMinus, FileText, Lightbulb, ScanEye, Trophy } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { semDados, supabase } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { formatarDataHora } from '@/lib/format'
 import { textoLimite, type LimiteIA } from '@/lib/agentesIA'
@@ -82,6 +82,7 @@ export default function Sentinela() {
   const resumo = useQuery({ queryKey: ['sentinela-resumo', org?.id], enabled: !!org, refetchInterval: 120_000, queryFn: async () => {
     const { data, error } = await supabase.rpc('sentinela_resumo', { p_org: org!.id })
     if (error) throw error
+    if (!data) throw semDados()
     return data as Resumo
   } })
   const controles = (resumo.data?.vigiados ?? []).map((v) => v.controle)
@@ -100,7 +101,7 @@ export default function Sentinela() {
 
   const voltar = <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
   if (resumo.isLoading) return <Carregando />
-  if (resumo.isError) return <>{voltar}<Aviso>Não foi possível abrir a Sentinela agora.</Aviso></>
+  if (resumo.isError) return <>{voltar}<Aviso>Não foi possível abrir a Sentinela agora. <button type="button" className="font-semibold underline" onClick={() => resumo.refetch()}>Tentar de novo</button></Aviso></>
   const r = resumo.data!
   const semana = (eventos.data ?? []).filter((e) => Date.now() - Date.parse(e.created_at) < 7 * 864e5)
   const atencaoSemana = semana.filter((e) => e.nivel === 'alto').length

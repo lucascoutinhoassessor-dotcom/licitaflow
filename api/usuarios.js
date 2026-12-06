@@ -6,6 +6,7 @@ import suporteHandler from '../server/suporte.js'
 import {iniciarCompra} from '../server/compra-publica.js'
 import {ACOES_PUBLICAS,contaPublica,normalizarWhatsapp} from '../server/conta-emails.js'
 import {ErroEmail,emailContaLiberada,emailRedefinirSenha,enviarEmail,montarSmtp,URL_SITE} from '../server/email.js'
+import {ACOES_SAUDE,atenderSaude} from '../server/saude.js'
 
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DATA=/^\d{4}-\d{2}-\d{2}$/
@@ -125,6 +126,13 @@ export default async function handler(req,res) {
     try { eu=await chamar('/auth/v1/user',{},false) }
     catch(e) { if(e.status===401 || e.status===403) return res.status(401).json({error:'Sua sessão expirou. Entre novamente.'}); throw e }
     const admin=await chamar('/rest/v1/rpc/is_platform_admin',{method:'POST',body:'{}'},false)
+    // Saúde do sistema: o master verifica e corrige; qualquer usuário logado só avisa de uma falta que encontrou.
+    if(ACOES_SAUDE.includes(pedido.acao)) {
+      try {
+        const auditar=(acao,dados)=>chamar('/rest/v1/admin_audit',{method:'POST',body:JSON.stringify({ator:eu.id,acao,alvo:'plataforma_saude',dados})}).catch(()=>{})
+        return res.json(await atenderSaude({body:pedido,env,rest:chamar,eu,ehMaster:admin===true,auditar}))
+      } catch(e) { return res.status(e.status>=400 && e.status<600?e.status:502).json({error:e.message || 'Falha na verificação'}) }
+    }
     if(admin!==true) return res.status(403).json({error:'Acesso restrito ao master'})
 
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body ?? {}

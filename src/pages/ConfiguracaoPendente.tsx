@@ -4,7 +4,7 @@ import { Card, Logo } from '@/components/ui'
 export function ConfiguracaoPendente() {
   return (
     <div className="flex min-h-full items-center justify-center px-4">
-      <Card className="max-w-lg p-8">
+      <Card className="w-full min-w-0 max-w-lg p-8">
         <Logo />
         <h1 className="mt-6 text-lg font-semibold">Falta conectar o banco de dados</h1>
         <p className="mt-2 text-sm text-muted-foreground">

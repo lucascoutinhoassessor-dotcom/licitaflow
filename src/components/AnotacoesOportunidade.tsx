@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
+import { useRecursos } from '@/hooks/useModulos'
 import { Button, Card } from '@/components/ui'
 import { formatarDataHora } from '@/lib/format'
 import { limparHtml, linkSeguro, textoDasAnotacoes } from '@/lib/anotacoes'
@@ -31,18 +32,26 @@ async function imagemReduzida(f: File) {
  */
 export function AnotacoesOportunidade({ chave, className }: { chave: string | null; className?: string }) {
   const { org, podeEditar } = useOrg()
+  const { estado } = useRecursos()
+  const liberacao = estado('recurso-anotacoes')
   const qc = useQueryClient()
   const [editando, setEditando] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const q = useQuery({
-    queryKey: ['oportunidade-anotacoes', org?.id, chave], enabled: !!org && !!chave, retry: (n, e) => !semTabela(e) && n < 2,
+    queryKey: ['oportunidade-anotacoes', org?.id, chave], enabled: !!org && !!chave && liberacao === 'liberado', retry: (n, e) => !semTabela(e) && n < 2,
     queryFn: async () => {
       const { data, error } = await supabase.from('oportunidade_anotacoes').select('conteudo,texto,updated_at,updated_by').eq('org_id', org!.id).eq('chave', chave!).maybeSingle()
       if (error) throw error
       return data as Linha | null
     },
   })
-  if (!chave || !org) return null
+  if (!chave || !org || liberacao === 'oculto') return null
+  if (liberacao === 'em_breve') return (
+    <Card className={cn('mb-5 p-4 opacity-70', className)}>
+      <h2 className="flex items-center gap-2 text-lg font-semibold"><NotebookPen className="h-5 w-5 text-primary" />Anotações <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">Em breve</span></h2>
+      <p className="mt-2 text-sm text-muted-foreground">O caderno de anotações da equipe estará disponível em breve.</p>
+    </Card>
+  )
   const indisponivel = q.isError && semTabela(q.error)
   const html = q.data?.conteudo ? limparHtml(q.data.conteudo) : ''
 
@@ -56,7 +65,7 @@ export function AnotacoesOportunidade({ chave, className }: { chave: string | nu
       setEditando(false)
       toast.success('Anotações salvas. A IA passa a considerá-las nas análises desta oportunidade.')
     } catch (e) {
-      toast.error(semTabela(e) ? 'As anotações ainda não foram liberadas no banco. Tente de novo mais tarde.' : mensagemErro(e))
+      toast.error(semTabela(e) ? 'As anotações precisam de uma atualização do banco. O administrador já foi avisado; tente de novo em alguns minutos.' : mensagemErro(e))
     } finally { setSalvando(false) }
   }
 
@@ -66,7 +75,7 @@ export function AnotacoesOportunidade({ chave, className }: { chave: string | nu
         <h2 className="flex items-center gap-2 text-lg font-semibold"><NotebookPen className="h-5 w-5 text-primary" />Anotações</h2>
         {!editando && podeEditar && !indisponivel && <Button tamanho="sm" variante="contorno" onClick={() => setEditando(true)}>{html ? 'Editar' : 'Escrever'}</Button>}
       </div>
-      {indisponivel ? <p className="text-sm text-muted-foreground">As anotações por oportunidade estão sendo liberadas. Em breve você poderá escrever aqui.</p>
+      {indisponivel ? <p className="text-sm text-muted-foreground">As anotações precisam de uma atualização do banco de dados. O administrador da plataforma já foi avisado automaticamente; quando for aplicada, elas aparecem aqui sozinhas. <button className="underline" onClick={() => void q.refetch()}>Tentar de novo</button></p>
         : q.isLoading ? <p className="text-sm text-muted-foreground">Carregando anotações…</p>
         : q.isError ? <p className="text-sm text-destructive">Não foi possível carregar as anotações. <button className="underline" onClick={() => void q.refetch()}>Tentar novamente</button></p>
         : editando ? <EditorAnotacoes inicial={html} salvando={salvando} aoCancelar={() => setEditando(false)} aoSalvar={(c) => void salvar(c)} />

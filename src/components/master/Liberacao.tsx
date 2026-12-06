@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Eye, EyeOff, FlaskConical, Hourglass } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import type { EstadoModulo } from '@/lib/modulos'
+import { padraoRecurso } from '@/lib/recursos'
 import { cn } from '@/lib/utils'
 import { Button, Carregando, Input, Modal } from '@/components/ui'
 
@@ -55,7 +56,7 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   const [teste, setTeste] = useState<{ item: ItemLiberacao; orgs: string[]; planos: string[] } | null>(null)
   const [busca, setBusca] = useState('')
 
-  const estado = (id: string): EstadoModulo => registros?.[id]?.estado ?? 'oculto'
+  const estado = (id: string): EstadoModulo => registros?.[id]?.estado ?? padraoRecurso(id) ?? 'oculto'
   const atualizar = () => Promise.all([['admin-modulos'], ['modulos-org'], ['admin-mercados'], ['mercados-catalogo'], ...invalidar].map((k) => qc.invalidateQueries({ queryKey: k })))
   const abrirTeste = (item: ItemLiberacao) => setTeste({ item, orgs: registros?.[item.id]?.orgs_teste ?? [], planos: registros?.[item.id]?.planos ?? [] })
 

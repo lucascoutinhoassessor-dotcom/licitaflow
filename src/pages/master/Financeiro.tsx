@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { supabase, mensagemErro } from '@/lib/supabase'
+import { supabase, mensagemErro, semDados } from '@/lib/supabase'
 import { formatarMoeda } from '@/lib/format'
 import { Aviso, Badge, CabecalhoPagina, Card, Carregando } from '@/components/ui'
 
@@ -15,7 +15,7 @@ export interface ResumoFinanceiro {
 }
 export function useFinanceiro() {
   return useQuery({ queryKey: ['admin-financeiro'], queryFn: async () => {
-    const { data, error } = await supabase.rpc('admin_financeiro'); if (error) throw error; return data as ResumoFinanceiro
+    const { data, error } = await supabase.rpc('admin_financeiro'); if (error) throw error; if (!data) throw semDados(); return data as ResumoFinanceiro
   }, retry: false })
 }
 const R = (c: number) => formatarMoeda(c / 100)

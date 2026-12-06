@@ -137,3 +137,9 @@ Continua pendente, por depender de algo fora do código ou de uma decisão do ti
 - Derrotas na análise de empresas: sem fonte pública (PNCP só publica vencedores; Compras.gov.br exige hCaptcha).
 - OCR de PDFs digitalizados no leitor.
 - Lixeira de processos: excluir continua definitivo; arquivar é o caminho reversível.
+
+## Anotações no master e saúde do sistema — 06/12/2026
+
+- **Anotações da equipe** agora aparecem em Master → Funcionalidades → "Botões · Oportunidades e processos". Vêm liberadas por padrão, para ninguém perder o que já usa. A causa de não aparecerem para os clientes era a migração `20261206160000_edital_ferramentas_anotacoes.sql`, que não foi aplicada em produção.
+- **Master → Saúde do sistema** (detalhes em `docs/saude-sistema.md`): confere as migrações e as configurações, recebe os avisos de falha dos clientes e, com a chave de acesso do Supabase, aplica sozinho as atualizações do banco que faltarem.
+- **Varredura de telas**: todas as rotas do cliente e do master foram abertas a 390 px e 1280 px. Sete telas que quebravam com resposta vazia foram corrigidas, e a tela "Falta conectar o banco" deixou de estourar a largura no celular.
