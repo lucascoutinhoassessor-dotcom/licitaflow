@@ -11,8 +11,9 @@ import { supabase } from '@/lib/supabase'
 import { useLista, useNomeEmpresa, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
 import type { Contrato, Empenho, Processo } from '@/types/db'
+import { lerNumeroBR } from '@/lib/numero'
 
-const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
+const num = lerNumeroBR
 
 export function ContratoForm({ contrato, processo, aoSalvar }: { contrato?: Contrato; processo?: Processo | null; aoSalvar: (c: Contrato) => void }) {
   const padrao = useEmpresaPadrao()

@@ -31,10 +31,11 @@ import { partesControle } from '@/lib/importarOportunidade'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { TextoIA } from '@/components/TextoIA'
 import { precoMinimo, temParametros, type ParametrosCotacao } from '@/lib/cotador'
+import { lerNumeroBR } from '@/lib/numero'
 
 type Aba = 'resumo' | 'itens' | 'prazos' | 'tarefas' | 'documentos' | 'historico' | 'sessao'
 
-const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
+const num = lerNumeroBR
 const str = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','))
 
 function ItemForm({ processoId, item, aoSalvar, cotacao }: { processoId: string; item?: ProcessoItem; aoSalvar: () => void; cotacao?: ParametrosCotacao | null }) {

@@ -10,9 +10,10 @@ import { useOrg } from '@/providers/OrgProvider'
 import type { Contrato, Empenho, Entrega, Fatura } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { BadgeVigencia, ContratoForm } from './Contratos'
+import { lerNumeroBR } from '@/lib/numero'
 
 type Aba = 'empenhos' | 'faturas'
-const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
+const num = lerNumeroBR
 const hojeISO = () => new Date().toISOString().slice(0, 10)
 
 function EmpenhoForm({ contrato, empenho, aoSalvar }: { contrato: Contrato; empenho?: Empenho; aoSalvar: () => void }) {
@@ -187,6 +188,8 @@ export default function ContratoDetalhe() {
             <Button
               variante="fantasma"
               tamanho="sm"
+              aria-label="Excluir contrato"
+              title="Excluir contrato"
               className="text-destructive hover:bg-destructive/10"
               onClick={async () => {
                 if (!confirm('Excluir este contrato? Empenhos e o prazo de vigência também serão apagados. Esta ação não pode ser desfeita.')) return

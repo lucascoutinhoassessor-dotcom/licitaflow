@@ -8,6 +8,7 @@ import { formatarData, formatarMoeda } from '@/lib/format'
 import { pagamentoAPI, NOMES_GATEWAY, type Cobranca } from '@/lib/pagamentos'
 import { AssinaturaPainel } from '@/components/AssinaturaPainel'
 import { useOrg } from '@/providers/OrgProvider'
+import { lerNumeroBR } from '@/lib/numero'
 
 /** Só no app do cliente (dentro do OrgProvider): a assinatura da organização ativa. */
 function AssinaturaDaOrg() {
@@ -32,7 +33,7 @@ export default function Cobrancas({ master=false }: {master?:boolean}) {
   async function criar(e:React.FormEvent) {
     e.preventDefault();setOcupado('novo')
     try {
-      const centavos=Math.round(Number(f.valor.replace(',','.'))*100)
+      const centavos=Math.round((lerNumeroBR(f.valor)??0)*100)
       if(!Number.isSafeInteger(centavos)||centavos<100) throw new Error('Informe valor válido, a partir de R$ 1,00.')
       const {error}=await supabase.rpc('admin_criar_cobranca',{p_org:f.org,p_descricao:f.descricao,p_valor_centavos:centavos,p_vencimento:f.vencimento,p_gateway:f.gateway})
       if(error)throw error
