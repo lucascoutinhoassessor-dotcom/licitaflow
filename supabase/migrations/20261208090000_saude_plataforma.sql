@@ -21,7 +21,7 @@ revoke all on public.plataforma_saude from anon, authenticated;
 grant select, insert, update on public.plataforma_saude to service_role;
 insert into public.plataforma_saude (id) values (true) on conflict (id) do nothing;
 
--- Anotações por oportunidade/processo passam a ser um recurso que o master libera em Funcionalidades.
--- Nasce liberado para não sumir de quem já usa.
-insert into public.plataforma_modulos (id, estado) values ('recurso-anotacoes', 'liberado')
+-- Anotações por oportunidade/processo e o agente Fornecedores com IA passam a ser recursos que o master libera
+-- em Funcionalidades. Nascem liberados para não sumir de quem já usa.
+insert into public.plataforma_modulos (id, estado) values ('recurso-anotacoes', 'liberado'), ('recurso-fornecedores-ia', 'liberado')
 on conflict (id) do nothing;

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AssistenteComercialMaster } from '@/components/AssistenteComercial'
+import PassoAPassoFornecedores from '@/components/master/PassoAPassoFornecedores'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
@@ -23,9 +24,10 @@ export default function IAsPlataforma() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['master-ias-plataforma', destino], queryFn: async () => (await api(undefined, destino)).conexoes as Conexao[], retry: false })
   return <>
-    <CabecalhoPagina titulo={agentes ? 'IA dos agentes da plataforma' : 'IA do assistente dos clientes'} descricao={agentes ? 'Conexão exclusiva do Leitor de editais e do Jurídico com IA. Cada agente respeita a liberação e os limites dos planos.' : 'Conexões oferecidas no robô, franquias dos planos e venda de pacotes adicionais. A chave própria continua sendo opção do cliente.'} />
+    <CabecalhoPagina titulo={agentes ? 'IA dos agentes da plataforma' : 'IA do assistente dos clientes'} descricao={agentes ? 'Conexão exclusiva do Leitor de editais, do Jurídico com IA e dos Fornecedores com IA. Cada agente respeita a liberação e os limites dos planos.' : 'Conexões oferecidas no robô, franquias dos planos e venda de pacotes adicionais. A chave própria continua sendo opção do cliente.'} />
     <div className="mb-4 flex flex-wrap gap-4 text-sm font-semibold text-primary"><Link to="/master/ias-agentes">Agentes da plataforma</Link><Link to="/master/ias">Assistente dos clientes</Link><Link to="/master/funcionalidades">Liberação de funcionalidades</Link><Link to="/master/planos">Planos e franquias</Link></div>
-    <Aviso tipo="info">{agentes ? 'Uma conexão ativa atende o Leitor e o Jurídico; ativar outra substitui a anterior. As chaves do robô do cliente não alteram esses agentes. Sentinela, Radar, Cotador e Termômetro executam suas rotinas próprias e não são ativados por cadastrar uma chave aqui. Libere os recursos em Funcionalidades e seus limites em Planos.' : 'Cadastre as suas chaves abaixo, depois defina as condições comerciais. Oferecer uma conexão não libera consumo sozinho: o controle geral e a franquia ou saldo também são conferidos. As chaves ficam cifradas; o provedor cobra o uso na sua conta.'}</Aviso>
+    <Aviso tipo="info">{agentes ? 'Uma conexão ativa atende o Leitor, o Jurídico e os Fornecedores com IA; ativar outra substitui a anterior. As chaves do robô do cliente não alteram esses agentes. Sentinela, Radar, Cotador e Termômetro executam suas rotinas próprias e não são ativados por cadastrar uma chave aqui. Libere os recursos em Funcionalidades e seus limites em Planos.' : 'Cadastre as suas chaves abaixo, depois defina as condições comerciais. Oferecer uma conexão não libera consumo sozinho: o controle geral e a franquia ou saldo também são conferidos. As chaves ficam cifradas; o provedor cobra o uso na sua conta.'}</Aviso>
+    {agentes && <div className="mt-5"><PassoAPassoFornecedores /></div>}
     {q.isLoading ? <Carregando /> : q.error ? <Aviso>{q.error.message}</Aviso> : <div className="mt-5 grid items-start gap-5 xl:grid-cols-3">
       {(Object.keys(PROVEDORES_IA) as ProvedorIA[]).map((p) => {
         const c = q.data?.find((x) => x.provedor === p)
@@ -76,7 +78,7 @@ function FormConexao({ provedor, salva, destino, aoSalvar }: { provedor: Provedo
       </div></fieldset>
     </>}
     <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" checked={ativa} onChange={(e) => setAtiva(e.target.checked)} className="mt-1 accent-primary" />{destino === 'agentes' ? 'Usar esta conexão nos agentes da plataforma' : 'Oferecer esta conexão no assistente dos clientes'}</label>
-    <p className="text-xs text-muted-foreground">{destino === 'agentes' ? 'O Leitor e o Jurídico passam a usar esta conexão, respeitando os limites dos planos. A conexão anterior dos agentes é desativada.' : 'Esta conexão aparece em Minha IA quando o uso do assistente estiver liberado nas condições comerciais abaixo. A franquia vem do plano; pacotes extras têm saldo próprio.'} Ativar faz um pequeno teste no provedor.</p>
+    <p className="text-xs text-muted-foreground">{destino === 'agentes' ? 'O Leitor, o Jurídico e os Fornecedores com IA passam a usar esta conexão, respeitando os limites dos planos. A conexão anterior dos agentes é desativada.' : 'Esta conexão aparece em Minha IA quando o uso do assistente estiver liberado nas condições comerciais abaixo. A franquia vem do plano; pacotes extras têm saldo próprio.'} Ativar faz um pequeno teste no provedor.</p>
     {erro && <Aviso>{erro}</Aviso>}{diagnostico && <p className="whitespace-pre-wrap break-words text-sm">{diagnostico}</p>}
     <div className="flex flex-wrap gap-2">
       <Button onClick={() => executar('salvar')} carregando={ocupado === 'salvar'} disabled={!!ocupado || !modelos.length}>Salvar configuração</Button>

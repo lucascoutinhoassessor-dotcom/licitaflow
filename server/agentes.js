@@ -362,6 +362,9 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       const estados = await mod.json().catch(() => ({}))
       const assistentePessoal = q.agente === 'chave' || q.agente === 'chat'
       if (!assistentePessoal && estados?.agentes !== 'liberado') return res.status(403).json({ error: 'Os agentes de IA ainda não estão liberados para a sua conta.' })
+      // Fornecedores com IA tem liberação própria (Master → Funcionalidades). Sem cadastro no banco, segue liberado.
+      const fornecedores = estados?.['recurso-fornecedores-ia']
+      if (q.agente === 'fornecedores' && fornecedores && fornecedores !== 'liberado') return res.status(403).json({ error: 'Fornecedores com IA não está liberado para a sua conta.' })
 
       // IA do próprio cliente: cadastrar/trocar a chave (dono ou administrador).
       if (q.agente === 'chave') return await atenderChave({ req, res, org, usuario, banco, segredo: servico, fetcher, excedeuLimite })

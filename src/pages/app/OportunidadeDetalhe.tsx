@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink, FileSearch, FileText, Plus, Users } from 'lucide-react'
-import { useModulos } from '@/hooks/useModulos'
+import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { toast } from 'sonner'
 import { Badge, Button, Card, Carregando, Vazio } from '@/components/ui'
@@ -43,6 +43,7 @@ export default function OportunidadeDetalhe() {
   const navigate = useNavigate()
   const { podeEditar } = useOrg()
   const { estado: estadoModulo } = useModulos()
+  const { estado: estadoRecurso } = useRecursos()
   const padrao = useEmpresaPadrao()
   const [empresaId, setEmpresaId] = useState(padrao)
   const valida = /^\d{14}$/.test(cnpj) && /^\d{4}$/.test(ano) && /^\d+$/.test(seq)
@@ -101,7 +102,7 @@ export default function OportunidadeDetalhe() {
           {origem && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
           <BotaoArquivos />
           {estadoModulo('/app/agentes') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
-          {estadoModulo('/app/agentes') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
+          {estadoModulo('/app/agentes') === 'liberado' && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
           <EnviarAosMentorados compra={compra} />
         </div>
       </Card>

@@ -6,6 +6,7 @@ import { ArrowLeft, Building2, Check, Copy, ExternalLink, Mail, MessageCircle, P
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista } from '@/hooks/useDados'
+import { useRecursos } from '@/hooks/useModulos'
 import { ETAPAS_FINAIS } from '@/lib/dominio'
 import { formatarCnpj, formatarData, formatarMoeda } from '@/lib/format'
 import { textoLimite, type LimiteIA } from '@/lib/agentesIA'
@@ -155,7 +156,22 @@ function EscolherCatalogo({ aoEscolher }: { aoEscolher: (i: ItemBusca) => void }
   )
 }
 
+/** Liberação própria do agente (Master → Funcionalidades → Agentes de IA). */
 export default function FornecedoresIA() {
+  const { estado } = useRecursos()
+  const e = estado('recurso-fornecedores-ia')
+  if (e === 'liberado') return <BuscaDeFornecedores />
+  return (
+    <div className="mx-auto max-w-lg py-12 text-center">
+      <Users className="mx-auto h-9 w-9 text-muted-foreground" />
+      <h1 className="mt-3 text-lg font-semibold">Fornecedores com IA {e === 'em_breve' ? 'chega em breve' : 'não está disponível na sua conta'}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{e === 'em_breve' ? 'O agente está sendo preparado e aparece aqui assim que for liberado.' : 'Fale com o suporte para saber como incluir este agente no seu plano.'}</p>
+      <Link to="/app/agentes" className="mt-4 inline-block text-sm font-semibold text-primary">Voltar aos agentes</Link>
+    </div>
+  )
+}
+
+function BuscaDeFornecedores() {
   const { org, podeEditar } = useOrg()
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()

@@ -15,6 +15,7 @@ import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, nomeCotacao, p
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { Aviso, Badge, Button, Card, Carregando, Input, Modal, Vazio } from '@/components/ui'
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -400,7 +401,7 @@ export default function Cotador() {
             {lista.length > 0 && <Button disabled={!!progresso} onClick={() => pesquisar()}><Search className="h-4 w-4" />Gerar estudo de preços</Button>}
             {lista.length > 0 && <Button variante="contorno" disabled={!!progresso} onClick={aplicarSugestoes}><Sparkles className="h-4 w-4" />Preencher a proposta inicial</Button>}
             {lista.length > 0 && <Button variante="contorno" onClick={baixar}><Download className="h-4 w-4" />Baixar planilha da proposta</Button>}
-            <Link to={`/app/agentes/fornecedores?processo=${p.id}`}><Button variante="contorno"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>
+            <RecursoLiberado id="recurso-fornecedores-ia"><Link to={`/app/agentes/fornecedores?processo=${p.id}`}><Button variante="contorno"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link></RecursoLiberado>
           </div>
         )}
         {progresso && (

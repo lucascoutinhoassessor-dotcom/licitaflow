@@ -67,3 +67,13 @@ O uso é reservado em `ia_uso` antes da consulta. Se as fontes falharem, a reser
 | Cancelado | 0 |
 
 O master ajusta esses valores em Planos e abre exceções na ficha do cliente, como nos demais agentes.
+
+## No master: como colocar o agente para funcionar
+
+O painel **Master → IA dos agentes → "Fornecedores com IA: passo a passo"** mostra o estado real de cada etapa e o link para resolvê-la:
+
+1. **Liberar para os clientes** (Master → Funcionalidades). O módulo "Agentes de IA" e o botão "Fornecedores com IA" (grupo "Botões · Agentes de IA") precisam estar liberados. O botão vem liberado por padrão. "Plano/cliente" libera só para os escolhidos; "Em breve" mostra o agente sem abrir; "Oculto" esconde o cartão, a página e os botões "Encontrar fornecedores" do Cotador e da oportunidade. O servidor também recusa a busca quando o agente não está liberado.
+2. **Banco de dados atualizado** (Master → Saúde do sistema). A migração `20261207100000_cotacao_fornecedores_ia.sql` cria a tabela das buscas e coloca o limite nos planos. Sem ela, o agente responde com erro.
+3. **IA dos agentes** (opcional). Usa a mesma conexão do Leitor e do Jurídico. Sem IA, a busca funciona só com a nota calculada.
+4. **Buscas por mês em cada plano** (Master → Planos). Exceções para um cliente ficam na ficha dele, em "Agentes de IA".
+5. **Uso neste mês** (Master → Consumo de IA).
