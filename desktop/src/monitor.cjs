@@ -27,8 +27,10 @@ function criarAmostrador(pasta) {
  *  aoChave(chave, url)              — a página abriu uma compra
  *  aoEventos(chave, eventos)        — novidades lidas pelo conector
  *  aoErro(mensagem)
+ *  aoResposta(url)                  — resposta de um serviço da sala (o vigia do chat aprende o endereço)
+ *  ignorar(url)                     — true para respostas pedidas pelo vigia do chat
  */
-function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, aoLido, amostrar }) {
+function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar }) {
   const dbg = wc.debugger
   const respostas = new Map()
   const sockets = new Map()
@@ -53,7 +55,11 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
         chaveVista(p.request.url)
         if (!logado && conector.indicaLogin(p.request.url, p.request.headers)) { logado = true; aoLogin?.() }
       } else if (metodo === 'Network.responseReceived') {
-        if (conector.interessa(p.response.url) && p.type !== 'Preflight' && p.response.status < 400) respostas.set(p.requestId, p.response.url)
+        if (conector.interessa(p.response.url) && p.type !== 'Preflight' && p.response.status < 400) {
+          aoResposta?.(p.response.url)
+          // Leituras do vigia do chat são tratadas por ele (não abrem sessão de sala).
+          if (!ignorar?.(p.response.url)) respostas.set(p.requestId, p.response.url)
+        }
       } else if (metodo === 'Network.loadingFinished') {
         const url = respostas.get(p.requestId)
         if (!url) return

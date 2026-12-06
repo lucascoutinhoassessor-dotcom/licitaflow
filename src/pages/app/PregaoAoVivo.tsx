@@ -38,14 +38,14 @@ export default function PregaoAoVivo() {
                   <li key={s.id} className="rounded-md border p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium">{s.titulo ?? s.chave}</span>
-                      <Badge cor={s.situacao === 'acompanhando' ? (conectado(s.sinal_em) ? 'verde' : 'amarelo') : 'neutro'}>
-                        {s.situacao === 'acompanhando' ? (conectado(s.sinal_em) ? 'ao vivo' : 'sem sinal') : s.situacao}
+                      <Badge cor={s.situacao === 'acompanhando' ? (conectado(s.sinal_em) ? 'verde' : 'amarelo') : s.situacao === 'vigia' ? (Date.parse(s.sinal_em) > Date.now() - 20 * 60_000 ? 'azul' : 'amarelo') : 'neutro'}>
+                        {s.situacao === 'acompanhando' ? (conectado(s.sinal_em) ? 'ao vivo' : 'sem sinal') : s.situacao === 'vigia' ? (Date.parse(s.sinal_em) > Date.now() - 20 * 60_000 ? 'vigia do chat' : 'vigia sem leitura') : s.situacao}
                       </Badge>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">{PORTAIS[s.portal]?.nome ?? s.portal}{s.ultimo_evento_em ? ` · último evento ${formatarDataHora(s.ultimo_evento_em)}` : ''}</p>
                     {s.processo_id ? (
                       <Link to={`/app/processos/${s.processo_id}`} className="mt-1 block truncate text-xs font-semibold text-primary">{s.processos?.objeto ?? 'Abrir processo'}</Link>
-                    ) : <p className="mt-1 text-xs text-muted-foreground">Sem processo ligado (cadastre a UASG e o número no processo).</p>}
+                    ) : <p className="mt-1 text-xs text-muted-foreground">{s.situacao === 'vigia' ? 'Sem processo ligado: as mensagens do pregoeiro avisam assim mesmo. Cadastre a UASG e o número no processo para guardar no histórico dele.' : 'Sem processo ligado (cadastre a UASG e o número no processo).'}</p>}
                   </li>
                 ))}
               </ul>

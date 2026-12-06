@@ -149,7 +149,7 @@ export function SessaoDoProcesso({ processoId }: { processoId: string }) {
         <>
           <div className="flex flex-wrap gap-2">
             {sessoes.map((s) => (
-              <Badge key={s.id} cor={s.situacao === 'acompanhando' ? 'verde' : 'neutro'}>{PORTAIS[s.portal]?.nome ?? s.portal} · {s.titulo ?? s.chave} · {s.situacao}</Badge>
+              <Badge key={s.id} cor={s.situacao === 'acompanhando' ? 'verde' : s.situacao === 'vigia' ? 'azul' : 'neutro'}>{PORTAIS[s.portal]?.nome ?? s.portal} · {s.titulo ?? s.chave} · {s.situacao === 'vigia' ? 'vigia do chat' : s.situacao}</Badge>
             ))}
           </div>
           <Card className="p-5"><LinhaDoTempo sessoes={sessoes} /></Card>

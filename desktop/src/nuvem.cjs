@@ -33,6 +33,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   const sessoes = new Map() // `${portal}:${chave}` → linha de pav_sessoes
   let fila = []
   let enviando = false
+  const lidasVigia = new Set() // sessões do vigia lidas desde o último sinal de vida
 
   const erroAmigavel = (e) => {
     const m = e?.message ?? String(e)
@@ -84,7 +85,9 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
       .select('id').single()
     if (error) throw new Error(erroAmigavel(error))
     computadorId = data.id
-    const ativas = [...sessoes.values()].filter((s) => s.situacao === 'acompanhando').map((s) => s.id)
+    // Sessões do vigia do chat contam como vivas só quando o chat delas foi lido desde o último sinal.
+    const vigiadas = new Set(lidasVigia); lidasVigia.clear()
+    const ativas = [...sessoes.values()].filter((s) => s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id))).map((s) => s.id)
     if (ativas.length) await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() }).in('id', ativas)
   }
 
@@ -101,13 +104,32 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   async function garantirSessao(portal, chave, titulo) {
     const k = `${portal}:${chave}`
     const atual = sessoes.get(k)
-    if (atual && atual.situacao !== 'encerrada') return atual
+    // Sessão só do vigia do chat vira acompanhamento de sala quando o usuário abre a sala.
+    if (atual && atual.situacao !== 'encerrada' && atual.situacao !== 'vigia') return atual
     const { data, error } = await sb.from('pav_sessoes')
       .upsert({ org_id: org.id, portal, chave, titulo, computador_id: computadorId, situacao: 'acompanhando', sinal_em: new Date().toISOString() }, { onConflict: 'org_id,portal,chave' })
       .select('*, processos(objeto, numero)').single()
     if (error) throw new Error(erroAmigavel(error))
     sessoes.set(k, data)
     return data
+  }
+
+  /**
+   * Sessão do vigia do chat (não conta no limite de salas do plano e não liga a máquina de lances).
+   * Respeita a decisão do usuário: sessão pausada ou encerrada no site não volta a ser lida.
+   */
+  async function garantirVigia(portal, chave, titulo) {
+    const k = `${portal}:${chave}`
+    const atual = sessoes.get(k)
+    if (atual) return atual.situacao === 'acompanhando' || atual.situacao === 'vigia' ? atual : null
+    const { error } = await sb.from('pav_sessoes')
+      .upsert({ org_id: org.id, portal, chave, titulo, computador_id: computadorId, situacao: 'vigia', sinal_em: new Date().toISOString() }, { onConflict: 'org_id,portal,chave', ignoreDuplicates: true })
+    if (error) throw new Error(erroAmigavel(error))
+    const { data, error: e2 } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', org.id).eq('portal', portal).eq('chave', chave).maybeSingle()
+    if (e2) throw new Error(erroAmigavel(e2))
+    if (!data) return null
+    sessoes.set(k, data)
+    return data.situacao === 'acompanhando' || data.situacao === 'vigia' ? data : null
   }
 
   async function mudarSituacao(sessaoId, situacao) {
@@ -136,7 +158,8 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   }
 
   return {
-    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, mudarSituacao, enfileirar, enviarFila,
+    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila,
+    marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,
   }

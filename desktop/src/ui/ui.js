@@ -4,7 +4,7 @@ const el = (tag, cls, texto) => { const e = document.createElement(tag); if (cls
 const hora = (iso) => iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
 
 const ROTULO = { mensagem: 'Mensagem', convocacao: 'Convocação', fase: 'Fase', lance: 'Lance', posicao: 'Posição', situacao: 'Sessão', aviso: 'Aviso' }
-const SITUACAO = { acompanhando: 'Acompanhando', pausada: 'Pausada', encerrada: 'Encerrada' }
+const SITUACAO = { acompanhando: 'Acompanhando', vigia: 'Vigia do chat', pausada: 'Pausada', encerrada: 'Encerrada' }
 
 function botao(texto, cls, fn) { const b = el('button', cls, texto); b.addEventListener('click', fn); return b }
 
@@ -51,9 +51,9 @@ function desenhar(s) {
     const info = el('div')
     info.append(el('strong', null, x.titulo ?? x.chave))
     info.append(el('div', 'mudo', [x.processos?.objeto ? 'Processo: ' + x.processos.objeto.slice(0, 90) : 'Sem processo ligado', x.ultimo_evento_em ? 'último evento ' + hora(x.ultimo_evento_em) : ''].filter(Boolean).join(' · ')))
-    li.append(info, el('span', 'selo ' + (x.situacao === 'acompanhando' ? 'ok' : ''), SITUACAO[x.situacao] ?? x.situacao))
+    li.append(info, el('span', 'selo ' + (x.situacao === 'acompanhando' || x.situacao === 'vigia' ? 'ok' : ''), SITUACAO[x.situacao] ?? x.situacao))
     const acoes = el('div', 'acoes')
-    if (x.situacao === 'acompanhando') acoes.append(botao('Pausar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'pausada'), e.target)))
+    if (x.situacao === 'acompanhando' || x.situacao === 'vigia') acoes.append(botao('Pausar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'pausada'), e.target)))
     else acoes.append(botao('Retomar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'acompanhando'), e.target)))
     acoes.append(botao('Encerrar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'encerrada'), e.target)))
     li.append(acoes)

@@ -16,6 +16,7 @@ const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
 const { classificacao } = require('./classificacao.cjs')
 const { criarReinicio } = require('./reinicio.cjs')
 const { criarSom } = require('./som.cjs')
+const vigiaChat = require('./vigiaChat.cjs')
 let som = null
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
@@ -51,6 +52,10 @@ let estrategias = null
 let maquina = null
 const historico = [] // lances da máquina (enviados e simulados), para a tela
 
+let vigia = null // estado do vigia do chat (criado no início, guardado em userData)
+let vigiando = false
+const vigiaStatus = { lidas: 0, ultimaLeitura: null, erro: '', mensagens: 0 }
+
 let telaCongelada = false // autoteste: a tela de exemplo não é trocada pelo estado real
 function enviarUi(canal, dados) { if (telaCongelada && canal === 'estado') return; if (principal && !principal.isDestroyed()) principal.webContents.send(canal, dados) }
 
@@ -72,6 +77,22 @@ function estadoUi() {
     historico: historico.slice(0, 40),
     ocultarPortal: estrategias?.ocultarPortal ?? true,
     propostas: propostasUi(),
+    vigia: vigiaUi(),
+  }
+}
+
+/** Situação do vigia do chat para a tela: quantas compras estão sendo lidas e quando foi a última leitura. */
+function vigiaUi() {
+  const reg = portais.get('comprasgov')
+  if (!vigia || !reg) return null
+  const agora = new Date()
+  const parts = comprasgov.participacoesDe(reg.ctx)
+  const vigiadas = parts.filter((p) => vigiaChat.intervaloDe(p, agora) != null)
+  return {
+    ligado: reg.logado && vigiadas.length > 0,
+    compras: vigiadas.length, participacoes: parts.length,
+    endereco: vigia.modelo ? (vigia.fonteModelo === 'portal' ? 'aprendido' : 'testado') : 'procurando',
+    ultimaLeitura: vigiaStatus.ultimaLeitura, mensagens: vigiaStatus.mensagens, erro: vigiaStatus.erro,
   }
 }
 
@@ -229,6 +250,9 @@ function abrirPortal(idConector, ambiente = 'producao') {
     aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
     aoEventos: (chave, eventos) => { avaliar(idConector); anunciarSala(idConector, chave); receber(conector, chave, eventos).catch((e) => falha(e)) },
     aoErro: (m) => falha(new Error(m)),
+    // Vigia do chat: aprende o endereço do chat quando o portal mostra um e não duplica as próprias leituras.
+    aoResposta: idConector === 'comprasgov' ? (url) => { if (vigia?.aprender(url, conector.chaveDaUrl(url))) registrar('vigia', 'endereço do chat aprendido') } : undefined,
+    ignorar: (url) => !!reg.vigiaUrls?.has(url),
   }, (wc) => { reg.ativo = wc })
   janela.on('closed', () => { clearTimeout(reg.timerLista); clearTimeout(reg.salaAbrindo?.timer); reg.parar?.(); portais.delete(idConector); atualizarUi() })
   carregar(reg, conector.entradas[ambiente] ?? conector.entradas.producao)
@@ -369,6 +393,70 @@ async function ciclo() {
     status.erro = nuvem.erroAmigavel(e)
   }
   atualizarUi()
+}
+
+// ---------- vigia do chat (todas as participações, sem a sala aberta) ----------
+/** Lê o chat de algumas participações vencidas por vez (até 3 a cada 20 s), com a sessão da janela do portal. */
+async function vigiar() {
+  const reg = portais.get('comprasgov')
+  if (vigiando || !vigia || !nuvem?.org || !reg || reg.janela.isDestroyed() || !reg.logado) return
+  const wc = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
+  if (!comprasgov.paginaDoPortal(wc.getURL())) return
+  const agora = new Date()
+  const lista = vigiaChat.devidas(comprasgov.participacoesDe(reg.ctx), vigia.compras, agora, 3)
+  if (!lista.length) return
+  vigiando = true
+  if (!reg.vigiaUrls) reg.vigiaUrls = new Set()
+  try {
+    for (const p of lista) {
+      if (reg.janela.isDestroyed() || !reg.logado) break
+      const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
+      let lidas = null, modeloUsado = null
+      for (const modelo of vigia.modelos()) {
+        const urls = vigiaChat.urlsDe(modelo, p.origem, p.chave, itens)
+        if (!urls.length) continue
+        for (const u of urls) reg.vigiaUrls.add(u)
+        let r
+        try { r = await wc.executeJavaScript(vigiaChat.codigoLerChat(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
+        if (r?.[0]?.sessao === false) { reg.logado = false; vigiaStatus.erro = 'A sessão do portal terminou. Entre de novo na janela do portal.'; if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro); return }
+        const boas = (r ?? []).filter((x) => x.ok && vigiaChat.pareceChat(x.corpo))
+        if (boas.length) { lidas = boas; modeloUsado = modelo; break }
+        if ((r ?? []).some((x) => x.status === 401)) { vigiaStatus.erro = 'O portal recusou a leitura do chat (sessão expirada). Entre de novo na janela do portal.'; return }
+      }
+      const anterior = vigia.compras[p.chave]
+      if (!lidas) {
+        vigia.registrar(p.chave, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
+        if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) vigia.esquecerModelo()
+        continue
+      }
+      if (!vigia.modelo || vigia.fonteModelo !== 'portal') vigia.confirmar(modeloUsado)
+      const ctx = { ...reg.ctx, empresas: nuvem?.empresas ?? [], agora }
+      const eventos = lidas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
+      const { novos, avisar: paraAvisar, vistos } = vigiaChat.separarNovos(eventos, anterior, agora)
+      vigia.registrar(p.chave, { lidoEm: agora.getTime(), falhas: 0, vistos })
+      vigiaStatus.ultimaLeitura = agora.toISOString(); vigiaStatus.erro = ''; vigiaStatus.lidas++
+      const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
+      const s = await nuvem.garantirVigia('comprasgov', p.chave, titulo).catch((e) => { registrar('vigia', e.message); return null })
+      if (!s) continue
+      nuvem.marcarLidaVigia(s.id)
+      if (!novos.length) continue
+      nuvem.enfileirar(s.id, novos)
+      vigiaStatus.mensagens += novos.length
+      const avisos = new Set(paraAvisar.map((e) => e.impressao))
+      for (const e of novos) {
+        recentes.unshift({ ...e, sessao: s.titulo ?? titulo })
+        if (avisos.has(e.impressao)) avisar(s, e)
+      }
+      recentes.splice(200)
+    }
+  } catch (e) {
+    vigiaStatus.erro = 'Não foi possível ler o chat agora: ' + (e?.message ?? e)
+    registrar('vigia', vigiaStatus.erro)
+  } finally {
+    vigiando = false
+    vigia.salvar()
+    atualizarUi()
+  }
 }
 
 // ---------- máquina de lances (ciclo em maquina.cjs) ----------
@@ -589,6 +677,7 @@ app.whenReady().then(async () => {
     arquivoSessao: path.join(app.getPath('userData'), 'conta.bin'),
   })
   estrategias = criarEstrategias(app.getPath('userData'))
+  vigia = vigiaChat.criarVigia(path.join(app.getPath('userData'), 'vigia-chat.json'))
   // Som do aviso igual ao do site (o áudio enviado no master), conferido a cada 10 minutos.
   som = criarSom({ supabaseUrl: config.supabaseUrl, pasta: app.getPath('userData'), aoMudar: (url) => enviarUi('som', url) })
   void som.atualizar()
@@ -683,6 +772,7 @@ app.whenReady().then(async () => {
     }, 1500))
   }
   setInterval(ciclo, 60_000)
+  setInterval(() => void vigiar(), 20_000)
   setInterval(enviarEventos, 3_000)
   // Motor de lances: além de reagir a cada novidade da sala, confere os itens ligados a cada 50 ms
   // (os tempos de reação e de "faltando X ms" são configurados em milissegundos).

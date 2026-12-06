@@ -110,7 +110,7 @@ export default function MasterPregaoAoVivo() {
                     <td className="py-2 pr-3">{s.titulo ?? s.chave}<span className="block text-xs text-muted-foreground">{portalNome(s.portal)}</span></td>
                     <td className="max-w-[16rem] py-2 pr-3 text-xs">{s.processo ?? '—'}</td>
                     <td className="py-2 pr-3 text-xs">{s.data_abertura ? formatarDataHora(s.data_abertura) : 'Não informada'}</td>
-                    <td className="py-2 pr-3">{s.situacao === 'acompanhando' ? <Badge cor={s.conectado ? 'verde' : 'amarelo'}>{s.conectado ? 'acompanhando' : 'sem sinal recente'}</Badge> : <span className="text-xs text-muted-foreground">{s.situacao}</span>}</td>
+                    <td className="py-2 pr-3">{s.situacao === 'acompanhando' ? <Badge cor={s.conectado ? 'verde' : 'amarelo'}>{s.conectado ? 'acompanhando' : 'sem sinal recente'}</Badge> : s.situacao === 'vigia' ? <Badge cor="azul">vigia do chat</Badge> : <span className="text-xs text-muted-foreground">{s.situacao}</span>}</td>
                     <td className="py-2 pr-3 text-xs">{s.ultimo ? formatarDataHora(s.ultimo) : '—'}</td>
                     <td className="py-2 pr-3">{s.lances_maquina_hoje}</td>
                   </tr>

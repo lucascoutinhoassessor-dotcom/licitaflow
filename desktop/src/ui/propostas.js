@@ -45,6 +45,20 @@
           : `${p.oculto ? 'Portal escondido, acompanhando em segundo plano.' : 'Janela do portal visível.'} Lista lida às ${new Date(p.vistoEm).toLocaleTimeString('pt-BR')}.` + (p.ambiente === 'treinamento' ? ' Ambiente de treinamento.' : ''),
     ))
 
+    // Vigia do chat: lê o chat do pregoeiro de todas as participações, sem precisar abrir a sala.
+    const vg = document.getElementById('vigiaChat')
+    if (vg) {
+      const v = s.vigia
+      vg.classList.toggle('oculto', !v || !p.logado)
+      vg.classList.toggle('alerta', !!v?.erro)
+      vg.textContent = !v ? '' : v.erro ? `Vigia do chat: ${v.erro}`
+        : !v.compras ? 'Vigia do chat: nenhuma compra em sessão ou julgamento agora. Quando uma sessão abrir, o chat dela passa a ser lido sozinho.'
+          : `Vigia do chat ligado: lendo o chat do pregoeiro de ${v.compras} compra(s), sem precisar abrir a sala.` +
+            (v.ultimaLeitura ? ` Última leitura às ${new Date(v.ultimaLeitura).toLocaleTimeString('pt-BR')}.` : ' Primeira leitura em instantes.') +
+            (v.endereco === 'procurando' ? ' Se o chat não aparecer, abra uma vez a sala ou as mensagens de uma compra na janela do portal: o programa aprende o caminho.' : '') +
+            (v.mensagens ? ` ${v.mensagens} mensagem(ns) nova(s) enviada(s) ao LicitaForce.` : '')
+    }
+
     const lista = document.getElementById('propostas')
     lista.replaceChildren()
     if (p.logado && p.vistoEm && !p.lista.length) lista.append(novo('li', 'vazio', 'Nenhuma participação na lista do portal. Se você tem propostas, clique em "Atualizar lista".'))

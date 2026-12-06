@@ -5,7 +5,7 @@
 export interface Computador { id: string; nome: string; versao: string | null; sinal_em: string; user_id: string }
 export interface SessaoPav {
   id: string; processo_id: string | null; portal: Portal; chave: string; titulo: string | null
-  situacao: 'acompanhando' | 'pausada' | 'encerrada'; sinal_em: string; ultimo_evento_em: string | null; created_at: string
+  situacao: 'acompanhando' | 'vigia' | 'pausada' | 'encerrada'; sinal_em: string; ultimo_evento_em: string | null; created_at: string
   processos?: { objeto: string; numero: string | null } | null
 }
 export type TipoEvento = 'mensagem' | 'convocacao' | 'fase' | 'lance' | 'posicao' | 'situacao' | 'aviso'

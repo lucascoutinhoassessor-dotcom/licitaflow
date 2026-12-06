@@ -60,5 +60,31 @@ ok((await db.query('select count(*)::int n from licitaflow_sentinela.chat_push w
 await como(U1,`insert into public.push_agentes_preferencias(user_id,sentinela) values($1,false)`,[U1])
 await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Nova convocação.','chat-nova-002')`,[org,sessao])
 ok((await db.query('select count(*)::int n from licitaflow_sentinela.chat_push')).rows[0].n===2,'preferência desligada impede novas filas')
+
+// Vigia do chat: sessão só de leitura, fora do limite do plano, avisa mesmo sem processo vinculado.
+await como(U1,`update public.push_agentes_preferencias set sentinela=true where user_id=$1`,[U1])
+const vig=(await como(U1,`insert into public.pav_sessoes(org_id,portal,chave,titulo,situacao) values($1,'comprasgov','99999905900052026','UASG 999999 · Pregão 5/2026','vigia') returning id,processo_id`,[org]))[0]
+ok(vig.processo_id===null,'vigia aceita compra que ainda não tem processo no LicitaForce')
+const antesN=(await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'mensagem','Pregoeiro','Srs. licitantes, a sessão será retomada às 14h.','vigia-001')`,[org,vig.id])
+const nv=(await db.query(`select * from public.notificacoes where org_id=$1 order by created_at desc, id desc`,[org])).rows
+ok(nv.length===antesN+1&&nv.some(x=>x.link==='/app/pregao-ao-vivo'&&x.mensagem.startsWith('UASG 999999')),'mensagem do pregoeiro sem processo avisa no sino e leva ao Pregão ao Vivo')
+ok((await db.query(`select count(*)::int n from licitaflow_sentinela.chat_push f join public.pav_eventos e on e.id=f.evento_id where e.impressao='vigia-001'`)).rows[0].n===2,'vigia gera push para cada aparelho')
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao,quando) values($1,$2,'convocacao','Pregoeiro','Convocação antiga.','vigia-002',now()-interval '3 hours')`,[org,vig.id])
+ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n===antesN+1,'histórico antigo da primeira leitura não avisa')
+await como(U1,`update public.pav_sessoes set situacao='pausada' where id=$1`,[vig.id])
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa.','vigia-003')`,[org,vig.id])
+ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n===antesN+1,'sessão pausada pelo usuário não avisa')
+const proc2=(await como(U1,`insert into public.processos(org_id,empresa_id,objeto,numero,uasg,monitorar) values($1,$2,'Cadeiras','90007/2026','777777',false) returning id`,[org,emp]))[0].id
+const vig2=(await como(U1,`insert into public.pav_sessoes(org_id,portal,chave,situacao) values($1,'comprasgov','77777705900072026','vigia') returning id,processo_id`,[org]))[0]
+ok(vig2.processo_id===proc2,'vigia liga a compra ao processo pela UASG e número')
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa.','vigia-004')`,[org,vig2.id])
+ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n===antesN+1,'processo com monitoramento desligado não avisa')
+await como(U1,`update public.processos set monitorar=true where id=$1`,[proc2])
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa a enviar a proposta.','vigia-005')`,[org,vig2.id])
+ok((await como(U1,`select * from public.processo_eventos where processo_id=$1 and dados->>'vigia'='true'`,[proc2])).length===1,'mensagem lida pelo vigia entra no histórico do processo')
+const canais=(await como(U1,'select public.sentinela_canais($1) c',[org]))[0].c
+ok(canais[proc2]?.conector?.vigia===true&&canais[proc2].conector.online===true,'canais mostram o chat lido pelo vigia')
+ok(!!await falha(U1,`insert into public.pav_sessoes(org_id,portal,chave,situacao) values($1,'comprasgov','12345605900012026','qualquer')`,[org]),'situação desconhecida é recusada')
 console.log(`${n} verificações de chat e alertas concluídas`)
 await db.close()
