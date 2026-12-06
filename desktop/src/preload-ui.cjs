@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('pav', {
   pararTudo: () => ipcRenderer.invoke('pararTudo'),
   atualizarAgora: () => ipcRenderer.invoke('atualizarAgora'),
   adiarAtualizacao: () => ipcRenderer.invoke('adiarAtualizacao'),
+  baixarInstalador: () => ipcRenderer.invoke('baixarInstalador'),
   demo: (ligar) => ipcRenderer.invoke('demo', ligar),
   irParaDisputas: (id) => ipcRenderer.invoke('irParaDisputas', id),
   mostrarPortal: (id) => ipcRenderer.invoke('mostrarPortal', id),

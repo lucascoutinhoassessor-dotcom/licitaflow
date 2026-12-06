@@ -73,8 +73,12 @@ function desenhar(s) {
 
   window.desenharGuia?.(s)
   const a = s.atualizacao ?? {}
-  $('faixaAtualizacao').classList.toggle('oculto', a.estado !== 'baixando' && a.estado !== 'pronta')
-  $('textoAtualizacao').textContent = a.estado !== 'pronta'
+  $('faixaAtualizacao').classList.toggle('oculto', a.estado !== 'baixando' && a.estado !== 'pronta' && a.estado !== 'bloqueada')
+  $('faixaAtualizacao').classList.toggle('bloqueada', a.estado === 'bloqueada')
+  $('botaoBaixarInstalador').classList.toggle('oculto', a.estado !== 'bloqueada')
+  $('textoAtualizacao').textContent = a.estado === 'bloqueada'
+    ? `O antivírus deste computador (Avast, por exemplo) não deixou a versão ${a.versao ?? 'nova'} instalar sozinha. Clique em "Baixar instalador", abra o arquivo baixado e o programa atualiza mantendo tudo como está.`
+    : a.estado !== 'pronta'
     ? (a.progresso >= 100 ? `Conferindo a versão ${a.versao ?? 'nova'} baixada…` : `Baixando a versão ${a.versao ?? 'nova'} (${a.progresso ?? 0}%)…`)
     : a.aguardandoMaquina
       ? `Versão ${a.versao ?? 'nova'} baixada. A contagem para atualizar começa quando a máquina de lances parar.`
@@ -117,6 +121,7 @@ function desenharContagem() {
 }
 setInterval(desenharContagem, 1000)
 $('botaoAtualizarJa').addEventListener('click', () => agir(() => window.pav.atualizarAgora(), $('botaoAtualizarJa')))
+$('botaoBaixarInstalador').addEventListener('click', () => agir(() => window.pav.baixarInstalador(), $('botaoBaixarInstalador')))
 $('botaoAdiar').addEventListener('click', () => agir(() => window.pav.adiarAtualizacao(), $('botaoAdiar')))
 
 window.pav.aoEstado(desenhar)

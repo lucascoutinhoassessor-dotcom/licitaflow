@@ -15,6 +15,7 @@ const { criarEstrategias } = require('./estrategias.cjs')
 const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
 const { classificacao } = require('./classificacao.cjs')
 const { criarReinicio } = require('./reinicio.cjs')
+const { abrirInstalador, linkInstalador } = require('./instalador.cjs')
 const { criarSom } = require('./som.cjs')
 const vigiaChat = require('./vigiaChat.cjs')
 let som = null
@@ -587,6 +588,7 @@ function registrarIpc() {
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
   ipcMain.handle('atualizarAgora', () => { if (!instalarAtualizacao(true)) throw new Error('Nenhuma atualização pronta.') })
   ipcMain.handle('adiarAtualizacao', () => reinicio.adiar())
+  ipcMain.handle('baixarInstalador', () => shell.openExternal(atualizacao.link ?? linkInstalador(atualizacao.versao)))
   ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
 }
@@ -628,12 +630,29 @@ const reinicio = criarReinicio({
   },
 })
 
+let instalando = false
 function instalarAtualizacao(forcar = false) {
-  if (!atualizador || atualizacao.estado !== 'pronta') return false
+  if (!atualizador || atualizacao.estado !== 'pronta' || instalando) return false
   if (!forcar && maquinaOcupada()) return false
   registrar('atualizando para', atualizacao.versao)
-  saindo = true
-  setImmediate(() => atualizador.quitAndInstall(true, true)) // instala em silêncio e abre de novo
+  instalando = true
+  // O próprio programa abre o instalador (ver instalador.cjs) e só fecha quando ele abriu. O quitAndInstall do
+  // atualizador fechava o programa mesmo com o antivírus recusando o instalador, e ele não voltava.
+  atualizador.autoInstallOnAppQuit = false
+  void abrirInstalador({ caminho: atualizador.installerPath, spawn: require('node:child_process').spawn, abrirComWindows: (c) => shell.openPath(c), registrar })
+    .then((r) => {
+      registrar('instalador', r)
+      if (r !== 'bloqueado') { saindo = true; setTimeout(() => app.exit(0), 1500); return }
+      instalando = false
+      atualizador.autoInstallOnAppQuit = true
+      Object.assign(atualizacao, { estado: 'bloqueada', link: linkInstalador(atualizacao.versao) })
+      reinicio.limpar()
+      if (principal && !principal.isDestroyed()) { if (principal.isMinimized()) principal.restore(); principal.show(); principal.focus() }
+      if (Notification.isSupported()) {
+        new Notification({ title: 'Atualização bloqueada pelo antivírus', body: `A versão ${atualizacao.versao ?? 'nova'} não pôde ser instalada sozinha. Abra o Pregão ao Vivo e clique em "Baixar instalador".`, icon: icone }).show()
+      }
+      atualizarUi()
+    })
   return true
 }
 
@@ -755,6 +774,7 @@ app.whenReady().then(async () => {
             { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa', melhor: 5, meu: 18.59, posicao: null, proposta: 21.5, estimado: 24.9, fimContagem: Date.now() + 95_000, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 350, intervaloMs: 0, faltandoMs: 1500 }, decisao: { motivo: 'Lance programado para quando faltar 1,5 s para o fim da contagem.' } },
             { item: '2', descricao: 'Caneta esferográfica azul', fase: 'Aguardando disputa', melhor: null, meu: null, posicao: null, estrategia: { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: true, soNoFim: true, intervaloSeg: 20 }, decisao: null },
           ] }] }
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'bloqueada') exemplo.atualizacao = { estado: 'bloqueada', versao: '0.2.13', progresso: 100, link: linkInstalador('0.2.13'), reiniciarEm: null, adiadoAte: null, aguardandoMaquina: false }
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'atualizacao') exemplo.atualizacao = { estado: 'pronta', versao: '0.2.9', progresso: 100, reiniciarEm: Date.now() + 42_000, adiadoAte: null, aguardandoMaquina: false }
         telaCongelada = true
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)

@@ -43,7 +43,10 @@ function criarReinicio({ ocupada, instalar, aoMudar, agora = Date.now, relogio =
     aoMudar({ comecou: false })
   }
 
-  return { estado, conferir, adiar }
+  /** A instalação não abriu: some com a contagem (a tela mostra o aviso do bloqueio). */
+  function limpar() { cancelar(); estado.adiadoAte = null; estado.aguardandoMaquina = false; aoMudar({ comecou: false }) }
+
+  return { estado, conferir, adiar, limpar }
 }
 
 module.exports = { criarReinicio, ESPERA_MS, ADIAR_MS }
