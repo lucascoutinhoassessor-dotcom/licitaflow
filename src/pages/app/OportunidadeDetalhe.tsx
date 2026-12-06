@@ -15,6 +15,8 @@ import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import EmpresasDisputa from '@/components/EmpresasDisputa'
 import ArquivosEdital, { BotaoArquivos } from '@/components/ArquivosEdital'
+import { AnotacoesOportunidade } from '@/components/AnotacoesOportunidade'
+import { chaveAnotacoes } from '@/lib/anotacoes'
 import CategoriasObjeto from '@/components/CategoriasObjeto'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista } from '@/hooks/useDados'
@@ -124,6 +126,9 @@ export default function OportunidadeDetalhe() {
         const alvo = alvoPncp ?? alvoPeloNome(compra.orgaoEntidade.razaoSocial, compra.unidadeOrgao?.ufSigla, compra.unidadeOrgao?.municipioNome)
         return <CartaoTermometro alvo={alvo} peloNome={!alvoPncp} className="mb-5" />
       })()}
+
+      {/* Anotações da equipe (as mesmas do processo deste edital); a IA usa nas análises. */}
+      <AnotacoesOportunidade chave={chaveAnotacoes({ controle: compra.numeroControlePNCP })} />
 
       {/* Depois da abertura das propostas, as atas publicadas no PNCP mostram quem disputou. */}
       {encerrada && <EmpresasDisputa controle={compra.numeroControlePNCP} colocacoes={resultados.data} portal={(enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal')} carregandoResultados={resultados.isLoading && resultados.fetchStatus !== 'idle'} />}

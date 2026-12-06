@@ -133,18 +133,22 @@ export function BotaoArquivos() {
   return <Button variante="contorno" tamanho="sm" onClick={() => document.getElementById('arquivos')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><FileText className="h-4 w-4" />Edital e arquivos</Button>
 }
 
-/** Mantém abrir/baixar disponíveis e oferece o leitor do sistema apenas no computador. */
+/** Mantém abrir/baixar disponíveis e oferece o leitor com ferramentas (miniaturas, busca, grifo, texto, caneta, imagem) em qualquer aparelho. */
 function PdfEmJanela({bytes,nome,fonte,url,emModal=false}:{bytes:Uint8Array;nome:string;fonte?:string;url:string;emModal?:boolean}){
  const computador=useLeitorPdfComputador()
  const[aberto,setAberto]=useState(false)
- useEffect(()=>{if(!computador)setAberto(false)},[computador])
  const acoes=<div className="flex flex-wrap items-center gap-3 border-t p-3 text-sm">
+   <Button tamanho="sm" onClick={()=>setAberto(true)}><Maximize2 className="h-4 w-4"/>Visualizar com ferramentas</Button>
    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-primary hover:underline"><ExternalLink className="h-4 w-4"/>Abrir PDF</a>
    <a href={url} download={nomeParaSalvar(nome,'pdf')} className="inline-flex items-center gap-1.5 text-primary hover:underline"><Download className="h-4 w-4"/>Baixar PDF</a>
    {fonte?.startsWith('https://')&&<a href={fonte} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:underline">Fonte oficial</a>}
-   {computador&&<Button variante="contorno" onClick={()=>setAberto(true)}><Maximize2 className="h-4 w-4"/>Visualizar no sistema</Button>}
  </div>
  const leitor=<Suspense fallback={<p className="p-4">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>
- if(emModal)return <div className="flex h-full min-h-0 flex-col">{acoes}{computador&&aberto&&<><div className="px-3 pb-2"><Button variante="contorno" tamanho="sm" onClick={()=>setAberto(false)}>Voltar às opções do PDF</Button></div><div className="min-h-0 flex-1">{leitor}</div></>}</div>
- return <Dialog.Root open={computador&&aberto} onOpenChange={setAberto}>{acoes}<Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className="fixed inset-4 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-card"><header className="flex shrink-0 items-center gap-2 border-b px-3 py-2"><Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold">{nome}</Dialog.Title><Dialog.Close aria-label="Fechar documento" className="rounded-lg p-2"><X className="h-5 w-5"/></Dialog.Close></header><div className="min-h-0 min-w-0 flex-1">{computador&&aberto&&leitor}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
+ if(emModal)return <div className="flex h-full min-h-0 flex-col">{acoes}{aberto&&<><div className="px-3 pb-2"><Button variante="contorno" tamanho="sm" onClick={()=>setAberto(false)}>Voltar às opções do PDF</Button></div><div className="min-h-0 flex-1">{leitor}</div></>}</div>
+ return <Dialog.Root open={aberto} onOpenChange={setAberto}>{acoes}<Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className={cn('fixed z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card',computador?'inset-4 rounded-2xl':'inset-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]')}>
+  <header className="flex shrink-0 items-center gap-1 border-b px-3 py-2"><FileText className="h-5 w-5 shrink-0 text-muted-foreground"/><Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold">{nome}</Dialog.Title><span className="mr-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold">PDF</span>
+   <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Abrir em outra aba" title="Abrir em outra aba" className="rounded-lg p-2 hover:bg-muted"><ExternalLink className="h-5 w-5"/></a>
+   <a href={url} download={nomeParaSalvar(nome,'pdf')} aria-label="Baixar PDF" title="Baixar PDF" className="rounded-lg p-2 hover:bg-muted"><Download className="h-5 w-5"/></a>
+   <Dialog.Close aria-label="Fechar documento" className="rounded-lg p-2 hover:bg-muted"><X className="h-5 w-5"/></Dialog.Close></header>
+  <div className="min-h-0 min-w-0 flex-1">{aberto&&leitor}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
 }

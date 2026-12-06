@@ -55,3 +55,12 @@ it('planejarTarefas chama a IA do cliente e devolve o plano', async () => {
   expect(r.tarefas[0].titulo).toBe('Ler edital')
   expect(r.nota).toBe('ok')
 })
+
+describe('anotações no planejamento', () => {
+  it('o plano considera as anotações da equipe', () => {
+    const t = contextoPlanejar({ processo: { objeto: 'Papel A4', numero: '45/2026' }, anotacoes: 'Fornecedor do papel já cotado.\n[ ] Amostra' })
+    expect(t).toContain('Anotações da equipe sobre esta oportunidade')
+    expect(t).toContain('Fornecedor do papel já cotado.\n[ ] Amostra')
+    expect(contextoPlanejar({ processo: { objeto: 'Papel' } })).not.toContain('Anotações da equipe')
+  })
+})

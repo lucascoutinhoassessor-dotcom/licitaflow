@@ -34,7 +34,7 @@ const outra=(await como(U2,`select public.criar_organizacao('Cliente B','fornece
 await db.query(`insert into public.memberships(org_id,user_id,papel) values($1,$2,'membro')`,[org,U3])
 const chave='a'.repeat(64)
 const an={id:'44444444-4444-4444-4444-444444444444',org_id:org,usuario_id:U1,documento_chave:chave,pagina:1,tipo:'grifo',retangulos:[[10,20,30,40]]}
-await como(U1,`insert into public.documento_anotacoes select * from jsonb_populate_record(null::public.documento_anotacoes,$1::jsonb)`,[{...an,cor:'#facc15',texto:'palavra',nota:'Comentário',created_at:new Date().toISOString(),updated_at:new Date().toISOString()}])
+await como(U1,`insert into public.documento_anotacoes select * from jsonb_populate_record(null::public.documento_anotacoes,$1::jsonb)`,[{...an,tracos:[],cor:'#facc15',texto:'palavra',nota:'Comentário',created_at:new Date().toISOString(),updated_at:new Date().toISOString()}])
 ok((await como(U1,'select * from public.documento_anotacoes')).length===1,'autor reabre grifo salvo')
 ok((await como(U2,'select * from public.documento_anotacoes')).length===0,'outra organização não vê anotações')
 ok((await como(U3,'select * from public.documento_anotacoes')).length===0,'outro usuário da mesma organização não lê notas pessoais')

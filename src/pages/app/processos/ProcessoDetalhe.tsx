@@ -1,4 +1,6 @@
 import AnexosOportunidade from '@/components/AnexosOportunidade'
+import { AnotacoesOportunidade } from '@/components/AnotacoesOportunidade'
+import { chaveAnotacoes } from '@/lib/anotacoes'
 import AgendaSemana from '@/components/AgendaSemana'
 import ArquivosEdital from '@/components/ArquivosEdital'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
@@ -479,6 +481,7 @@ export default function ProcessoDetalhe() {
               </Button>
             )}
           </Card>
+          <AnotacoesOportunidade className="mb-0 lg:col-span-3" chave={chaveAnotacoes({ controle: p.pncp_controle, processoId: p.id })} />
         </div>
       )}
       {aba === 'itens' && <Itens processoId={p.id} podeEditar={podeEditar} />}

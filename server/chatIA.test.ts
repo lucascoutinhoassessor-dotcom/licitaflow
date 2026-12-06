@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { atenderChat, montarContexto } from './chatIA.js'
+import { atenderChat, chavesAnotacoes, lerAnotacoes, montarContexto } from './chatIA.js'
 import { conversarIA } from './iaCliente.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -91,5 +91,26 @@ describe('empresas no contexto', () => {
     const t = montarContexto({ empresas: [{ razao_social: 'Ana Comércio LTDA', cnpj: '12345678000190', porte: 'ME', municipio: 'Curitiba', uf: 'PR' }] })
     expect(t).toContain('Empresas cadastradas na conta:')
     expect(t).toContain('Ana Comércio LTDA · CNPJ 12.345.678/0001-90 · ME · Curitiba/PR')
+  })
+})
+
+describe('anotações da equipe', () => {
+  it('lê as anotações do edital e do processo com o login do usuário', async () => {
+    const pedidos: string[] = []
+    const comoUsuario = async (caminho: string) => { pedidos.push(caminho); return new Response(JSON.stringify([{ texto: 'Separar atestado de 50%' }, { texto: '' }]), { status: 200 }) }
+    const chaves = chavesAnotacoes({ pncp_controle: '11222333000144-1-000045/2026' }, '33333333-3333-3333-3333-333333333333')
+    expect(chaves).toEqual(['pncp:11222333000144-1-000045/2026', 'processo:33333333-3333-3333-3333-333333333333'])
+    expect(await lerAnotacoes(comoUsuario, 'org1', chaves)).toBe('Separar atestado de 50%')
+    expect(decodeURIComponent(pedidos[0])).toContain('chave=in.("pncp:11222333000144-1-000045/2026","processo:33333333-3333-3333-3333-333333333333")')
+  })
+  it('sem tabela ou com erro, segue sem anotações', async () => {
+    expect(await lerAnotacoes(async () => new Response('{}', { status: 404 }), 'org1', ['processo:x'])).toBe('')
+    expect(await lerAnotacoes(async () => { throw new Error('rede') }, 'org1', ['processo:x'])).toBe('')
+    expect(await lerAnotacoes(async () => new Response('[]'), 'org1', [])).toBe('')
+  })
+  it('entram no contexto do processo aberto, marcadas como dados do cliente', () => {
+    const t = montarContexto({ foco: { processo: { numero: '45/2026', orgao_nome: 'Prefeitura', etapa: 'analise', objeto: 'Papel' }, itens: [], leitura: null, anotacoes: '[ ] Pedir catálogo\n[x] Atestado' } })
+    expect(t).toContain('Anotações da equipe sobre esta oportunidade')
+    expect(t).toContain('[ ] Pedir catálogo\n[x] Atestado')
   })
 })
