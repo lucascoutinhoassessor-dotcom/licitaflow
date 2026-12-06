@@ -7,7 +7,7 @@ import { atualizarCapag } from './termometro.js'
 import { atenderJuridico } from './juridicoIA.js'
 import { atenderChave, chaveAtiva, criarClienteIA } from './iaCliente.js'
 import { atenderChat } from './chatIA.js'
-import { atenderFornecedores } from './fornecedoresIA.js'
+import { atenderFornecedores, dadosMasterFornecedores } from './fornecedoresIA.js'
 import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
 // Agentes de IA (Claude API). Uma rota só para todos os agentes, por causa do limite de funções da Vercel.
@@ -333,7 +333,9 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
     if (!['leitor', 'juridico', 'fornecedores', 'chave', 'chat', 'plataforma'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
     const org = String(q.org ?? '')
     const controle = String(q.controle ?? '').trim()
-    if (q.agente !== 'plataforma' && !/^[0-9a-f-]{36}$/i.test(org)) return res.status(400).json({ error: 'Organização inválida' })
+    // Busca do master: a organização (cliente) é opcional.
+    const doMaster = q.agente === 'fornecedores' && q.master === '1'
+    if (q.agente !== 'plataforma' && !(doMaster && !org) && !/^[0-9a-f-]{36}$/i.test(org)) return res.status(400).json({ error: 'Organização inválida' })
     if (q.agente === 'leitor' && !CONTROLE.test(controle)) return res.status(400).json({ error: 'Informe o número de controle PNCP (ex.: 12345678000190-1-000123/2026).' })
 
     const banco = async (caminho, { metodo = 'GET', corpo, prefer } = {}) => {
@@ -356,6 +358,16 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       const usuario = quem.ok ? (await quem.json().catch(() => null))?.id : null
       if (typeof usuario !== 'string') return res.status(401).json({ error: 'Entre na sua conta' })
       if (q.agente === 'plataforma') return await atenderIAPlataforma({ req, res, banco, comoUsuario, segredo: servico, fetcher, usuario, excedeuLimite })
+      // Master → Fornecedores com IA: só administrador da plataforma; usa a IA dos agentes e não gasta o limite do cliente.
+      if (doMaster) {
+        const adm = await comoUsuario('rpc/is_platform_admin', { metodo: 'POST', corpo: {} })
+        if (!adm.ok || (await adm.json().catch(() => false)) !== true) return res.status(403).json({ error: 'Só o master pode usar esta busca.' })
+        const orgMaster = org || null
+        if (req.method === 'GET') return res.status(200).json(await dadosMasterFornecedores({ q, banco, org: orgMaster }))
+        const propria = await chaveDosAgentes({ banco, segredo: servico })
+        const clienteIA = propria ? criarClienteIA({ ...propria, fetcher }) : cliente
+        return await atenderFornecedores({ req, res, org: orgMaster, usuario, banco, comoUsuario: banco, env, cliente: clienteIA, modelo: MODELOS['fornecedores-ia'], propria, fetcher, excedeuLimite, master: true })
+      }
       // Membro da organização e módulo liberado (a função do banco recusa quem não é membro).
       const mod = await fetcher(`${base}/rest/v1/rpc/modulos_da_org`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_org: org }), signal: AbortSignal.timeout(10000) })
       if (!mod.ok) return res.status(403).json({ error: 'Sem acesso a esta organização.' })

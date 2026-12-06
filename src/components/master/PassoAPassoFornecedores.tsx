@@ -39,6 +39,7 @@ export default function PassoAPassoFornecedores() {
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 font-semibold"><Users className="h-5 w-5 text-primary" />Fornecedores com IA: passo a passo</h2>
           <p className="mt-1 text-sm text-muted-foreground">O cliente abre em Agentes de IA → Fornecedores com IA, ou pelo botão "Encontrar fornecedores" do Cotador e da oportunidade. Cada busca conta uma no limite do plano.</p>
+          <Link to="/master/fornecedores" className="mt-1 inline-block text-sm font-semibold text-primary hover:underline">Fazer uma busca pelo master (para você ou na conta de um cliente)</Link>
         </div>
         {!carregando && <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', pendentes ? 'bg-red-500/10 text-red-600 dark:text-red-300' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300')}>{pendentes ? `${pendentes} pendência(s)` : 'Pronto para os clientes'}</span>}
       </div>

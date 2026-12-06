@@ -35,6 +35,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/funcionalidades', rotulo: 'Funcionalidades', icone: ToggleRight },
     { rota: '/master/integracoes', rotulo: 'Asaas e integrações', icone: Plug },
     { rota: '/master/ias-agentes', rotulo: 'IA dos agentes', icone: Bot },
+    { rota: '/master/fornecedores', rotulo: 'Fornecedores com IA', icone: Users },
     { rota: '/master/ias', rotulo: 'Assistente e créditos', icone: Bot },
     { rota: '/master/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
     { rota: '/master/pregao-ao-vivo', rotulo: 'Pregão ao Vivo (uso agora)', icone: Radio },

@@ -22,7 +22,9 @@ export const AGENTES_IA: AgenteIA[] = [
   // Consulta sem custo: não conta uso; o plano só define se está incluído (sem limite) ou não (0).
   { id: 'termometro', nome: 'Termômetro de Pagamento', unidade: 'consultas', tipo: 'mensal', semContagem: true },
 ]
-export const nomeAgente = (id: string) => AGENTES_IA.find((a) => a.id === id)?.nome ?? id
+/** Usos que não têm limite de plano, só aparecem no Consumo de IA. */
+const OUTROS_USOS: Record<string, string> = { 'fornecedores-ia-master': 'Fornecedores com IA (master)' }
+export const nomeAgente = (id: string) => AGENTES_IA.find((a) => a.id === id)?.nome ?? OUTROS_USOS[id] ?? id
 export const agente = (id: string) => AGENTES_IA.find((a) => a.id === id)
 
 /** Limite efetivo de um agente: número, null = sem limite, 0 = fora do plano. */
