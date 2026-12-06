@@ -182,8 +182,23 @@ export async function desativarPush() {
 export interface ErroPush { status: number; motivo: string }
 export interface ResultadoTeste { aparelho: string; ok: boolean; status: number; motivo?: string }
 
+export interface ResultadoAviso { enviados: number; falhas: number; erros?: ErroPush[]; motivo?: string; pessoas?: number; comAparelho?: number; voce?: 'fora' | 'com-aparelho' | 'sem-aparelho' }
+
+/** Texto do resultado do push de um aviso, para o master: quem recebe, quem tem aparelho e a própria conta. */
+export function explicarEnvioAviso(r: ResultadoAviso): { tipo: 'sucesso' | 'atencao'; titulo: string; detalhe?: string } {
+  const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
+  const voce = r.voce === 'sem-aparelho' ? 'Sua conta está entre os destinatários, mas não tem nenhum aparelho com notificações ativadas: abra o LicitaForce no celular e toque em Ativar no sino.' : undefined
+  if (r.motivo) return { tipo: 'atencao', titulo: `Aviso publicado no painel. O push não saiu agora: ${r.motivo}.` }
+  if (typeof r.pessoas === 'number' && !r.pessoas) return { tipo: 'atencao', titulo: 'Aviso publicado no painel. Nenhuma pessoa ativa nas empresas escolhidas para receber o push.' }
+  const quem = typeof r.pessoas === 'number' ? ` ${plural(r.comAparelho ?? 0, 'pessoa', 'pessoas')} de ${r.pessoas} com notificações ativadas.` : ''
+  if (!r.enviados && !r.falhas) return { tipo: 'atencao', titulo: `Aviso publicado no painel, mas ninguém recebeu o push:${quem || ' nenhum aparelho com notificações ativadas.'}`, detalhe: [voce, 'Quem não tem aparelho ativo vê o aviso só no sino (e por e-mail/WhatsApp, se marcado).'].filter(Boolean).join(' ') }
+  const motivos = [...new Set((r.erros ?? []).map(x => explicarErroPush(x.status)))].join(' · ')
+  if (r.falhas) return { tipo: 'atencao', titulo: `Aviso publicado. Push entregue a ${plural(r.enviados, 'aparelho', 'aparelhos')} e recusado em ${r.falhas}.${quem}`, detalhe: [motivos, voce].filter(Boolean).join(' · ') }
+  return { tipo: voce ? 'atencao' : 'sucesso', titulo: `Aviso publicado e enviado por push para ${plural(r.enviados, 'aparelho', 'aparelhos')}.${quem}`, detalhe: voce }
+}
+
 /** Master: dispara o push de um aviso recém-publicado. */
-export const enviarPushAviso = (aviso: string) => chamar({ acao: 'enviar', aviso }) as Promise<{ enviados: number; falhas: number; erros?: ErroPush[]; motivo?: string }>
+export const enviarPushAviso = (aviso: string) => chamar({ acao: 'enviar', aviso }) as Promise<ResultadoAviso>
 
 /** Manda uma notificação de teste para todos os aparelhos inscritos da conta logada. */
 export const testarPush = () => chamar({ acao: 'testar' }) as Promise<{ enviados: number; falhas: number; removidos: number; resultados: ResultadoTeste[] }>

@@ -63,7 +63,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
     }
 
     /** Envia o push de um aviso que já está na hora. Devolve null se já foi enviado, está agendado ou foi arquivado. */
-    async function enviarAviso(id, folgaMs = 0) {
+    async function enviarAviso(id, folgaMs = 0, eu = null) {
       // Reserva o envio: só uma chamada consegue marcar push_enviado_em.
       const agora = new Date().toISOString()
       // folgaMs: o "Publicar agora" grava publicar_em com o relógio do banco; um relógio do servidor um pouco
@@ -75,18 +75,28 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
       if (!aviso) return null
 
       // Destinatários: membros das organizações do aviso (ou de qualquer organização ativa, se for para todos).
+      // Em páginas de 1000: o banco devolve no máximo isso por consulta e "todos" passa disso.
       const orgs = aviso.org_ids?.length ? aviso.org_ids : aviso.org_id ? [aviso.org_id] : []
-      const membros = await chamar(`/rest/v1/memberships?select=user_id,organizations!inner(suspensa)&organizations.suspensa=eq.false${orgs.length ? `&org_id=in.(${orgs.join(',')})` : ''}`)
-      const usuarios = [...new Set((membros ?? []).map(m => m.user_id))]
-      if (!usuarios.length) return { enviados: 0, falhas: 0 }
+      const membros = []
+      for (let pagina = 0; ; pagina++) {
+        const lote = (await chamar(`/rest/v1/memberships?select=user_id,organizations!inner(suspensa)&organizations.suspensa=eq.false${orgs.length ? `&org_id=in.(${orgs.join(',')})` : ''}&order=user_id,org_id&limit=1000&offset=${pagina * 1000}`)) ?? []
+        membros.push(...lote)
+        if (lote.length < 1000) break
+      }
+      const usuarios = [...new Set(membros.map(m => m.user_id))]
       let inscricoes = []
       for (let i = 0; i < usuarios.length; i += 100) {
         const lote = usuarios.slice(i, i + 100).join(',')
-        inscricoes = inscricoes.concat(await chamar(`/rest/v1/push_inscricoes?select=id,endpoint,p256dh,auth&user_id=in.(${lote})`))
+        inscricoes = inscricoes.concat((await chamar(`/rest/v1/push_inscricoes?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${lote})`)) ?? [])
       }
-      if (!inscricoes.length) return { enviados: 0, falhas: 0 }
+      // Para o master entender o resultado: quantas pessoas recebem o aviso, quantas têm aparelho com push e
+      // se a conta dele (quando é destinatária) tem algum aparelho inscrito.
+      const comAparelho = new Set(inscricoes.map(s => s.user_id))
+      const resumoEnvio = { pessoas: usuarios.length, comAparelho: comAparelho.size,
+        ...(eu ? { voce: !usuarios.includes(eu) ? 'fora' : comAparelho.has(eu) ? 'com-aparelho' : 'sem-aparelho' } : {}) }
+      if (!inscricoes.length) return { enviados: 0, falhas: 0, ...resumoEnvio }
       const r = await disparar(inscricoes, { id: aviso.id, titulo: aviso.titulo, texto: resumo(aviso.texto), url: '/app/avisos', tag: aviso.id, som: aviso.som || 'principal' })
-      return { enviados: r.enviados, falhas: r.falhas, ...(r.falhas ? { erros: r.erros.slice(0, 5) } : {}) }
+      return { enviados: r.enviados, falhas: r.falhas, ...resumoEnvio, ...(r.falhas ? { erros: r.erros.slice(0, 5) } : {}) }
     }
 
     /** Manda o push para cada aparelho e devolve o resultado de cada um (o motivo vem do serviço de push do navegador). */
@@ -221,7 +231,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
         if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
         if (!UUID.test(String(body.aviso ?? ''))) return res.status(400).json({ error: 'Aviso inválido' })
-        const r = await enviarAviso(body.aviso, 120000)
+        const r = await enviarAviso(body.aviso, 120000, eu.id)
         return res.status(200).json(r ?? { enviados: 0, falhas: 0, motivo: 'já enviado, agendado ou arquivado' })
       }
 

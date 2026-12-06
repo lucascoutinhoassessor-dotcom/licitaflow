@@ -11,6 +11,7 @@ import { formatarDataHora } from '@/lib/format'
 import { useOrg } from '@/providers/OrgProvider'
 import {useCentralNotificacoes} from '@/hooks/useCentralNotificacoes'
 import {CHAVE_NOTIFICACOES,lerNotificacoes,destinoNotificacao,type NotificacaoCentral} from '@/lib/centralNotificacoes'
+import {ativarPush,estadoPush,precisaInstalar,type EstadoPush} from '@/lib/push'
 
 type ItemSino = NotificacaoCentral
 
@@ -47,6 +48,21 @@ export default function SinoAvisos() {
   const [aberto, setAberto] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const itens = q.data?.itens ?? []
+  // Sem push neste aparelho, o aviso chega no sino mas nunca na barra nem no ícone: o sino mostra e deixa ativar.
+  const [push, setPush] = useState<EstadoPush | null>(null)
+  const [ativando, setAtivando] = useState(false)
+  useEffect(() => { if (aberto) void estadoPush().then(setPush).catch(() => setPush(null)) }, [aberto])
+  async function ativar() {
+    setAtivando(true)
+    try {
+      const e = await ativarPush()
+      setPush(e)
+      if (e === 'ativo') toast.success('Notificações ativadas neste aparelho.')
+      else if (e === 'negado') toast.error('As notificações do LicitaForce estão bloqueadas neste aparelho. Libere em Configurações → Apps → LicitaForce → Notificações (ou nas permissões do site no navegador) e toque em Ativar de novo.', { duration: 15000 })
+    } catch (e) {
+      toast.error(`Não foi possível ativar as notificações: ${mensagemErro(e)}`)
+    } finally { setAtivando(false) }
+  }
   const n = q.data?.naoLidas ?? 0
 
   // O ícone do Android conta as notificações da barra: além do número, a barra fica só com o que o sino tem não lido.
@@ -107,6 +123,11 @@ export default function SinoAvisos() {
               <CheckCheck className="h-4 w-4" />Marcar todas
             </button>}
           </div>
+          {(push === 'inativo' || push === 'negado') && <div className="flex items-center gap-2 border-b border-white/10 bg-amber-500/10 px-4 py-2.5">
+            <p className="min-w-0 flex-1 text-xs text-amber-100">{push === 'negado' ? 'Notificações bloqueadas neste aparelho: os avisos não chegam na barra nem no ícone.' : 'Este aparelho não está recebendo as notificações: os avisos não chegam na barra nem no ícone.'}</p>
+            <button type="button" disabled={ativando} onClick={() => void ativar()} className={botaoAcao}>{ativando ? 'Ativando…' : 'Ativar'}</button>
+          </div>}
+          {push === 'sem-suporte' && precisaInstalar() && <p className="border-b border-white/10 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">No iPhone, as notificações só chegam com o LicitaForce instalado: Compartilhar → Adicionar à Tela de Início.</p>}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {q.isLoading && <p className="px-4 py-6 text-center text-sm text-sidebar-muted">Carregando…</p>}
             {q.isError && <p className="px-4 py-6 text-center text-sm text-sidebar-muted">Não foi possível consultar as notificações.</p>}

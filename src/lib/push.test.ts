@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { devePedirNotificacoes, estadoPush, observarPermissao, precisaInstalar, sincronizarPush } from './push'
+import { devePedirNotificacoes, estadoPush, explicarEnvioAviso, observarPermissao, precisaInstalar, sincronizarPush } from './push'
 
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'token-teste' } } }) } } }))
 
@@ -136,5 +136,14 @@ describe('avisos conforme a permissão atual', () => {
     expect(antiga.unsubscribe).toHaveBeenCalledOnce()
     const corpos = vi.mocked(fetch).mock.calls.map((c) => (c[1] as RequestInit | undefined)?.body).filter(Boolean).map((b) => JSON.parse(String(b)))
     expect(corpos).toEqual(expect.arrayContaining([expect.objectContaining({ acao: 'inscrever' }), { acao: 'cancelar', endpoint: 'https://push.test/raiz' }]))
+  })
+
+  it('explica ao master por que ninguém recebeu o push do aviso', () => {
+    const r = explicarEnvioAviso({ enviados: 0, falhas: 0, pessoas: 3, comAparelho: 0, voce: 'sem-aparelho' })
+    expect(r.tipo).toBe('atencao')
+    expect(r.titulo).toContain('0 pessoas de 3')
+    expect(r.detalhe).toContain('Sua conta')
+    expect(explicarEnvioAviso({ enviados: 2, falhas: 0, pessoas: 2, comAparelho: 2, voce: 'com-aparelho' }).tipo).toBe('sucesso')
+    expect(explicarEnvioAviso({ enviados: 0, falhas: 0, motivo: 'já enviado' }).titulo).toContain('já enviado')
   })
 })

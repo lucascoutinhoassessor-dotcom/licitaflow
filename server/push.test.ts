@@ -24,8 +24,8 @@ function banco(opcoes: { admin?: boolean; vapid?: boolean; aviso?: boolean; orgI
     if (u.startsWith('/rest/v1/plataforma_avisos') && method === 'GET') return ok([{ id: AVISO }])
     if (u.startsWith('/rest/v1/memberships')) return ok([{ user_id: 'u1' }, { user_id: 'u2' }, { user_id: 'u1' }])
     if (u.startsWith('/rest/v1/push_inscricoes') && method === 'GET') return ok([
-      { id: 'a', endpoint: 'https://fcm.googleapis.com/a', p256dh: 'p', auth: 'k' },
-      { id: 'b', endpoint: 'https://fcm.googleapis.com/b', p256dh: 'p', auth: 'k' },
+      { id: 'a', user_id: 'u1', endpoint: 'https://fcm.googleapis.com/a', p256dh: 'p', auth: 'k' },
+      { id: 'b', user_id: 'u2', endpoint: 'https://fcm.googleapis.com/b', p256dh: 'p', auth: 'k' },
     ])
     return new Response(null, { status: 204 })
   })
@@ -101,7 +101,7 @@ describe('push', () => {
     const wp = webpushFalso()
     const { r, res } = resposta()
     await criarHandler({ webpush: wp, fetcher } as never)({ method: 'POST', headers: { authorization: 'Bearer t' }, body: { acao: 'enviar', aviso: AVISO } }, res)
-    expect(r.body).toEqual({ enviados: 1, falhas: 1, erros: [{ status: 410, motivo: 'gone' }] })
+    expect(r.body).toEqual({ enviados: 1, falhas: 1, pessoas: 2, comAparelho: 2, voce: 'com-aparelho', erros: [{ status: 410, motivo: 'gone' }] })
     expect(wp.sendNotification).toHaveBeenCalledTimes(2)
     const [, payload, opts] = wp.sendNotification.mock.calls[0] as unknown as [unknown, string, Record<string, unknown>]
     expect(JSON.parse(payload)).toMatchObject({ id: AVISO, titulo: 'Novo recurso', texto: 'Texto do aviso', url: '/app/avisos', som: 'ping' })
@@ -165,6 +165,14 @@ describe('push', () => {
     expect(chamadas.find(c => c.url.startsWith('/rest/v1/push_inscricoes') && c.method === 'GET')?.url).toContain('user_id=eq.u1')
     expect(r.body).toMatchObject({ enviados: 1, falhas: 1, removidos: 1 })
     expect((r.body as { resultados: { ok: boolean; status: number }[] }).resultados.map(x => [x.ok, x.status]).sort()).toEqual([[false, 410], [true, 201]])
+  })
+
+  it('sem aparelho inscrito, conta quem recebe e diz se a conta do master está sem push', async () => {
+    const { fetcher } = banco({ admin: true })
+    const sem = vi.fn(async (url: string, init: RequestInit) => url.includes('/rest/v1/push_inscricoes') && (init.method ?? 'GET') === 'GET' ? new Response('[]', { status: 200 }) : fetcher(url, init))
+    const { r, res } = resposta()
+    await criarHandler({ webpush: webpushFalso(), fetcher: sem } as never)({ method: 'POST', headers: { authorization: 'Bearer t' }, body: { acao: 'enviar', aviso: AVISO } }, res)
+    expect(r.body).toEqual({ enviados: 0, falhas: 0, pessoas: 2, comAparelho: 0, voce: 'sem-aparelho' })
   })
 
   it('inscrição recusada por chave antiga (403) sai quando outro aparelho aceitou', async () => {

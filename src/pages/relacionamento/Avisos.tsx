@@ -6,7 +6,7 @@ import { useOrgOpcional } from '@/providers/OrgProvider'
 import { avisoVisivel } from '@/lib/avisosVisiveis'
 import { supabase,mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
-import { ativarPush,desativarPush,descreverAparelho,enviarPushAviso,estadoPush,explicarErroPush,precisaInstalar,testarPush,type EstadoPush } from '@/lib/push'
+import { ativarPush,desativarPush,descreverAparelho,enviarPushAviso,estadoPush,explicarEnvioAviso,explicarErroPush,precisaInstalar,testarPush,type EstadoPush } from '@/lib/push'
 import { Aviso,Badge,Button,CabecalhoPagina,Campo,Card,Carregando,Input,Modal,Textarea } from '@/components/ui'
 import { TIPOS_LOG,type LogPlataforma } from '@/lib/logsPlataforma'
 import { SONS_AVISO,type SomAviso } from '@/lib/somAviso'
@@ -69,9 +69,7 @@ function AvisosMaster({master=true}:{master?:boolean}) {
       if(!f.push){toast.success('Aviso publicado no painel, sem push.');return}
       // A lista foi recarregada antes do envio: sem recarregar de novo, o aviso ficava como "Push pendente".
       try{const r=await enviarPushAviso(String(id)).finally(()=>void qc.invalidateQueries({queryKey:['plataforma-avisos']}))
-        if(r.motivo)toast.warning(`Aviso publicado no painel. O push não saiu agora: ${r.motivo}.`)
-        else if(r.falhas)toast.warning(`Aviso publicado. Push entregue a ${r.enviados} e recusado em ${r.falhas} ${r.falhas===1?'aparelho':'aparelhos'}.`,{description:[...new Set((r.erros??[]).map(x=>explicarErroPush(x.status)))].join(' · '),duration:15000})
-        else toast.success(r.enviados?`Aviso publicado e enviado por push para ${r.enviados} ${r.enviados===1?'aparelho':'aparelhos'}.`:'Aviso publicado no painel. Nenhum aparelho com notificações ativadas para receber o push.')}
+        const m=explicarEnvioAviso(r);(m.tipo==='sucesso'?toast.success:toast.warning)(m.titulo,{description:m.detalhe,duration:m.tipo==='sucesso'?6000:20000})}
       catch(e){toast.error(`Aviso publicado no painel, mas o push falhou: ${mensagemErro(e)}`)}
     }
     catch(e){toast.error(mensagemErro(e))}finally{setOcupado(false)}
@@ -119,10 +117,12 @@ function AvisosMaster({master=true}:{master?:boolean}) {
     <div className="space-y-4">{lista?.map(a=>{
       const expirado=!!a.expira_em && new Date(a.expira_em)<new Date()
       const lido=leituras.data?.includes(a.id)
-      const agendado=new Date(a.publicar_em)>new Date()
-      return <Card key={a.id} className="space-y-3 p-5"><div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 flex-1 font-semibold">{a.titulo}</h2>{master?<>
+      // Agendado é só o que foi marcado para depois da criação: com o relógio do aparelho uns segundos atrás do
+      // banco, um aviso publicado agora aparecia como "Agendado" com "Cancelar agendamento".
+      const agendado=new Date(a.publicar_em).getTime()-new Date(a.created_at).getTime()>60000 && new Date(a.publicar_em)>new Date()
+      return <Card key={a.id} className="space-y-3 p-5"><div className="flex flex-wrap items-center gap-2"><h2 className="min-w-[10rem] flex-1 break-words font-semibold">{a.titulo}</h2>{master?<>
           {a.ativo && agendado?<Badge cor="amarelo">Agendado · {formatarDataHora(a.publicar_em)}</Badge>:<Badge cor={a.ativo&&!expirado?'verde':'neutro'}>{!a.ativo?(agendado?'Cancelado':'Arquivado'):expirado?'Expirado':'Publicado'}</Badge>}
-          <Badge cor={a.enviar_push&&a.push_enviado_em?'azul':'neutro'}>{!a.enviar_push?'Sem push':a.push_enviado_em?'Push enviado':'Push pendente'}</Badge>{a.canal_reserva && <Badge cor={a.reserva_enfileirada_em?'azul':'neutro'}>{a.reserva_enfileirada_em?'E-mail/WhatsApp na fila':'E-mail/WhatsApp pendente'}</Badge>}{master && a.enviar_push && a.som && a.som!=='principal' && <Badge>{SONS_AVISO.find(s=>s.valor===a.som)?.rotulo}</Badge>}
+          <Badge cor={a.enviar_push&&a.push_enviado_em?'azul':'neutro'}>{!a.enviar_push?'Sem push':a.push_enviado_em?'Push enviado':'Push pendente'}</Badge>{a.canal_reserva && <Badge cor={a.reserva_enfileirada_em?'azul':'neutro'}>{a.reserva_enfileirada_em?'E-mail/WhatsApp na fila':'E-mail/WhatsApp em até 5 min'}</Badge>}{master && a.enviar_push && a.som && a.som!=='principal' && <Badge>{SONS_AVISO.find(s=>s.valor===a.som)?.rotulo}</Badge>}
         </>:<Badge cor={lido?'neutro':'azul'}>{lido?'Lido':'Não lido'}</Badge>}</div>
         <p className="whitespace-pre-wrap text-sm">{a.texto}</p>
         <p className="text-xs text-muted-foreground">{master?`Criado ${formatarDataHora(a.created_at)}${!agendado && Math.abs(new Date(a.publicar_em).getTime()-new Date(a.created_at).getTime())>60000?` · publicado ${formatarDataHora(a.publicar_em)}`:''} · ${destinatarios(a)}`:formatarDataHora(a.publicar_em)}{a.expira_em?` · expira ${formatarDataHora(a.expira_em)}`:''}</p>
