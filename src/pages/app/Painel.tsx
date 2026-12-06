@@ -1,4 +1,5 @@
 import QuadroInformativo from '@/components/QuadroInformativo'
+import RecomendadasRadar from '@/components/RecomendadasRadar'
 import { Link } from 'react-router-dom'
 import ResumoEditaisHoje from '@/components/ResumoEditaisHoje'
 import AgendaSemana from '@/components/AgendaSemana'
@@ -116,6 +117,7 @@ export default function Painel() {
       </div>
 
       <QuadroInformativo compacto />
+      <RecomendadasRadar />
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="p-6">
           <h2 className="font-semibold">Funil</h2>

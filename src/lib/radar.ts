@@ -51,3 +51,8 @@ export function faltam(iso: string | null, agora = Date.now()) {
   if (dias <= 0) return 'Encerra hoje'
   return dias === 1 ? 'Falta 1 dia' : `Faltam ${dias} dias`
 }
+
+/** Link da sugestão: abre o Radar já na organização, na empresa e na sugestão (o mesmo formato do e-mail do Radar). */
+export function linkSugestao(s: Pick<SugestaoRadar, 'id' | 'org_id' | 'empresa_id'>) {
+  return `/app/agentes/radar?${new URLSearchParams({ org: s.org_id, empresa: s.empresa_id, sugestao: String(s.id) })}`
+}

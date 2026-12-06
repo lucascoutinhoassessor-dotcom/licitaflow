@@ -51,8 +51,8 @@ Legenda: ✅ temos · 🟡 temos parcialmente · ❌ não temos · ⛔ fora do e
 ### Negócios
 | Item | O que faz | LicitaFlow |
 |---|---|---|
-| Quadros (kanban) | Colunas Oportunidade, Qualificação, Disputa, Classificação, Contrato; filtro por empresa; ordenar; selecionar em lote; arquivados; lixeira; cartão com portal, modalidade, data, "monitorado" e progresso do checklist (0/15) | 🟡 temos kanban; faltam checklist, arquivados/lixeira e seleção em lote |
-| Agenda | Calendário mensal com os eventos de cada negócio (participar da disputa, enviar recurso…), lista lateral de eventos | 🟡 temos Prazos em lista; falta a visão de calendário |
+| Quadros (kanban) | Colunas Oportunidade, Qualificação, Disputa, Classificação, Contrato; filtro por empresa; ordenar; selecionar em lote; arquivados; lixeira; cartão com portal, modalidade, data, "monitorado" e progresso do checklist (0/15) | ✅ kanban com checklist e progresso, arquivados e seleção em lote na visão Lista (mover de etapa/coluna, arquivar e desarquivar, 06/12/2026); lixeira não foi criada: excluir continua definitivo e arquivar é o caminho reversível |
+| Agenda | Calendário mensal com os eventos de cada negócio (participar da disputa, enviar recurso…), lista lateral de eventos | ✅ agenda com visão de semana e de mês no painel e em Prazos, com sessões e prazos por dia |
 | Modelos de tarefas | Checklists prontos para aplicar ao criar um negócio | ❌ |
 
 ### Análise
@@ -60,7 +60,7 @@ Legenda: ✅ temos · 🟡 temos parcialmente · ❌ não temos · ⛔ fora do e
 |---|---|---|
 | Análise de mercado | Mapa do Brasil, valor comprado por mês (gráfico de barras), total contratado e seis ângulos: correspondências, catálogo, estados, órgãos, empresas, marcas | ❌ |
 | Histórico de compras | Itens de atas: descrição, situação (aceito/cancelado), abertura, quantidade, unidade, **vencedor** e **valor homologado** | ❌ (fonte: resultados de itens do PNCP) |
-| Análise de empresas | Por CNPJ e período: participações, vitórias e derrotas, valores disputados e vencidos, vitórias por modalidade, desclassificações e inabilitações, gráficos | 🟡 resumo por empresa, marcas em lista e, desde 20/11/2026, desclassificações e inabilitações lidas das atas da sessão publicadas no PNCP (`server/atas.js`); faltam derrotas |
+| Análise de empresas | Por CNPJ e período: participações, vitórias e derrotas, valores disputados e vencidos, vitórias por modalidade, desclassificações e inabilitações, gráficos | 🟡 resumo por empresa, marcas em lista e, desde 20/11/2026, desclassificações e inabilitações lidas das atas da sessão publicadas no PNCP (`server/atas.js`); faltam derrotas: o PNCP só publica o vencedor de cada item, e as propostas perdedoras do Compras.gov.br exigem hCaptcha (ver seção 5) |
 
 ### Disputa e Jurídico
 | Item | LicitaFlow |
@@ -72,7 +72,7 @@ Legenda: ✅ temos · 🟡 temos parcialmente · ❌ não temos · ⛔ fora do e
 Documentos (pastas, filtros por tipo e validade: com validade, próximos a vencer, vencidos) 🟡 · Minhas empresas ✅ · Integrações ❌ · Modelos de tarefas ❌ · Meus dados ✅ · Tema claro ✅ · Sair ✅.
 
 ### Página inicial
-Carrossel de novidades · boas-vindas com duas ações · indicadores (negócios ativos, empresas, licitações publicadas hoje, eventos) · "publicadas hoje" por tipo (serviços/materiais) e faixa de valor · funil · agenda da semana e calendário · atalhos inteligentes · recomendadas para você (com o motivo do match). No LicitaFlow: boas-vindas e indicadores ✅ (refeitos), funil ✅, prazos ✅; faltam "publicadas hoje" e "recomendadas".
+Carrossel de novidades · boas-vindas com duas ações · indicadores (negócios ativos, empresas, licitações publicadas hoje, eventos) · "publicadas hoje" por tipo (serviços/materiais) e faixa de valor · funil · agenda da semana e calendário · atalhos inteligentes · recomendadas para você (com o motivo do match). No LicitaFlow: boas-vindas e indicadores ✅ (refeitos), funil ✅, prazos ✅, "publicadas hoje" ✅ (`ResumoEditaisHoje`) e "recomendadas para você" ✅ (sugestões novas do Radar com o motivo do match, 06/12/2026).
 
 ## 3. De onde vêm os dados deles (endereços observados)
 
@@ -83,8 +83,8 @@ Carrossel de novidades · boas-vindas com duas ações · indicadores (negócios
 
 ## 4. Próximos passos sugeridos (em ordem de valor)
 
-1. **Meus jornais**: busca salva e alerta diário por e-mail. Usa o índice que já existe e quase não ocupa espaço.
-3. **Agenda em calendário** e **checklist por processo** com modelos de tarefas.
+1. ~~**Meus jornais**~~: coberto pelo Radar (perfil por empresa, sugestões diárias, push e e-mail).
+3. ~~**Agenda em calendário** e **checklist por processo**~~: feitos.
 4. **Histórico de compras / vencedores por item**: resultados de itens do PNCP. É preciso medir o espaço antes, por causa do limite de 500 MB.
 5. **Órgãos** com nota de pagamento, depois de estudar a fonte de pagamentos.
 

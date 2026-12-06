@@ -35,14 +35,16 @@ Pagamentos exigem ainda variáveis de servidor e homologação de cada conta. De
 | Atendimento, sugestões e avisos no painel | Implementados nesta proposta |
 | Relatórios, acompanhamento de uso e configurações do master | Implementados nesta proposta |
 | Checkouts avulsos de quatro gateways | Implementados; dependem de configuração e testes reais |
-| Assinaturas recorrentes, webhooks e alteração automática de plano | Pendente |
+| Assinaturas recorrentes, webhooks e alteração automática de plano | Implementado pelo Asaas (`docs/assinaturas-asaas.md`); sem pró-rata |
 | Colaboradores do master com permissões por área | Pendente; não conceder master total para simular suporte restrito |
-| Promoções, cupons, afiliação e recompensas | Pendente |
+| Cupons | Implementados (`20261122000054_cupons_logs.sql`, resgate pelo cliente) |
+| Promoções, afiliação e recompensas | Pendentes |
 | Leitor de editais com IA e consumo por organização | Implementado (`docs/leitor-editais.md`); depende da chave da IA e da liberação do módulo "agentes" |
-| Demais agentes de IA (Radar, Cotador, Jurídico, Sentinela, Termômetro) | Pendentes |
-| Prospecção contínua, filas e monitoramento automático de portais | Pendente; busca atual funciona por consulta manual |
-| Conversas do assistente e aprendizado dos agentes | Pendente |
-| Push, e-mail e WhatsApp automáticos | Pendentes de infraestrutura, consentimento e configuração |
-| Domínios próprios e contas financeiras vinculadas de clientes | Pendentes; contas de usuário não equivalem a subcontas de gateways |
+| Demais agentes de IA (Radar, Cotador, Fornecedores, Jurídico, Sentinela, Termômetro) | Implementados, com limite por plano (ver o doc de cada agente) |
+| Prospecção contínua, filas e monitoramento automático de portais | Implementado: coleta constante do PNCP (`docs/turso.md`), Radar diário e Sentinela; portais com login dependem do Pregão ao Vivo |
+| Conversas do assistente (chat com tarefas, prazos e busca) | Implementado (`docs/revisao-ia-pregao.md`); aprendizado contínuo dos agentes pendente |
+| Push, e-mail e lembretes automáticos | Implementados (`docs/push-agentes.md`, `docs/radar.md`, lembretes de prazos e documentos); WhatsApp automático aguarda a Z-API |
+| Domínio próprio da plataforma | Implementado (`licitaforce.com.br`) |
+| Domínios dos clientes e contas financeiras vinculadas | Pendentes; contas de usuário não equivalem a subcontas de gateways |
 
 As listas operacionais têm limites explícitos (100 chamados/avisos, 200 mensagens recentes, 200 cobranças) e não substituem relatórios globais agregados. Testes locais de autorização não substituem validação da produção, homologação de gateways ou uma revisão independente de segurança.

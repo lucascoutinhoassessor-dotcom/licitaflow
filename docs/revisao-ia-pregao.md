@@ -111,3 +111,29 @@ A bateria adicional `scripts/test-pregao-14-milhoes.mjs` foi executada na etapa 
 Todas as páginas ficam disponíveis em rolagem contínua. As folhas próximas da tela são renderizadas sob demanda e liberam o canvas quando saem da região visível, preservando a leitura de documentos longos. Página atual, pesquisa, saltos por página/ocorrência, zoom de 25% a 400%, rotação e anotações continuam funcionando. Grifos e áreas guardam a página de origem da seleção, mesmo quando outra folha está visível.
 
 PDFs dos editais e peças abrem em janela sobre a tela ao acionar “Visualizar documento”; os documentos privados já abrem diretamente nessa janela. O fechamento preserva a tela e a URL do aplicativo. Zoom atua sobre o conteúdo do PDF, pelos controles, Ctrl/Command + rolagem e gesto de dois dedos. Testado em Chromium e WebKit nas larguras 390, 768 e 1280: rolagem até a terceira página, mudança real das dimensões com zoom, busca no documento inteiro, grifo/nota vinculados à terceira página e fechamento sem navegar.
+
+
+## Revisão das pendências — 06/12/2026
+
+Base: `508ef0b` (Pregão ao Vivo 0.2.14). Lint sem erros, suíte completa (`npm test`) e build aprovados antes e depois das mudanças.
+
+Resolvido nesta revisão:
+
+- **Recomendadas para você** no painel: até 4 sugestões novas do Radar, da empresa selecionada (ou de todas), com aderência, valor, prazo e o motivo do match. Abre a sugestão no Radar. Só aparece com o módulo de agentes liberado ou em teste e quando há sugestões em aberto.
+- **Seleção em lote** em Processos (visão Lista): "Selecionar vários", marcar todos os visíveis, mover para etapa ou coluna própria, arquivar e desarquivar. O banco registra a mudança de etapa no histórico pelo mesmo trigger do Kanban; arquivar não reescreve a data de quem já estava arquivado. Regras em `src/lib/processosLote.ts`, com testes.
+- Celular: na lista de processos, data, valor e etapa quebram entre itens e não no meio da palavra ("Propost a"); o selo de etapa e o botão "Kanban" não se partem mais. Conferido em Chromium a 390 e 1280 px com dados simulados.
+- Texto da tela de Prazos dizia "em breve alertas por e-mail e WhatsApp", mas os lembretes já existem: agora aponta para as notificações e para Configurações.
+- Três avisos de hooks do lint corrigidos (Documentos, RastreioAparelho, PedirNotificacoes), sem mudar o comportamento. Restam 28 avisos de fast refresh, que afetam só o recarregamento em desenvolvimento.
+- Documentos de pendências atualizados: a agenda em calendário mensal, o checklist, os arquivados, "publicadas hoje", assinaturas, cupons, agentes e push já estavam prontos e constavam como pendentes.
+
+Continua pendente, por depender de algo fora do código ou de uma decisão do titular:
+
+- Certificado de assinatura do instalador Windows (Avast) e validação do Pregão ao Vivo em sala real/treinamento.
+- Homologação dos gateways de pagamento com contas reais.
+- WhatsApp automático (Z-API em espera).
+- Cotador com IA para casar descrições difíceis (depende da chave da plataforma e de definir o custo por plano).
+- E-mail da Sentinela: definir quem recebe e com que frequência.
+- Colaboradores do master com permissão por área, afiliados/promoções e pró-rata: funcionalidades novas de segurança e cobrança, a especificar.
+- Derrotas na análise de empresas: sem fonte pública (PNCP só publica vencedores; Compras.gov.br exige hCaptcha).
+- OCR de PDFs digitalizados no leitor.
+- Lixeira de processos: excluir continua definitivo; arquivar é o caminho reversível.

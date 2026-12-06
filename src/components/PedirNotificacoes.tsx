@@ -54,7 +54,9 @@ export default function PedirNotificacoes() {
     // Espera a tela carregar antes de perguntar.
     const t = window.setTimeout(() => void conferir(), 1500)
     const parar = observarPermissao(() => void conferir())
-    return () => { ++consulta.current; window.clearTimeout(t); parar() }
+    // consulta é um contador (não um elemento): invalida as conferências em andamento ao sair.
+    const contador = consulta
+    return () => { ++contador.current; window.clearTimeout(t); parar() }
   }, [user, conferindo, conferir])
 
   if (!user || !estado) return null

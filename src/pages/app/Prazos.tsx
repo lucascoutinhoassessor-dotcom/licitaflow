@@ -66,7 +66,7 @@ export default function Prazos() {
         <Vazio
           icone={CalendarClock}
           titulo={filtro === 'abertos' ? 'Nenhum prazo em aberto' : 'Nada por aqui'}
-          texto="Cadastre prazos avulsos aqui ou dentro de cada processo. Em breve você recebe alertas por e-mail e WhatsApp."
+          texto="Cadastre prazos avulsos aqui ou dentro de cada processo. Os lembretes chegam pelas notificações do app (ou por e-mail/WhatsApp, se as notificações estiverem desligadas); ajuste em Configurações."
           acao={podeEditar && filtro === 'abertos' && <Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo prazo</Button>}
         />
       ) : (
