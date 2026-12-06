@@ -6,12 +6,13 @@
 // POST {acao:'enviar'}     → (só master) manda o push de um aviso recém-publicado, uma vez só
 // POST {acao:'agendados'}  → (pg_cron, sem login) manda os pushes agendados que já venceram
 // POST {acao:'ia_previa'}  → (só master) a IA redige, para cada cliente escolhido, a mensagem pedida na instrução
+// POST {acao:'mensagens-ia'} → (agendador, token) a IA personaliza e publica as mensagens da rotina do horário
 // As chaves VAPID são geradas no primeiro uso e guardadas em push_vapid (só a chave de serviço lê).
 import webpushPadrao from 'web-push'
 import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notificacoes.js'
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
-import { previaMensagens } from './mensagensIA.js'
+import { previaMensagens, publicarMensagensIA } from './mensagensIA.js'
 import { publicarRascunhos } from './mentoriaAgente.js'
 import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
 
@@ -33,7 +34,7 @@ export function inscricaoValida(s) {
     && typeof s.keys?.auth === 'string' && s.keys.auth.length > 0 && s.keys.auth.length <= 100
 }
 
-export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null, redigirMentoria = undefined } = {}) {
+export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null, redigirMentoria = undefined, redigirRotina = undefined } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     const env = process.env
@@ -161,6 +162,16 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           return res.status(200).json(await publicarRascunhos({ token: coleta, chamar, ...(redigirMentoria ? { redigir: redigirMentoria } : {}) }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens do agente' })
+        }
+      }
+      // Rotina das mensagens da IA com "IA redige": o agendador manda os rascunhos para a IA personalizar e publica.
+      if (corpo.acao === 'mensagens-ia') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await publicarMensagensIA({ token: coleta, chamar, ...(redigirRotina ? { redigir: redigirRotina } : {}) }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens da IA' })
         }
       }
       // Fila dos grupos de WhatsApp da mentoria (Z-API): o banco chama quando entra mensagem nova.

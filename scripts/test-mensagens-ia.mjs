@@ -46,9 +46,11 @@ await db.query(`insert into public.documentos (org_id, nome, categoria, validade
 // Ana tem push; Beto não.
 await db.query(`insert into public.push_inscricoes (user_id, endpoint, p256dh, auth) values ($1, 'https://push.exemplo/ana', 'k', 'a')`, [ANA])
 
-// Desligada por padrão: nada sai.
-assert.equal((await um(`select licitaflow_lembretes.preparar_ia($1::timestamptz) n`, [agora])).n, 0)
-console.log('PASS rotina desligada não envia nada')
+// A migração de engajamento liga a rotina; desligada, nada sai.
+assert.equal((await um(`select ativo from public.mensagens_ia_config`)).ativo, true)
+await db.query(`update public.mensagens_ia_config set ativo = false`)
+assert.equal((await um(`select licitaflow_lembretes.preparar_ia($1::timestamptz, true) n`, [agora])).n, 0)
+console.log('PASS rotina vem ligada pela migração e, desligada, não envia nada')
 
 await db.query(`update public.mensagens_ia_config set ativo = true, dias = '{0,1,2,3,4,5,6}', horarios = '{13}'`)
 assert.equal((await um(`select licitaflow_lembretes.preparar_ia($1::timestamptz - interval '1 hour') n`, [agora])).n, 0)
@@ -69,9 +71,9 @@ console.log('     →', envA[0].titulo, '|', envA[0].texto.replace(/\n/g, ' / ')
 const sinoA = (await as(ANA, `select titulo, mensagem, tipo from public.notificacoes where lida_em is null`)).rows
 assert.equal(sinoA.length, 1); assert.equal(sinoA[0].tipo, 'ia')
 const sinoB = (await as(BETO, `select titulo, mensagem from public.notificacoes where lida_em is null`)).rows
-assert.equal(sinoB.length, 1); assert.match(sinoB[0].titulo, /Dica do LicitaForce/)
+assert.equal(sinoB.length, 1); assert.match(sinoB[0].titulo, /Seu Radar está esperando as palavras-chave/)
 assert.equal((await db.query(`select * from public.notificacoes_envios where org_id = $1 and status = 'pendente'`, [orgB])).rows.length, 0)
-console.log('PASS Beto (sem push, sem novidades) recebe uma dica só no sino; nenhum envio pendente para ele')
+console.log('PASS Beto (sem push, sem novidades) recebe engajamento (Radar sem palavras-chave) só no sino; nenhum envio pendente')
 console.log('     →', sinoB[0].titulo, '|', sinoB[0].mensagem)
 
 assert.equal((await as(BETO, `select * from public.notificacoes where org_id = $1`, [orgA])).rows.length, 0)
@@ -93,6 +95,56 @@ const nova = await um(`select titulo, texto from public.notificacoes_envios wher
 assert.equal(nova.titulo, '1 oportunidade nova para Papelaria Ana')
 assert.doesNotMatch(nova.texto, /Disputa|Prazo|documento/)
 console.log('PASS oportunidade que surgiu depois sai sozinha no horário seguinte')
+
+// Engajamento: Beto recebe a 2ª mensagem do dia 3 h depois da 1ª (outro assunto) e nenhuma depois do limite (2).
+await db.query(`update public.mensagens_ia_config set horarios = '{13,14,15,16,19}'`)
+assert.equal((await um(`select licitaflow_lembretes.preparar_ia($1::timestamptz + interval '3 hours') n`, [agora])).n, 1)
+const eng2 = (await as(BETO, `select titulo from public.notificacoes order by created_at desc, titulo limit 1`)).rows[0]
+assert.match(eng2.titulo, /Guarde suas certidões/)
+const antesB = (await as(BETO, `select count(*)::int n from public.notificacoes`)).rows[0].n
+await um(`select licitaflow_lembretes.preparar_ia($1::timestamptz + interval '6 hours') n`, [agora])
+assert.equal((await as(BETO, `select count(*)::int n from public.notificacoes`)).rows[0].n, antesB)
+// Ana teve novidades às 13h e 15h; às 19h (4 h depois) recebe engajamento, com o horário registrado.
+const engA = await um(`select titulo, refs from public.notificacoes_envios where org_id = $1 and exists (select 1 from unnest(refs) r where r like 'eng:%')`, [orgA])
+assert.ok(engA && engA.refs.some((r) => r.startsWith('em:') && r.endsWith('19:00')))
+console.log('PASS engajamento: 2ª mensagem com outro assunto 3 h depois; limite de 2 por dia; quem teve novidade recebe engajamento depois:', engA.titulo)
+
+// Mensagens padrão: entram em rodízio quando os assuntos do cliente já foram usados, com {empresa} trocado.
+const usadasTudo = JSON.stringify({ 'eng:cfg-radar': '2099-01-01 00:00', 'eng:cfg-documentos': '2099-01-01 00:00', 'eng:cfg-processos': '2099-01-01 00:00', 'eng:cfg-push': '2099-01-01 00:00' })
+const analiseB = (await um(`select licitaflow_lembretes.analise_ia($1, now()) a`, [orgB])).a
+const pad1 = (await um(`select licitaflow_lembretes.engajamento_ia($1, $2, now(), $3::jsonb) m`, [orgB, analiseB, usadasTudo])).m
+assert.match(pad1.refs[0], /^eng:pad:/)
+assert.equal(pad1.titulo, 'Editais abertos hoje para Beto Obras LTDA')
+const usadasPad = JSON.stringify({ ...JSON.parse(usadasTudo), [pad1.refs[0]]: '2020-01-01 00:00' })
+const pad2 = (await um(`select licitaflow_lembretes.engajamento_ia($1, $2, now(), $3::jsonb) m`, [orgB, analiseB, usadasPad])).m
+assert.notEqual(pad2.refs[0], pad1.refs[0])
+console.log('PASS mensagens padrão em rodízio (a que saiu há mais tempo fica por último), com o nome da empresa:', pad1.titulo, '→', pad2.titulo)
+
+// Rascunho para a IA: a Vercel lê com o token, publica com o texto da IA e o mesmo rascunho não sai duas vezes.
+const token = (await um(`select token from licitaflow_lembretes.config`)).token
+const rasc = (await um(`insert into public.mensagens_ia_rascunhos (org_id, tipo, titulo, texto, link, refs, contexto) values ($1, 'engajamento', 'Texto pronto', 'Texto pronto da rotina', '/app/agentes/radar', '{eng:volta,em:2026-01-01 09:00}', '{"orientacao_cliente":"Foque em obras"}') returning id`, [orgB])).id
+await assert.rejects(() => db.query(`select public.mensagens_ia_rascunhos('errado')`))
+const lidos = (await um(`select public.mensagens_ia_rascunhos($1) r`, [token])).r
+assert.equal(lidos.length, 1); assert.equal(lidos[0].cliente, 'Beto Obras'); assert.equal(lidos[0].contexto.orientacao_cliente, 'Foque em obras')
+assert.equal((await um(`select public.mensagens_ia_publicar($1, $2, 'Beto, seu Radar achou obras', 'Texto reescrito pela IA para o Beto.') ok`, [token, rasc])).ok, true)
+assert.equal((await um(`select public.mensagens_ia_publicar($1, $2, 'De novo', 'De novo o texto') ok`, [token, rasc])).ok, false)
+const pub = await um(`select titulo, refs from public.notificacoes_envios where org_id = $1 and titulo = 'Beto, seu Radar achou obras'`, [orgB])
+assert.ok(pub.refs.includes('eng:volta'))
+assert.equal((await as(BETO, `select count(*)::int n from public.notificacoes where titulo = 'Beto, seu Radar achou obras'`)).rows[0].n, 1)
+console.log('PASS rascunho lido pela Vercel com o token, publicado uma vez só com o texto da IA, no sino do cliente')
+
+// Rascunho sem resposta da IA em 20 min sai com o texto pronto.
+await db.query(`insert into public.mensagens_ia_rascunhos (org_id, tipo, titulo, texto, link, created_at) values ($1, 'novidade', 'Pronto sem IA', 'Texto pronto sem IA', '/app', now() - interval '25 minutes')`, [orgB])
+await db.query(`select licitaflow_lembretes.rodar_ia()`)
+assert.equal((await um(`select count(*)::int n from public.mensagens_ia_rascunhos`)).n, 0)
+assert.equal((await as(BETO, `select count(*)::int n from public.notificacoes where titulo = 'Pronto sem IA'`)).rows[0].n, 1)
+console.log('PASS rascunho esquecido sai com o texto pronto')
+
+// Mensagens padrão: só o master edita.
+await assert.rejects(() => as(ANA, `insert into public.mensagens_ia_padrao (titulo, texto) values ('Oi', 'Teste do cliente')`))
+assert.equal((await as(MASTER, `insert into public.mensagens_ia_padrao (titulo, texto, link) values ('Novidade da semana', 'Conheça o Pregão ao Vivo', '/app/pregao-ao-vivo') returning id`)).rows.length, 1)
+await assert.rejects(() => as(MASTER, `insert into public.mensagens_ia_padrao (titulo, texto, link) values ('Link fora', 'Texto', 'https://golpe.exemplo')`))
+console.log('PASS mensagens padrão: só o master cria, e só com links do app')
 
 // Exceções: cliente fora da rotina e horário próprio.
 await db.query(`insert into public.mensagens_ia_clientes (org_id, fora) values ($1, true)`, [orgB])
@@ -146,6 +198,8 @@ const rotasApp = [...trechoApp.matchAll(/path="([^"]+)"/g)].map((m) => m[1]).fil
 const existe = (l) => l === '/app' || rotasApp.some((r) => { const a = r.split('/'), b = l.slice(5).split('/'); return a.length === b.length && a.every((s, i) => s.startsWith(':') || s === b[i]) })
 const fonte = (await um(`select pg_get_functiondef('licitaflow_lembretes.texto_ia(jsonb, public.mensagens_ia_config, boolean, date)'::regprocedure) d`)).d
   + (await um(`select pg_get_functiondef('licitaflow_lembretes.preparar(boolean, timestamptz)'::regprocedure) d`)).d
+  + (await um(`select pg_get_functiondef('licitaflow_lembretes.engajamento_ia(uuid, jsonb, timestamptz, jsonb)'::regprocedure) d`)).d
+  + (await db.query(`select link from public.mensagens_ia_padrao`)).rows.map((r) => ` '${r.link}' `).join('')
 const linksSql = [...new Set([...fonte.matchAll(/'(\/app(?:\/[a-z0-9_-]+)*)'/g)].map((m) => m[1]))]
 assert.ok(linksSql.includes('/app/agentes/radar'))
 assert.deepEqual(linksSql.filter((l) => !existe(l)), [])

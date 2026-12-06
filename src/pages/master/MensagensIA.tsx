@@ -8,10 +8,13 @@ import { formatarDataHora } from '@/lib/format'
 import { previaMensagensIA, type PreviaMensagemIA } from '@/lib/push'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Select, Textarea } from '@/components/ui'
 
-interface Config { ativo: boolean; dias: number[]; horarios: number[]; oportunidades: boolean; prazos: boolean; documentos: boolean; dicas: boolean; reserva: boolean }
-interface Excecao { org_id: string; fora: boolean; horarios: number[] | null }
+interface Config { ativo: boolean; dias: number[]; horarios: number[]; oportunidades: boolean; prazos: boolean; documentos: boolean; dicas: boolean; reserva: boolean
+  // Migração 20261206120000 (engajamento): ausentes enquanto ela não for aplicada.
+  engajamento_dia?: number; ia_redige?: boolean; instrucao?: string | null }
+interface Excecao { org_id: string; fora: boolean; horarios: number[] | null; instrucao?: string | null; engajamento_dia?: number | null }
 interface Org { id: string; nome: string }
-interface Envio { id: string; org_id: string | null; titulo: string; texto: string; canal: string; status: string; chaves: string[]; created_at: string }
+interface Envio { id: string; org_id: string | null; titulo: string; texto: string; canal: string; status: string; chaves: string[]; refs?: string[]; created_at: string }
+interface Padrao { id: string; titulo: string; texto: string; link: string; ativo: boolean; ordem: number }
 interface Mensagem { titulo: string; texto: string; link: string }
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
@@ -20,8 +23,17 @@ const ASSUNTOS: { campo: keyof Config; rotulo: string; texto: string }[] = [
   { campo: 'oportunidades', rotulo: 'Oportunidades novas', texto: 'Sugestões do Radar que surgiram desde a última mensagem, com o destaque de maior pontuação.' },
   { campo: 'prazos', rotulo: 'Disputas e prazos do dia', texto: 'Sessões dos processos e prazos em aberto de hoje.' },
   { campo: 'documentos', rotulo: 'Documentos vencendo', texto: 'Certidões que vencem em até 15 dias ou venceram no último mês (uma vez por dia).' },
-  { campo: 'dicas', rotulo: 'Dicas e engajamento', texto: 'Só quando não há novidade e o cliente ainda não recebeu nada no dia, conforme o que ele não configurou.' },
+  { campo: 'dicas', rotulo: 'Dica do dia', texto: 'Uma dica por dia quando não há novidade. Com as mensagens de engajamento ligadas, elas tomam o lugar da dica.' },
 ]
+/** Telas do app que uma mensagem padrão pode abrir. */
+const TELAS: [string, string][] = [
+  ['/app', 'Painel'], ['/app/oportunidades', 'Editais'], ['/app/agentes/radar', 'Radar'], ['/app/processos', 'Kanban de processos'], ['/app/prazos', 'Prazos'],
+  ['/app/documentos', 'Documentos'], ['/app/historico-precos', 'Histórico de preços'], ['/app/agentes/cotador', 'Cotador'], ['/app/agentes/sentinela', 'Sentinela'],
+  ['/app/agentes', 'Agentes de IA'], ['/app/analise-mercado', 'Análise de mercado'], ['/app/analise-empresas', 'Análise de empresas'],
+  ['/app/juridico/impugnacao', 'Jurídico (impugnação)'], ['/app/pregao-ao-vivo', 'Pregão ao Vivo'], ['/app/empresas', 'Empresas'], ['/app/avisos', 'Notificações'],
+]
+const nomeTela = (l: string) => TELAS.find(([v]) => v === l)?.[1] ?? l
+const MIGRACAO = '20261206120000_mensagens_ia_engajamento.sql'
 const STATUS: Record<string, [string, 'verde' | 'vermelho' | 'amarelo' | 'neutro' | 'azul']> = {
   pendente: ['Na fila', 'azul'], enviado: ['Enviado', 'verde'], parcial: ['Parcial', 'amarelo'], falhou: ['Falhou', 'vermelho'], sem_contato: ['Só no sino', 'neutro'],
 }
@@ -57,7 +69,7 @@ function EscolherClientes({ orgs, valor, aoMudar }: { orgs: Org[]; valor: string
 export default function MensagensIA() {
   const qc = useQueryClient()
   const cfgQ = useQuery({ queryKey: ['mensagens-ia-config'], queryFn: async () => {
-    const { data, error } = await supabase.from('mensagens_ia_config').select('ativo,dias,horarios,oportunidades,prazos,documentos,dicas,reserva').eq('id', true).single()
+    const { data, error } = await supabase.from('mensagens_ia_config').select('*').eq('id', true).single()
     if (error) throw error; return data as Config
   } })
   const orgsQ = useQuery({ queryKey: ['admin-orgs'], queryFn: async () => {
@@ -65,10 +77,10 @@ export default function MensagensIA() {
     return ((data ?? []) as Org[]).map((o) => ({ id: o.id, nome: o.nome })).sort((a, b) => a.nome.localeCompare(b.nome))
   } })
   const excQ = useQuery({ queryKey: ['mensagens-ia-clientes'], queryFn: async () => {
-    const { data, error } = await supabase.from('mensagens_ia_clientes').select('org_id,fora,horarios'); if (error) throw error; return data as Excecao[]
+    const { data, error } = await supabase.from('mensagens_ia_clientes').select('*'); if (error) throw error; return data as Excecao[]
   } })
   const histQ = useQuery({ queryKey: ['mensagens-ia-historico'], queryFn: async () => {
-    const { data, error } = await supabase.from('notificacoes_envios').select('id,org_id,titulo,texto,canal,status,chaves,created_at')
+    const { data, error } = await supabase.from('notificacoes_envios').select('id,org_id,titulo,texto,canal,status,chaves,refs,created_at')
       .eq('origem', 'ia').order('created_at', { ascending: false }).limit(60)
     if (error) throw error; return data as Envio[]
   } })
@@ -78,6 +90,8 @@ export default function MensagensIA() {
   // ---------- rotina automática ----------
   const [cfg, setCfg] = useState<Config | null>(null)
   useEffect(() => { if (cfgQ.data) setCfg(cfgQ.data) }, [cfgQ.data])
+  // Engajamento só existe depois da migração nova.
+  const engajamento = cfgQ.data?.engajamento_dia
   const [salvando, setSalvando] = useState(false)
   async function salvarCfg() {
     if (!cfg) return
@@ -85,7 +99,9 @@ export default function MensagensIA() {
     if (cfg.horarios.length > 8) { toast.error('No máximo 8 horários por dia.'); return }
     setSalvando(true)
     try {
-      const { error } = await supabase.from('mensagens_ia_config').update({ ...cfg, dias: [...cfg.dias].sort(), horarios: [...cfg.horarios].sort((a, b) => a - b) }).eq('id', true)
+      const { ativo, oportunidades, prazos, documentos, dicas, reserva, engajamento_dia, ia_redige, instrucao } = cfg
+      const novos = engajamento === undefined ? {} : { engajamento_dia, ia_redige, instrucao: instrucao?.trim() || null }
+      const { error } = await supabase.from('mensagens_ia_config').update({ ativo, oportunidades, prazos, documentos, dicas, reserva, ...novos, dias: [...cfg.dias].sort(), horarios: [...cfg.horarios].sort((a, b) => a - b) }).eq('id', true)
       if (error) throw error
       await qc.invalidateQueries({ queryKey: ['mensagens-ia-config'] })
       toast.success(cfg.ativo ? 'Rotina salva. As mensagens saem nos horários escolhidos.' : 'Configuração salva. A rotina está desligada.')
@@ -98,7 +114,7 @@ export default function MensagensIA() {
     try {
       const { data, error } = await supabase.rpc('admin_mensagens_ia_executar'); if (error) throw error
       await qc.invalidateQueries({ queryKey: ['mensagens-ia-historico'] })
-      toast.success(data ? `${data} ${data === 1 ? 'cliente recebeu' : 'clientes receberam'} mensagem. O push sai em até 5 minutos.` : 'Nenhum cliente com novidade neste horário (ou a rotina está desligada, ou hoje/agora não está nos dias e horários).')
+      toast.success(data ? `${data} ${data === 1 ? 'cliente recebeu' : 'clientes receberam'} mensagem. A IA personaliza e o push sai em até 5 minutos.` : 'Nenhum cliente com mensagem neste horário (sem novidade, engajamento do dia já enviado, rotina desligada, ou hoje/agora fora dos dias e horários).')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setRodando(false) }
   }
 
@@ -106,7 +122,7 @@ export default function MensagensIA() {
   const [orgPrevia, setOrgPrevia] = useState('')
   const previaQ = useQuery({ queryKey: ['mensagens-ia-previa', orgPrevia], enabled: !!orgPrevia, queryFn: async () => {
     const { data, error } = await supabase.rpc('admin_mensagens_ia_previa', { p_org: orgPrevia }); if (error) throw error
-    return data as { mensagem: Mensagem | null }
+    return data as { mensagem: Mensagem | null; engajamento?: Mensagem | null }
   } })
 
   // ---------- pedir à IA / avulsa ----------
@@ -154,11 +170,15 @@ export default function MensagensIA() {
   const [buscaExc, setBuscaExc] = useState('')
   const [horasEdit, setHorasEdit] = useState<Record<string, string>>({})
   const excPorOrg = useMemo(() => new Map((excQ.data ?? []).map((x) => [x.org_id, x])), [excQ.data])
-  async function salvarExcecao(org_id: string, fora: boolean, horarios: number[] | null) {
+  async function salvarExcecao(org_id: string, fora: boolean, horarios: number[] | null, extra: Pick<Excecao, 'instrucao' | 'engajamento_dia'> = {}) {
+    const atual = excPorOrg.get(org_id)
+    const instrucaoCli = ('instrucao' in extra ? extra.instrucao : atual?.instrucao)?.trim() || null
+    const engCli = 'engajamento_dia' in extra ? extra.engajamento_dia ?? null : atual?.engajamento_dia ?? null
+    const novos = engajamento === undefined ? {} : { instrucao: instrucaoCli, engajamento_dia: engCli }
     try {
-      const r = !fora && !horarios
+      const r = !fora && !horarios && !instrucaoCli && engCli === null
         ? await supabase.from('mensagens_ia_clientes').delete().eq('org_id', org_id)
-        : await supabase.from('mensagens_ia_clientes').upsert({ org_id, fora, horarios })
+        : await supabase.from('mensagens_ia_clientes').upsert({ org_id, fora, horarios, ...novos })
       if (r.error) throw r.error
       await qc.invalidateQueries({ queryKey: ['mensagens-ia-clientes'] })
       toast.success('Exceção salva.')
@@ -168,7 +188,7 @@ export default function MensagensIA() {
   if (cfgQ.isLoading) return <Carregando />
   return (
     <>
-      <CabecalhoPagina titulo="Mensagens da IA" descricao="Durante o dia, cada cliente recebe no sino e por push o que mudou na análise dele: oportunidades novas, disputas e prazos do dia, documentos vencendo e dicas. Você escolhe dias, horários e assuntos, tira clientes da rotina e manda mensagens avulsas." />
+      <CabecalhoPagina titulo="Mensagens da IA" descricao="A IA fala com cada cliente durante o dia, no sino e por push: o que mudou na análise dele (oportunidades, disputas, prazos, documentos) e, mesmo sem novidade, mensagens de engajamento para trazê-lo de volta ao app. Você escolhe dias, horários, assuntos e o tom, escreve mensagens padrão, orienta a IA por cliente e manda mensagens avulsas." />
       {cfgQ.isError && <Aviso>Não foi possível carregar a configuração. A migração das mensagens da IA foi aplicada no banco?</Aviso>}
 
       {cfg && <Card className="mb-6 space-y-5 p-5">
@@ -189,18 +209,35 @@ export default function MensagensIA() {
           {ASSUNTOS.map((a) => <label key={a.campo} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={!!cfg[a.campo]} onChange={(e) => setCfg({ ...cfg, [a.campo]: e.target.checked })} />
             <span><span className="font-medium">{a.rotulo}</span><span className="block text-xs text-muted-foreground">{a.texto}</span></span></label>)}
         </fieldset>
+        {engajamento === undefined
+          ? <Aviso tipo="info">Para a IA mandar mensagens de engajamento, usar mensagens padrão e personalizar o texto de cada cliente, aplique a migração <code>{MIGRACAO}</code> no banco (SQL Editor do Supabase).</Aviso>
+          : <fieldset className="space-y-3 rounded-lg border p-4"><legend className="px-1 text-sm font-medium">Engajamento e personalização</legend>
+            <div className="flex flex-wrap items-center gap-3">
+              <label htmlFor="ia-eng" className="min-w-0 flex-1 text-sm"><span className="font-medium">Mensagens de engajamento por dia</span><span className="block text-xs text-muted-foreground">Além das novidades, mesmo quando não há nada novo: o que falta configurar, quem sumiu do app, oportunidades esperando análise e as mensagens padrão abaixo. Sempre com pelo menos 3 h entre uma mensagem e outra.</span></label>
+              <Select id="ia-eng" className="w-40" value={String(cfg.engajamento_dia ?? 0)} onChange={(e) => setCfg({ ...cfg, engajamento_dia: Number(e.target.value) })}>
+                {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? 'Desligado' : `Até ${n} por dia`}</option>)}
+              </Select>
+            </div>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={!!cfg.ia_redige} onChange={(e) => setCfg({ ...cfg, ia_redige: e.target.checked })} />
+              <span><span className="font-medium">A IA personaliza cada mensagem para o cliente</span><span className="block text-xs text-muted-foreground">Antes de sair, a IA reescreve a mensagem com o nome da empresa, o momento dela e as suas orientações, sem inventar fatos. Precisa da chave da IA na Vercel; sem ela, sai o texto pronto.</span></span></label>
+            <Campo rotulo="Orientação para a IA (vale para todos)" htmlFor="ia-orientacao">
+              <Textarea id="ia-orientacao" rows={3} maxLength={1000} placeholder='Ex.: "Tom animado e próximo. Nesta semana, incentive o uso do Cotador e do Histórico de preços."' value={cfg.instrucao ?? ''} onChange={(e) => setCfg({ ...cfg, instrucao: e.target.value })} />
+            </Campo>
+          </fieldset>}
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={cfg.reserva} onChange={(e) => setCfg({ ...cfg, reserva: e.target.checked })} />
           <span><span className="font-medium">E-mail ou WhatsApp para quem não tem push</span><span className="block text-xs text-muted-foreground">Desligado, quem não ativou as notificações vê as mensagens só no sino. Ligado, recebe pelo canal de reserva de <Link to="/master/notificacoes" className="text-primary hover:underline">Notificações e lembretes</Link> a cada horário.</span></span></label>
         <div className="flex flex-wrap gap-2">
           <Button carregando={salvando} onClick={salvarCfg}>Salvar rotina</Button>
           <Button variante="contorno" carregando={rodando} onClick={rodarAgora}>Rodar agora</Button>
         </div>
-        <p className="text-xs text-muted-foreground">Os textos usam os dados de cada cliente, sem custo de IA. Quando a chave da IA for cadastrada, ela também redige as mensagens pedidas abaixo.</p>
+        <p className="text-xs text-muted-foreground">Os textos prontos usam os dados de cada cliente. Com a personalização ligada e a chave da IA cadastrada, a IA reescreve cada um (custo pequeno, modelo Haiku).</p>
       </Card>}
+
+      {engajamento !== undefined && <MensagensPadrao />}
 
       <Card className="mb-6 space-y-3 p-5">
         <h2 className="text-lg font-semibold">Prévia por cliente</h2>
-        <p className="text-sm text-muted-foreground">O que a rotina diria agora para um cliente, com as novidades das últimas 24 horas. Nada é enviado.</p>
+        <p className="text-sm text-muted-foreground">O que a rotina diria agora para um cliente: as novidades das últimas 24 horas e a próxima mensagem de engajamento. Nada é enviado.</p>
         <Select value={orgPrevia} onChange={(e) => setOrgPrevia(e.target.value)} aria-label="Cliente da prévia">
           <option value="">Escolha um cliente</option>
           {orgs.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
@@ -209,7 +246,8 @@ export default function MensagensIA() {
         {previaQ.isError && <Aviso>{mensagemErro(previaQ.error)}</Aviso>}
         {previaQ.data && (previaQ.data.mensagem
           ? <div className="rounded-lg border bg-muted/40 p-4"><p className="font-medium">{previaQ.data.mensagem.titulo}</p><p className="mt-1 whitespace-pre-wrap text-sm">{previaQ.data.mensagem.texto}</p><p className="mt-2 text-xs text-muted-foreground">Abre em {previaQ.data.mensagem.link}</p></div>
-          : <p className="text-sm text-muted-foreground">Sem novidade para este cliente agora; ele não receberia mensagem.</p>)}
+          : <p className="text-sm text-muted-foreground">Sem novidade para este cliente agora.</p>)}
+        {previaQ.data?.engajamento && <div className="rounded-lg border border-dashed p-4"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Próxima mensagem de engajamento</p><p className="mt-1 font-medium">{previaQ.data.engajamento.titulo}</p><p className="mt-1 whitespace-pre-wrap text-sm">{previaQ.data.engajamento.texto}</p><p className="mt-2 text-xs text-muted-foreground">Abre em {nomeTela(previaQ.data.engajamento.link)}. Texto pronto: com a personalização ligada, a IA reescreve antes de enviar.</p></div>}
       </Card>
 
       <Card className="mb-6 space-y-4 p-5">
@@ -251,7 +289,7 @@ export default function MensagensIA() {
 
       <Card className="mb-6 space-y-3 p-5">
         <h2 className="text-lg font-semibold">Exceções por cliente</h2>
-        <p className="text-sm text-muted-foreground">Tire um cliente da rotina ou dê a ele horários próprios (ex.: 10, 15). Em branco, vale o horário padrão.</p>
+        <p className="text-sm text-muted-foreground">Tire um cliente da rotina, dê a ele horários próprios (ex.: 10, 15){engajamento !== undefined ? ', mude a quantidade de engajamento ou diga à IA como falar com ele (ramo, momento, o que incentivar)' : ''}. Em branco, vale o padrão.</p>
         <Input placeholder="Buscar cliente" value={buscaExc} onChange={(e) => setBuscaExc(e.target.value)} />
         <div className="divide-y rounded-lg border">
           {orgs.filter((o) => o.nome.toLowerCase().includes(buscaExc.trim().toLowerCase())).slice(0, 50).map((o) => {
@@ -267,6 +305,7 @@ export default function MensagensIA() {
                   if (h === undefined) { toast.error('Use horas inteiras de 7 a 21, separadas por vírgula (até 8).'); return }
                   void salvarExcecao(o.id, false, h).then(() => setHorasEdit(({ [o.id]: _, ...resto }) => resto))
                 }}>Salvar</Button>
+                {engajamento !== undefined && !x?.fora && <OrientacaoCliente nome={o.nome} excecao={x} aoSalvar={(extra) => salvarExcecao(o.id, false, x?.horarios ?? null, extra)} />}
               </div>
             )
           })}
@@ -283,7 +322,7 @@ export default function MensagensIA() {
             <div key={e.id} className="space-y-1 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1 text-sm font-medium">{nomeOrg(e.org_id)} · {e.titulo}</span>
-                <Badge cor={e.chaves.includes('manual') ? 'azul' : 'neutro'}>{e.chaves.includes('manual') ? 'Avulsa' : 'Automática'}</Badge>
+                <Badge cor={e.chaves.includes('manual') ? 'azul' : 'neutro'}>{e.chaves.includes('manual') ? 'Avulsa' : e.refs?.some((r) => r.startsWith('eng:')) ? 'Engajamento' : 'Automática'}</Badge>
                 <Badge cor={STATUS[e.status]?.[1] ?? 'neutro'}>{STATUS[e.status]?.[0] ?? e.status}</Badge>
               </div>
               <p className="line-clamp-2 whitespace-pre-wrap text-sm text-muted-foreground">{e.texto}</p>
@@ -293,5 +332,95 @@ export default function MensagensIA() {
         </div>
       </Card>
     </>
+  )
+}
+
+/** Orientação para a IA e quantidade de engajamento de um cliente (linha de Exceções por cliente). */
+function OrientacaoCliente({ nome, excecao, aoSalvar }: { nome: string; excecao?: Excecao; aoSalvar: (extra: Pick<Excecao, 'instrucao' | 'engajamento_dia'>) => Promise<void> }) {
+  const [texto, setTexto] = useState(excecao?.instrucao ?? '')
+  const [eng, setEng] = useState(excecao?.engajamento_dia == null ? '' : String(excecao.engajamento_dia))
+  const [salvando, setSalvando] = useState(false)
+  useEffect(() => { setTexto(excecao?.instrucao ?? ''); setEng(excecao?.engajamento_dia == null ? '' : String(excecao.engajamento_dia)) }, [excecao?.instrucao, excecao?.engajamento_dia])
+  const mudou = texto.trim() !== (excecao?.instrucao ?? '') || eng !== (excecao?.engajamento_dia == null ? '' : String(excecao.engajamento_dia))
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-2">
+      <Input className="min-w-[12rem] flex-1" maxLength={1000} placeholder="Orientação para a IA (ex.: foca em obras; incentive o Cotador)" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label={`Orientação para a IA sobre ${nome}`} />
+      <Select className="w-40" value={eng} onChange={(e) => setEng(e.target.value)} aria-label={`Engajamento por dia de ${nome}`}>
+        <option value="">Engajamento padrão</option>
+        {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? 'Sem engajamento' : `Até ${n} por dia`}</option>)}
+      </Select>
+      <Button tamanho="sm" variante="contorno" disabled={!mudou} carregando={salvando} onClick={() => {
+        setSalvando(true)
+        void aoSalvar({ instrucao: texto.trim() || null, engajamento_dia: eng === '' ? null : Number(eng) }).finally(() => setSalvando(false))
+      }}>Salvar</Button>
+    </div>
+  )
+}
+
+const PADRAO_VAZIO = { titulo: '', texto: '', link: '/app' }
+
+/** Mensagens padrão do master: a rotina as usa em rodízio no engajamento de cada cliente. */
+function MensagensPadrao() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['mensagens-ia-padrao'], queryFn: async () => {
+    const { data, error } = await supabase.from('mensagens_ia_padrao').select('id,titulo,texto,link,ativo,ordem').order('ordem').order('created_at')
+    if (error) throw error; return data as Padrao[]
+  } })
+  const [form, setForm] = useState(PADRAO_VAZIO)
+  const [editando, setEditando] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  async function executar(acao: () => PromiseLike<{ error: unknown }>, ok: string) {
+    setOcupado(true)
+    try {
+      const { error } = await acao(); if (error) throw error
+      await qc.invalidateQueries({ queryKey: ['mensagens-ia-padrao'] }); toast.success(ok)
+      return true
+    } catch (e) { toast.error(mensagemErro(e)); return false } finally { setOcupado(false) }
+  }
+  async function salvar() {
+    const dados = { titulo: form.titulo.trim(), texto: form.texto.trim(), link: form.link }
+    if (dados.titulo.length < 3 || dados.texto.length < 3) { toast.error('Preencha título e texto.'); return }
+    const ok = editando
+      ? await executar(() => supabase.from('mensagens_ia_padrao').update(dados).eq('id', editando), 'Mensagem atualizada.')
+      : await executar(() => supabase.from('mensagens_ia_padrao').insert({ ...dados, ordem: (q.data?.length ?? 0) + 1 }), 'Mensagem adicionada ao rodízio.')
+    if (ok) { setForm(PADRAO_VAZIO); setEditando(null) }
+  }
+  const ativas = (q.data ?? []).filter((m) => m.ativo).length
+  return (
+    <Card className="mb-6 space-y-4 p-5">
+      <div>
+        <h2 className="text-lg font-semibold">Mensagens padrão</h2>
+        <p className="text-sm text-muted-foreground">Entram em rodízio no engajamento: cada cliente recebe primeiro a que ele não vê há mais tempo, e a mesma não volta em menos de 2 dias. Use {'{empresa}'} para o nome da empresa. Com a personalização ligada, a IA adapta o texto a cada cliente.</p>
+      </div>
+      {q.isLoading && <Carregando />}
+      {q.isError && <Aviso>{mensagemErro(q.error)}</Aviso>}
+      {q.data && <p className="text-xs text-muted-foreground">{ativas} {ativas === 1 ? 'mensagem ativa' : 'mensagens ativas'} de {q.data.length}.</p>}
+      <div className="divide-y rounded-lg border">
+        {q.data?.map((m) => (
+          <div key={m.id} className={`space-y-1 p-3 ${m.ativo ? '' : 'opacity-60'}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={m.ativo} disabled={ocupado} aria-label={`Ativa: ${m.titulo}`}
+                onChange={(e) => void executar(() => supabase.from('mensagens_ia_padrao').update({ ativo: e.target.checked }).eq('id', m.id), e.target.checked ? 'Mensagem de volta ao rodízio.' : 'Mensagem fora do rodízio.')} />
+                <span className="break-words">{m.titulo}</span></label>
+              <Badge>{nomeTela(m.link)}</Badge>
+              <Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={() => { setEditando(m.id); setForm({ titulo: m.titulo, texto: m.texto, link: m.link }) }}>Editar</Button>
+              <Button tamanho="sm" variante="perigo" disabled={ocupado} onClick={() => { if (confirm(`Excluir a mensagem "${m.titulo}"?`)) void executar(() => supabase.from('mensagens_ia_padrao').delete().eq('id', m.id), 'Mensagem excluída.') }}>Excluir</Button>
+            </div>
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">{m.texto}</p>
+          </div>
+        ))}
+        {q.data && !q.data.length && <p className="p-3 text-sm text-muted-foreground">Nenhuma mensagem padrão. Escreva a primeira abaixo.</p>}
+      </div>
+      <div className="space-y-3 rounded-lg border p-4">
+        <p className="text-sm font-medium">{editando ? 'Editar mensagem' : 'Nova mensagem padrão'}</p>
+        <Campo rotulo="Título" htmlFor="pad-titulo"><Input id="pad-titulo" maxLength={80} value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })} placeholder="Ex.: Novidade: Pregão ao Vivo" /></Campo>
+        <Campo rotulo="Texto" htmlFor="pad-texto"><Textarea id="pad-texto" rows={3} maxLength={500} value={form.texto} onChange={(e) => setForm({ ...form, texto: e.target.value })} placeholder="Ex.: Acompanhe a disputa de {empresa} em tempo real e não perca o momento do lance." /></Campo>
+        <Campo rotulo="Abre a tela" htmlFor="pad-link"><Select id="pad-link" value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })}>{TELAS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}</Select></Campo>
+        <div className="flex flex-wrap gap-2">
+          <Button carregando={ocupado} onClick={() => void salvar()}>{editando ? 'Salvar alterações' : 'Adicionar ao rodízio'}</Button>
+          {editando && <Button variante="contorno" onClick={() => { setEditando(null); setForm(PADRAO_VAZIO) }}>Cancelar</Button>}
+        </div>
+      </div>
+    </Card>
   )
 }
