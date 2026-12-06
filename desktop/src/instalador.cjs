@@ -5,13 +5,27 @@
 //  2. o instalador com a janela dele, aberto pelo Windows (como um clique duplo no arquivo);
 //  3. nada abriu: devolve 'bloqueado' para a tela oferecer o download do instalador pelo navegador.
 
-/** Inicia um processo e espera saber se ele começou de verdade (o erro do Windows chega depois, por evento). */
-function iniciar(spawn, arquivo, args) {
+const ESPERA_ANTIVIRUS_MS = 150_000
+
+/**
+ * Inicia o instalador pelo PowerShell (Start-Process), que volta assim que o instalador começou. Iniciar o
+ * instalador direto travava o programa ("Não está respondendo") por até 2 minutos enquanto o antivírus
+ * examinava o arquivo: a criação do processo prende quem a pede. Assim quem espera é o PowerShell, e a tela
+ * segue respondendo. Com erro, o Start-Process não abre caixa de mensagem (o "start" do cmd abria).
+ * O caminho vai por variável de ambiente: nada de aspas montadas na linha de comando.
+ */
+function iniciar(spawn, arquivo, args, esperaMs = ESPERA_ANTIVIRUS_MS) {
   return new Promise((resolve, reject) => {
+    const lista = args.map((a) => `'${String(a).replace(/'/g, "''")}'`).join(',')
+    const comando = `try { Start-Process -FilePath $env:LF_INSTALADOR -ArgumentList ${lista} -ErrorAction Stop; exit 0 } catch { exit 1 }`
     let filho
-    try { filho = spawn(arquivo, args, { detached: true, stdio: 'ignore' }) } catch (e) { reject(e); return }
-    filho.once('error', reject)
-    filho.once('spawn', () => { filho.unref?.(); resolve() })
+    try {
+      filho = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', comando],
+        { windowsHide: true, stdio: 'ignore', env: { ...process.env, LF_INSTALADOR: arquivo } })
+    } catch (e) { reject(e); return }
+    const tempo = setTimeout(() => reject(new Error('O instalador não abriu em ' + Math.round(esperaMs / 1000) + ' s')), esperaMs)
+    filho.once('error', (e) => { clearTimeout(tempo); reject(e) })
+    filho.once('exit', (codigo) => { clearTimeout(tempo); codigo === 0 ? resolve() : reject(new Error('Start-Process saiu com código ' + codigo)) })
   })
 }
 
@@ -19,10 +33,10 @@ function iniciar(spawn, arquivo, args) {
  * caminho: instalador baixado. spawn: child_process.spawn. abrirComWindows: shell.openPath (devolve '' quando deu certo).
  * Devolve 'silencioso' | 'janela' | 'bloqueado'.
  */
-async function abrirInstalador({ caminho, spawn, abrirComWindows, registrar = () => {} }) {
+async function abrirInstalador({ caminho, spawn, abrirComWindows, registrar = () => {}, esperaMs }) {
   if (!caminho) return 'bloqueado'
   try {
-    await iniciar(spawn, caminho, ['--updated', '/S', '--force-run'])
+    await iniciar(spawn, caminho, ['--updated', '/S', '--force-run'], esperaMs)
     return 'silencioso'
   } catch (e) { registrar('instalador silencioso recusado', e) }
   try {

@@ -163,7 +163,7 @@ function criarPrincipal() {
   principal.on('close', (e) => {
     if (saindo) return
     e.preventDefault(); principal.hide()
-    if (portais.size && Notification.isSupported()) new Notification({ title: 'Pregão ao Vivo continua acompanhando', body: 'O programa segue na bandeja, ao lado do relógio.', silent: true }).show()
+    if (portais.size && Notification.isSupported()) new Notification({ silent: true, title: 'Pregão ao Vivo continua acompanhando', body: 'O programa segue na bandeja, ao lado do relógio.', silent: true }).show()
   })
 }
 
@@ -187,7 +187,7 @@ function avisar(sessao, e) {
   if (!IMPORTANTE(e)) return
   const titulo = e.tipo === 'convocacao' ? 'Convocação do pregoeiro' : e.cita_cliente ? 'O pregoeiro citou sua empresa' : e.tipo === 'fase' ? 'Mudança na sessão' : 'Mensagem na sessão'
   if (Notification.isSupported()) {
-    const n = new Notification({ title: titulo, body: `${sessao.titulo ?? sessao.chave}\n${e.texto}`.slice(0, 250), icon: icone, urgency: 'critical' })
+    const n = new Notification({ silent: true, title: titulo, body: `${sessao.titulo ?? sessao.chave}\n${e.texto}`.slice(0, 250), icon: icone, urgency: 'critical' })
     n.on('click', () => { principal.show(); principal.focus() })
     n.show()
   }
@@ -288,7 +288,7 @@ function mostrarPortal(idConector, pedido, aviso) {
   if (pedido) reg.mostradoPeloUsuario = true
   reg.janela.show(); reg.janela.focus()
   if (aviso) {
-    if (Notification.isSupported()) new Notification({ title: `${CONECTORES[idConector].nome}: precisa de você`, body: aviso, icon: icone }).show()
+    if (Notification.isSupported()) new Notification({ silent: true, title: `${CONECTORES[idConector].nome}: precisa de você`, body: aviso, icon: icone }).show()
     enviarUi('tocar', { forte: true })
   }
   atualizarUi()
@@ -332,8 +332,9 @@ function anunciarSala(idConector, chave) {
   // Sala reconhecida: a janela do portal sai da frente (o usuário configura tudo aqui).
   if (reg.logado && !reg.mostradoPeloUsuario && !reg.oculto) esconderPortal(idConector)
   const titulo = nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave)
-  if (Notification.isSupported()) new Notification({ title: 'Sala de disputa reconhecida', body: `${titulo}
+  if (Notification.isSupported()) new Notification({ silent: true, title: 'Sala de disputa reconhecida', body: `${titulo}
 Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).show()
+  enviarUi('tocar', { forte: false })
   if (principal && !principal.isDestroyed()) { principal.show(); principal.focus() }
   atualizarUi()
   enviarUi('irParaDisputa', { portal: idConector, chave })
@@ -622,7 +623,7 @@ const reinicio = criarReinicio({
       // O aviso com a contagem precisa ser visto: traz a janela principal para a frente, mesmo vinda da bandeja.
       if (principal && !principal.isDestroyed()) { if (principal.isMinimized()) principal.restore(); principal.show(); principal.focus() }
       if (Notification.isSupported()) {
-        new Notification({ title: `Nova versão ${atualizacao.versao ?? ''} do Pregão ao Vivo`, body: 'O programa vai atualizar e reiniciar em 1 minuto.', icon: icone }).show()
+        new Notification({ silent: true, title: `Nova versão ${atualizacao.versao ?? ''} do Pregão ao Vivo`, body: 'O programa vai atualizar e reiniciar em 1 minuto.', icon: icone }).show()
       }
       enviarUi('tocar', { forte: false })
     }
@@ -636,6 +637,8 @@ function instalarAtualizacao(forcar = false) {
   if (!forcar && maquinaOcupada()) return false
   registrar('atualizando para', atualizacao.versao)
   instalando = true
+  atualizacao.instalando = true
+  atualizarUi()
   // O próprio programa abre o instalador (ver instalador.cjs) e só fecha quando ele abriu. O quitAndInstall do
   // atualizador fechava o programa mesmo com o antivírus recusando o instalador, e ele não voltava.
   atualizador.autoInstallOnAppQuit = false
@@ -644,12 +647,13 @@ function instalarAtualizacao(forcar = false) {
       registrar('instalador', r)
       if (r !== 'bloqueado') { saindo = true; setTimeout(() => app.exit(0), 1500); return }
       instalando = false
+      atualizacao.instalando = false
       atualizador.autoInstallOnAppQuit = true
       Object.assign(atualizacao, { estado: 'bloqueada', link: linkInstalador(atualizacao.versao) })
       reinicio.limpar()
       if (principal && !principal.isDestroyed()) { if (principal.isMinimized()) principal.restore(); principal.show(); principal.focus() }
       if (Notification.isSupported()) {
-        new Notification({ title: 'Atualização bloqueada pelo antivírus', body: `A versão ${atualizacao.versao ?? 'nova'} não pôde ser instalada sozinha. Abra o Pregão ao Vivo e clique em "Baixar instalador".`, icon: icone }).show()
+        new Notification({ silent: true, title: 'Atualização bloqueada pelo antivírus', body: `A versão ${atualizacao.versao ?? 'nova'} não pôde ser instalada sozinha. Abra o Pregão ao Vivo e clique em "Baixar instalador".`, icon: icone }).show()
       }
       atualizarUi()
     })
@@ -669,7 +673,7 @@ function atualizacoes() {
       Object.assign(atualizacao, { estado: 'pronta', versao: i?.version ?? atualizacao.versao, progresso: 100 })
       atualizarUi()
       if (maquinaOcupada() && Notification.isSupported()) {
-        new Notification({ title: `Nova versão ${atualizacao.versao ?? ''} do Pregão ao Vivo`, body: 'A atualização entra quando a máquina de lances estiver parada.', icon: icone, silent: true }).show()
+        new Notification({ silent: true, title: `Nova versão ${atualizacao.versao ?? ''} do Pregão ao Vivo`, body: 'A atualização entra quando a máquina de lances estiver parada.', icon: icone }).show()
       }
       reinicio.conferir()
     })
@@ -724,7 +728,7 @@ app.whenReady().then(async () => {
     },
     registrar: registrarLance,
     notificar: (titulo, corpo) => {
-      if (Notification.isSupported()) new Notification({ title: titulo, body: corpo, icon: icone }).show()
+      if (Notification.isSupported()) new Notification({ silent: true, title: titulo, body: corpo, icon: icone }).show()
       enviarUi('tocar', { forte: true })
     },
     simulado: (idPortal) => idPortal === 'demo' || estrategias.simulacao,
@@ -774,6 +778,7 @@ app.whenReady().then(async () => {
             { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa', melhor: 5, meu: 18.59, posicao: null, proposta: 21.5, estimado: 24.9, fimContagem: Date.now() + 95_000, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 350, intervaloMs: 0, faltandoMs: 1500 }, decisao: { motivo: 'Lance programado para quando faltar 1,5 s para o fim da contagem.' } },
             { item: '2', descricao: 'Caneta esferográfica azul', fase: 'Aguardando disputa', melhor: null, meu: null, posicao: null, estrategia: { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: true, soNoFim: true, intervaloSeg: 20 }, decisao: null },
           ] }] }
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'instalando') exemplo.atualizacao = { estado: 'pronta', versao: '0.2.14', progresso: 100, instalando: true, reiniciarEm: Date.now() - 1000, adiadoAte: null, aguardandoMaquina: false }
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'bloqueada') exemplo.atualizacao = { estado: 'bloqueada', versao: '0.2.13', progresso: 100, link: linkInstalador('0.2.13'), reiniciarEm: null, adiadoAte: null, aguardandoMaquina: false }
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'atualizacao') exemplo.atualizacao = { estado: 'pronta', versao: '0.2.9', progresso: 100, reiniciarEm: Date.now() + 42_000, adiadoAte: null, aguardandoMaquina: false }
         telaCongelada = true

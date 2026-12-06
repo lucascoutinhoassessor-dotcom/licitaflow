@@ -16,7 +16,7 @@ function mostrarErro(m) { const f = $('erroGeral'); f.textContent = m; f.classLi
 
 function desenhar(s) {
   // O aviso da atualização aparece em qualquer tela, até na de entrar.
-  avisoAtualizacao = s.atualizacao?.estado === 'pronta' && s.atualizacao.reiniciarEm ? s.atualizacao : null
+  avisoAtualizacao = s.atualizacao?.estado === 'pronta' && (s.atualizacao.reiniciarEm || s.atualizacao.instalando) ? s.atualizacao : null
   desenharContagem()
   const logado = !!s.conta
   $('entrar').classList.toggle('oculto', logado)
@@ -113,9 +113,11 @@ function desenharContagem() {
   const a = avisoAtualizacao
   $('avisoAtualizacao').classList.toggle('oculto', !a)
   if (!a) return
-  const restam = Math.max(0, Math.ceil((a.reiniciarEm - Date.now()) / 1000))
+  const restam = a.instalando ? 0 : Math.max(0, Math.ceil((a.reiniciarEm - Date.now()) / 1000))
   $('tituloAvisoAtualizacao').textContent = `Nova versão ${a.versao ?? ''} disponível`.replace('  ', ' ')
-  $('textoAvisoAtualizacao').textContent = restam > 0 ? 'O Pregão ao Vivo vai atualizar e reiniciar em:' : 'Atualizando e reiniciando…'
+  $('textoAvisoAtualizacao').textContent = restam > 0 ? 'O Pregão ao Vivo vai atualizar e reiniciar em:' : a.instalando ? 'Abrindo o instalador. Se o antivírus estiver conferindo o arquivo, isso pode levar até 2 minutos: o programa continua funcionando.' : 'Atualizando e reiniciando…'
+  for (const id of ['contagemAtualizacao', 'botaoAtualizarJa', 'botaoAdiar']) $(id).classList.toggle('oculto', !!a.instalando)
+  $('barraContagem').parentElement.classList.toggle('oculto', !!a.instalando)
   $('contagemAtualizacao').textContent = `${Math.floor(restam / 60)}:${String(restam % 60).padStart(2, '0')}`
   $('barraContagem').style.width = `${Math.min(100, (restam / TOTAL_CONTAGEM) * 100)}%`
 }
