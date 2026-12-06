@@ -63,10 +63,13 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
     }
 
     /** Envia o push de um aviso que já está na hora. Devolve null se já foi enviado, está agendado ou foi arquivado. */
-    async function enviarAviso(id) {
+    async function enviarAviso(id, folgaMs = 0) {
       // Reserva o envio: só uma chamada consegue marcar push_enviado_em.
       const agora = new Date().toISOString()
-      const reservados = await chamar(`/rest/v1/plataforma_avisos?id=eq.${id}&ativo=is.true&enviar_push=is.true&push_enviado_em=is.null&publicar_em=lte.${agora}&select=id,titulo,texto,org_id,org_ids,som`,
+      // folgaMs: o "Publicar agora" grava publicar_em com o relógio do banco; um relógio do servidor um pouco
+      // atrasado não pode deixar o aviso recém-publicado como "Push pendente".
+      const limite = new Date(Date.now() + folgaMs).toISOString()
+      const reservados = await chamar(`/rest/v1/plataforma_avisos?id=eq.${id}&ativo=is.true&enviar_push=is.true&push_enviado_em=is.null&publicar_em=lte.${limite}&select=id,titulo,texto,org_id,org_ids,som`,
         { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ push_enviado_em: agora }) })
       const aviso = reservados?.[0]
       if (!aviso) return null
@@ -92,7 +95,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
       webpush.setVapidDetails(CONTATO, k.publica, k.privada)
       const payload = JSON.stringify(dados)
       let enviados = 0, falhas = 0
-      const mortas = [], erros = [], resultados = []
+      const mortas = [], chaveAntiga = [], erros = [], resultados = []
       for (let i = 0; i < inscricoes.length; i += 25) {
         await Promise.all(inscricoes.slice(i, i + 25).map(async s => {
           try {
@@ -107,9 +110,13 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
             erros.push({ status, motivo })
             resultados.push({ aparelho: s.aparelho ?? '', ok: false, status, motivo })
             if (status === 404 || status === 410) mortas.push(s.id)
+            else if (status === 403) chaveAntiga.push(s.id)
           }
         }))
       }
+      // 403 = inscrição feita com outra chave do servidor: nunca mais vai aceitar. Só sai quando outro aparelho
+      // aceitou no mesmo envio (prova de que a chave atual vale); o aparelho se inscreve de novo ao abrir o app.
+      if (enviados) mortas.push(...chaveAntiga)
       // Aparelhos que desinstalaram ou revogaram a permissão: some da lista.
       if (mortas.length) await chamar(`/rest/v1/push_inscricoes?id=in.(${mortas.join(',')})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => undefined)
       return { enviados, falhas, erros, resultados, removidos: mortas.length }
@@ -214,7 +221,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
         if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
         if (!UUID.test(String(body.aviso ?? ''))) return res.status(400).json({ error: 'Aviso inválido' })
-        const r = await enviarAviso(body.aviso)
+        const r = await enviarAviso(body.aviso, 120000)
         return res.status(200).json(r ?? { enviados: 0, falhas: 0, motivo: 'já enviado, agendado ou arquivado' })
       }
 

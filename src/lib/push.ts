@@ -113,11 +113,11 @@ export async function sincronizarPush(): Promise<EstadoPush> {
     return novo
   }
   if (estado !== 'ativo') return estado
-  const reg = await registroPushExistente()
-  const sub = await reg?.pushManager.getSubscription()
-  if (sub) await chamar({ acao: 'inscrever', inscricao: sub.toJSON() }).catch(() => undefined)
+  // Confere a chave antes de regravar: uma inscrição feita com a chave antiga do servidor é recusada (403) em
+  // todo envio e o aparelho nunca recebia nada, mesmo com as notificações permitidas. inscreverPush refaz.
+  const novo = await inscreverPush(false).catch(() => 'ativo' as EstadoPush)
   await largarInscricaoDaRaiz()
-  return 'ativo'
+  return novo
 }
 
 /** Avisa quando o usuário muda a permissão de notificações nas configurações do navegador. */
@@ -183,7 +183,7 @@ export interface ErroPush { status: number; motivo: string }
 export interface ResultadoTeste { aparelho: string; ok: boolean; status: number; motivo?: string }
 
 /** Master: dispara o push de um aviso recém-publicado. */
-export const enviarPushAviso = (aviso: string) => chamar({ acao: 'enviar', aviso }) as Promise<{ enviados: number; falhas: number; erros?: ErroPush[] }>
+export const enviarPushAviso = (aviso: string) => chamar({ acao: 'enviar', aviso }) as Promise<{ enviados: number; falhas: number; erros?: ErroPush[]; motivo?: string }>
 
 /** Manda uma notificação de teste para todos os aparelhos inscritos da conta logada. */
 export const testarPush = () => chamar({ acao: 'testar' }) as Promise<{ enviados: number; falhas: number; removidos: number; resultados: ResultadoTeste[] }>
@@ -198,7 +198,7 @@ export function descreverAparelho(ua: string) {
 /** Motivo de falha do serviço de push em português. */
 export function explicarErroPush(status: number) {
   if (status === 404 || status === 410) return 'inscrição vencida (o aparelho saiu ou bloqueou); foi removida. Ative as notificações de novo nele'
-  if (status === 403) return 'chave do servidor não confere com a do aparelho. Desative e ative as notificações de novo nele'
+  if (status === 403) return 'inscrição feita com uma chave antiga do servidor; foi removida e o aparelho se inscreve de novo sozinho quando abrir o LicitaForce'
   if (status === 413) return 'texto grande demais'
   if (status === 429) return 'muitos envios seguidos; tente em alguns minutos'
   if (status >= 500) return 'serviço de push do navegador fora do ar; tente de novo'

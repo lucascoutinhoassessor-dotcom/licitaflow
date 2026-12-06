@@ -167,6 +167,24 @@ describe('push', () => {
     expect((r.body as { resultados: { ok: boolean; status: number }[] }).resultados.map(x => [x.ok, x.status]).sort()).toEqual([[false, 410], [true, 201]])
   })
 
+  it('inscrição recusada por chave antiga (403) sai quando outro aparelho aceitou', async () => {
+    const { fetcher, chamadas } = banco({ admin: true })
+    const wp = { ...webpushFalso(), sendNotification: vi.fn(async (s: { endpoint: string }) => { if (s.endpoint.endsWith('/b')) throw Object.assign(new Error('jwt'), { statusCode: 403 }) }) }
+    const { r, res } = resposta()
+    await criarHandler({ webpush: wp, fetcher } as never)({ method: 'POST', headers: { authorization: 'Bearer t' }, body: { acao: 'enviar', aviso: AVISO } }, res)
+    expect(r.body).toMatchObject({ enviados: 1, falhas: 1 })
+    expect(chamadas.find(c => c.url.startsWith('/rest/v1/push_inscricoes') && c.method === 'DELETE')?.url).toContain('id=in.(b)')
+  })
+
+  it('403 em todos os aparelhos não apaga nada (pode ser a chave do servidor)', async () => {
+    const { fetcher, chamadas } = banco({ admin: true })
+    const wp = { ...webpushFalso(), sendNotification: vi.fn(async () => { throw Object.assign(new Error('jwt'), { statusCode: 403 }) }) }
+    const { r, res } = resposta()
+    await criarHandler({ webpush: wp, fetcher } as never)({ method: 'POST', headers: { authorization: 'Bearer t' }, body: { acao: 'enviar', aviso: AVISO } }, res)
+    expect(r.body).toMatchObject({ enviados: 0, falhas: 2 })
+    expect(chamadas.some(c => c.url.startsWith('/rest/v1/push_inscricoes') && c.method === 'DELETE')).toBe(false)
+  })
+
   it('outras ações continuam exigindo login', async () => {
     const { fetcher } = banco({ admin: true })
     const { r, res } = resposta()

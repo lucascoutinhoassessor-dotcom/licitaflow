@@ -67,8 +67,10 @@ function AvisosMaster({master=true}:{master?:boolean}) {
       await qc.invalidateQueries({queryKey:['plataforma-avisos']});setNovo(false);setF(FORM_VAZIO)
       if(quando){toast.success(`Aviso agendado para ${formatarDataHora(quando.toISOString())}.${f.push?' O push sai automaticamente nesse horário.':''}`);return}
       if(!f.push){toast.success('Aviso publicado no painel, sem push.');return}
-      try{const r=await enviarPushAviso(String(id))
-        if(r.falhas)toast.warning(`Aviso publicado. Push entregue a ${r.enviados} e recusado em ${r.falhas} ${r.falhas===1?'aparelho':'aparelhos'}.`,{description:[...new Set((r.erros??[]).map(x=>explicarErroPush(x.status)))].join(' · '),duration:15000})
+      // A lista foi recarregada antes do envio: sem recarregar de novo, o aviso ficava como "Push pendente".
+      try{const r=await enviarPushAviso(String(id)).finally(()=>void qc.invalidateQueries({queryKey:['plataforma-avisos']}))
+        if(r.motivo)toast.warning(`Aviso publicado no painel. O push não saiu agora: ${r.motivo}.`)
+        else if(r.falhas)toast.warning(`Aviso publicado. Push entregue a ${r.enviados} e recusado em ${r.falhas} ${r.falhas===1?'aparelho':'aparelhos'}.`,{description:[...new Set((r.erros??[]).map(x=>explicarErroPush(x.status)))].join(' · '),duration:15000})
         else toast.success(r.enviados?`Aviso publicado e enviado por push para ${r.enviados} ${r.enviados===1?'aparelho':'aparelhos'}.`:'Aviso publicado no painel. Nenhum aparelho com notificações ativadas para receber o push.')}
       catch(e){toast.error(`Aviso publicado no painel, mas o push falhou: ${mensagemErro(e)}`)}
     }

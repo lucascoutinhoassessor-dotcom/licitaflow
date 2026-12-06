@@ -449,10 +449,13 @@ export async function avisarPorPush(avisos, { chamar, webpush }) {
   if (!porProcesso.size) return { enviados: 0, falhas: 0 }
   const orgs = [...new Set([...porProcesso.values()].map((p) => p.org_id))]
   const membros = await filtrarPushAgente((await chamar(`/rest/v1/memberships?select=org_id,user_id&org_id=in.(${orgs.join(',')})`)) ?? [], 'sentinela', chamar)
+  // Etiqueta única por rodada: no Android a mesma etiqueta substitui a notificação anterior na barra e o ícone
+  // ficava com menos que o sino (cada rodada é um item próprio no sino).
+  const rodada = Date.now().toString(36)
   const destinos = [...porProcesso.values()].map(p => {
     const quem = new Set(membros.filter(m => m.org_id === p.org_id).map(m => m.user_id))
     const mais = p.titulos.length > 1 ? ` (+${p.titulos.length - 1} ${p.titulos.length > 2 ? 'outras mudanças' : 'outra mudança'})` : ''
-    const msg = { titulo: `${p.alto ? 'Sentinela · Atenção' : 'Sentinela'}${p.contexto ? ` · ${p.contexto}` : ''}`.slice(0,120), texto: `${p.titulos[0]}${mais}`.slice(0,180), url: `/app/processos/${p.processo_id}`, tag: `sentinela-${p.processo_id}` }
+    const msg = { titulo: `${p.alto ? 'Sentinela · Atenção' : 'Sentinela'}${p.contexto ? ` · ${p.contexto}` : ''}`.slice(0,120), texto: `${p.titulos[0]}${mais}`.slice(0,180), url: `/app/processos/${p.processo_id}`, tag: `sentinela-${p.processo_id}-${rodada}` }
     return {p,quem,msg}
   })
   // O sino funciona mesmo sem permissão de push ou aparelhos cadastrados.

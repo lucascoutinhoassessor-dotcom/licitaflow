@@ -12,6 +12,7 @@ import { MenuLateral } from '@/components/layout/MenuLateral'
 import { useInstalacao } from '@/hooks/useInstalacao'
 import { usarAppDoPainel } from '@/lib/pwa'
 import AvisoAppAntigo from '@/components/AvisoAppAntigo'
+import { notificacoesPermitidas, sincronizarPush } from '@/lib/push'
 
 const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typeof Settings; end?: boolean }[] }[] = [
   { titulo: 'Painel', abas: [{ rota: '/master', rotulo: 'Visão geral', icone: LayoutDashboard, end: true }] },
@@ -62,6 +63,10 @@ export default function MasterLayout() {
   const instalacao = useInstalacao()
   // Enquanto estiver no master, o navegador oferece o app "LicitaForce Master" (abre em /master).
   useEffect(() => { usarAppDoPainel(true); return () => usarAppDoPainel(false) }, [])
+  // O master também recebe os avisos que manda para si: com a permissão já dada, a inscrição deste aparelho é
+  // conferida (chave atual do servidor e escopo do app LicitaForce, que conta no ícone), como no app do cliente.
+  const uid = user?.id
+  useEffect(() => { if (uid && notificacoesPermitidas()) void sincronizarPush().catch(() => undefined) }, [uid])
 
   const fin = useFinanceiro()
   const chamados = useQuery({

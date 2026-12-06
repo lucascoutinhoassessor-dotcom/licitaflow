@@ -67,8 +67,10 @@ async function avisarPush({ grupos, chamar, webpush }) {
   const inscricoes=usuarios.length?((await chamar(`/rest/v1/push_inscricoes?select=id,user_id,endpoint,p256dh,auth&user_id=in.(${usuarios.join(',')})`))??[]):[]
   let enviados=0,falhas=0
   const mortas=[]
+  // Etiqueta única por rodada: a mesma etiqueta substitui a notificação anterior na barra e não soma no ícone.
+  const rodada=Date.now().toString(36)
   for(const {g,quem,msg} of destinos){
-    const payload=JSON.stringify({...msg,url:'/app/agentes/radar',tag:`radar-${g.empresa_id}`})
+    const payload=JSON.stringify({...msg,url:'/app/agentes/radar',tag:`radar-${g.empresa_id}-${rodada}`})
     await Promise.all(inscricoes.filter(s=>quem.has(s.user_id)).map(async s=>{
       try{await webpush.sendNotification({endpoint:s.endpoint,keys:{p256dh:s.p256dh,auth:s.auth}},payload,{TTL:86400,urgency:'normal',timeout:10000});enviados++}
       catch(e){falhas++;if(e?.statusCode===404||e?.statusCode===410)mortas.push(s.id)}

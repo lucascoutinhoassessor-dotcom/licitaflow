@@ -64,6 +64,26 @@ describe('avisos conforme a permissão atual', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/push', expect.objectContaining({ method: 'POST' }))
   })
 
+  it('inscrição ativa feita com a chave antiga do servidor é refeita, não regravada igual', async () => {
+    permissao('granted')
+    const antiga = { options: { applicationServerKey: new Uint8Array([9, 9, 9]).buffer }, unsubscribe: vi.fn().mockResolvedValue(true), toJSON: () => ({ endpoint: 'https://push.test/velha' }) }
+    const nova = { options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer }, toJSON: () => ({ endpoint: 'https://push.test/nova' }) }
+    const reg = {
+      scope: 'https://licitaforce.com.br/cliente/', active: {},
+      pushManager: { getSubscription: vi.fn().mockResolvedValue(antiga), subscribe: vi.fn().mockResolvedValue(nova) },
+      showNotification: vi.fn(),
+    }
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => reg, getRegistrations: async () => [reg] } })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ chave: 'AQID' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await sincronizarPush()).toBe('ativo')
+    expect(antiga.unsubscribe).toHaveBeenCalledOnce()
+    expect(reg.pushManager.subscribe).toHaveBeenCalledOnce()
+    expect(reg.showNotification).not.toHaveBeenCalled()
+    const inscritas = fetchMock.mock.calls.map((c) => (c[1] as RequestInit | undefined)?.body).filter(Boolean).map((b) => JSON.parse(String(b))).filter((b) => b.acao === 'inscrever')
+    expect(inscritas.map((b) => b.inscricao.endpoint)).toEqual(['https://push.test/nova'])
+  })
+
   it('falha de rede não transforma permissão concedida em novo pedido', async () => {
     permissao('granted')
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
