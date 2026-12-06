@@ -10,6 +10,14 @@ export interface MercadoItem {
   /** Marcas e fornecedores mais frequentes na amostra. */
   marcas?: { nome: string; n: number }[]; fornecedores?: { nome: string; n: number }[]
   metodo?:string;amostra?:number;excluidos?:number;incompleto?:boolean;catalogo_nome?:string;periodo?:{de:string;ate:string};q1?:number;q3?:number;dispersao?:number;evidencias?:import('./estudoPrecos').EvidenciaPreco[];avisos?:string[]
+  /** Estudo ponderado (v2): preço de referência que pesa aderência, recência, quantidade parecida e mesma UF do órgão. */
+  referencia?: number; p25?: number; p75?: number
+  recortes?: Partial<Record<'uf' | 'quantidade' | 'recentes', import('./estudoPrecos').RecortePreco>>
+  confianca?: 'alta' | 'media' | 'baixa'; aderencia_media?: number
+  /** Compras fora do estudo: medida diferente da do item, ou descrição pouco parecida quando havia compras melhores. */
+  divergentes?: number; menos_aderentes?: number
+  /** Preço e peso de cada compra da amostra: base da chance de vencer em cada preço. */
+  distribuicao?: [number, number][]
 }
 
 const PALAVRAS_VAZIAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'para', 'com', 'sem', 'a', 'o', 'as', 'os', 'tipo', 'tamanho', 'modelo',
@@ -135,3 +143,99 @@ export function planilhaProposta(cab: { empresa: string; cnpj: string; processo:
   ]
   return '﻿' + saida.join('\r\n')
 }
+
+// ---------- Cotação personalizada: o preço da proposta a partir do custo da empresa e do mercado ----------
+
+/** Composição do preço do processo (percentuais): impostos sobre a venda, despesas (administração, garantia, comissão), frete sobre o custo e margem desejada. */
+export interface ParametrosCotacao { impostos_pct?: number | null; despesas_pct?: number | null; frete_pct?: number | null; margem_pct?: number | null }
+
+const pctValido = (v: number | null | undefined) => (v != null && Number.isFinite(v) && v >= 0 && v < 100 ? v : 0)
+export const temParametros = (p?: ParametrosCotacao | null) => !!p && ['impostos_pct', 'despesas_pct', 'frete_pct', 'margem_pct'].some((k) => (p as Record<string, number | null | undefined>)[k] != null)
+
+/**
+ * Preço mínimo de venda (piso para os lances): custo com frete ÷ (1 − impostos − despesas − margem).
+ * A margem do item vale no lugar da margem padrão do processo. Sem composição, é custo ÷ (1 − margem), como antes.
+ */
+export function precoMinimo(custo: number | null | undefined, margemItem: number | null | undefined, p?: ParametrosCotacao | null): number | null {
+  if (custo == null || !Number.isFinite(custo) || custo < 0) return null
+  const margem = margemItem ?? p?.margem_pct ?? null
+  if (margem == null && !temParametros(p)) return null
+  const divisor = 1 - (pctValido(p?.impostos_pct) + pctValido(p?.despesas_pct) + pctValido(margem)) / 100
+  if (divisor <= 0.05) return null
+  return Math.round((custo * (1 + pctValido(p?.frete_pct) / 100) / divisor) * 10000) / 10000
+}
+
+/** Margem líquida (%) vendendo a `preco`: o que sobra depois de impostos, despesas e custo com frete. */
+export function margemLiquida(preco: number | null | undefined, custo: number | null | undefined, p?: ParametrosCotacao | null): number | null {
+  if (!preco || preco <= 0 || custo == null) return null
+  const sobra = preco * (1 - (pctValido(p?.impostos_pct) + pctValido(p?.despesas_pct)) / 100) - custo * (1 + pctValido(p?.frete_pct) / 100)
+  return Math.round((sobra / preco) * 1000) / 10
+}
+
+/**
+ * Chance de vencer com `preco`: parte (ponderada) das compras comparáveis homologadas a um preço igual ou maior.
+ * Empate conta metade. É histórica: não sabe quem vai disputar desta vez.
+ */
+export function chanceDeVencer(distribuicao: [number, number][] | null | undefined, preco: number | null | undefined): number | null {
+  if (!distribuicao?.length || preco == null) return null
+  let total = 0, acima = 0
+  for (const [v, w] of distribuicao) {
+    if (!(w > 0)) continue
+    total += w
+    if (Math.abs(v - preco) < 0.005) acima += w / 2
+    else if (v > preco) acima += w
+  }
+  return total ? Math.round((acima / total) * 100) / 100 : null
+}
+
+export type SituacaoCotacao = 'competitivo' | 'apertado' | 'dificil' | 'acima_teto' | 'sem_custo' | 'sem_dados'
+export interface CotacaoItem {
+  /** Preço que mais se parece com o que vence compras como esta (referência ponderada, limitada ao valor do órgão). */
+  alvo: number | null
+  /** Preço para registrar a proposta inicial: o valor do órgão (teto) ou, sem ele, o 3º quartil do mercado. */
+  abertura: number | null
+  /** Seu preço mínimo (custo + composição): não dê lance abaixo dele. */
+  piso: number | null
+  /** Lance final sugerido: o alvo, sem descer do piso. */
+  lance: number | null
+  chance_piso: number | null; chance_alvo: number | null; margem_alvo: number | null
+  situacao: SituacaoCotacao; texto: string
+}
+const NOMES_COTACAO: Record<SituacaoCotacao, { rotulo: string; cor: 'verde' | 'amarelo' | 'vermelho' | 'neutro' | 'azul' }> = {
+  competitivo: { rotulo: 'Competitivo', cor: 'verde' }, apertado: { rotulo: 'Apertado', cor: 'amarelo' }, dificil: { rotulo: 'Difícil', cor: 'vermelho' },
+  acima_teto: { rotulo: 'Acima do teto do órgão', cor: 'vermelho' }, sem_custo: { rotulo: 'Informe o custo', cor: 'azul' }, sem_dados: { rotulo: 'Sem referência', cor: 'neutro' },
+}
+export const nomeCotacao = (s: SituacaoCotacao) => NOMES_COTACAO[s]
+const pctTexto = (v: number) => `${Math.round(v * 100)}%`
+
+/** Cotação do item para a empresa: abertura, alvo, piso, lance sugerido e a chance de vencer em cada um. */
+export function cotarItem({ valorOrgao, mercado, custo, margem, parametros }: { valorOrgao: number | null | undefined; mercado: MercadoItem | null | undefined; custo: number | null | undefined; margem: number | null | undefined; parametros?: ParametrosCotacao | null }): CotacaoItem {
+  const r2 = (v: number | null) => (v == null ? null : Math.round(v * 100) / 100)
+  const orgao = valorOrgao != null && valorOrgao > 0 ? valorOrgao : null
+  const confiavel = !!mercado && !mercado.outra_unidade && (mercado.amostra ?? mercado.n) >= 3
+  const ref = confiavel ? (mercado!.referencia ?? mercado!.mediana) : null
+  const alvo = ref != null ? (orgao != null ? Math.min(ref, orgao) : ref) : orgao
+  const p75 = confiavel ? (mercado!.p75 ?? mercado!.q3 ?? null) : null
+  const piso = precoMinimo(custo, margem, parametros)
+  let abertura = orgao ?? (p75 != null && alvo != null ? Math.max(p75, alvo) : alvo)
+  if (abertura != null && piso != null && abertura < piso && (orgao == null || piso <= orgao)) abertura = piso
+  const dist = confiavel ? mercado!.distribuicao ?? null : null
+  const chance_piso = chanceDeVencer(dist, piso), chance_alvo = chanceDeVencer(dist, alvo)
+  const margem_alvo = margemLiquida(alvo, custo, parametros)
+  // Acima do teto do órgão não há lance possível sem prejuízo.
+  const lance = orgao != null && piso != null && piso > orgao ? null : alvo != null ? (piso != null ? Math.max(alvo, piso) : alvo) : piso
+  const base = { alvo: r2(alvo), abertura: r2(abertura), piso: r2(piso), lance: r2(lance), chance_piso, chance_alvo, margem_alvo }
+  if (alvo == null) return { ...base, situacao: 'sem_dados', texto: 'Sem valor do órgão nem compras comparáveis: pesquise o item no catálogo ou informe o valor de referência.' }
+  if (piso == null) {
+    return { ...base, situacao: 'sem_custo', texto: ref != null
+      ? `Compras como esta saem por volta de ${moeda(alvo)}. Informe o seu custo para saber até onde pode ir nos lances.`
+      : 'Só há o valor do órgão. Informe o seu custo e pesquise o mercado para saber até onde ir nos lances.' }
+  }
+  if (orgao != null && piso > orgao) return { ...base, situacao: 'acima_teto', texto: `Seu preço mínimo (${moeda(piso)}) passa do valor do órgão (${moeda(orgao)}): a proposta seria desclassificada. Negocie o custo com o fornecedor ou revise a composição.` }
+  const margemTxt = margem_alvo != null ? ` No preço-alvo, sua margem líquida fica em ${String(margem_alvo).replace('.', ',')}%.` : ''
+  if (chance_piso == null) return { ...base, situacao: 'competitivo', texto: `Seu preço mínimo cabe no valor do órgão.${margemTxt}` }
+  if (chance_piso >= 0.5) return { ...base, situacao: 'competitivo', texto: `No seu preço mínimo, você teria vencido ${pctTexto(chance_piso)} das compras comparáveis.${margemTxt}` }
+  if (chance_piso >= 0.2) return { ...base, situacao: 'apertado', texto: `No seu preço mínimo, você teria vencido só ${pctTexto(chance_piso)} das compras comparáveis: pouco espaço para lances.${margemTxt}` }
+  return { ...base, situacao: 'dificil', texto: `Seu preço mínimo fica acima de ${pctTexto(1 - chance_piso)} dos preços que venceram compras comparáveis. Busque custo menor antes de disputar.` }
+}
+const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })

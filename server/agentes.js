@@ -7,6 +7,7 @@ import { atualizarCapag } from './termometro.js'
 import { atenderJuridico } from './juridicoIA.js'
 import { atenderChave, chaveAtiva, criarClienteIA } from './iaCliente.js'
 import { atenderChat } from './chatIA.js'
+import { atenderFornecedores } from './fornecedoresIA.js'
 import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
 // Agentes de IA (Claude API). Uma rota só para todos os agentes, por causa do limite de funções da Vercel.
@@ -35,6 +36,7 @@ export const MODELOS = {
   juridico: { modelo: 'claude-opus-5-5', entrada: 4, saida: 20 },
   radar: { modelo: 'claude-haiku-5-5', entrada: 0.1, saida: 0.5 },
   cotador: { modelo: 'claude-haiku-5-5', entrada: 0.1, saida: 0.5 },
+  'fornecedores-ia': { modelo: 'claude-haiku-5-5', entrada: 0.1, saida: 0.5 },
 }
 export const MODELO = MODELOS['leitor-editais'].modelo
 const PRECO = { entrada: MODELOS['leitor-editais'].entrada / 1e6, saida: MODELOS['leitor-editais'].saida / 1e6 } // US$ por token
@@ -328,7 +330,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
     }
 
     if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
-    if (!['leitor', 'juridico', 'chave', 'chat', 'plataforma'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
+    if (!['leitor', 'juridico', 'fornecedores', 'chave', 'chat', 'plataforma'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
     const org = String(q.org ?? '')
     const controle = String(q.controle ?? '').trim()
     if (q.agente !== 'plataforma' && !/^[0-9a-f-]{36}$/i.test(org)) return res.status(400).json({ error: 'Organização inválida' })
@@ -383,6 +385,10 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
         return await executarComIA((resposta) => atenderJuridico({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS.juridico, propria }))
       }
 
+      if (q.agente === 'fornecedores') {
+        return await executarComIA((resposta) => atenderFornecedores({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS['fornecedores-ia'], propria, fetcher, excedeuLimite }))
+      }
+
       // Limite do plano (ou exceção do cliente, definida no master) e usos novos do mês. limite null = sem limite.
       const usoMes = async () => {
         const u = await (await banco('rpc/ia_limite_e_uso', { metodo: 'POST', corpo: { p_org: org, p_agente: AGENTE_LEITOR } })).json()
@@ -429,7 +435,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'A chave da IA no servidor é inválida.' })
       if (e instanceof Anthropic.APIConnectionTimeoutError) return res.status(504).json({ error: q.agente === 'juridico' ? 'A redação demorou demais. Tente de novo.' : 'A leitura demorou demais. Tente de novo.' })
       if (e instanceof Anthropic.APIError) return res.status(502).json({ error: 'A IA não respondeu agora. Tente de novo em instantes.' })
-      const generico = q.agente === 'juridico' ? 'Não foi possível redigir a peça agora.' : 'Não foi possível ler o edital agora.'
+      const generico = q.agente === 'juridico' ? 'Não foi possível redigir a peça agora.' : q.agente === 'fornecedores' ? 'Não foi possível buscar fornecedores agora.' : 'Não foi possível ler o edital agora.'
       return res.status(e.status ?? 500).json({ error: e.status ? e.message : generico, ...(e.documentos ? { documentos: e.documentos.map(({ texto: _t, ...d }) => d) } : {}) })
     }
   }

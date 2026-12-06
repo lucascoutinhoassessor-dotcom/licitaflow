@@ -3,7 +3,7 @@ import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ExternalLink, FileSearch, FileText, Plus } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FileSearch, FileText, Plus, Users } from 'lucide-react'
 import { useModulos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { toast } from 'sonner'
@@ -101,6 +101,7 @@ export default function OportunidadeDetalhe() {
           {origem && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
           <BotaoArquivos />
           {estadoModulo('/app/agentes') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
+          {estadoModulo('/app/agentes') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
           <EnviarAosMentorados compra={compra} />
         </div>
       </Card>

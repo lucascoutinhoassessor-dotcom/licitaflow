@@ -27,6 +27,44 @@ O Cotador monta a cotação dos itens de um processo. Fica em `/app/agentes/cota
    - "Aplicar preços sugeridos" preenche os itens que ainda não têm preço proposto.
 4. **Planilha da proposta:** CSV com ";" e vírgula decimal, que abre direto no Excel em português. Traz cabeçalho (empresa, CNPJ, processo e órgão), item, lote, descrição, unidade, quantidade, marca/modelo, preço unitário, total e total geral. Campos que começam com "=", "+", "-" ou "@" ganham uma aspa na frente, para não virarem fórmula.
 
+## Estudo ponderado e cotação para a empresa (v2, 07/12/2026)
+
+- **Aderência da especificação:** as medidas citadas na descrição são comparadas com as de cada compra (`especificacoes` em `src/lib/estudoPrecos.ts`). Entram gramatura, volume, comprimento, seção, potência, tensão, memória, frequência, BTU, polegadas, folhas, percentual, formato A0–A6, categoria de cabo, processador e DDR.
+  - Compra com a mesma grandeza e valor diferente (75 g × 90 g) sai do estudo.
+  - Com 3 ou mais compras de descrição parecida (aderência ≥ 50%), só elas entram.
+- **Referência ponderada:** mediana ponderada da amostra (`referencia`, `p25` e `p75`). O peso de cada compra vem de:
+  - aderência;
+  - recência (meia-vida de 18 meses);
+  - quantidade parecida com a do edital (até 3× para mais ou para menos pesa inteiro);
+  - mesma UF do órgão (+25%).
+
+  A mediana simples continua no estudo.
+- **Recortes:** mesma UF do órgão, quantidade parecida e últimos 6 meses. Cada um aparece quando tem 3 compras ou mais.
+- **Confiança:** alta, média ou baixa. Conta o tamanho da amostra, a base (item exato ou família), a aderência média, a dispersão e se a consulta veio parcial.
+- **Composição do preço do processo** (`processos.cotacao`): impostos sobre a venda, despesas e garantia, frete sobre o custo e margem padrão.
+  - Preço mínimo = custo × (1 + frete) ÷ (1 − impostos − despesas − margem).
+  - A margem do item vale no lugar da padrão.
+  - O formulário de itens do processo usa a mesma conta.
+- **Cotação de cada item** (`cotarItem` em `src/lib/cotador.ts`):
+
+  | Valor | Como é calculado |
+  |---|---|
+  | Proposta inicial | O valor do órgão (teto) ou, sem ele, o 3º quartil do mercado |
+  | Preço-alvo | A referência ponderada, limitada ao valor do órgão |
+  | Preço mínimo | Custo mais a composição do preço |
+  | Lance final sugerido | O alvo, sem descer do mínimo |
+
+  A **chance de vencer** em cada preço é a parte ponderada das compras comparáveis homologadas a um preço igual ou maior. A situação do item segue a chance no preço mínimo:
+
+  | Situação | Regra |
+  |---|---|
+  | Competitivo | 50% ou mais |
+  | Apertado | 20% a 50% |
+  | Difícil | Menos de 20% |
+  | Acima do teto | Preço mínimo maior que o valor do órgão |
+- O resumo do processo mostra os totais no alvo, na proposta inicial e no mínimo, além do lucro estimado no lance sugerido.
+- Estudos feitos antes desta versão continuam abertos, com um aviso para gerar o estudo de novo.
+
 ## Limite por plano
 
 A chave `cotador` em `limites_ia` limita os **processos cotados por mês**. Cada processo conta uma vez por mês, na primeira importação ou pesquisa de preço (`cotador_usar`, registrado em `ia_uso` com custo zero). Valores iniciais:
@@ -43,4 +81,4 @@ Também é preciso ter o módulo **agentes** liberado. No Kanban, o processo gan
 
 ## Próximo passo (com a chave da IA)
 
-Usar o Claude Haiku para casar descrições difíceis com o catálogo, onde as palavras não batem.
+Usar o Claude Haiku para casar descrições difíceis com o catálogo, onde as palavras não batem. Para achar de quem comprar os itens, veja [Fornecedores com IA](fornecedores-ia.md).

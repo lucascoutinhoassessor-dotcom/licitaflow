@@ -30,13 +30,14 @@ import { PuxarDadosEdital, SeletorEtapa } from './ProcessoExtras'
 import { partesControle } from '@/lib/importarOportunidade'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { TextoIA } from '@/components/TextoIA'
+import { precoMinimo, temParametros, type ParametrosCotacao } from '@/lib/cotador'
 
 type Aba = 'resumo' | 'itens' | 'prazos' | 'tarefas' | 'documentos' | 'historico' | 'sessao'
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
 const str = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','))
 
-function ItemForm({ processoId, item, aoSalvar }: { processoId: string; item?: ProcessoItem; aoSalvar: () => void }) {
+function ItemForm({ processoId, item, aoSalvar, cotacao }: { processoId: string; item?: ProcessoItem; aoSalvar: () => void; cotacao?: ParametrosCotacao | null }) {
   const [f, setF] = useState({
     numero_item: item?.numero_item?.toString() ?? '',
     lote: item?.lote ?? '',
@@ -53,7 +54,8 @@ function ItemForm({ processoId, item, aoSalvar }: { processoId: string; item?: P
   })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
   const { salvar } = useSalvar('processo_itens')
-  const limite = precoLimite(num(f.custo_unit), num(f.margem_min_pct))
+  // Com a composição do preço do Cotador (impostos, despesas, frete), o limite é o mesmo preço mínimo de lá.
+  const limite = temParametros(cotacao) ? precoMinimo(num(f.custo_unit), num(f.margem_min_pct), cotacao) : precoLimite(num(f.custo_unit), num(f.margem_min_pct))
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -144,7 +146,7 @@ function ItemForm({ processoId, item, aoSalvar }: { processoId: string; item?: P
   )
 }
 
-function Itens({ processoId, podeEditar }: { processoId: string; podeEditar: boolean }) {
+function Itens({ processoId, podeEditar, cotacao }: { processoId: string; podeEditar: boolean; cotacao?: ParametrosCotacao | null }) {
   const q = useLista<ProcessoItem>('processo_itens', { porEmpresa: false, chave: [processoId], filtro: (x) => x.eq('processo_id', processoId), ordem: ['numero_item', true] })
   const { excluir } = useSalvar('processo_itens')
   const { estado: estadoModulo } = useModulos()
@@ -226,7 +228,7 @@ function Itens({ processoId, podeEditar }: { processoId: string; podeEditar: boo
         </Card>
       )}
       <Modal aberto={!!editando} aoFechar={() => setEditando(null)} titulo={editando === 'novo' ? 'Novo item' : 'Editar item'}>
-        {editando && <ItemForm processoId={processoId} item={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
+        {editando && <ItemForm processoId={processoId} cotacao={cotacao} item={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
       </Modal>
     </>
   )
@@ -484,7 +486,7 @@ export default function ProcessoDetalhe() {
           <AnotacoesOportunidade className="mb-0 lg:col-span-3" chave={chaveAnotacoes({ controle: p.pncp_controle, processoId: p.id })} />
         </div>
       )}
-      {aba === 'itens' && <Itens processoId={p.id} podeEditar={podeEditar} />}
+      {aba === 'itens' && <Itens processoId={p.id} podeEditar={podeEditar} cotacao={p.cotacao} />}
       {aba === 'prazos' && <Prazos processo={p} podeEditar={podeEditar} />}
       {aba === 'tarefas' && <TarefasProcesso processo={p} podeEditar={podeEditar} />}
       {aba === 'documentos' && <Documentos processo={p} podeEditar={podeEditar} />}

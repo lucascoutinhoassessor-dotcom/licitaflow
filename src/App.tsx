@@ -57,6 +57,7 @@ const Sentinela = lazy(() => import('@/pages/app/Sentinela'))
 const RadarAgente = lazy(() => import('@/pages/app/Radar'))
 const CotadorInicio = lazy(() => import('@/pages/app/CotadorInicio'))
 const Cotador = lazy(() => import('@/pages/app/Cotador'))
+const FornecedoresIA = lazy(() => import('@/pages/app/FornecedoresIA'))
 const TermometroPagamento = lazy(() => import('@/pages/app/TermometroPagamento'))
 const PregaoAoVivo = lazy(() => import('@/pages/app/PregaoAoVivo'))
 const InstalarPregaoAoVivo = lazy(() => import('@/pages/app/InstalarPregaoAoVivo'))
@@ -232,6 +233,7 @@ export default function App() {
             <Route path="agentes/radar" element={<RadarAgente />} />
             <Route path="agentes/cotador" element={<CotadorInicio />} />
             <Route path="agentes/cotador/:processoId" element={<Cotador />} />
+            <Route path="agentes/fornecedores" element={<FornecedoresIA />} />
             <Route path="agentes/termometro" element={<TermometroPagamento />} />
             <Route path="pregao-ao-vivo" element={<PregaoAoVivo />} />
             <Route path="pregao-ao-vivo/instalar" element={<InstalarPregaoAoVivo />} />

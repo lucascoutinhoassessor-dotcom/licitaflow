@@ -63,3 +63,37 @@ describe('unidades e comparação com o órgão', () => {
     expect(comparacaoOrgao(null, 33)).toBeNull()
   })
 })
+
+describe('cotação personalizada', () => {
+  it('compõe o preço mínimo com impostos, despesas, frete e margem', async () => {
+    const { precoMinimo, margemLiquida } = await import('./cotador')
+    expect(precoMinimo(80, 20, null)).toBe(100) // como antes: custo ÷ (1 − margem)
+    expect(precoMinimo(80, null, null)).toBeNull()
+    expect(precoMinimo(100, null, { impostos_pct: 6, despesas_pct: 4, frete_pct: 10, margem_pct: 10 })).toBe(137.5)
+    expect(precoMinimo(100, 20, { impostos_pct: 6, despesas_pct: 4, margem_pct: 10 })).toBe(142.8571) // margem do item vale no lugar da padrão
+    expect(precoMinimo(100, 90, { impostos_pct: 10 })).toBeNull()
+    expect(margemLiquida(137.5, 100, { impostos_pct: 6, despesas_pct: 4, frete_pct: 10 })).toBe(10)
+  })
+  it('calcula a chance de vencer pelos preços que venceram', async () => {
+    const { chanceDeVencer } = await import('./cotador')
+    const d: [number, number][] = [[10, 1], [12, 1], [14, 1], [16, 1]]
+    expect(chanceDeVencer(d, 9)).toBe(1)
+    expect(chanceDeVencer(d, 13)).toBe(0.5)
+    expect(chanceDeVencer(d, 12)).toBe(0.63)
+    expect(chanceDeVencer(d, 20)).toBe(0)
+    expect(chanceDeVencer(null, 10)).toBeNull()
+  })
+  it('recomenda abertura, alvo, piso e lance para a empresa', async () => {
+    const { cotarItem } = await import('./cotador')
+    const mercado = { unidade: 'UN', n: 4, amostra: 4, minimo: 10, maximo: 16, media: 13, mediana: 13, referencia: 13, p75: 15, consultado_em: '', distribuicao: [[10, 1], [12, 1], [14, 1], [16, 1]] as [number, number][] }
+    expect(cotarItem({ valorOrgao: 18, mercado, custo: 8, margem: 10, parametros: { impostos_pct: 10 } })).toMatchObject({ abertura: 18, alvo: 13, piso: 10, lance: 13, chance_piso: 0.88, situacao: 'competitivo' })
+    expect(cotarItem({ valorOrgao: 18, mercado, custo: 12, margem: 10, parametros: { impostos_pct: 10 } }).situacao).toBe('apertado')
+    expect(cotarItem({ valorOrgao: 18, mercado, custo: 13, margem: 10, parametros: { impostos_pct: 10 } }).situacao).toBe('dificil')
+    expect(cotarItem({ valorOrgao: 12, mercado, custo: 13, margem: 10, parametros: null })).toMatchObject({ situacao: 'acima_teto', lance: null })
+    expect(cotarItem({ valorOrgao: null, mercado, custo: null, margem: null }).situacao).toBe('sem_custo')
+    expect(cotarItem({ valorOrgao: null, mercado, custo: null, margem: null }).abertura).toBe(15)
+    expect(cotarItem({ valorOrgao: null, mercado: null, custo: 5, margem: 10 }).situacao).toBe('sem_dados')
+    // Alvo nunca passa do valor do órgão.
+    expect(cotarItem({ valorOrgao: 11, mercado, custo: null, margem: null }).alvo).toBe(11)
+  })
+})

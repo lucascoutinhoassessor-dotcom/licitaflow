@@ -1,6 +1,6 @@
 import {useState,type FormEvent} from 'react'
 import {Link,useNavigate} from 'react-router-dom'
-import {ArrowRight,BellRing,Calculator,FileSearch,Gavel,Radar,Wallet} from 'lucide-react'
+import {ArrowRight,BellRing,Calculator,FileSearch,Gavel,Radar,Users,Wallet} from 'lucide-react'
 import {Badge,Button,CabecalhoPagina,Campo,Card,Input,Modal} from '@/components/ui'
 import {useLista} from '@/hooks/useDados'
 import {useEstadosAgentes} from '@/hooks/useEstadosAgentes'
@@ -12,6 +12,7 @@ const AGENTES=[
  {id:'sentinela',nome:'Sentinela',icone:BellRing,rota:'/app/agentes/sentinela',descricao:'Acompanhe publicações, mensagens disponíveis e prazos dos seus processos.',acao:'Ver acompanhamento',modo:'Acompanhamento'},
  {id:'radar',nome:'Radar de oportunidades',icone:Radar,rota:'/app/agentes/radar',descricao:'Oportunidades encontradas para o perfil das suas empresas.',acao:'Ver oportunidades',modo:'Busca diária'},
  {id:'cotador',nome:'Estudo de preços',icone:Calculator,rota:'/app/agentes/cotador',descricao:'Pesquise referências de mercado e compare os preços dos itens.',acao:'Pesquisar preços',modo:'Por processo'},
+ {id:'fornecedores-ia',nome:'Fornecedores com IA',icone:Users,rota:'/app/agentes/fornecedores',descricao:'Quem já vendeu os itens ao governo, com aderência, contatos e pedido de cotação pronto.',acao:'Encontrar fornecedores',modo:'Limite por plano'},
  {id:'leitor-editais',nome:'Leitor de editais',icone:FileSearch,rota:'#leitor',descricao:'Exigências, documentos e riscos com os trechos usados na análise.',acao:'Analisar edital',modo:'Sob demanda'},
  {id:'juridico',nome:'Jurídico',icone:Gavel,rota:'/app/juridico/impugnacao',descricao:'Consulte peças publicadas e prepare suas minutas para revisão.',acao:'Abrir Jurídico',modo:'Sob demanda'},
  {id:'termometro',nome:'Saúde financeira do órgão',icone:Wallet,rota:'/app/agentes/termometro',descricao:'Consulte a referência financeira oficial do órgão comprador.',acao:'Consultar órgão',modo:'Consulta'},

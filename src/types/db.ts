@@ -85,6 +85,8 @@ export interface Processo {
   portal: string | null
   link_edital: string | null
   pncp_controle: string | null
+  /** Composição do preço usada pelo Cotador (impostos, despesas, frete e margem padrão, em %). */
+  cotacao?: import('@/lib/cotador').ParametrosCotacao | null
   valor_estimado: number | null
   valor_proposto: number | null
   valor_adjudicado: number | null
