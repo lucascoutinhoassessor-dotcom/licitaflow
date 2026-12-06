@@ -4,6 +4,12 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "regions": ["gru1"],
+  "functions": {
+    "api/usuarios.js": {
+      "maxDuration": 60,
+      "includeFiles": "supabase/migrations/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/pncp-arquivos/:caminho*",

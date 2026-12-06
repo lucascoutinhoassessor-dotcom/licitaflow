@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, MonitorSmartphone, Radio } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { semDados, supabase } from '@/lib/supabase'
 import { formatarMoeda } from '@/lib/format'
 import { Badge, CabecalhoPagina, Card, Carregando } from '@/components/ui'
 
@@ -27,6 +27,7 @@ export default function MasterPregaoAoVivo() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('admin_pregao_ao_vivo')
       if (error) throw error
+      if (!data) throw semDados()
       return data as Painel
     },
   })

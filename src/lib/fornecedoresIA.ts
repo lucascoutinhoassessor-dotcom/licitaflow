@@ -22,6 +22,9 @@ export interface ResultadoBusca {
 export interface BuscaFornecedores { id?: string; titulo: string; pedido: string; uf: string | null; processo_id?: string | null; controle?: string | null; itens: ItemBusca[]; resultado: ResultadoBusca; created_at: string }
 
 export const MAX_ITENS_BUSCA = 15
+export const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
+/** Chave única do item na seleção (tipo + código + exato). */
+export const chaveItem = (i: ItemBusca) => `${i.tipo}${i.codigo}${i.exato ? 'x' : ''}`
 export const NOME_PAPEL: Record<FornecedorEncontrado['papel'], string> = { fabricante: 'Fabricante', distribuidor: 'Distribuidor', revenda: 'Revenda', prestador: 'Prestador de serviço', indefinido: 'Atividade não identificada' }
 
 /** Código exato do item no catálogo do Compras.gov.br, como o edital informa no PNCP. */

@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { supabase,mensagemErro } from '@/lib/supabase'
+import { supabase,mensagemErro,semDados } from '@/lib/supabase'
 import { ETAPAS,MODALIDADES } from '@/lib/dominio'
 import { baixarCSV } from '@/lib/relacionamento'
 import { Aviso,Badge,Button,CabecalhoPagina,Card,Carregando } from '@/components/ui'
 interface Relatorio {por_etapa:{etapa:string;quantidade:number}[];por_modalidade:{modalidade:string;quantidade:number}[];prazos_atrasados:number;documentos_vencidos:number;importados_pncp:number;clientes:{nome:string;plano:string;suspensa:boolean;processos:number;ganhos:number}[]}
 export default function Relatorios(){
-  const q=useQuery({queryKey:['admin-relatorio-operacao'],queryFn:async()=>{const {data,error}=await supabase.rpc('admin_relatorio_operacao');if(error)throw error;return data as Relatorio}})
+  const q=useQuery({queryKey:['admin-relatorio-operacao'],queryFn:async()=>{const {data,error}=await supabase.rpc('admin_relatorio_operacao');if(error)throw error;if(!data)throw semDados();return data as Relatorio}})
   if(q.isLoading)return <Carregando/>
   if(q.isError)return <Aviso>{mensagemErro(q.error)} <button className="underline" onClick={()=>q.refetch()}>Tentar novamente</button></Aviso>
   const r=q.data!

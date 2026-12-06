@@ -6,7 +6,7 @@ import { useOrg } from '@/providers/OrgProvider'
 
 export function BadgeEtapa({ etapa }: { etapa: Etapa }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
       <span className={cn('h-2 w-2 rounded-full', COR_ETAPA[etapa])} />
       {ETAPAS[etapa]}
     </span>

@@ -24,7 +24,7 @@ export default function Documentos() {
   const { excluir } = useSalvar('documentos')
   const mostrarEmpresa = !empresa && empresas.length > 1
 
-  const docs = q.data ?? []
+  const docs = useMemo(() => q.data ?? [], [q.data])
   const vencidos = docs.filter((d) => situacaoValidade(d.validade) === 'vencido').length
   const vencendo = docs.filter((d) => situacaoValidade(d.validade) === 'vence_em_breve').length
 

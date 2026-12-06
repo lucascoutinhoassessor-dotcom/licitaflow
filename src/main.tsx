@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Toaster } from 'sonner'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Toaster, toast } from 'sonner'
 import App from './App'
 import { AuthProvider } from './providers/AuthProvider'
 import { InstalacaoProvider } from './providers/InstalacaoProvider'
@@ -10,6 +10,7 @@ import { tocarPing } from './lib/ping'
 import { iniciarRegistroUso } from './lib/registroUso'
 import { recarregarParaVersaoNova } from './components/LimiteDeErro'
 import { LimiteErro } from './components/LimiteErro'
+import { avisarFaltaNoBanco } from './lib/faltaBanco'
 
 // Propostas do botão favorito do Compras.gov.br chegam depois do # do endereço. Guarda antes do login,
 // que pode trocar de página e perder o #; a página /app/importar-propostas lê daqui.
@@ -27,7 +28,15 @@ window.addEventListener('vite:preloadError', (e) => {
   if (navigator.onLine && recarregarParaVersaoNova()) e.preventDefault()
 })
 
-const queryClient = new QueryClient({
+// Tabela/função que o banco de produção ainda não tem: avisa o master (Saúde do sistema). Com a correção
+// automática ligada, o servidor aplica a migração e as telas consultam de novo sozinhas.
+const aoFaltarNoBanco = (e: unknown) => void avisarFaltaNoBanco(e, () => {
+  void queryClient.invalidateQueries()
+  toast.success('Ajustamos o sistema automaticamente. Se algo não carregou, tente de novo.')
+})
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: aoFaltarNoBanco }),
+  mutationCache: new MutationCache({ onError: aoFaltarNoBanco }),
   defaultOptions: {
     queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 },
   },

@@ -78,11 +78,13 @@ describe('rota de fornecedores com IA', () => {
     { niFornecedor: '22222222000122', nomeFornecedor: 'DISTRIBUIDORA BA', precoUnitario: 28, quantidade: 50, siglaUnidadeFornecimento: 'RESMA', dataResultado: '2026-05-01', estado: 'BA', marca: 'REPORT', idCompraItem: '1584190590012202600003' },
   ] }
 
-  function banco({ limite = 5 as number | null, usadas = 0, painelOk = true } = {}) {
+  function banco({ limite = 5 as number | null, usadas = 0, painelOk = true, recurso = undefined as string | undefined, admin = false } = {}) {
     const gravados: { url: string; metodo: string; corpo: unknown }[] = []
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith('/auth/v1/user')) return json({ id: USER })
-      if (url.endsWith('/rpc/modulos_da_org')) return json({ agentes: 'liberado' })
+      if (url.endsWith('/rpc/is_platform_admin')) return json(admin)
+      if (url.includes('/rest/v1/processos?org_id=eq.')) return json([{ id: PROC, numero: '45/2026', objeto: 'Papel A4', uf: 'SP' }])
+      if (url.endsWith('/rpc/modulos_da_org')) return json({ agentes: 'liberado', ...(recurso ? { 'recurso-fornecedores-ia': recurso } : {}) })
       if (url.includes('/rest/v1/ia_chaves_cliente?') || url.includes('/rest/v1/ia_preferencia_org?') || url.includes('/rest/v1/ia_chaves_agentes?')) return json([])
       if (url.endsWith('/rpc/ia_limite_e_uso')) return json({ limite, origem: 'plano', usadas })
       if (url.includes('/rest/v1/processos?')) return json([{ id: PROC, numero: '45/2026', objeto: 'Papel A4' }])
@@ -120,6 +122,67 @@ describe('rota de fornecedores com IA', () => {
     expect(gravados.find((g) => g.metodo === 'POST' && g.url.includes('ia_uso'))?.corpo).toMatchObject({ agente: 'fornecedores-ia', nova: true, provedor: 'licitaforce' })
     expect(gravados.find((g) => g.metodo === 'PATCH')?.url).toContain('ia_uso?id=eq.77')
     expect(gravados.some((g) => g.metodo === 'POST' && g.url.includes('ia_fornecedores_buscas'))).toBe(true)
+  })
+
+  it('respeita a liberação do master: oculto ou em breve recusa sem consultar nada; sem cadastro segue liberado', async () => {
+    ambiente()
+    for (const estado of ['oculto', 'em_breve']) {
+      const { fetcher } = banco({ recurso: estado })
+      const r = resposta()
+      await criarHandler({ fetcher: fetcher as unknown as typeof fetch, cliente: cliente() })(req(corpo), r)
+      expect(r.status).toHaveBeenCalledWith(403)
+      expect(r.json.mock.calls[0][0].error).toContain('Fornecedores com IA')
+      expect(fetcher.mock.calls.some(([u]) => String(u).includes('dadosabertos') || String(u).includes('ia_uso'))).toBe(false)
+    }
+    const r = resposta()
+    await criarHandler({ fetcher: banco({ recurso: 'liberado' }).fetcher as unknown as typeof fetch, cliente: cliente() })(req(corpo), r)
+    expect(r.status).toHaveBeenCalledWith(200)
+  })
+
+  describe('busca feita pelo master', () => {
+    const reqMaster = (body: unknown, org = '', metodo = 'POST', extra: Record<string, string> = {}) => ({ method: metodo, headers: { authorization: 'Bearer token' }, query: { agente: 'fornecedores', master: '1', ...(org ? { org } : {}), ...extra }, body })
+
+    it('só o administrador da plataforma usa', async () => {
+      ambiente()
+      const r = resposta()
+      await criarHandler({ fetcher: banco({ admin: false }).fetcher as unknown as typeof fetch, cliente: cliente() })(reqMaster(corpo), r)
+      expect(r.status).toHaveBeenCalledWith(403)
+    })
+
+    it('sem cliente: devolve o resultado sem gastar limite, sem guardar e sem registrar uso', async () => {
+      ambiente()
+      const { fetcher, gravados } = banco({ admin: true, limite: 0 })
+      const r = resposta()
+      await criarHandler({ fetcher: fetcher as unknown as typeof fetch, cliente: cliente() })(reqMaster({ ...corpo, processo_id: undefined }), r)
+      expect(r.status).toHaveBeenCalledWith(200)
+      const saida = r.json.mock.calls[0][0]
+      expect(saida).toMatchObject({ uso: null, guardada: false })
+      expect(saida.busca.resultado.fornecedores[0].cnpj).toBe('11111111000111')
+      expect(gravados).toEqual([])
+      expect(fetcher.mock.calls.some(([u]) => String(u).includes('ia_limite_e_uso'))).toBe(false)
+    })
+
+    it('com cliente: guarda na conta dele e registra o custo à parte, sem contar no limite do plano', async () => {
+      ambiente()
+      const { fetcher, gravados } = banco({ admin: true, limite: 0 })
+      const r = resposta()
+      await criarHandler({ fetcher: fetcher as unknown as typeof fetch, cliente: cliente() })(reqMaster(corpo, ORG), r)
+      expect(r.status).toHaveBeenCalledWith(200)
+      expect(r.json.mock.calls[0][0]).toMatchObject({ uso: null, guardada: true })
+      expect(gravados.find((g) => g.metodo === 'POST' && g.url.includes('ia_uso'))?.corpo).toMatchObject({ org_id: ORG, agente: 'fornecedores-ia-master' })
+      expect(gravados.find((g) => g.metodo === 'POST' && g.url.includes('ia_fornecedores_buscas'))?.corpo).toMatchObject({ org_id: ORG, processo_id: PROC, created_by: USER })
+    })
+
+    it('processo sem cliente escolhido é recusado; lista os processos do cliente', async () => {
+      ambiente()
+      let r = resposta()
+      await criarHandler({ fetcher: banco({ admin: true }).fetcher as unknown as typeof fetch, cliente: cliente() })(reqMaster(corpo), r)
+      expect(r.status).toHaveBeenCalledWith(400)
+      r = resposta()
+      await criarHandler({ fetcher: banco({ admin: true }).fetcher as unknown as typeof fetch, cliente: cliente() })(reqMaster(undefined, ORG, 'GET', { acao: 'processos' }), r)
+      expect(r.status).toHaveBeenCalledWith(200)
+      expect(r.json.mock.calls[0][0].processos[0]).toMatchObject({ id: PROC, numero: '45/2026' })
+    })
   })
 
   it('não é livre: fora do plano, limite do mês, excesso em pouco tempo e pedido sem item', async () => {

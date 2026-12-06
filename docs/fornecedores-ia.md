@@ -67,3 +67,23 @@ O uso é reservado em `ia_uso` antes da consulta. Se as fontes falharem, a reser
 | Cancelado | 0 |
 
 O master ajusta esses valores em Planos e abre exceções na ficha do cliente, como nos demais agentes.
+
+## No master: como colocar o agente para funcionar
+
+O painel **Master → IA dos agentes → "Fornecedores com IA: passo a passo"** mostra o estado real de cada etapa e o link para resolvê-la:
+
+1. **Liberar para os clientes** (Master → Funcionalidades). O módulo "Agentes de IA" e o botão "Fornecedores com IA" (grupo "Botões · Agentes de IA") precisam estar liberados. O botão vem liberado por padrão. "Plano/cliente" libera só para os escolhidos; "Em breve" mostra o agente sem abrir; "Oculto" esconde o cartão, a página e os botões "Encontrar fornecedores" do Cotador e da oportunidade. O servidor também recusa a busca quando o agente não está liberado.
+2. **Banco de dados atualizado** (Master → Saúde do sistema). A migração `20261207100000_cotacao_fornecedores_ia.sql` cria a tabela das buscas e coloca o limite nos planos. Sem ela, o agente responde com erro.
+3. **IA dos agentes** (opcional). Usa a mesma conexão do Leitor e do Jurídico. Sem IA, a busca funciona só com a nota calculada.
+4. **Buscas por mês em cada plano** (Master → Planos). Exceções para um cliente ficam na ficha dele, em "Agentes de IA".
+5. **Uso neste mês** (Master → Consumo de IA).
+
+## Busca feita pelo master (Master → Fornecedores com IA)
+
+A mesma busca dos clientes, feita pelo administrador da plataforma (`POST /api/agentes?agente=fornecedores&master=1`):
+
+- **Para quem:** "Só para mim" (o resultado aparece na tela e não fica guardado) ou um cliente. Com um cliente, a busca fica na conta dele (`ia_fornecedores_buscas`, `created_by` = master), e a equipe dele vê em "Buscas anteriores".
+- **De onde vêm os itens:** de um processo do cliente (lido pelo servidor com a chave de serviço: `acao=processos` e `acao=itens`), de uma oportunidade do PNCP ou do catálogo.
+- **Limite:** não confere nem gasta o limite do plano do cliente. Com cliente escolhido, o custo é registrado em `ia_uso` como `fornecedores-ia-master` e aparece em Consumo de IA como "Fornecedores com IA (master)". Por usuário, o limite é de até 6 buscas a cada 5 minutos.
+- **IA:** usa a conexão de IA dos agentes, como o cliente.
+- **Acesso:** o servidor confere `is_platform_admin` antes de qualquer leitura ou busca.

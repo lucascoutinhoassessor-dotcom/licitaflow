@@ -26,7 +26,8 @@ export async function analisarEmpresa(cnpj: string, de: string, ate: string, sig
   const qs = new URLSearchParams({ cnpj, de, ate, perfil:'itens-v2' })
   const r = await fetch(`/api/resultados?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
   const corpo = await r.json().catch(() => null)
-  if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível montar a análise agora.')
+  // resposta sem os números (servidor antigo ou falha no meio) vira erro com "Tentar novamente", não tela quebrada
+  if (!r.ok || typeof corpo?.itensVencidos !== 'number') throw new Error(corpo?.error ?? 'Não foi possível montar a análise agora.')
   return corpo as AnaliseEmpresa
 }
 

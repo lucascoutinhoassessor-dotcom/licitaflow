@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowLeft, BellRing, Building2, CalendarClock, ExternalLink, Plus, Radar as IconeRadar, RefreshCw, Settings2, Sparkles, X } from 'lucide-react'
-import { supabase, mensagemErro } from '@/lib/supabase'
+import { supabase, mensagemErro, semDados } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { useSalvar } from '@/hooks/useDados'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
@@ -123,7 +123,7 @@ export default function Radar() {
   const [ocupado, setOcupado] = useState<string | null>(null)
 
   const resumo = useQuery({ queryKey: ['radar-resumo', org?.id], enabled: !!org, queryFn: async () => {
-    const { data, error } = await supabase.rpc('radar_resumo', { p_org: org!.id }); if (error) throw error; return data as ResumoRadar
+    const { data, error } = await supabase.rpc('radar_resumo', { p_org: org!.id }); if (error) throw error; if (!data) throw semDados(); return data as ResumoRadar
   } })
   const perfis = useQuery({ queryKey: ['radar-perfis', org?.id], enabled: !!org, queryFn: async () => {
     const { data, error } = await supabase.from('radar_perfis').select('*').eq('org_id', org!.id); if (error) throw error; return data as PerfilRadar[]
@@ -190,7 +190,7 @@ export default function Radar() {
 
   const voltar = <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
   if (resumo.isLoading || abrindoOrgEmail) return <Carregando />
-  if (resumo.isError) return <>{voltar}<Aviso>Não foi possível abrir o Radar agora.</Aviso></>
+  if (resumo.isError) return <>{voltar}<Aviso>Não foi possível abrir o Radar agora. <button type="button" className="font-semibold underline" onClick={() => resumo.refetch()}>Tentar de novo</button></Aviso></>
   const r = resumo.data!
   const monitoradas = r.empresas.filter((e) => e.monitorada).length
   const pendentes = r.empresas.reduce((s, e) => s + e.pendentes, 0)

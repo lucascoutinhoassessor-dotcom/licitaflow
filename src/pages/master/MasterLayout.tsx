@@ -2,9 +2,10 @@ import { Suspense, useEffect, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LimiteDeErro } from '@/components/LimiteDeErro'
 import { Carregando } from '@/components/ui'
-import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen, GraduationCap } from 'lucide-react'
+import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen, GraduationCap, HeartPulse } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { acaoSaude } from '@/lib/saude'
 import { useFinanceiro } from './Financeiro'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/providers/AuthProvider'
@@ -29,10 +30,12 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/consumo-ia', rotulo: 'Consumo de IA', icone: Bot },
   ] },
   { titulo: 'Operação', abas: [
+    { rota: '/master/saude', rotulo: 'Saúde do sistema', icone: HeartPulse },
     { rota: '/master/mercados', rotulo: 'Mercados e módulos avulsos', icone: ToggleRight },
     { rota: '/master/funcionalidades', rotulo: 'Funcionalidades', icone: ToggleRight },
     { rota: '/master/integracoes', rotulo: 'Asaas e integrações', icone: Plug },
     { rota: '/master/ias-agentes', rotulo: 'IA dos agentes', icone: Bot },
+    { rota: '/master/fornecedores', rotulo: 'Fornecedores com IA', icone: Users },
     { rota: '/master/ias', rotulo: 'Assistente e créditos', icone: Bot },
     { rota: '/master/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
     { rota: '/master/pregao-ao-vivo', rotulo: 'Pregão ao Vivo (uso agora)', icone: Radio },
@@ -86,10 +89,13 @@ export default function MasterLayout() {
       return data as { recomendacoes: number; usuarios: number }
     }, refetchInterval: 60_000,
   })
+  // Saúde do sistema: resumo guardado (refeito a cada 30 min no servidor, que corrige sozinho se o master ligou).
+  const saude = useQuery({ queryKey: ['saude-resumo'], queryFn: () => acaoSaude('saude_resumo'), refetchInterval: 10 * 60_000, retry: false, staleTime: 5 * 60_000 })
   // Contadores de pendência ao lado dos itens do menu.
   const pendencias: Record<string, number> = {
     '/master/assinaturas': (fin.data?.assinaturas.atrasadas ?? 0),
     '/master/suporte': chamados.data ?? 0,
+    '/master/saude': saude.data?.diagnostico?.resumo.falhas ?? 0,
     '/master/sugestoes': (quadro.data?.recomendacoes ?? 0) + (quadro.data?.usuarios ?? 0),
     '/master/integracoes': fin.data?.gateway && !fin.data.gateway.ativo ? 1 : 0,
   }

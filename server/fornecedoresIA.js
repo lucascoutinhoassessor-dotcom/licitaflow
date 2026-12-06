@@ -221,7 +221,34 @@ async function avaliarComIA({ cliente, modelo, pedido }) {
  * Atende POST /api/agentes?agente=fornecedores&org=…
  * Corpo: { itens: [{tipo, codigo, exato, descricao, unidade, quantidade, numero}], uf?, pedido?, processo_id?, controle?, titulo? }
  */
-export async function atenderFornecedores({ req, res, org, usuario, banco, comoUsuario, env, cliente, modelo, propria = null, fetcher = fetch, excedeuLimite }) {
+/** Uso do master (Master → Fornecedores com IA): custo registrado à parte, sem gastar o limite do cliente. */
+export const AGENTE_FORNECEDORES_MASTER = 'fornecedores-ia-master'
+const UUID_MASTER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Leituras do master para montar a busca na conta de um cliente (service role; o admin já foi conferido). */
+export async function dadosMasterFornecedores({ q, banco, org }) {
+  const json = async (caminho) => (await banco(caminho)).json().catch(() => [])
+  if (!org) return { processos: [], itens: [], buscas: [] }
+  if (q.acao === 'processos') {
+    return { processos: await json(`processos?org_id=eq.${org}&arquivado_em=is.null&select=id,numero,objeto,uf,pncp_controle,etapa,data_abertura&order=data_abertura.desc.nullslast&limit=300`) }
+  }
+  if (q.acao === 'itens') {
+    const processo = String(q.processo ?? '')
+    if (!UUID_MASTER.test(processo)) throw erro(400, 'Processo inválido.')
+    return { itens: await json(`processo_itens?processo_id=eq.${processo}&org_id=eq.${org}&select=*&order=numero_item.asc`) }
+  }
+  if (q.acao === 'buscas') {
+    return { buscas: await json(`ia_fornecedores_buscas?org_id=eq.${org}&select=id,titulo,pedido,uf,processo_id,controle,itens,resultado,created_at,created_by&order=created_at.desc&limit=20`) }
+  }
+  throw erro(400, 'Ação inválida.')
+}
+
+/**
+ * master = true: busca feita pelo master. Não confere nem gasta o limite do plano do cliente. Com org, a busca fica
+ * guardada na conta do cliente (ele vê em "Buscas anteriores") e o custo vai para "fornecedores-ia-master"; sem org,
+ * só devolve o resultado.
+ */
+export async function atenderFornecedores({ req, res, org, usuario, banco, comoUsuario, env, cliente, modelo, propria = null, fetcher = fetch, excedeuLimite, master = false }) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' })
   const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {})
   const itens = lerItens(corpo.itens)
@@ -230,14 +257,15 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
   const pedido = limpar(corpo.pedido, 1000)
   const processoId = UUID.test(String(corpo.processo_id ?? '')) ? String(corpo.processo_id) : null
   const controle = CONTROLE.test(String(corpo.controle ?? '')) ? String(corpo.controle) : null
-  if (excedeuLimite(AGENTE_FORNECEDORES, usuario, 3, 5 * 60_000)) return res.status(429).json({ error: 'Muitas buscas em pouco tempo. Aguarde alguns minutos.' })
+  if (excedeuLimite(AGENTE_FORNECEDORES, usuario, master ? 6 : 3, 5 * 60_000)) return res.status(429).json({ error: 'Muitas buscas em pouco tempo. Aguarde alguns minutos.' })
 
-  // Limite do plano: sempre vale (as buscas também usam as consultas do LicitaForce), mesmo com a IA do cliente.
-  const uso = await (await banco('rpc/ia_limite_e_uso', { metodo: 'POST', corpo: { p_org: org, p_agente: AGENTE_FORNECEDORES } })).json()
-  if (uso?.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui a busca de fornecedores com IA. Fale com o atendimento para incluir.', uso })
-  if (uso?.limite != null && Number(uso.usadas) >= Number(uso.limite)) {
+  // Limite do plano: sempre vale para o cliente (as buscas também usam as consultas do LicitaForce), mesmo com a IA dele.
+  const uso = master ? null : await (await banco('rpc/ia_limite_e_uso', { metodo: 'POST', corpo: { p_org: org, p_agente: AGENTE_FORNECEDORES } })).json()
+  if (!master && uso?.limite === 0) return res.status(403).json({ error: 'O seu plano não inclui a busca de fornecedores com IA. Fale com o atendimento para incluir.', uso })
+  if (!master && uso?.limite != null && Number(uso.usadas) >= Number(uso.limite)) {
     return res.status(429).json({ error: `A sua organização já fez as ${uso.limite} buscas de fornecedores deste mês. O limite renova no dia 1º; as buscas anteriores continuam disponíveis.`, uso })
   }
+  if (master && !org && processoId) return res.status(400).json({ error: 'Escolha o cliente dono do processo.' })
 
   let titulo = limpar(corpo.titulo, 300)
   if (processoId) {
@@ -248,7 +276,7 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
   titulo ||= limpar(pedido || itens.map((i) => i.descricao).join('; '), 300)
 
   // Reserva o uso antes do trabalho (evita passar do limite com buscas ao mesmo tempo); devolve se falhar.
-  const reserva = await (await banco('ia_uso?select=id', { metodo: 'POST', prefer: 'return=representation', corpo: { org_id: org, user_id: usuario, agente: AGENTE_FORNECEDORES, referencia: processoId ?? controle ?? 'livre', nova: true, provedor: 'licitaforce' } })).json().catch(() => [])
+  const reserva = !org ? [] : await (await banco('ia_uso?select=id', { metodo: 'POST', prefer: 'return=representation', corpo: { org_id: org, user_id: usuario, agente: master ? AGENTE_FORNECEDORES_MASTER : AGENTE_FORNECEDORES, referencia: processoId ?? controle ?? 'livre', nova: true, provedor: 'licitaforce' } })).json().catch(() => [])
   const idUso = reserva?.[0]?.id ?? null
   try {
     const hoje = new Date()
@@ -292,11 +320,11 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
       mensagem_cotacao: String(ia?.saida?.mensagem_cotacao ?? '').replace(/\u0000/g, '').trim().slice(0, 3000),
       avisos, com_ia: !!ia,
     }
-    const gravada = await banco('ia_fornecedores_buscas?select=*', { metodo: 'POST', prefer: 'return=representation', corpo: {
+    const gravada = !org ? [] : await banco('ia_fornecedores_buscas?select=*', { metodo: 'POST', prefer: 'return=representation', corpo: {
       org_id: org, processo_id: processoId, controle, titulo, pedido, uf, itens: consultados, resultado, modelo: ia?.modelo ?? null, created_by: usuario,
     } }).then((r) => r.json()).catch(() => [])
     if (idUso && ia) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'PATCH', prefer: 'return=minimal', corpo: { tokens_entrada: ia.tokens_entrada, tokens_saida: ia.tokens_saida, custo_usd: propria ? 0 : ia.custo_usd } }).catch(() => null)
-    return res.status(200).json({ busca: gravada?.[0] ?? { titulo, pedido, uf, itens: consultados, resultado, created_at: hoje.toISOString() }, uso: { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 } })
+    return res.status(200).json({ busca: gravada?.[0] ?? { titulo, pedido, uf, itens: consultados, resultado, created_at: hoje.toISOString() }, uso: master ? null : { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 }, guardada: !!gravada?.[0] })
   } catch (e) {
     if (idUso) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'DELETE', prefer: 'return=minimal' }).catch(() => null)
     throw e

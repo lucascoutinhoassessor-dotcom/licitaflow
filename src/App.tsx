@@ -3,6 +3,8 @@ const MercadosInicio = lazy(() => import('@/pages/mercados/Inicio'))
 const MercadoPagina = lazy(() => import('@/pages/mercados/Mercado'))
 const MasterMercados = lazy(() => import('@/pages/master/Mercados'))
 const MasterMentoria = lazy(() => import('@/pages/master/Mentoria'))
+const MasterSaude = lazy(() => import('@/pages/master/Saude'))
+const MasterFornecedores = lazy(() => import('@/pages/master/FornecedoresMaster'))
 const MentoriaCliente = lazy(() => import('@/pages/app/Mentoria'))
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazy, preCarregarPaginas } from '@/lib/carregarPagina'
@@ -274,6 +276,8 @@ export default function App() {
             <Route path="ias" element={<MasterIAsPlataforma />} />
             <Route path="ias-agentes" element={<MasterIAsPlataforma />} />
             <Route path="integracoes" element={<Integracoes />} />
+            <Route path="saude" element={<MasterSaude />} />
+            <Route path="fornecedores" element={<MasterFornecedores />} />
             <Route path="configuracoes" element={<ConfiguracoesMaster />} />
             <Route path="atividade" element={<MasterAtividade />} />
             <Route path="pregao-ao-vivo" element={<MasterPregaoAoVivo />} />

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { semDados, supabase } from '@/lib/supabase'
 import { formatarMoeda } from '@/lib/format'
 import { Aviso, CabecalhoPagina, Card, Carregando } from '@/components/ui'
 import { useFinanceiro } from './Financeiro'
@@ -38,6 +38,7 @@ export default function VisaoGeral() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('admin_resumo')
       if (error) throw error
+      if (!data) throw semDados()
       return data as Resumo
     },
   })

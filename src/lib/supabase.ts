@@ -68,3 +68,8 @@ export function mensagemErro(e: unknown): string {
   }
   return msg
 }
+
+/** Consulta do banco que voltou vazia (função antiga ou atualização do banco pela metade): vira erro com "Tentar de novo", não tela quebrada. */
+export function semDados(): Error {
+  return new Error('O banco não devolveu os dados desta tela. Confira Master → Saúde do sistema.')
+}
