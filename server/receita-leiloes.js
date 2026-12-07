@@ -24,11 +24,12 @@ export async function anunciosReceita(bytes, { ler, somenteVeiculos = false }) {
       if (somenteVeiculos && !veiculo(l.tipo)) continue
       const valor = l.valorMinimo == null ? null : Number(l.valorMinimo)
       if (valor !== null && (!Number.isFinite(valor) || valor < 0)) falha()
+      const avaliacao = Number(l.valorAvaliacao) > 0 && Number.isFinite(Number(l.valorAvaliacao)) ? Number(l.valorAvaliacao) : null
       anuncios.push({ chave: `${id}/${l.loleNrSq}`, titulo: `${l.tipo} · Lote ${l.nrAtribuido}`,
         descricao: `Receita Federal · Edital ${e.edital}. ${l.permitePF ? 'Pessoa física e jurídica' : 'Pessoa jurídica'}. Propostas até ${e.dataFimPropostas ?? 'prazo no edital'}. Lances: ${e.dataAberturaLances ?? 'consulte o edital'}. Confira bens, condições e localização no portal oficial.`,
-        uf: null, cidade: e.cidade ?? '', valor, avaliacao: l.valorAvaliacao > 0 ? l.valorAvaliacao : null,
+        uf: null, cidade: e.cidade ?? '', valor, avaliacao,
         tipo: l.tipo, url: PORTAL_RECEITA + `portal/edital/${id}/lote/${l.loleNrSq}`,
-        modalidade: 'Leilão', data_fonte: null, financiamento: null, desconto: null })
+        modalidade: 'Leilão', data_fonte: null, financiamento: null, desconto: avaliacao && valor !== null && valor < avaliacao ? Math.round((1 - valor / avaliacao) * 10000) / 100 : null })
     }
   }
   return anuncios

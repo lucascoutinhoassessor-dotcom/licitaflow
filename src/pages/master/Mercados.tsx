@@ -2,7 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Circle, Database, Eye, EyeOff, Landmark, Package, Pencil, Plus, RefreshCw, ShoppingCart, Store, Users } from 'lucide-react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
+import { supabase, mensagemErro } from '@/lib/supabase'
+import { consultarComLimite } from '@/lib/conexao'
 import { Abas, Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { provedor } from '@/lib/mercados'
@@ -18,6 +19,7 @@ interface Fonte { id: string; modulo: string; nome: string; tipo: string; url: s
 interface Acesso { org_id: string; modulo: string; valido_ate: string }
 interface Dados { modulos: Modulo[]; fontes: Fonte[]; acessos: Acesso[] }
 
+const rpcMercado = (nome: string, args?: Record<string, unknown>) => consultarComLimite(signal => supabase.rpc(nome, args).abortSignal(signal))
 const NOVO: Modulo = { id: '', nome: '', descricao: '', termos: '', ativo: false, incluso: false, coleta_ativa: true, venda_ativa: false, preco_centavos: null, dias: 30 }
 /** Estado de liberação (banco antigo sem a coluna: visível = Plano/cliente). */
 const estadoDe = (m: Modulo): EstadoModulo => m.estado ?? (m.ativo ? 'teste' : 'oculto')
@@ -42,30 +44,30 @@ export default function MercadosMaster() {
   const qc = useQueryClient()
   const [selecionado, setSelecionado] = useState('imoveis'), [editar, setEditar] = useState<Modulo | null>(null), [ocupado, setOcupado] = useState(false)
   const [novaFonte, setNovaFonte] = useState<{ id: string; modulo: string; nome: string; tipo: 'json'; url: string; ativo: boolean } | null>(null)
-  const q = useQuery({ queryKey: ['admin-mercados'], refetchInterval: 30_000, queryFn: async () => { const { data, error } = await supabase.rpc('admin_mercados').abortSignal(AbortSignal.timeout(15000)); if (error) throw error; return data as Dados } })
-  const orgs = useQuery({ queryKey: ['admin-orgs'], queryFn: async () => { const { data, error } = await supabase.rpc('admin_organizacoes').abortSignal(AbortSignal.timeout(15000)); if (error) throw error; return data as { id: string; nome: string }[] } })
+  const q = useQuery({ queryKey: ['admin-mercados'], refetchInterval: 30_000, retry: false, queryFn: async () => { const { data, error } = await rpcMercado('admin_mercados'); if (error) throw error; return data as Dados } })
+  const orgs = useQuery({ queryKey: ['admin-orgs'], retry: false, queryFn: async () => { const { data, error } = await rpcMercado('admin_organizacoes'); if (error) throw error; return data as { id: string; nome: string }[] } })
 
   // Cada mercado segue as mesmas opções da aba Funcionalidades (id "mercado-<id>").
   const registros = useMemo(() => Object.fromEntries((q.data?.modulos ?? []).map((v) => [`mercado-${v.id}`, { estado: estadoDe(v), orgs_teste: v.orgs_teste ?? [], planos: v.planos ?? [] }])) as Record<string, Registro>, [q.data])
   const lib = useLiberacao(registros)
   // A área inteira (entrada do menu do usuário) usa o registro 'mercados' da aba Funcionalidades.
   const modulos = useQuery({ queryKey: ['admin-modulos'], queryFn: async () => {
-    const { data, error } = await supabase.rpc('admin_modulos'); if (error) throw error; return (data ?? {}) as Record<string, Registro>
+    const { data, error } = await rpcMercado('admin_modulos'); if (error) throw error; return (data ?? {}) as Record<string, Registro>
   }, retry: false })
   const area = useLiberacao(modulos.data)
 
   async function gravar(rpc: string, args: Record<string, unknown>, ok = 'Salvo') {
     setOcupado(true)
     try {
-      const { data, error } = await supabase.rpc(rpc, args).abortSignal(AbortSignal.timeout(20000)); if (error) throw error
+      const { data, error } = await rpcMercado(rpc, args); if (error) throw error
       void qc.invalidateQueries({ queryKey: ['admin-mercados'] }); void qc.invalidateQueries({ queryKey: ['mercados-catalogo'] })
       toast.success(rpc === 'admin_agendar_mercado' ? `${data} lista(s) na fila. A coleta roda em segundo plano, uma lista por minuto.` : ok)
       return true
-    } catch (e) { toast.error(e instanceof Error ? e.message : 'Não foi possível salvar'); return false } finally { setOcupado(false) }
+    } catch (e) { toast.error(mensagemErro(e)); return false } finally { setOcupado(false) }
   }
 
   if (q.isLoading) return <Carregando />
-  if (q.isError) return <Card className="space-y-3 p-4"><Aviso>{q.error.message}</Aviso><Button onClick={() => q.refetch()}>Tentar novamente</Button></Card>
+  if (q.isError) return <Card className="space-y-3 p-4"><Aviso>{mensagemErro(q.error)}</Aviso><Button onClick={() => q.refetch()}>Tentar novamente</Button></Card>
   const dados = q.data ?? { modulos: [], fontes: [], acessos: [] }
   const vendidos = dados.modulos.filter((m) => !m.incluso)
   const m = vendidos.find((v) => v.id === selecionado) ?? vendidos[0]

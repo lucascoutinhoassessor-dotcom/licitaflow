@@ -1,5 +1,25 @@
 # Mapa de funcionalidades: referência de mercado × LicitaFlow
 
+## Mercados avulsos: revisão de dezembro de 2026
+
+Os mercados de bens à venda têm catálogo independente. Não pesquisar nem preencher esses módulos com os editais de compras do PNCP/Turso, mesmo quando um cliente antigo enviar `origem=editais`.
+
+A referência de experiência indicada pelo usuário é [Arremata](https://app.arremata.ai/dashboard): busca por localização, faixa de preço, categoria e fonte; avaliação separada do lance mínimo; ficha com descrição e acesso à origem. Usar apenas campos efetivamente disponíveis no catálogo. Fotos, documentos, ocupação, FGTS e pareceres não devem ser preenchidos por suposição.
+
+Fontes e referências para os próximos conectores:
+
+| Fonte | Escopo | Situação nesta alteração |
+|---|---|---|
+| [Receita Federal](https://www25.receita.fazenda.gov.br/sle-sociedade/portal) | Lotes de mercadorias e veículos | Conector público implementado; migração deve ser aplicada depois do deploy do servidor |
+| [CAIXA](https://venda-imoveis.caixa.gov.br/) | Imóveis e leilões extrajudiciais | Importação da lista CSV oficial; leitura automática bloqueada pela origem com 403 |
+| [VIP Leilões](https://www.vipleiloes.com.br/) | Referência fornecida para o próximo módulo | Integração pendente; não anunciar coleta ativa |
+| [Bolsa de Leilões](https://www.bolsadeleiloes.com.br/) | Bens diversos, veículos e logística reversa | Integração pendente; não anunciar coleta ativa |
+| [Lance360](https://www.lance360.com.br/) | Logística reversa | Integração pendente; não anunciar coleta ativa |
+
+WhatsApp: Z-API em standby, conexão por QR Code somente em avaliação, sem ativação ou envio autorizado. Atendimento em grupos internos do LicitaForce adiado pelo usuário.
+
+## Referência anterior: licitações
+
 Levantado a partir de uma gravação de tela de uma plataforma concorrente (19/11/2026), para orientar o roadmap.
 Implementação própria: nomes, textos e visual do LicitaFlow; só dados públicos e oficiais.
 

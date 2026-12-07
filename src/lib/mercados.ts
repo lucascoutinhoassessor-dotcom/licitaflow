@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { consultarComLimite } from '@/lib/conexao'
 import { pagamentoAPI } from '@/lib/pagamentos'
 
 export interface FonteResumo { nome: string; ultima_coleta: string | null; registros: number; erro: string | null }
@@ -22,7 +23,7 @@ export const mercadoPronto = (m: Pick<Modulo, 'editais' | 'fontes'>) => resumoFo
 
 /** Nome da plataforma de origem a partir do nome da fonte ("CAIXA · SP" → Caixa Econômica Federal). */
 export function provedor(nomeFonte: string) {
-  return /^caixa/i.test(nomeFonte) ? 'Caixa Econômica Federal' : nomeFonte
+  return /^caixa/i.test(nomeFonte) ? 'Caixa Econômica Federal' : /^receita-federal/i.test(nomeFonte) ? 'Receita Federal' : nomeFonte
 }
 
 /** Resumo das fontes de um mercado: plataformas, anúncios e data da última atualização bem-sucedida. */
@@ -39,8 +40,9 @@ export function useCatalogoMercados(org: string | undefined) {
     queryKey: ['mercados-catalogo', org],
     enabled: !!org,
     refetchInterval: 60_000,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('mercados_catalogo', { p_org: org! })
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await consultarComLimite(limite => supabase.rpc('mercados_catalogo', { p_org: org! }).abortSignal(limite), signal)
       if (error) throw error
       return (data ?? []) as Modulo[]
     },
