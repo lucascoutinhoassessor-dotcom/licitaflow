@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Radar } from 'lucide-react'
-import { estadoDe, filtrarGrupos, filtrarItens, idModulo, CATALOGO_MODULOS } from './modulos'
+import { estadoDe, filtrarGrupos, filtrarItens, idModulo, AREA_MERCADOS, CATALOGO_MODULOS } from './modulos'
+import { NAV_CONTA } from './navegacao'
 
 const item = (rota: string, fase?: string) => ({ rota, rotulo: rota, icone: Radar, fase })
 
@@ -30,6 +31,20 @@ describe('liberação de módulos', () => {
     expect(estadoDe({}, '/app/plano')).toBe('liberado')
     expect(estadoDe(null, '/suporte')).toBe('liberado')
     expect(CATALOGO_MODULOS.some((m) => ['plano', 'cobrancas', 'suporte', 'configuracoes'].includes(m.id))).toBe(false)
+  })
+  it('área Mercados especializados é controlada pelo master (oculto, em breve, plano/cliente, liberado)', () => {
+    expect(idModulo('/mercados')).toBe('mercados')
+    expect(AREA_MERCADOS.id).toBe('mercados')
+    expect(CATALOGO_MODULOS.some((m) => m.id === 'mercados')).toBe(true)
+    // Sem registro no banco continua aberta, como era antes; enquanto carrega fica escondida como as demais.
+    expect(estadoDe({}, '/mercados')).toBe('liberado')
+    expect(estadoDe(null, '/mercados')).toBe('oculto')
+    expect(estadoDe({ mercados: 'oculto' }, '/mercados')).toBe('oculto')
+    expect(estadoDe({ mercados: 'em_breve' }, '/mercados')).toBe('em_breve')
+    const menu = (mercados: string) => filtrarItens(NAV_CONTA, { mercados }).find((i) => i.rota === '/mercados')
+    expect(menu('oculto')).toBeUndefined()
+    expect(menu('em_breve')?.fase).toBe('em breve')
+    expect(menu('liberado')).toBeDefined()
   })
   it('oculto sai do menu, em breve ganha selo, liberado perde o selo fixo', () => {
     const r = filtrarItens([item('/app/a'), item('/app/b'), item('/app/agentes', 'F2')], { a: 'oculto', b: 'em_breve', agentes: 'liberado' })

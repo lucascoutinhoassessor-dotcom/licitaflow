@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Building2, Gavel, LayoutGrid, MapPinned, MousePointerClick, Search, SlidersHorizontal } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
-import { CATALOGO_MODULOS, type ModuloCatalogo } from '@/lib/modulos'
+import { AREA_MERCADOS, CATALOGO_MODULOS, type ModuloCatalogo } from '@/lib/modulos'
 import { CATALOGO_FILTROS, CATALOGO_MODALIDADES } from '@/lib/filtrosLiberacao'
 import { CATALOGO_RECURSOS } from '@/lib/recursos'
 import { cn } from '@/lib/utils'
@@ -11,7 +11,7 @@ import { ESTADOS, SeletorEstado, liberadoPara, useLiberacao, type OrgLiberacao a
 
 /** Módulos do menu, botões de cada tela, filtros da tela Oportunidades e modalidades. */
 const ITENS_FIXOS: ModuloCatalogo[] = [
-  ...CATALOGO_MODULOS,
+  ...CATALOGO_MODULOS.filter((m) => m.id !== 'mercados'),
   ...CATALOGO_RECURSOS.map((r) => ({ id: r.id, rotulo: r.rotulo, descricao: r.descricao, grupo: `Botões · ${r.tela}`, icone: MousePointerClick })),
   ...CATALOGO_FILTROS.map((f) => ({ id: f.id, rotulo: f.rotulo, descricao: f.descricao, grupo: 'Filtros de Oportunidades', icone: SlidersHorizontal })),
   ...CATALOGO_MODALIDADES.map((m) => ({ id: m.id, rotulo: m.rotulo, descricao: 'Editais desta modalidade em Oportunidades. "Plano/cliente" libera só para os planos e clientes escolhidos (pacotes).', grupo: 'Modalidades de licitação', icone: Gavel })),
@@ -25,7 +25,7 @@ export default function Modulos() {
   const mercados = useQuery({ queryKey: ['admin-mercados'], queryFn: async () => {
     const { data, error } = await supabase.rpc('admin_mercados'); if (error) throw error; return data as { modulos: { id: string; nome: string; descricao: string }[] }
   }, retry: false })
-  const ITENS = useMemo<ModuloCatalogo[]>(() => [...ITENS_FIXOS, ...(mercados.data?.modulos ?? []).map((m) => ({ id: `mercado-${m.id}`, rotulo: m.nome,
+  const ITENS = useMemo<ModuloCatalogo[]>(() => [...ITENS_FIXOS, AREA_MERCADOS, ...(mercados.data?.modulos ?? []).map((m) => ({ id: `mercado-${m.id}`, rotulo: m.nome,
     descricao: `${m.descricao ? m.descricao + ' ' : ''}Em "Plano/cliente", os demais clientes veem na vitrine e podem contratar.`, grupo: 'Mercados especializados', icone: MapPinned }))], [mercados.data])
   const lib = useLiberacao(q.data)
   const [visao, setVisao] = useState<'funcionalidades' | 'cliente'>('funcionalidades')
@@ -64,7 +64,7 @@ export default function Modulos() {
           </div>
         })}</Card>
       </section>)}</div>
-      <p className="mt-6 text-xs text-muted-foreground">"Plano/cliente" (beta): libera para os planos marcados (o que o cliente paga) e para clientes escolhidos um a um (ex.: pagou à parte). Use a aba "Por cliente" para ligar e desligar tudo de um cliente. Módulos novos chegam ocultos: só aparecem para os clientes quando você liberar aqui. Painel, empresas, equipe, plano, cobranças, avisos, suporte e configurações ficam sempre disponíveis. Ocultar um módulo esconde o menu e bloqueia a abertura pelo endereço; os dados do cliente não são apagados. Botão oculto some da tela (em breve aparece desativado). Filtro oculto some da busca e não é aplicado; em breve aparece desativado. Modalidade oculta some da escolha e os editais dela não aparecem para o cliente. Mercado liberado abre para todos sem pagar à parte; em "Plano/cliente" abre para os escolhidos e os demais podem contratar na vitrine; em breve aparece na vitrine sem abrir.</p>
+      <p className="mt-6 text-xs text-muted-foreground">"Plano/cliente" (beta): libera para os planos marcados (o que o cliente paga) e para clientes escolhidos um a um (ex.: pagou à parte). Use a aba "Por cliente" para ligar e desligar tudo de um cliente. Módulos novos chegam ocultos: só aparecem para os clientes quando você liberar aqui. Painel, empresas, equipe, plano, cobranças, avisos, suporte e configurações ficam sempre disponíveis. Ocultar um módulo esconde o menu e bloqueia a abertura pelo endereço; os dados do cliente não são apagados. Botão oculto some da tela (em breve aparece desativado). Filtro oculto some da busca e não é aplicado; em breve aparece desativado. Modalidade oculta some da escolha e os editais dela não aparecem para o cliente. A área Mercados especializados controla a entrada do menu do usuário e a abertura da área inteira. Mercado liberado abre para todos sem pagar à parte; em "Plano/cliente" abre para os escolhidos e os demais podem contratar na vitrine; em breve aparece na vitrine sem abrir.</p>
     </>}
     </>}
     {lib.modal}
