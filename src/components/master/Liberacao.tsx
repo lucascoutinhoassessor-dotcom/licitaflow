@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Eye, EyeOff, FlaskConical, Hourglass } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
+import { consultarComLimite } from '@/lib/conexao'
 import { padraoSemCadastro, type EstadoModulo } from '@/lib/modulos'
 import { padraoRecurso } from '@/lib/recursos'
 import { cn } from '@/lib/utils'
@@ -45,11 +46,11 @@ export function SeletorEstado({ item, atual, disabled, aoEscolher, compacto }: {
 /** Dados e ações de liberação (aba Funcionalidades e master de Mercados usam o mesmo). */
 export function useLiberacao(registros: Record<string, Registro> | undefined, invalidar: string[][] = []) {
   const qc = useQueryClient()
-  const orgs = useQuery({ queryKey: ['admin-orgs'], queryFn: async () => {
-    const { data, error } = await supabase.rpc('admin_organizacoes'); if (error) throw error; return data as OrgLiberacao[]
+  const orgs = useQuery({ queryKey: ['admin-orgs'], retry: false, queryFn: async () => {
+    const { data, error } = await consultarComLimite(signal => supabase.rpc('admin_organizacoes').abortSignal(signal)); if (error) throw error; return data as OrgLiberacao[]
   } })
-  const planos = useQuery({ queryKey: ['admin-planos-lista'], queryFn: async () => {
-    const { data, error } = await supabase.from('plataforma_planos').select('id,nome,ativo').order('mensal_centavos'); if (error) throw error
+  const planos = useQuery({ queryKey: ['admin-planos-lista'], retry: false, queryFn: async () => {
+    const { data, error } = await consultarComLimite(signal => supabase.from('plataforma_planos').select('id,nome,ativo').order('mensal_centavos').abortSignal(signal)); if (error) throw error
     return (data ?? []).filter((p) => !['trial', 'cancelado'].includes(p.id)) as PlanoLiberacao[]
   } })
   const [ocupado, setOcupado] = useState('')
@@ -57,7 +58,7 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   const [busca, setBusca] = useState('')
 
   const estado = (id: string): EstadoModulo => registros?.[id]?.estado ?? padraoRecurso(id) ?? padraoSemCadastro(id) ?? 'oculto'
-  const atualizar = () => Promise.all([['admin-modulos'], ['modulos-org'], ['admin-mercados'], ['mercados-catalogo'], ...invalidar].map((k) => qc.invalidateQueries({ queryKey: k })))
+  const atualizar = () => { for (const k of [['admin-modulos'], ['modulos-org'], ['admin-mercados'], ['mercados-catalogo'], ...invalidar]) void qc.invalidateQueries({ queryKey: k }) }
   const abrirTeste = (item: ItemLiberacao) => setTeste({ item, orgs: registros?.[item.id]?.orgs_teste ?? [], planos: registros?.[item.id]?.planos ?? [] })
 
   async function salvar(item: ItemLiberacao, novo: EstadoModulo, orgsTeste?: string[], planosEscolhidos?: string[]) {
@@ -67,8 +68,8 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
     if (novo === 'oculto' && atual === 'liberado' && !confirm(`Ocultar "${item.rotulo}"? Os clientes deixam de ver e de abrir (os dados continuam guardados).`)) return
     setOcupado(item.id)
     try {
-      const { error } = await supabase.rpc('admin_salvar_modulo', { p_id: item.id, p_estado: novo, p_orgs: orgsTeste ?? registros?.[item.id]?.orgs_teste ?? [],
-        ...(planosEscolhidos && (planosEscolhidos.length || registros?.[item.id]?.planos?.length) ? { p_planos: planosEscolhidos } : {}) })
+      const { error } = await consultarComLimite(signal => supabase.rpc('admin_salvar_modulo', { p_id: item.id, p_estado: novo, p_orgs: orgsTeste ?? registros?.[item.id]?.orgs_teste ?? [],
+        ...(planosEscolhidos && (planosEscolhidos.length || registros?.[item.id]?.planos?.length) ? { p_planos: planosEscolhidos } : {}) }).abortSignal(signal))
       if (error) throw error
       await atualizar()
       toast.success(`${item.rotulo}: ${ESTADOS.find((e) => e.id === novo)!.rotulo.toLowerCase()}.`)
@@ -79,7 +80,7 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   async function porCliente(item: ItemLiberacao, org: OrgLiberacao, liberar: boolean) {
     setOcupado(item.id)
     try {
-      const { error } = await supabase.rpc('admin_modulo_cliente', { p_id: item.id, p_org: org.id, p_liberar: liberar })
+      const { error } = await consultarComLimite(signal => supabase.rpc('admin_modulo_cliente', { p_id: item.id, p_org: org.id, p_liberar: liberar }).abortSignal(signal))
       if (error) throw error
       await atualizar()
       toast.success(`${item.rotulo}: ${liberar ? 'liberado' : 'bloqueado'} para ${org.nome}.`)
