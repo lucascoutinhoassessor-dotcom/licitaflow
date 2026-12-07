@@ -31,6 +31,7 @@ describe('mercados remodelados', () => {
   it('master mostra indicadores, cartões interativos com interruptores e esconde Veículos', () => {
     const html = render(<MercadosMaster />, [[['admin-mercados'], { modulos, fontes, acessos: [{ org_id: 'org-1', modulo: 'imoveis', valido_ate: '2099-01-01T00:00:00Z' }] }], [['admin-orgs'], [{ id: 'org-1', nome: 'Empresa Teste' }]]])
     expect(html).toContain('Mercados visíveis')
+    expect(html).toContain('Área no painel do usuário')
     expect(html).toContain('1 de 2')
     expect(html).toContain('3.790 anúncios')
     expect(html).toContain('Fontes com problema')

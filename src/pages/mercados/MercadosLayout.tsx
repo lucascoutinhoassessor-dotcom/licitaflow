@@ -1,10 +1,11 @@
 import { Suspense, useEffect } from 'react'
 import { Link, NavLink, Navigate, Outlet } from 'react-router-dom'
-import { Gavel, LogOut, Store } from 'lucide-react'
+import { Gavel, Hourglass, LogOut, Store } from 'lucide-react'
 import { useAuth } from '@/providers/AuthProvider'
 import { useOrg } from '@/providers/OrgProvider'
+import { useModulos } from '@/hooks/useModulos'
 import { rotaMercado, useCatalogoMercados } from '@/lib/mercados'
-import { Carregando, Logo, Select } from '@/components/ui'
+import { Badge, Button, Card, Carregando, Logo, Select } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
 /**
@@ -15,6 +16,9 @@ export default function MercadosLayout() {
   const { sair } = useAuth()
   const { carregando, org, organizacoes, trocarOrg } = useOrg()
   const catalogo = useCatalogoMercados(org?.id)
+  // O master decide se a área aparece (Funcionalidades → "Área Mercados especializados"); o servidor também bloqueia os dados.
+  const { estado, carregando: carregandoModulos } = useModulos()
+  const area = estado('/mercados')
   useEffect(() => {
     const antes = document.title
     document.title = 'LicitaForce Mercados'
@@ -23,6 +27,19 @@ export default function MercadosLayout() {
 
   if (carregando) return <Carregando telaCheia />
   if (!org) return <Navigate to="/onboarding" replace />
+  if (area !== 'liberado' && carregandoModulos) return <Carregando telaCheia />
+  if (area === 'oculto') return <Navigate to="/app" replace />
+  if (area === 'em_breve') return (
+    <div className="flex min-h-dvh items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-xl p-8 text-center">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10"><Store className="h-7 w-7 text-primary" /></div>
+        <h1 className="text-xl font-semibold">Mercados especializados</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Imóveis, leilões e outros segmentos, contratados à parte do plano de licitações.</p>
+        <div className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground"><Hourglass className="h-3.5 w-3.5" /><Badge cor="azul">Em breve</Badge> Estamos finalizando esta área.</div>
+        <Link to="/app"><Button variante="contorno" className="mt-6">Voltar ao painel</Button></Link>
+      </Card>
+    </div>
+  )
   const contratados = (catalogo.data ?? []).filter((m) => m.acesso)
   const link = ({ isActive }: { isActive: boolean }) => cn('inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary/40', isActive ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted')
 

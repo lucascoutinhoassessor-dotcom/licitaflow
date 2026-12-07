@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Circle, Database, Eye, EyeOff, Landmark, Package, Pencil, Plus, RefreshCw, ShoppingCart, Users } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Circle, Database, Eye, EyeOff, Landmark, Package, Pencil, Plus, RefreshCw, ShoppingCart, Store, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { Abas, Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
@@ -9,7 +9,7 @@ import { provedor } from '@/lib/mercados'
 import { BuscaMercado } from '@/components/BuscaMercado'
 import { ImportarCaixa } from '@/components/ImportarCaixa'
 import { cn } from '@/lib/utils'
-import type { EstadoModulo } from '@/lib/modulos'
+import { AREA_MERCADOS, type EstadoModulo } from '@/lib/modulos'
 import { ESTADOS, SeletorEstado, useLiberacao, type Registro } from '@/components/master/Liberacao'
 
 interface Modulo { id: string; nome: string; descricao: string; termos: string; ativo: boolean; incluso: boolean; editais?: boolean; coleta_ativa: boolean; venda_ativa: boolean; preco_centavos: number | null; dias: number
@@ -48,6 +48,11 @@ export default function MercadosMaster() {
   // Cada mercado segue as mesmas opções da aba Funcionalidades (id "mercado-<id>").
   const registros = useMemo(() => Object.fromEntries((q.data?.modulos ?? []).map((v) => [`mercado-${v.id}`, { estado: estadoDe(v), orgs_teste: v.orgs_teste ?? [], planos: v.planos ?? [] }])) as Record<string, Registro>, [q.data])
   const lib = useLiberacao(registros)
+  // A área inteira (entrada do menu do usuário) usa o registro 'mercados' da aba Funcionalidades.
+  const modulos = useQuery({ queryKey: ['admin-modulos'], queryFn: async () => {
+    const { data, error } = await supabase.rpc('admin_modulos'); if (error) throw error; return (data ?? {}) as Record<string, Registro>
+  }, retry: false })
+  const area = useLiberacao(modulos.data)
 
   async function gravar(rpc: string, args: Record<string, unknown>, ok = 'Salvo') {
     setOcupado(true)
@@ -70,6 +75,17 @@ export default function MercadosMaster() {
     <CabecalhoPagina titulo="Mercados especializados"
       descricao="Produtos vendidos à parte das licitações, na área licitaforce.com.br/mercados. Os anúncios vêm das plataformas de origem, não da base de licitações."
       acoes={<Button variante="contorno" onClick={() => setEditar({ ...NOVO })}><Plus className="h-4 w-4" />Novo mercado</Button>} />
+
+    {/* A área inteira: entrada "Mercados especializados" no menu do usuário. */}
+    <Card className="mb-4 flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2 font-semibold"><Store className="h-4 w-4" />Área no painel do usuário</p>
+        <p className="text-sm text-muted-foreground">Entrada "Mercados especializados" no menu do usuário. Oculto: some do menu e a área não abre. Em breve: aparece com o selo, sem abrir. Plano/cliente: só os planos e clientes escolhidos.</p>
+        {area.estado('mercados') === 'teste' && <button type="button" className="mt-1 text-left text-xs text-sky-600 hover:underline dark:text-sky-300" onClick={() => area.abrirTeste(AREA_MERCADOS)}>{area.resumo('mercados')} · alterar</button>}
+        {modulos.isError && <p className="mt-1 text-xs text-destructive">Não foi possível ler o estado da área: {modulos.error.message}</p>}
+      </div>
+      <SeletorEstado item={AREA_MERCADOS} atual={area.estado('mercados')} disabled={!modulos.data || area.ocupado === 'mercados'} aoEscolher={(e) => area.salvar(AREA_MERCADOS, e)} />
+    </Card>
 
     {/* Indicadores e um cartão por mercado, com as mesmas opções da aba Funcionalidades e a venda em um clique. */}
     <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -105,6 +121,7 @@ export default function MercadosMaster() {
     </div>
 
     {lib.modal}
+    {area.modal}
     {m && <MercadoDetalhe key={m.id} m={m} lib={lib} dados={dados} ocupado={ocupado} gravar={gravar} orgs={orgs.data ?? []} nomeOrg={nomeOrg}
       editar={() => setEditar({ ...m })} conectar={() => setNovaFonte({ id: '', modulo: m.id, nome: '', tipo: 'json', url: '', ativo: true })} />}
 
