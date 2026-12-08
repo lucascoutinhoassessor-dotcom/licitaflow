@@ -15,6 +15,7 @@ import PedirNotificacoes from '@/components/PedirNotificacoes'
 import SinoAvisos from '@/components/SinoAvisos'
 import RastreioAparelho from '@/components/RastreioAparelho'
 import AvisoAppAntigo from '@/components/AvisoAppAntigo'
+import AvisoAtualizacaoExtensao from '@/components/AvisoAtualizacaoExtensao'
 import MinhaIA from '@/components/MinhaIA'
 
 function alternarTema() {
@@ -255,6 +256,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] xl:pb-0">
         <AvisoAppAntigo />
+        <AvisoAtualizacaoExtensao />
         {(org?.plano === 'trial' || empresas.length > 1) && (
           <div className="border-b bg-card">
             <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-4 py-2 lg:px-8">

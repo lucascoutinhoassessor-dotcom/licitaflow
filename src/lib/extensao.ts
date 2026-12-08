@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { enviarPropostas, type AtaEnviada, type PropostasColetadas } from './atas'
+import manifestoExtensao from '../../extensao/manifest.json'
 
-export const VERSAO_EXTENSAO = '1.0.2'
+export const VERSAO_EXTENSAO = manifestoExtensao.version
+const VERSAO_MINIMA_EXTENSAO = '1.0.2'
 export const PACOTE_EXTENSAO = `/licitaforce-extensao.zip?v=${VERSAO_EXTENSAO}&formato=raiz`
 
 export type EstadoBusca =
@@ -31,12 +33,31 @@ interface BuscaAtiva {
 
 const paraExtensao = (dados: Record<string, unknown>) => window.postMessage({ origem: 'licitaforce', ...dados }, window.location.origin)
 
+const formatoVersao = /^\d+\.\d+\.\d+(?:\.\d+)?$/
+
+export function compararVersoesExtensao(a: string, b: string) {
+  const esquerda = a.split('.').map(Number)
+  const direita = b.split('.').map(Number)
+  for (let i = 0; i < Math.max(esquerda.length, direita.length); i++) {
+    const diferenca = (esquerda[i] ?? 0) - (direita[i] ?? 0)
+    if (diferenca) return diferenca
+  }
+  return 0
+}
+
+export function observarVersaoExtensao(receber: (versao: string) => void) {
+  const ouvir = (e: MessageEvent<MsgExtensao>) => {
+    if (e.source !== window || e.origin !== window.location.origin || e.data?.origem !== 'lf-extensao' || e.data.tipo !== 'pronta') return
+    const versao = e.data.versao
+    if (typeof versao === 'string' && formatoVersao.test(versao)) receber(versao)
+  }
+  window.addEventListener('message', ouvir)
+  paraExtensao({ tipo: 'ping' })
+  return () => window.removeEventListener('message', ouvir)
+}
+
 function versaoCompativel(versao = '') {
-  if (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(versao)) return false
-  const atual = versao.split('.').map(Number)
-  const minima = VERSAO_EXTENSAO.split('.').map(Number)
-  const diferente = minima.findIndex((n, i) => n !== atual[i])
-  return diferente < 0 || atual[diferente] > minima[diferente]
+  return formatoVersao.test(versao) && compararVersoesExtensao(versao, VERSAO_MINIMA_EXTENSAO) >= 0
 }
 
 /** Coordena o pedido no navegador e guarda as propostas devolvidas pelo Compras.gov.br. */
