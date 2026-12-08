@@ -67,6 +67,25 @@ describe('concorrentes do item', () => {
     expect(semItem).toEqual([])
   })
 
+  it('não cria colocação pelo valor ou pela ordem da resposta oficial', () => {
+    const i = item(1, null, [res('ALFA', '11222333000181', null, 50), res('BETA', '44555666000181', 0, 30)])
+    expect(concorrentesDoItem(i, [i]).lista).toMatchObject([
+      { nome: 'BETA', situacao: 'homologada', colocacao: null },
+      { nome: 'ALFA', situacao: 'homologada', colocacao: null },
+    ])
+    expect(concorrentesDoItem(item(1, null, [i.resultados[0]]), [i]).lista).toMatchObject([
+      { nome: 'ALFA', situacao: 'vencedora', colocacao: null },
+    ])
+  })
+
+  it('não atribui a mesma posição geral da ata aos itens de um grupo', () => {
+    const a = item(1, 1), b = item(2, 1)
+    const atas = ata({ participantes: [{ cnpj: '11222333000181', nome: 'ALFA', mencoes: 1, documento: 'Ata', url: '', colocacao: 3 }] })
+    expect(concorrentesDoItem(a, [a, b], atas, 'item')).toMatchObject({
+      lista: [], semItem: [{ nome: 'ALFA', colocacao: null }],
+    })
+  })
+
   it('não muda a situação oficial com o que a ata diz', () => {
     const i = item(1, null, [res('A LTDA', '11111111000111', 1, 10)])
     const atas = ata({ ocorrencias: [{ tipo: 'desclassificacao', empresa: 'A LTDA', cnpj: '11111111000111', itens: 'Item 1', data: null, motivo: 'Antes do recurso', documento: 'Ata', url: '' }] })

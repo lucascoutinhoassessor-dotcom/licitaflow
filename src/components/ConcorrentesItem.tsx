@@ -14,7 +14,7 @@ import { identificacaoGrupo } from '@/lib/itensEdital'
 import { PACOTE_EXTENSAO, VERSAO_EXTENSAO, useBuscaPropostas } from '@/lib/extensao'
 
 export const SELO: Record<SituacaoConcorrente, { texto: string; cor: 'verde' | 'azul' | 'vermelho' | 'amarelo' | 'neutro' }> = {
-  vencedora: { texto: 'Vencedora', cor: 'verde' }, classificada: { texto: 'Classificada', cor: 'azul' },
+  vencedora: { texto: 'Vencedora', cor: 'verde' }, homologada: { texto: 'Homologada', cor: 'azul' }, classificada: { texto: 'Classificada', cor: 'azul' },
   desclassificacao: { texto: 'Desclassificada', cor: 'vermelho' }, inabilitacao: { texto: 'Inabilitada', cor: 'amarelo' },
   recusa: { texto: 'Proposta recusada', cor: 'vermelho' }, cancelado: { texto: 'Resultado cancelado', cor: 'neutro' },
   sem_proposta: { texto: 'Não enviou proposta', cor: 'neutro' }, participou: { texto: 'Participou', cor: 'neutro' },
@@ -85,34 +85,43 @@ export function itemParaConcorrentes(item: ItemCompra, colocacoes: ColocacaoItem
 }
 
 /** Concorrentes de um item da página do edital: homologadas, propostas do Compras.gov.br e leitura das atas. */
-export function ConcorrentesEdital({ item, todos, colocacoes, atas, carregando }: { item: ItemCompra; todos: ItemCompra[]; colocacoes?: ColocacaoItem[]; atas?: AtasCompra; carregando: boolean }) {
+export function ConcorrentesEdital({ item, todos, colocacoes, atas, carregando, tentarNovamente }: { item: ItemCompra; todos: ItemCompra[]; colocacoes?: ColocacaoItem[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void }) {
   const federal = itemParaConcorrentes(item, colocacoes)
   const { lista } = concorrentesDoItem(federal, todos.map((i) => itemParaConcorrentes(i)), atas, 'item')
-  return <PainelConcorrentes tipo="item" numero={federal.numero} numeroPortal={federal.numeroPortal ?? federal.numero} lista={lista} atas={atas} carregando={carregando} />
+  return <PainelConcorrentes tipo="item" numero={federal.numero} numeroPortal={federal.numeroPortal ?? federal.numero} lista={lista} atas={atas} carregando={carregando} tentarNovamente={tentarNovamente} />
 }
 
-const ContextoPropostas = createContext<ReturnType<typeof useBuscaPropostas> | null>(null)
+const ContextoPropostas = createContext<(ReturnType<typeof useBuscaPropostas> & { preparar: () => void }) | null>(null)
 
 export function PropostasDaCompra({ idCompra, children }: { idCompra: string | null; children: ReactNode }) {
-  const busca = useBuscaPropostas(idCompra)
-  return <ContextoPropostas.Provider value={idCompra ? busca : null}>{children}</ContextoPropostas.Provider>
+  const [habilitada, setHabilitada] = useState(false)
+  const busca = useBuscaPropostas(habilitada ? idCompra : null)
+  return <ContextoPropostas.Provider value={idCompra ? { ...busca, preparar: () => setHabilitada(true) } : null}>{children}</ContextoPropostas.Provider>
 }
 
-export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, numeroPortal = numero }: { tipo: 'item' | 'grupo' | 'lote'; numero: number; lista: Concorrente[]; atas?: AtasCompra; carregando: boolean; numeroPortal?: number }) {
+export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, tentarNovamente, avisoLista, numeroPortal = numero }: { tipo: 'item' | 'grupo' | 'lote'; numero: number; lista: Concorrente[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void; avisoLista?: string; numeroPortal?: number }) {
   const busca = useContext(ContextoPropostas)
   const consultou = busca?.alvosAtuais.includes(numeroPortal)
   const estado = busca?.estado
-  const completo = atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === (tipo === 'item' ? 'item' : 'grupo') && i.numero === numeroPortal)
+  const doPortal = atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === (tipo === 'item' ? 'item' : 'grupo') && i.numero === numeroPortal && i.empresas.length > 0)
   const ocupado = estado?.fase === 'buscando' || estado?.fase === 'gravando' || estado?.fase === 'fila' || estado?.fase === 'ajuda'
+  const cobertura = avisoLista ?? (doPortal
+    ? 'Propostas registradas do Compras.gov.br; a fonte pode não informar todas as posições.'
+    : lista.length
+      ? lista.every(c => c.fonte === 'oficial')
+        ? 'Resultados homologados divulgados. A classificação completa da disputa não está disponível aqui.'
+        : 'Lista parcial com os resultados e atas disponíveis. A posição aparece quando informada pela fonte.'
+      : `Ainda não há classificação disponível para este ${tipo}. Isso não significa que não houve concorrentes.`)
   return <section className="mt-4 text-sm">
-    <h4 className="mb-2 flex items-center gap-2 font-semibold"><Trophy className="h-4 w-4 shrink-0 text-amber-400" />Concorrentes do {tipo} {numero}{lista.length > 0 && <span className="font-normal text-muted-foreground">· {lista.length}</span>}</h4>
+    <h4 className="mb-2 flex items-center gap-2 font-semibold"><Trophy className="h-4 w-4 shrink-0 text-amber-400" />Classificação dos concorrentes · {tipo} {numero}{lista.length > 0 && <span className="font-normal text-muted-foreground">· {lista.length}</span>}</h4>
     {lista.length > 0 && <ol className="space-y-2">{lista.map((c) => <LinhaConcorrente key={c.chave} c={c} grupo={tipo !== 'item'} />)}</ol>}
-    {carregando ? <p className="mt-2 text-muted-foreground" role="status">Consultando os dados e documentos da compra…</p> : !completo && (
-      <p className="mt-2 text-muted-foreground">{lista.length ? 'Lista parcial com os dados publicados e importados até agora.' : 'Ainda não há propostas disponíveis no LicitaForce para este ' + tipo + '.'}</p>
-    )}
-    {consultou && !completo && ocupado && <p role="status" className="mt-2 text-muted-foreground">{estado?.fase === 'ajuda' ? estado.mensagem : estado?.fase === 'gravando' ? 'Salvando as propostas no LicitaForce…' : estado?.fase === 'fila' ? 'Aguardando outra busca da extensão terminar…' : 'Carregando o item no Compras.gov.br…'}</p>}
-    {!carregando && !completo && busca && <details className="mt-2 text-xs text-muted-foreground">
-      <summary className="cursor-pointer font-semibold">Importar propostas do Compras.gov.br</summary>
+    {carregando ? <p className="mt-2 text-muted-foreground" role="status">Consultando os dados e documentos da compra…</p>
+      : tentarNovamente ? <p className="mt-2 text-muted-foreground" role="status">Não foi possível consultar todas as fontes agora. <button type="button" className="font-semibold text-primary underline" onClick={tentarNovamente}>Tentar novamente</button></p>
+        : <p className="mt-2 text-muted-foreground">{cobertura}</p>}
+    {consultou && !doPortal && ocupado && <p role="status" className="mt-2 text-muted-foreground">{estado?.fase === 'ajuda' ? estado.mensagem : estado?.fase === 'gravando' ? 'Salvando as propostas no LicitaForce…' : estado?.fase === 'fila' ? 'Aguardando outra busca da extensão terminar…' : 'Carregando o item no Compras.gov.br…'}</p>}
+    {!carregando && !doPortal && busca && tipo === 'item' && <details className="mt-2 text-xs text-muted-foreground" onToggle={event => { if (event.currentTarget.open) busca.preparar() }}>
+      <summary className="cursor-pointer font-semibold">Complementar a lista (opcional)</summary>
+      <p className="mt-1">Consulte as propostas disponíveis acima sem extensão. Para adicionar outras, envie a ata em PDF no início da seção ou use a sincronização manual.</p>
       {(estado?.fase === 'sem-extensao' || estado?.fase === 'desatualizada') ? (
         <div>
           <p className="mt-1">Envie o termo de julgamento em PDF na seção de itens ou sincronize pelo Chrome ou Edge no computador.</p>
@@ -129,23 +138,30 @@ export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, nume
   </section>
 }
 
-export function ConcorrentesGrupo({ tipo, numero, membros, atas, carregando }: { tipo: 'grupo' | 'lote'; numero: number; membros: ItemCompraFederal[]; atas?: AtasCompra; carregando: boolean }) {
+export function ConcorrentesGrupo({ tipo, numero, membros, atas, carregando, tentarNovamente }: { tipo: 'grupo' | 'lote'; numero: number; membros: ItemCompraFederal[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void }) {
   const [escolha, setEscolha] = useState<boolean | null>(null)
-  const temPropostas = Boolean(atas?.itens?.some(i => i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0))
+  const temPropostasDoGrupo = Boolean(atas?.itens?.some(i => i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0))
+  const temPropostasDosItens = membros.some(m => m.resultados.length > 0 || (m.cancelados?.length ?? 0) > 0
+    || atas?.itens?.some(i => i.tipo === 'item' && i.numero === (i.fonte === 'portal' ? m.numeroPortal ?? m.numero : m.numero) && i.empresas.length > 0))
+  const temPropostas = temPropostasDoGrupo || temPropostasDosItens
   const aberto = escolha ?? temPropostas
+  if (!membros.length) return null
   const grupo = { ...membros[0], numero, grupo: numero, marca: null, resultados: [], cancelados: [] }
   const { lista } = aberto ? concorrentesDoItem(grupo, membros, atas, 'grupo') : { lista: [] }
-  if (aberto && !atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === 'grupo' && i.numero === numero)) {
+  let participantesDosItens = false
+  if (aberto && !atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0)) {
     const vistos = new Set(lista.map((c) => c.cnpj ?? c.nome))
     for (const membro of membros) for (const c of concorrentesDoItem(membro, membros, atas, 'item').lista) {
       const chave = c.cnpj ?? c.nome
       if (!chave || vistos.has(chave)) continue
       vistos.add(chave)
-      lista.push({ ...c, chave, situacao: 'participou', colocacao: null, marca: null, modelo: null, quantidade: null, motivo: null, valorUnitario: null, valorTotal: null })
+      participantesDosItens = true
+      lista.push({ ...c, chave, situacao: 'participou', colocacao: null, marca: null, modelo: null, quantidade: null, motivo: null, valorUnitario: null, valorTotal: null, valorInicial: null })
     }
   }
   return <details open={aberto} onToggle={(e) => { if (e.currentTarget.open !== aberto) setEscolha(e.currentTarget.open) }} className="mb-2 rounded-xl border px-4 py-2.5">
-    <summary className="cursor-pointer font-semibold">Concorrentes do {tipo} {numero}</summary>
-    {aberto && <PainelConcorrentes tipo={tipo} numero={numero} lista={lista} atas={atas} carregando={carregando} />}
+    <summary className="cursor-pointer font-semibold">Classificação dos concorrentes · {tipo} {numero}</summary>
+    {aberto && <PainelConcorrentes tipo={tipo} numero={numero} lista={lista} atas={atas} carregando={carregando} tentarNovamente={tentarNovamente}
+      avisoLista={participantesDosItens ? `Lista parcial: inclui empresas identificadas nos itens, sem atribuir a elas uma posição no ${tipo}.` : undefined} />}
   </details>
 }

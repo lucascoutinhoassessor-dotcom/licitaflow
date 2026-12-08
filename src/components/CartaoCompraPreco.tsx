@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 function TodasPropostas({ propostas }: { propostas: PropostaPreco[] }) {
   return (
     <div>
-      <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">Propostas disponíveis do item · {propostas.length}</p>
+      <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">Classificação dos concorrentes do item · {propostas.length}</p>
       <ol className="divide-y rounded-xl border">
         {propostas.map((p) => (
           <li key={p.cnpj} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
@@ -89,6 +89,11 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Valor homologado (unit.)</dt><dd className="mt-0.5 font-bold text-emerald-600 dark:text-emerald-400">{formatarMoeda(c.preco)}</dd></div>
       </dl>
 
+      {!propostas.length && <p className="mt-3 text-xs text-muted-foreground">
+        {c.fornecedor && <><strong>Vencedor homologado: </strong>{c.fornecedor}. </>}
+        A fonte não forneceu a classificação completa neste histórico.
+      </p>}
+
       {aberto && (
         <div className="mt-3 space-y-3 border-t pt-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
@@ -102,12 +107,15 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
           </div>
           <p><span className="text-[11px] font-semibold uppercase text-muted-foreground">Vencedor </span>
             {c.fornecedor ? (c.cnpj && /^\d{14}$/.test(c.cnpj) ? <Link className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>{c.fornecedor}</Link> : c.fornecedor) : 'Não informado'}</p>
-          {propostas.length > 0 ? <TodasPropostas propostas={propostas} /> : <p className="text-xs text-muted-foreground">Resultado homologado disponível. As demais propostas serão exibidas quando estiverem disponíveis na compra.</p>}
+          {propostas.length > 0 && <>
+            <TodasPropostas propostas={propostas} />
+            <p className="text-xs text-muted-foreground">Propostas identificadas em atas ou no Compras.gov.br. A lista reflete os registros disponíveis, não necessariamente toda a disputa.</p>
+          </>}
           {c.detalhe && <p className="whitespace-pre-wrap break-words text-muted-foreground">{c.detalhe}</p>}
           <p className="text-xs text-muted-foreground">{c.unidadeCompradora ?? ''}{c.municipio ? ` · ${c.municipio}` : ''}{c.uf ? `/${c.uf}` : ''}</p>
           {idValido && <div className="flex flex-wrap gap-2">
             <button type="button" onClick={abrirEdital} className="lf-degrade inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white hover:brightness-110"><ExternalLink className="h-4 w-4" />Acessar a oportunidade</button>
-            <Link to={`/app/compras/${c.idCompra}${c.numeroItem ? `?item=${c.numeroItem}` : ''}`} className="inline-flex h-9 items-center rounded-full border px-4 text-sm font-semibold hover:bg-muted">Ver compra</Link>
+            <Link to={`/app/compras/${c.idCompra}${c.numeroItem ? `?itemPortal=${c.numeroItem}` : ''}`} className="inline-flex h-9 items-center rounded-full border px-4 text-sm font-semibold hover:bg-muted">Ver compra</Link>
           </div>}
         </div>
       )}

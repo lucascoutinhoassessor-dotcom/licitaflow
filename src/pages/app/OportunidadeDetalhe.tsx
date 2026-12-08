@@ -62,6 +62,12 @@ export default function OportunidadeDetalhe() {
   const atasJuntas = juntarAtas(atasPncp.data, enviadas.data)
   const mostrarConcorrentes = encerrada || temResultado || Boolean(atasJuntas?.itens?.some((secao) => secao.empresas.length))
   const carregandoPropostas = atasPncp.isLoading || enviadas.isLoading || resultados.isLoading
+  const temHomologados = new Set(resultados.data?.map(r => r.item))
+  const tentarNovamente = atasPncp.isError || enviadas.isError || resultados.isError ? () => {
+    if (atasPncp.isError) void atasPncp.refetch()
+    if (enviadas.isError) void enviadas.refetch()
+    if (resultados.isError) void resultados.refetch()
+  } : undefined
   const processos = useLista<Processo>('processos', { porEmpresa: false })
   const importacao = useAdicionarOportunidade()
   // "Ver itens" na lista abre a página já na seção de itens.
@@ -149,12 +155,12 @@ export default function OportunidadeDetalhe() {
         {itens.isLoading ? <Carregando texto="Carregando itens…" /> : itens.isError ? (
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
         ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={mostrarConcorrentes ? idCompra : null}>
-          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => Boolean(atasJuntas?.itens?.some(sec =>
+          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => mostrarConcorrentes && ((itens.data?.length ?? 0) === 1 || temHomologados.has(i.numeroItem) || Boolean(atasJuntas?.itens?.some(sec =>
             sec.tipo === 'item' && sec.numero === (sec.fonte === 'portal' ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
-          ))} extra={(i) => <>
+          )))} extra={(i) => <>
             <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />
-            {mostrarConcorrentes && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} carregando={carregandoPropostas} />}
-          </>} extraGrupo={(tipo, id) => mostrarConcorrentes && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasJuntas} carregando={carregandoPropostas} />} />
+            {mostrarConcorrentes && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} />}
+          </>} extraGrupo={(tipo, id) => mostrarConcorrentes && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} />} />
         </PropostasDaCompra>}
       </section>
     </>

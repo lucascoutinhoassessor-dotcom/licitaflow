@@ -15,15 +15,15 @@ import { ConcorrentesGrupo, LinhaConcorrente, PainelConcorrentes, PropostasDaCom
 import { cn } from '@/lib/utils'
 import EnviarAta from '@/components/EnviarAta'
 
-function Item({ item, todos, atas, atasCarregando, selecionado }: { item: ItemCompraFederal; todos: ItemCompraFederal[]; atas?: AtasCompra; atasCarregando: boolean; selecionado: boolean }) {
+function Item({ item, todos, atas, atasCarregando, selecionado, tentarNovamente }: { item: ItemCompraFederal; todos: ItemCompraFederal[]; atas?: AtasCompra; atasCarregando: boolean; selecionado: boolean; tentarNovamente?: () => void }) {
   const [escolha, setEscolha] = useState<boolean | null>(null)
   const cartao = useRef<HTMLElement>(null)
   useEffect(() => {
     if (selecionado) cartao.current?.scrollIntoView({ block: 'start' })
   }, [selecionado])
-  const vencedor = item.resultados[0]
+  const vencedor = item.resultados.find(r => Number(r.ordem) === 1) ?? (item.resultados.length === 1 ? item.resultados[0] : null)
   const { lista, semItem } = concorrentesDoItem(item, todos, atas, 'item')
-  const aberto = escolha ?? (selecionado || lista.some(c => c.fonte !== 'oficial'))
+  const aberto = escolha ?? (selecionado || lista.length > 0 || todos.length === 1)
   // Sem marca nos dados abertos, vale a marca da proposta vencedora trazida do Compras.gov.br.
   const marcaVencedora = item.marca ?? lista.find((c) => c.situacao === 'vencedora' && c.marca)?.marca ?? null
   return (
@@ -33,7 +33,7 @@ function Item({ item, todos, atas, atasCarregando, selecionado }: { item: ItemCo
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{item.resumo || item.descricao || 'Item sem descrição'}</span>
           <span className="block text-xs text-muted-foreground">
-            {vencedor ? <>Vencedor: {vencedor.fornecedor} · {vencedor.valorUnitario ? formatarMoeda(vencedor.valorUnitario) : '—'}</> : item.situacao ?? 'Sem resultado'}
+            {vencedor ? <>Vencedor: {vencedor.fornecedor} · {vencedor.valorUnitario ? formatarMoeda(vencedor.valorUnitario) : '—'}</> : lista.length > 0 ? `${lista.length} ${lista.length === 1 ? 'concorrente encontrado' : 'concorrentes encontrados'}` : item.situacao ?? 'Sem resultado divulgado'}
             {marcaVencedora && <> · Marca: {marcaVencedora}</>}
           </span>
         </span>
@@ -50,7 +50,7 @@ function Item({ item, todos, atas, atasCarregando, selecionado }: { item: ItemCo
           </dl>
           <p className="mt-3 whitespace-pre-wrap break-words text-muted-foreground">{item.descricao}</p>
           <div className="mt-2 flex flex-wrap gap-2">{[item.criterio, item.beneficio, item.situacao].filter(Boolean).map((t) => <Badge key={t}>{t}</Badge>)}</div>
-          <PainelConcorrentes tipo="item" numero={item.numero} numeroPortal={item.numeroPortal ?? item.numero} lista={lista} atas={atas} carregando={atasCarregando} />
+          <PainelConcorrentes tipo="item" numero={item.numero} numeroPortal={item.numeroPortal ?? item.numero} lista={lista} atas={atas} carregando={atasCarregando} tentarNovamente={tentarNovamente} />
           {semItem.length > 0 && (
             <details className="mt-3">
               <summary className="cursor-pointer text-sm font-semibold">Outras {semItem.length} empresas citadas na ata desta compra (a ata não diz o item)</summary>
@@ -68,6 +68,7 @@ export default function CompraDetalhe() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const itemSelecionado = Number(params.get('item')) || null
+  const itemSelecionadoPortal = Number(params.get('itemPortal')) || null
   const valido = /^\d{15,20}$/.test(idCompra)
   const q = useQuery({ queryKey: ['compra-federal', idCompra], enabled: valido, retry: 1, staleTime: 600_000, queryFn: ({ signal }) => abrirCompra(idCompra, signal) })
   // Mesma consulta do quadro "Empresas que disputaram" (cache compartilhado): desclassificadas e inabilitadas por item.
@@ -79,6 +80,14 @@ export default function CompraDetalhe() {
   const c: CompraFederal | undefined = q.data
   const rota = c?.controle ? rotaPorControle(c.controle) : null
   const carregandoPropostas = (atas.isLoading && atas.fetchStatus !== 'idle') || enviadas.isLoading
+  const tentarNovamente = atas.isError || enviadas.isError ? () => {
+    if (atas.isError) void atas.refetch()
+    if (enviadas.isError) void enviadas.refetch()
+  } : undefined
+  const itemAlvo = itemSelecionadoPortal != null
+    ? (c?.itens.find(i => i.numeroPortal === itemSelecionadoPortal)
+      ?? c?.itens.find(i => i.numeroPortal == null && i.numero === itemSelecionadoPortal))?.numero
+    : itemSelecionado
   const grupos = new Map<number, ItemCompraFederal[]>()
   for (const item of c?.itens ?? []) {
     if (item.grupo && item.grupo > 0) grupos.set(item.grupo, [...(grupos.get(item.grupo) ?? []), item])
@@ -110,10 +119,11 @@ export default function CompraDetalhe() {
         </Card>
         <EmpresasDisputa controle={c.controle} colocacoes={colocacoesDa(c)} portal={(enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal')} />
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Tag className="h-5 w-5 text-sky-400" />Itens e concorrentes</h2>
+        <p className="mb-3 text-sm text-muted-foreground">Resultados oficiais e propostas já identificadas aparecem nesta página, sem abrir o portal nem instalar extensão.</p>
         <EnviarAta idCompra={idCompra} controle={c.controle} enviadas={enviadas.data ?? []} />
         <PropostasDaCompra key={idCompra} idCompra={idCompra}>
-          {[...grupos].sort(([a], [b]) => a - b).map(([numero, membros]) => <ConcorrentesGrupo key={numero} tipo="grupo" numero={numero} membros={membros} atas={atasJuntas} carregando={carregandoPropostas} />)}
-          <div className="space-y-2">{c.itens.map((i) => <Item key={i.numero} item={i} todos={c.itens} atas={atasJuntas} atasCarregando={carregandoPropostas} selecionado={i.numero === itemSelecionado} />)}</div>
+          {[...grupos].sort(([a], [b]) => a - b).map(([numero, membros]) => <ConcorrentesGrupo key={numero} tipo="grupo" numero={numero} membros={membros} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} />)}
+          <div className="space-y-2">{c.itens.map((i) => <Item key={i.numero} item={i} todos={c.itens} atas={atasJuntas} atasCarregando={carregandoPropostas} selecionado={i.numero === itemAlvo} tentarNovamente={tentarNovamente} />)}</div>
         </PropostasDaCompra>
       </>}
     </>
