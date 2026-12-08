@@ -1,6 +1,6 @@
 import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import {ChevronLeft,ChevronRight,ChevronsRight,Download,ExternalLink,Highlighter,ImagePlus,Maximize2,MessageSquare,Minus,PanelLeft,PenLine,Plus,RotateCw,Search,Square,Trash2,Type,X} from 'lucide-react'
+import {ChevronLeft,ChevronRight,ChevronsRight,Download,ExternalLink,Highlighter,ImagePlus,Maximize2,MessageSquare,Minus,PanelLeft,PenLine,Plus,Redo2,RotateCcw,RotateCw,Search,Square,Trash2,Type,Undo2,X} from 'lucide-react'
 import {toast} from 'sonner'
 import type {PDFDocumentProxy,PDFPageProxy,PageViewport,TextLayer as CamadaTexto,RenderTask} from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
@@ -53,6 +53,7 @@ export default function PdfLeitor({bytes,nome,documentoId,expandido=false}:{byte
 
 function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uint8Array;nome:string;org:string;usuario:string;expandido:boolean}){
  const[pagina,setPagina]=useState(1),[escala,setEscala]=useState(1),[ajustar,setAjustar]=useState(true),[rotacao,setRotacao]=useState(0),[pronto,setPronto]=useState(false),[telaCheia,setTelaCheia]=useState(false),[painel,setPainel]=useState(false),[busca,setBusca]=useState(''),[resultados,setResultados]=useState<OcorrenciaPdf[]>([]),[resultado,setResultado]=useState(0),[procurando,setProcurando]=useState(0),[limitado,setLimitado]=useState(false),[erroBusca,setErroBusca]=useState(''),[buscaConcluida,setBuscaConcluida]=useState(false),[cor,setCor]=useState<string>(CORES_PDF[0]),[ferramenta,setFerramenta]=useState<Ferramenta>('selecao'),[miniaturas,setMiniaturas]=useState(false),[buscaAberta,setBuscaAberta]=useState(false),[mais,setMais]=useState(false),[textoNovo,setTextoNovo]=useState<(PontoPdf&{texto:string})|null>(null),[imagemNova,setImagemNova]=useState<{url:string;largura:number;altura:number}|null>(null),[selecao,setSelecao]=useState<Selecao|null>(null),[nota,setNota]=useState(''),[editorNota,setEditorNota]=useState(false),[exportando,setExportando]=useState(false),[posicaoErro,setPosicaoErro]=useState(false)
+ const[confirmarRestauro,setConfirmarRestauro]=useState(false)
  const[destino,setDestino]=useState({pagina:1,sequencia:0})
  const irPagina=useCallback((p:number)=>{setPagina(p);setSelecao(null);setDestino(v=>({pagina:p,sequencia:v.sequencia+1}))},[])
  const aoZoom=useCallback((v:number)=>{setAjustar(false);setEscala(Math.max(.25,Math.min(4,Math.round(v*100)/100)))},[])
@@ -97,7 +98,21 @@ function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uin
    if(a.tipo==='imagem'&&a.imagem&&a.retangulos[0]){const r=a.retangulos[0],dados=Uint8Array.from(atob(a.imagem.split(',')[1]),ch=>ch.charCodeAt(0));const img=a.imagem.startsWith('data:image/png')?await doc.embedPng(dados):await doc.embedJpg(dados);pg.drawImage(img,{x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1]});continue}
    if(a.tipo==='grifo'||a.tipo==='area')for(const r of a.retangulos)pg.drawRectangle({x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1],color:c,opacity:.32})}const data=await doc.save();baixarBlob(new Blob([data.slice()],{type:'application/pdf'}),`${normalizarNome(nome)}-anotado.pdf`)}catch{toast.error('Não foi possível exportar este PDF com grifos. Suas anotações continuam salvas na conta.')}finally{setExportando(false)}}
  const abrirNota=()=>{setEditorNota(true);setPainel(true)}
- const conteudo=<div className={cn('lf-pdf flex min-h-0 min-w-0 flex-col bg-muted/30 text-foreground',expandido||telaCheia?'h-full':'h-[78dvh] min-h-[420px] max-h-[950px]')} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){e.preventDefault();buscaRef.current?.focus()}}}>
+ function restaurar(){
+  if(!marcas.podeRestaurar)return
+  setConfirmarRestauro(false);setSelecao(null);setTextoNovo(null);setImagemNova(null);setNota('');setEditorNota(false);setFerramenta('selecao');window.getSelection()?.removeAllRanges()
+  void marcas.restaurarOriginal()
+ }
+ function atalhosEdicao(e:React.KeyboardEvent){
+  if(!(e.ctrlKey||e.metaKey)||e.altKey)return
+  const tecla=e.key.toLowerCase()
+  if(tecla==='f'){e.preventDefault();setBuscaAberta(true);setTimeout(()=>buscaRef.current?.focus(),0);return}
+  if(!(e.target instanceof HTMLElement)||e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||confirmarRestauro)return
+  if(tecla!=='z'&&tecla!=='y')return
+  e.preventDefault()
+  if(tecla==='y'||e.shiftKey)void marcas.refazer();else void marcas.desfazer()
+ }
+ const conteudo=<div className={cn('lf-pdf flex min-h-0 min-w-0 flex-col bg-muted/30 text-foreground',expandido||telaCheia?'h-full':'h-[78dvh] min-h-[420px] max-h-[950px]')} tabIndex={-1} onKeyDown={atalhosEdicao}>
   <div className="shrink-0 space-y-2 border-b bg-card p-2">
    <div className="flex items-center gap-0.5 overflow-x-auto pb-0.5 sm:gap-1" role="toolbar" aria-label="Ferramentas do PDF">
     <Botao rotulo={miniaturas?'Fechar miniaturas':'Miniaturas das páginas'} ativo={miniaturas} onClick={()=>setMiniaturas(v=>!v)}><PanelLeft className="h-5 w-5"/></Botao>
@@ -113,6 +128,16 @@ function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uin
     <input ref={arquivoImagem} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void prepararImagem(f)}}/>
     <Botao rotulo={mais?'Menos opções':'Mais opções'} ativo={mais} onClick={()=>setMais(v=>!v)}><ChevronsRight className={cn('h-5 w-5 transition-transform',mais&&'rotate-90')}/></Botao>
    </div>
+   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Histórico de edição do PDF">
+    <Button tamanho="sm" variante="contorno" className="min-h-11 sm:min-h-9" disabled={!marcas.podeDesfazer||confirmarRestauro} onClick={()=>void marcas.desfazer()} aria-keyshortcuts="Control+Z Meta+Z"><Undo2 className="h-4 w-4" aria-hidden="true"/>Desfazer</Button>
+    <Button tamanho="sm" variante="contorno" className="min-h-11 sm:min-h-9" disabled={!marcas.podeRefazer||confirmarRestauro} onClick={()=>void marcas.refazer()} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"><Redo2 className="h-4 w-4" aria-hidden="true"/>Refazer</Button>
+    <Button tamanho="sm" variante="contorno" className="min-h-11 sm:min-h-9" disabled={!marcas.podeRestaurar||confirmarRestauro} aria-expanded={confirmarRestauro} onClick={()=>setConfirmarRestauro(true)}><RotateCcw className="h-4 w-4" aria-hidden="true"/>Restaurar original</Button>
+   </div>
+   {confirmarRestauro&&<div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2" role="group" aria-label="Confirmar restauração do PDF">
+    <p className="min-w-0 basis-full text-sm">Remover suas anotações deste PDF? O arquivo original não muda. Você pode desfazer enquanto este leitor estiver aberto.</p>
+    <Button tamanho="sm" variante="contorno" className="min-h-11 sm:min-h-9" autoFocus onClick={()=>setConfirmarRestauro(false)}>Cancelar</Button>
+    <Button tamanho="sm" className="min-h-11 sm:min-h-9" disabled={!marcas.podeRestaurar} onClick={restaurar}>Remover minhas anotações</Button>
+   </div>}
    {ferramenta!=='selecao'&&<div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-2 py-1.5 text-xs">
     <span className="font-medium">{ferramenta==='grifo'?'Marca-texto: selecione um trecho e solte para grifar.':ferramenta==='texto'?'Texto: toque na página onde o texto deve ficar.':ferramenta==='desenho'?'Caneta: desenhe com o dedo ou o mouse.':ferramenta==='imagem'?'Imagem: toque na página onde a imagem deve ficar.':'Área: arraste para marcar uma região.'}</span>
     <span className="flex items-center gap-1" role="radiogroup" aria-label="Cor">{(ferramenta==='grifo'||ferramenta==='area'?CORES_GRIFO:CORES_CANETA).map(c=><button key={c} type="button" role="radio" aria-checked={cor===c} aria-label={NOMES_COR[c]} onClick={()=>setCor(c)} className={cn('h-6 w-6 rounded-full border-2 ring-1 ring-border',cor===c?'border-foreground':'border-transparent')} style={{backgroundColor:c}}/>)}</span>
