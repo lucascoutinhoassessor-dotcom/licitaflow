@@ -17,7 +17,7 @@ const AGENTES:{id:string;nome:string;icone:typeof Users;rota:string;descricao:st
  {id:'fornecedores-ia',tom:'violeta',nome:'Fornecedores com IA',icone:Users,rota:'/app/agentes/fornecedores',descricao:'Quem já vendeu os itens ao governo, com aderência, contatos e pedido de cotação pronto.',acao:'Encontrar fornecedores',modo:'Limite por plano',recurso:'recurso-fornecedores-ia' as const},
  {id:'leitor-editais',tom:'azul',nome:'Leitor de editais',icone:FileSearch,rota:'#leitor',descricao:'Exigências, documentos e riscos com os trechos usados na análise.',acao:'Analisar edital',modo:'Sob demanda'},
  {id:'juridico',tom:'rosa',nome:'Jurídico',icone:Gavel,rota:'/app/juridico/impugnacao',descricao:'Consulte peças publicadas e prepare suas minutas para revisão.',acao:'Abrir Jurídico',modo:'Sob demanda'},
- {id:'termometro',tom:'turquesa',nome:'Saúde financeira do órgão',icone:Wallet,rota:'/app/agentes/termometro',descricao:'Consulte a referência financeira oficial do órgão comprador.',acao:'Consultar órgão',modo:'Consulta'},
+ {id:'termometro',tom:'laranja',nome:'Saúde financeira do órgão',icone:Wallet,rota:'/app/agentes/termometro',descricao:'Consulte a referência financeira oficial do órgão comprador.',acao:'Consultar órgão',modo:'Consulta'},
 ]
 
 const CHAVE_ANIMACOES = 'lf-animacoes-assistentes-pausadas'

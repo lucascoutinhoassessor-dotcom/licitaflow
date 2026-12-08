@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import './IconeAssistente.css'
 
-export type TomAssistente = 'esmeralda' | 'ciano' | 'ambar' | 'violeta' | 'azul' | 'rosa' | 'turquesa'
+export type TomAssistente = 'esmeralda' | 'ciano' | 'ambar' | 'violeta' | 'azul' | 'rosa' | 'laranja'
 
 export function IconeAssistente({ icone: Icone, tom, ordem }: {
   icone: LucideIcon
