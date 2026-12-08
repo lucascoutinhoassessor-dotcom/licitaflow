@@ -239,10 +239,10 @@ export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: 
   const { comprasConsultadas, comAta, ocorrencias, coberturaPncp = [], comprasComRegistros = [], indiceOficial } = dados
   const oficial = indiceOficial?.ocorrencias ?? []
   const normalizar = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-  const chaves = new Set(oficial.map(o => [o.idCompra, normalizar(o.itens ?? ''), o.tipo, normalizar(o.motivo)].join(':')))
+  const chaves = new Set(oficial.map(o => [o.idCompra, normalizar(o.itens ?? ''), o.tipo, normalizar(o.motivo), o.data].join(':')))
   const outras = ocorrencias.filter(o => {
     const compra = o.idCompra ?? (o.controle ? compraPorControle?.get(o.controle) : null)
-    return !chaves.has([compra, normalizar(o.itens ?? ''), o.tipo, normalizar(o.motivo)].join(':'))
+    return !chaves.has([compra, normalizar(o.itens ?? ''), o.tipo, normalizar(o.motivo), o.data].join(':'))
   })
   const falhas = coberturaPncp.filter(c => c.estado === 'indisponivel').length
   return <>
