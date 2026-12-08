@@ -259,3 +259,24 @@ it('dá mais entrelinha ao texto da proposta sem reduzir a fonte', async () => {
     expect(segunda.transform[3]).toBeCloseTo(10)
   } finally { await pdf.destroy() }
 })
+
+it('justifica as linhas internas dos parágrafos e não estica a última linha nem as quebras manuais', async () => {
+  const frase = 'A equipe confirma os requisitos e as condições do fornecimento conforme o edital. '
+  const modelo = {...MODELOS_DOCUMENTO[0], texto: frase.repeat(5).trim() + '\nQuebra manual.\n\nParágrafo final curto.'}
+  const pdf = await getDocumentProxy(await gerarPdfDocumento(modelo, dadosRevisao, itensRevisao(1), opcoesRevisao))
+  try {
+    const page = await pdf.getPage(1)
+    const itens = (await page.getTextContent()).items
+    const linhaCheia = itens.find(i => 'str' in i && i.str.startsWith('A equipe confirma'))
+    const curta = itens.find(i => 'str' in i && i.str === 'Parágrafo final curto.')
+    const manual = itens.find(i => 'str' in i && i.str === 'Quebra manual.')
+    for (const linha of [linhaCheia, curta, manual]) expect(linha).toBeDefined()
+    if (!linhaCheia || !curta || !manual || !('width' in linhaCheia) || !('width' in curta) || !('width' in manual)) throw new Error('Linhas de QA ausentes')
+    expect(linhaCheia.transform[4] + linhaCheia.width).toBeGreaterThan(543)
+    expect(linhaCheia.transform[4] + linhaCheia.width).toBeLessThanOrEqual(548)
+    expect(curta.width).toBeLessThan(140)
+    expect(manual.width).toBeLessThan(100)
+  } finally {
+    await pdf.destroy()
+  }
+})

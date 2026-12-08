@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb, pushGraphicsState, popGraphicsState, setWordSpacing, type PDFFont, type PDFPage } from 'pdf-lib'
 import { gerarDocumento, preencherModelo, totaisProposta, numeroDocumento, validarOpcoesDocumento, type DadosDocumento, type ItemProposta, type ModeloDocumento, type OpcoesDocumento } from './documentosPadronizados'
 
 /** Proposta A4 com identidade do cliente, tabela paginada e totais calculados. */
@@ -33,21 +33,26 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   const nomeContinuacao = wrap(modelo.nome, CW, 8.5, true)
   const yContinuacao = H - 75 - nomeContinuacao.length * 11
   function wrap(texto: string, largura = CW, size = 10, forte = false, fonte?: PDFFont) {
-    const font = fonte ?? (forte ? bold : normal), linhas: string[] = []
+    return quebrarLinhas(texto, largura, size, forte, fonte).map(l => l.texto)
+  }
+  function quebrarLinhas(texto: string, largura: number, size: number, forte: boolean, fonte?: PDFFont) {
+    const font = fonte ?? (forte ? bold : normal)
+    const linhas: { texto: string; continua: boolean }[] = []
+    const guardar = (linha: string, continua: boolean) => linhas.push({ texto: linha, continua })
     for (const paragrafo of texto.replace(/\t/g, ' ').split('\n')) {
       let atual = ''
       for (const palavra of paragrafo.split(/\s+/).filter(Boolean)) {
         if (font.widthOfTextAtSize(palavra, size) > largura) {
-          if (atual) { linhas.push(atual); atual = '' }
+          if (atual) { guardar(atual, true); atual = '' }
           for (const letra of palavra) {
-            if (font.widthOfTextAtSize(atual + letra, size) > largura) { linhas.push(atual); atual = '' }
+            if (font.widthOfTextAtSize(atual + letra, size) > largura) { guardar(atual, true); atual = '' }
             atual += letra
           }
         } else if (atual && font.widthOfTextAtSize(atual + ' ' + palavra, size) > largura) {
-          linhas.push(atual); atual = palavra
+          guardar(atual, true); atual = palavra
         } else atual += (atual ? ' ' : '') + palavra
       }
-      linhas.push(atual)
+      guardar(atual, false)
     }
     return linhas
   }
@@ -100,12 +105,21 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     if (y - altura < rodape) nova()
   }
   const alturaTexto = (conteudo: string, size: number, forte = false) => wrap(conteudo, CW, size, forte).length * size * entrelinha + folgaTexto
-  function texto(conteudo: string, size = 10, forte = false, color = tinta, largura = CW, x = M, reservarFim = 0) {
+  function texto(conteudo: string, size = 10, forte = false, color = tinta, largura = CW, x = M, reservarFim = 0, justificar = false) {
     const alturaLinha = size * entrelinha
-    const linhas = wrap(conteudo, largura, size, forte)
+    const linhas = quebrarLinhas(conteudo, largura, size, forte)
+    const fonte = forte ? bold : normal
     for (const [i, l] of linhas.entries()) {
       if (reservarFim && i === Math.max(0, linhas.length - 2)) espaco((linhas.length - i) * alturaLinha + folgaTexto + reservarFim)
-      espaco(alturaLinha); desenhar(l, x, y, size, forte, color); y -= alturaLinha
+      espaco(alturaLinha)
+      const palavras = l.texto.split(' ').length
+      const extra = justificar && l.continua && palavras > 1
+        ? (largura - 1 - fonte.widthOfTextAtSize(l.texto, size)) / (palavras - 1) : 0
+      // A última linha de cada parágrafo não estica; o estado do espaçamento não passa para a tabela.
+      if (extra > 0) p.pushOperators(pushGraphicsState(), setWordSpacing(extra))
+      desenhar(l.texto, x, y, size, forte, color)
+      if (extra > 0) p.pushOperators(popGraphicsState())
+      y -= alturaLinha
     }
     y -= folgaTexto
   }
@@ -143,14 +157,14 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   linha(y + 3)
   y -= 11
 
-  if (d.objeto.trim() && !/\{\{\s*objeto\s*\}\}/.test(modelo.texto)) { secao('Objeto'); texto(d.objeto, 9, false, cinza) }
+  if (d.objeto.trim() && !/\{\{\s*objeto\s*\}\}/.test(modelo.texto)) { secao('Objeto'); texto(d.objeto, 9, false, cinza, CW, M, 0, true) }
   if (modelo.categoria === 'proposta') secao('Apresentação da proposta')
   else y -= 7
   // Evita uma primeira linha solta no fim da página sem indivisibilizar textos longos.
   for (const paragrafo of preencherModelo(modelo.texto, d).split(/\n\s*\n/)) {
     const size = modelo.categoria === 'declaracao' ? 11 : 10
     espaco(Math.min(wrap(paragrafo, CW, size).length, 2) * size * entrelinha + folgaTexto)
-    texto(paragrafo, size)
+    texto(paragrafo, size, false, tinta, CW, M, 0, true)
     y -= proposta ? 0 : 8
   }
   const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 4 }).replace(/\u00a0/g, ' ')
@@ -256,7 +270,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     const bloco = passoSecao + alturaTexto(valor, 10) + reservar
     if (reservar && bloco <= yContinuacao - rodape) espaco(bloco)
     secao(nome)
-    texto(valor, 10, false, tinta, CW, M, reservar)
+    texto(valor, 10, false, tinta, CW, M, reservar, nome === 'Condições adicionais')
   }
   espaco(alturaFecho)
   if (o.mostrarAssinatura) {
