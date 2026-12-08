@@ -8,7 +8,6 @@ import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion'
 import { ArrowRight, Check, ChevronDown, Menu, X } from 'lucide-react'
 import { useAuth } from '@/providers/AuthProvider'
 import { cn } from '@/lib/utils'
-import { PLANOS } from '@/lib/planos'
 import { useDiasTeste } from '@/hooks/useDiasTeste'
 import { HeroMockup } from './HeroMockup'
 import { icone } from './icones'
@@ -387,7 +386,7 @@ function Precos({ s, dias, previa }: { s: SecaoSite; dias: number; previa?: bool
         id: p.id, nome: p.nome, mensal: p.mensal_centavos / 100, anual: p.anual_centavos / 1200, publico: comDias(s.destaque, dias), destaque: p.id === destaqueId,
         itens: [`${p.limite_empresas ?? 'Ilimitado'} empresa(s)`, `${p.limite_usuarios ?? 'Ilimitado'} usuário(s)`, `${p.limite_processos ?? 'Ilimitado'} processo(s) cadastrado(s)`, ...s.marcadores.map((m) => comDias(m, dias))],
       }))
-    : catalogo.isLoading ? [] : PLANOS.map((p) => ({ ...p, destaque: p.id === destaqueId }))
+    : []
   return (
     <Secao id={s.ancora}>
       <Titulo s={s} dias={dias} />
@@ -402,6 +401,7 @@ function Precos({ s, dias, previa }: { s: SecaoSite; dias: number; previa?: bool
           ))}
         </div>
       </Revelar>
+      {catalogo.isError && <p role="alert" className="mb-6 text-center text-slate-300">Não foi possível atualizar os planos. <button className="underline" onClick={() => void catalogo.refetch()}>Tentar novamente</button></p>}
       <div className="grid gap-6 lg:grid-cols-3">
         {planos.map((p, i) => (
           <Revelar key={p.id} atraso={i * 0.1}>
