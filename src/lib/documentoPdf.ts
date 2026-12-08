@@ -24,7 +24,8 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   const proposta = modelo.categoria === 'proposta'
   // Ainda ficam 11 pt livres acima do divisor do rodapé (48 pt).
   const rodape = proposta ? 59 : 64
-  const areaAssinatura = 80
+  const areaAssinatura = 80, larguraAssinatura = 284
+  const folgaAbaixoDaCaixa = 14, distanciaDaLinha = 4
   const folgaTexto = proposta ? 4 : 5
   const passoSecao = proposta ? 15 : 18
   const claroNaMarca = .2126 * cor.red + .7152 * cor.green + .0722 * cor.blue > .58
@@ -158,7 +159,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   const alturaData = 7 + alturaTexto(dataLocal, 9)
   const identificacaoAssinatura = `Representante / signatário · ${d.razao_social}`
   const alturaAssinatura = proposta
-    ? alturaData + 3 + 8 + areaAssinatura + 14 + alturaTexto(d.representante, 10, true) + alturaTexto(identificacaoAssinatura, 9)
+    ? alturaData + 3 + 8 + areaAssinatura + folgaAbaixoDaCaixa + alturaTexto(d.representante, 10, true) + alturaTexto(identificacaoAssinatura, 9)
     : alturaData + 54 + wrap(d.representante, CW, 10, true).length * 13.5 + wrap(d.razao_social, CW, 9).length * 12.15
   const alturaFecho = o.mostrarAssinatura ? alturaAssinatura : alturaData
   const secoesFinais = ([['Condições adicionais', o.observacoes], ['Dados bancários', o.dadosBancarios]] as const).filter(([, v]) => !!v)
@@ -301,8 +302,10 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
       desenhar('ASSINATURA DO REPRESENTANTE', M, y, 8, true, tintaMarca)
       y -= 8
       // Área limpa para posicionar, em outro aplicativo, a aparência visível da assinatura.
-      p.drawRectangle({ x: M, y: y - areaAssinatura, width: 284, height: areaAssinatura, color: branco, borderColor: borda, borderWidth: .65 })
-      y -= areaAssinatura + 14
+      p.drawRectangle({ x: M, y: y - areaAssinatura, width: larguraAssinatura, height: areaAssinatura, color: branco, borderColor: borda, borderWidth: .65 })
+      const yLinha = y - areaAssinatura - distanciaDaLinha
+      p.drawLine({ start: { x: M, y: yLinha }, end: { x: M + larguraAssinatura, y: yLinha }, color: cinza, thickness: .72 })
+      y -= areaAssinatura + folgaAbaixoDaCaixa
     } else {
       y -= 14
       p.drawLine({ start: { x: M, y }, end: { x: M + 255, y }, color: cinza, thickness: .7 })

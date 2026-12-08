@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { PDFDocument, PDFName } from 'pdf-lib'
+import { expect, it, vi } from 'vitest'
+import { PDFDocument, PDFName, PDFPage } from 'pdf-lib'
 import { extractText, getDocumentProxy } from 'unpdf'
 import { gerarPdfColetanea, gerarPdfDocumento, gerarPdfPacote } from './documentoPdf'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, type DadosDocumento } from './documentosPadronizados'
@@ -216,4 +216,27 @@ it('não adiciona área de assinatura quando a opção está desmarcada', async 
   const { text } = await extractText(await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), {...opcoesRevisao, mostrarAssinatura:false}))
   expect(text.join(' ')).not.toContain('ASSINATURA DO REPRESENTANTE')
   expect(text.join(' ')).toContain(dadosRevisao.data)
+})
+
+it('traça a linha manuscrita abaixo da caixa digital reservada e preserva o tamanho da caixa', async () => {
+  const retangulos = vi.spyOn(PDFPage.prototype, 'drawRectangle')
+  const linhas = vi.spyOn(PDFPage.prototype, 'drawLine')
+  try {
+    const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), opcoesRevisao)
+    const caixa = retangulos.mock.calls.flat().find(c => c?.height === 80 && c?.width === 284)
+    expect(caixa).toBeDefined()
+    expect(linhas.mock.calls.flat()).toEqual(expect.arrayContaining([expect.objectContaining({
+      start: { x: caixa!.x, y: caixa!.y! - 4 },
+      end: { x: caixa!.x! + 284, y: caixa!.y! - 4 },
+    })]))
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1)
+    retangulos.mockClear()
+    linhas.mockClear()
+    await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), {...opcoesRevisao, mostrarAssinatura:false})
+    expect(retangulos.mock.calls.flat().some(c => c?.height === 80 && c?.width === 284)).toBe(false)
+    expect(linhas.mock.calls.flat().some(l => l && l.end.x - l.start.x === 284)).toBe(false)
+  } finally {
+    retangulos.mockRestore()
+    linhas.mockRestore()
+  }
 })
