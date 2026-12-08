@@ -21,6 +21,17 @@ const coletado = [
 describe('propostas do Compras.gov.br', () => {
   const itens = itensDoPortal(coletado)
 
+  it('guarda situação e motivo da proposta mesmo sem preço e sem inventar situação pelo preço', () => {
+    const itens = itensDoPortal([{ t: 'i', n: 7, p: [
+      { c: '48943133000128', st: '3', v: null },
+      { c: '27176482000191', st: '2', v: null, mo: 'Não atendeu ao prazo do edital.' },
+      { c: '61720863000128', st: '99', v: null },
+    ] }])
+    expect(itens[0].empresas.map(({ situacao, valor, motivo }) => [situacao, valor, motivo])).toEqual([
+      ['classificada', null, null], ['desclassificacao', null, 'Não atendeu ao prazo do edital.'], ['participou', null, null],
+    ])
+  })
+
   it('guarda todas as colocações com marca, valor e situação', () => {
     expect(itens.map((i) => `${i.tipo}${i.numero}`)).toEqual(['item1', 'grupo3'])
     const [venc, segunda, desc] = itens[0].empresas

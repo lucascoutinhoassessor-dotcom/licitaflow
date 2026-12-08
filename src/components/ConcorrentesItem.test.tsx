@@ -13,6 +13,18 @@ const reserva: Concorrente = {
 }
 
 describe('classificação na própria tela', () => {
+  it('mostra classificada ou desclassificada sem preço e deixa o motivo na mesma proposta', () => {
+    const html = renderToStaticMarkup(<PainelConcorrentes tipo="item" numero={5} lista={[
+      { ...reserva, fonte: 'portal', valorUnitario: null },
+      { ...reserva, chave: 'desc', nome: 'Outra empresa', fonte: 'portal', colocacao: null, valorUnitario: null, situacao: 'desclassificacao', motivo: 'Prazo fora do edital' },
+    ]} carregando={false} />)
+    expect(html).toContain('Classificada')
+    expect(html).toContain('Desclassificada')
+    expect(html.match(/Preço não informado/g)).toHaveLength(2)
+    expect(html).toContain('Motivo: Prazo fora do edital')
+    expect(html).not.toContain('R$')
+  })
+
   it('mostra a reserva direto e informa o limite do resultado homologado', () => {
     const html = renderToStaticMarkup(<StaticRouter location="/"><PainelConcorrentes tipo="item" numero={5} lista={[reserva]} carregando={false} /></StaticRouter>)
     expect(html).toContain('Empresa Reserva')

@@ -62,6 +62,7 @@ export function LinhaConcorrente({ c, grupo = false }: { c: Concorrente; grupo?:
         {c.cnpj && cnpjValido(c.cnpj) && <ContatoConcorrente cnpj={c.cnpj.replace(/\D/g, '')} />}
       </div>
       <div className="ml-7 w-full text-xs text-muted-foreground sm:ml-0 sm:w-auto sm:text-right">
+        {c.valorUnitario == null && c.valorTotal == null && (grupo || c.valorInicial == null) && <p>Preço não informado</p>}
         {grupo ? (c.valorTotal ?? c.valorUnitario) != null && <p>Total do grupo ou lote <strong className="text-foreground">{moedaProposta.format((c.valorTotal ?? c.valorUnitario)!)}</strong></p> : <>
           {c.valorUnitario != null && <p>Unitário <strong className="text-foreground">{moedaProposta.format(c.valorUnitario)}</strong></p>}
           {c.valorTotal != null && <p>Total {moedaProposta.format(c.valorTotal)}</p>}

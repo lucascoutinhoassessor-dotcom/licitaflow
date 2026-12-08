@@ -126,3 +126,32 @@ describe('propostas do Compras.gov.br no item', () => {
     ])
   })
 })
+
+it('usa o número do Compras.gov e não empresta motivo ou preço de outro item ou situação', () => {
+  const alvo = { ...item(1, null), numeroPortal: 12 }
+  const cnpj = '48943133000128'
+  const dados = ata({ itens: [
+    { tipo: 'item', fonte: 'portal', numero: 1, empresas: [{ cnpj, nome: 'Empresa', valor: 10, situacao: 'desclassificacao', motivo: 'Outro item' }] },
+    { tipo: 'item', fonte: 'portal', numero: 12, empresas: [{ cnpj, nome: 'Empresa', valor: null, situacao: 'classificada', motivo: null }] },
+    { tipo: 'item', numero: 1, empresas: [{ cnpj, nome: 'Empresa', valor: 20, situacao: 'recusa', motivo: 'Outra situação' }] },
+  ] })
+  expect(concorrentesDoItem(alvo, [alvo], dados, 'item').lista).toMatchObject([
+    { cnpj, situacao: 'classificada', valorUnitario: null, motivo: null, fonte: 'portal' },
+  ])
+})
+
+it('em duas atas conflitantes, a situação promovida não herda preço, colocação nem motivo da outra', () => {
+  const alvo = item(1, null)
+  const cnpj = '48943133000128'
+  const classificada = { tipo: 'item' as const, numero: 1, empresas: [
+    { cnpj, nome: 'Empresa', valor: 20, valorTotal: 200, valorInicial: 22, colocacao: 2, situacao: 'classificada' as const, motivo: 'Outro evento' },
+  ] }
+  const desclassificada = { tipo: 'item' as const, numero: 1, empresas: [
+    { cnpj, nome: 'Empresa', valor: null, valorTotal: 180, situacao: 'desclassificacao' as const, motivo: 'Motivo da decisão' },
+  ] }
+  for (const itens of [[classificada, desclassificada], [desclassificada, classificada]]) {
+    expect(concorrentesDoItem(alvo, [alvo], ata({ itens }), 'item').lista).toMatchObject([
+      { cnpj, situacao: 'desclassificacao', valorUnitario: null, valorTotal: 180, colocacao: null, motivo: 'Motivo da decisão', fonte: 'ata' },
+    ])
+  }
+})
