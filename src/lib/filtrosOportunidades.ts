@@ -105,20 +105,34 @@ export function validarFiltros(f: FiltrosOportunidades) {
   if (f.busca.length > 300 || f.excluir.length > 300) throw new Error('Use no máximo 300 caracteres nos termos da pesquisa.')
   if (f.maxItens !== '' && (!Number.isInteger(Number(f.maxItens)) || Number(f.maxItens)<1)) throw new Error('A quantidade máxima de itens deve ser um inteiro positivo.')
 }
-export async function consultarItens(c: CompraPNCP, signal?: AbortSignal): Promise<ItemCompra[]> {
-  const itens: ItemCompra[] = []
-  for (let pagina=1; pagina<=20; pagina++) {
-    const u=`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(c.orgaoEntidade.cnpj)}/compras/${c.anoCompra}/${c.sequencialCompra}/itens?pagina=${pagina}&tamanhoPagina=500`
-    const r=await fetch(u,{signal})
-    if (r.status===204) return itens
-    if (!r.ok) throw new Error('Não foi possível verificar os itens de todos os editais. Tente novamente ou remova os filtros por item.')
-    const dados=await r.json()
-    if (!Array.isArray(dados) || dados.some(i => !Number.isInteger(i.numeroItem))) throw new Error('A fonte retornou itens em formato inesperado.')
-    if (dados.some(i => itens.some(a => a.numeroItem===i.numeroItem))) throw new Error('A fonte não confirmou a paginação dos itens. Refine a consulta.')
-    itens.push(...dados)
-    if (dados.length<500) return itens
+export class ConsultaItensIncompleta extends Error {
+  constructor(message: string, readonly itens: ItemCompra[]) { super(message) }
+}
+/** No leitor do edital, uma página curta não é prova de fim: o PNCP pode reduzir a página solicitada. */
+export async function consultarItens(c: CompraPNCP, signal?: AbortSignal, confirmarFim=false): Promise<ItemCompra[]> {
+  const itens: ItemCompra[] = [], vistos=new Set<number>()
+  const tamanho=confirmarFim?100:500, limite=confirmarFim?100:20
+  for (let pagina=1; pagina<=limite+1; pagina++) {
+    try {
+      const u=`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(c.orgaoEntidade.cnpj)}/compras/${c.anoCompra}/${c.sequencialCompra}/itens?pagina=${pagina}&tamanhoPagina=${tamanho}`
+      const r=await fetch(u,{signal})
+      if (r.status===204) return itens
+      if (!r.ok) throw new Error('Não foi possível verificar os itens de todos os editais. Tente novamente ou remova os filtros por item.')
+      const dados=await r.json()
+      if (!Array.isArray(dados) || dados.some(i => !i || !Number.isSafeInteger(i.numeroItem) || i.numeroItem<1)) throw new Error('A fonte retornou itens em formato inesperado.')
+      if (!dados.length) return itens
+      const ids=new Set<number>(dados.map(i=>i.numeroItem))
+      if (ids.size!==dados.length || [...ids].some(id=>vistos.has(id))) throw new Error('A fonte não confirmou a paginação dos itens.')
+      if (pagina>limite) break
+      itens.push(...dados)
+      for(const id of ids)vistos.add(id)
+      if (!confirmarFim && dados.length<tamanho) return itens
+    }catch(e){
+      if(signal?.aborted)throw e
+      throw new ConsultaItensIncompleta(e instanceof Error?e.message:'Não foi possível verificar todos os itens.',itens)
+    }
   }
-  throw new Error('O edital excede o limite de verificação de itens. Consulte seu detalhamento original.')
+  throw new ConsultaItensIncompleta('O edital excede o limite de verificação de itens. Consulte seu detalhamento original.',itens)
 }
 
 /** Um filtro aplicado: o rótulo curto e, quando pode ser tirado, os campos que voltam ao padrão. */

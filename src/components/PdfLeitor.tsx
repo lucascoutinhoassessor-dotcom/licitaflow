@@ -1,6 +1,6 @@
 import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import {ChevronLeft,ChevronRight,ChevronsRight,Download,ExternalLink,Highlighter,ImagePlus,Maximize2,MessageSquare,Minus,PanelLeft,PenLine,Plus,Redo2,RotateCcw,RotateCw,Search,Square,Trash2,Type,Undo2,X} from 'lucide-react'
+import {ChevronLeft,ChevronRight,ChevronsRight,Download,ExternalLink,Highlighter,ImagePlus,Maximize2,MessageSquare,Minus,PanelLeft,PenLine,Plus,Redo2,RotateCcw,RotateCw,ScanText,Search,Square,Trash2,Type,Undo2,X} from 'lucide-react'
 import {toast} from 'sonner'
 import type {PDFDocumentProxy,PDFPageProxy,PageViewport,TextLayer as CamadaTexto,RenderTask} from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
@@ -10,11 +10,15 @@ import {useAuth} from '@/providers/AuthProvider'
 import {supabase} from '@/lib/supabase'
 import {useQuery} from '@tanstack/react-query'
 import {usePdfAnotacoes} from '@/hooks/usePdfAnotacoes'
+import {usePdfOcr} from '@/hooks/usePdfOcr'
+import {textoNativoPdf,textoParaBuscaPdf} from '@/lib/pdfOcr'
+import {PdfOcrPainel} from '@/components/PdfOcrPainel'
 import {Button,Input,Select,Textarea} from '@/components/ui'
 import {baixarBlob,caixaTexto,chaveDocumento,CORES_CANETA,CORES_GRIFO,CORES_PDF,NOMES_COR,ocorrenciasTexto,paginaValida,retanguloPdf,retanguloTela,simplificarTraco,TAMANHO_TEXTO_PDF,type AnotacaoPdf,type OcorrenciaPdf,type RetanguloPdf,type TipoAnotacaoPdf} from '@/lib/pdfLeitor'
 import {cn} from '@/lib/utils'
 
 interface Selecao {pagina:number;texto:string;retangulos:RetanguloPdf[]}
+type ResultadoBuscaPdf=OcorrenciaPdf&{ocr?:boolean}
 interface Preferencias {pagina:number;escala:number;ajustar_largura:boolean;rotacao:number}
 interface DadosPdf {doc:PDFDocumentProxy;chave:string}
 type Ferramenta='selecao'|'grifo'|'area'|'texto'|'desenho'|'imagem'
@@ -52,8 +56,10 @@ export default function PdfLeitor({bytes,nome,documentoId,expandido=false}:{byte
 }
 
 function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uint8Array;nome:string;org:string;usuario:string;expandido:boolean}){
- const[pagina,setPagina]=useState(1),[escala,setEscala]=useState(1),[ajustar,setAjustar]=useState(true),[rotacao,setRotacao]=useState(0),[pronto,setPronto]=useState(false),[telaCheia,setTelaCheia]=useState(false),[painel,setPainel]=useState(false),[busca,setBusca]=useState(''),[resultados,setResultados]=useState<OcorrenciaPdf[]>([]),[resultado,setResultado]=useState(0),[procurando,setProcurando]=useState(0),[limitado,setLimitado]=useState(false),[erroBusca,setErroBusca]=useState(''),[buscaConcluida,setBuscaConcluida]=useState(false),[cor,setCor]=useState<string>(CORES_PDF[0]),[ferramenta,setFerramenta]=useState<Ferramenta>('selecao'),[miniaturas,setMiniaturas]=useState(false),[buscaAberta,setBuscaAberta]=useState(false),[mais,setMais]=useState(false),[textoNovo,setTextoNovo]=useState<(PontoPdf&{texto:string})|null>(null),[imagemNova,setImagemNova]=useState<{url:string;largura:number;altura:number}|null>(null),[selecao,setSelecao]=useState<Selecao|null>(null),[nota,setNota]=useState(''),[editorNota,setEditorNota]=useState(false),[exportando,setExportando]=useState(false),[posicaoErro,setPosicaoErro]=useState(false)
+ const[pagina,setPagina]=useState(1),[escala,setEscala]=useState(1),[ajustar,setAjustar]=useState(true),[rotacao,setRotacao]=useState(0),[pronto,setPronto]=useState(false),[telaCheia,setTelaCheia]=useState(false),[painel,setPainel]=useState(false),[busca,setBusca]=useState(''),[resultados,setResultados]=useState<ResultadoBuscaPdf[]>([]),[resultado,setResultado]=useState(0),[procurando,setProcurando]=useState(0),[limitado,setLimitado]=useState(false),[erroBusca,setErroBusca]=useState(''),[buscaConcluida,setBuscaConcluida]=useState(false),[cor,setCor]=useState<string>(CORES_PDF[0]),[ferramenta,setFerramenta]=useState<Ferramenta>('selecao'),[miniaturas,setMiniaturas]=useState(false),[buscaAberta,setBuscaAberta]=useState(false),[mais,setMais]=useState(false),[textoNovo,setTextoNovo]=useState<(PontoPdf&{texto:string})|null>(null),[imagemNova,setImagemNova]=useState<{url:string;largura:number;altura:number}|null>(null),[selecao,setSelecao]=useState<Selecao|null>(null),[nota,setNota]=useState(''),[editorNota,setEditorNota]=useState(false),[exportando,setExportando]=useState(false),[posicaoErro,setPosicaoErro]=useState(false)
  const[confirmarRestauro,setConfirmarRestauro]=useState(false)
+ const[ocrAberto,setOcrAberto]=useState(false),[semTextoNaBusca,setSemTextoNaBusca]=useState(0)
+ const ocr=usePdfOcr(pdf.doc)
  const[destino,setDestino]=useState({pagina:1,sequencia:0})
  const irPagina=useCallback((p:number)=>{setPagina(p);setSelecao(null);setDestino(v=>({pagina:p,sequencia:v.sequencia+1}))},[])
  const aoZoom=useCallback((v:number)=>{setAjustar(false);setEscala(Math.max(.25,Math.min(4,Math.round(v*100)/100)))},[])
@@ -62,12 +68,28 @@ function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uin
  useEffect(()=>{if(pronto||!pref.isSuccess&&!pref.isError)return;if(pref.data){setPagina(paginaValida(pref.data.pagina,pdf.doc.numPages));setEscala(Number(pref.data.escala)||1);setAjustar(pref.data.ajustar_largura);setRotacao(pref.data.rotacao)}setPronto(true)},[pref.data,pref.isSuccess,pref.isError,pronto,pdf.doc.numPages])
  useEffect(()=>{if(!pronto)return;const t=setTimeout(()=>{void(async()=>{const{error}=await supabase.from('documento_leituras').upsert({org_id:org,usuario_id:usuario,documento_chave:pdf.chave,pagina,escala,ajustar_largura:ajustar,rotacao,updated_at:new Date().toISOString()});setPosicaoErro(!!error)})()},600);return()=>clearTimeout(t)},[pronto,pagina,escala,ajustar,rotacao,org,usuario,pdf.chave])
  useEffect(()=>()=>{geracaoBusca.current++},[])
- async function pesquisar(){const geracao=++geracaoBusca.current;if(!busca.trim()){setResultados([]);return}setErroBusca('');setBuscaConcluida(false);setLimitado(false);const lista:OcorrenciaPdf[]=[]
-  try{for(let p=1;p<=pdf.doc.numPages;p++){if(geracao!==geracaoBusca.current)return;setProcurando(p);const pg=await pdf.doc.getPage(p),tc=await pg.getTextContent();const texto=tc.items.filter(i=>'str'in i).map(i=>'str'in i?i.str:'').join(' ');lista.push(...ocorrenciasTexto(texto,busca,p));if(lista.length>=10000){setLimitado(true);lista.splice(10000);break}}
-   if(geracao!==geracaoBusca.current)return;setResultados(lista);setResultado(0);setBuscaConcluida(true);if(lista[0])irPagina(lista[0].pagina)
+ function irOcorrencia(r:ResultadoBuscaPdf){if(r.ocr)setOcrAberto(true);irPagina(r.pagina)}
+ async function pesquisar(){
+  const geracao=++geracaoBusca.current
+  if(!busca.trim()){setResultados([]);setSemTextoNaBusca(0);return}
+  setErroBusca('');setBuscaConcluida(false);setLimitado(false);setSemTextoNaBusca(0)
+  const lista:ResultadoBuscaPdf[]=[]
+  let semTexto=0
+  try{
+   for(let p=1;p<=pdf.doc.numPages;p++){
+    if(geracao!==geracaoBusca.current)return
+    setProcurando(p)
+    const pg=await pdf.doc.getPage(p),nativo=await textoNativoPdf(pg)
+    const {texto,ocr:recuperado}=textoParaBuscaPdf(nativo,ocr.registros.get(p))
+    if(!texto.trim())semTexto++
+    lista.push(...ocorrenciasTexto(texto,busca,p).map(r=>recuperado?{...r,ocr:true}:r))
+    if(lista.length>=10000){setLimitado(true);lista.splice(10000);break}
+   }
+   if(geracao!==geracaoBusca.current)return
+   setResultados(lista);setResultado(0);setSemTextoNaBusca(semTexto);setBuscaConcluida(true);if(lista[0])irOcorrencia(lista[0])
   }catch{if(geracao===geracaoBusca.current)setErroBusca('Não foi possível terminar a busca. Tente novamente.')}finally{if(geracao===geracaoBusca.current)setProcurando(0)}
  }
- function irResultado(delta:number){if(!resultados.length)return;const n=(resultado+delta+resultados.length)%resultados.length;setResultado(n);irPagina(resultados[n].pagina)}
+ function irResultado(delta:number){if(!resultados.length)return;const n=(resultado+delta+resultados.length)%resultados.length;setResultado(n);irOcorrencia(resultados[n])}
  async function salvar(tipo:TipoAnotacaoPdf,escolha=selecao){if(tipo!=='nota'&&!escolha?.retangulos.length)return
   await marcas.salvar({id:crypto.randomUUID(),org_id:org,usuario_id:usuario,documento_chave:pdf.chave,pagina:escolha?.pagina??pagina,tipo,cor:corDe(tipo),texto:(escolha?.texto??'').slice(0,5000),nota:nota.slice(0,5000),retangulos:escolha?.retangulos??[]});setSelecao(null);setNota('');setEditorNota(false);window.getSelection()?.removeAllRanges()
  }
@@ -116,6 +138,7 @@ function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uin
   <div className="shrink-0 space-y-2 border-b bg-card p-2">
    <div className="flex items-center gap-0.5 overflow-x-auto pb-0.5 sm:gap-1" role="toolbar" aria-label="Ferramentas do PDF">
     <Botao rotulo={miniaturas?'Fechar miniaturas':'Miniaturas das páginas'} ativo={miniaturas} onClick={()=>setMiniaturas(v=>!v)}><PanelLeft className="h-5 w-5"/></Botao>
+    <Botao rotulo="Texto de PDF digitalizado (OCR)" ativo={ocrAberto} onClick={()=>setOcrAberto(v=>!v)}><ScanText className="h-5 w-5"/></Botao>
     <Botao rotulo="Pesquisar no documento" ativo={buscaAberta} onClick={()=>{setBuscaAberta(v=>!v);setTimeout(()=>buscaRef.current?.focus(),0)}}><Search className="h-5 w-5"/></Botao>
     <Input aria-label="Página do PDF" type="number" min={1} max={pdf.doc.numPages} className="h-8 w-11 shrink-0 px-0.5 text-center sm:h-9 sm:w-14" value={pagina} onChange={e=>irPagina(paginaValida(Number(e.target.value),pdf.doc.numPages))}/><span className="shrink-0 px-0.5 text-sm">de {pdf.doc.numPages}</span>
     <Botao rotulo="Diminuir zoom" onClick={()=>{setAjustar(false);setEscala(v=>Math.max(.25,Math.round((v-.25)*4)/4||.25))}}><Minus className="h-5 w-5"/></Botao>
@@ -156,12 +179,14 @@ function PdfConta({pdf,bytes,nome,org,usuario,expandido}:{pdf:DadosPdf;bytes:Uin
     <Button tamanho="sm" variante="contorno" onClick={()=>baixarBlob(new Blob([bytes.slice()],{type:'application/pdf'}),`${normalizarNome(nome)}.pdf`)}><Download className="h-4 w-4"/>Baixar original</Button>
     <Button tamanho="sm" variante="contorno" carregando={exportando} onClick={()=>void exportar()}>Baixar com anotações</Button>
    </div>}
-   {buscaAberta&&<form className="flex flex-wrap items-center gap-1.5" onSubmit={e=>{e.preventDefault();void pesquisar()}}><Input ref={buscaRef} aria-label="Pesquisar no PDF" placeholder="Pesquisar palavras no documento" className="min-w-0 flex-1 basis-40" value={busca} maxLength={200} onChange={e=>{geracaoBusca.current++;setBusca(e.target.value);setResultados([]);setBuscaConcluida(false);setProcurando(0)}}/><Button tamanho="icone" variante="contorno" aria-label="Pesquisar palavras no PDF" type="submit"><Search className="h-4 w-4"/></Button><Button tamanho="icone" variante="contorno" aria-label="Ocorrência anterior" disabled={!resultados.length} onClick={()=>irResultado(-1)}><ChevronLeft className="h-4 w-4"/></Button><Button tamanho="icone" variante="contorno" aria-label="Próxima ocorrência" disabled={!resultados.length} onClick={()=>irResultado(1)}><ChevronRight className="h-4 w-4"/></Button><span role="status" className="text-xs">{procurando?`Buscando: página ${procurando}/${pdf.doc.numPages}`:resultados.length?`${resultado+1} de ${resultados.length}${limitado?' ou mais':''}`:erroBusca||(buscaConcluida?'Nenhuma ocorrência':'Busca no documento inteiro')}</span></form>}
+   {buscaAberta&&<form className="flex flex-wrap items-center gap-1.5" onSubmit={e=>{e.preventDefault();void pesquisar()}}><Input ref={buscaRef} aria-label="Pesquisar no PDF" placeholder="Pesquisar palavras no documento" className="min-w-0 flex-1 basis-40" value={busca} maxLength={200} onChange={e=>{geracaoBusca.current++;setBusca(e.target.value);setResultados([]);setBuscaConcluida(false);setSemTextoNaBusca(0);setProcurando(0)}}/><Button tamanho="icone" variante="contorno" aria-label="Pesquisar palavras no PDF" type="submit"><Search className="h-4 w-4"/></Button><Button tamanho="icone" variante="contorno" aria-label="Ocorrência anterior" disabled={!resultados.length} onClick={()=>irResultado(-1)}><ChevronLeft className="h-4 w-4"/></Button><Button tamanho="icone" variante="contorno" aria-label="Próxima ocorrência" disabled={!resultados.length} onClick={()=>irResultado(1)}><ChevronRight className="h-4 w-4"/></Button><span role="status" className="text-xs">{procurando?`Buscando: página ${procurando}/${pdf.doc.numPages}`:resultados.length?`${resultado+1} de ${resultados.length}${limitado?' ou mais':''}`:erroBusca||(buscaConcluida?'Nenhuma ocorrência':'Busca no documento inteiro')}</span></form>}
+   {buscaAberta&&buscaConcluida&&semTextoNaBusca>0&&<p className="text-xs text-muted-foreground">{semTextoNaBusca} {semTextoNaBusca===1?'página ficou':'páginas ficaram'} fora da busca por falta de texto. <button type="button" className="font-medium underline" onClick={()=>setOcrAberto(true)}>Abrir reconhecimento de texto</button></p>}
+   {ocrAberto&&<PdfOcrPainel ocr={ocr} pagina={pagina} total={pdf.doc.numPages} rotacao={rotacao} irPagina={irPagina} termo={resultados[resultado]?.ocr&&resultados[resultado]?.pagina===pagina?busca.trim():undefined}/>}
    <p role="status" className={cn('text-xs',marcas.erro||marcas.pendentes.length?'text-amber-700 dark:text-amber-300':'text-muted-foreground')}>{marcas.salvando?'Salvando anotações…':marcas.carregando?'Carregando suas anotações…':marcas.pendentes.length?(marcas.localOk?'Rascunho neste aparelho; sincronização pendente.':'Ainda não salvo. Mantenha o leitor aberto e tente novamente.'):marcas.erro||'Grifos, textos, desenhos e notas salvos na sua conta; o original é preservado.'} {marcas.pendentes.length>0&&<button className="underline" onClick={()=>void marcas.sincronizar()}>Tentar salvar novamente</button>}{posicaoErro&&' Posição de leitura ainda não sincronizada.'}</p>
   </div>
   <div className="relative flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
    {miniaturas&&<Miniaturas doc={pdf.doc} pagina={pagina} aoIr={p=>{irPagina(p);if(window.matchMedia('(max-width: 767px)').matches)setMiniaturas(false)}}/>}
-   {pronto?<DocumentoContinuo doc={pdf.doc} paginaInicial={pagina} destino={destino} escala={escala} ajustar={ajustar} rotacao={rotacao} marcas={marcas.anotacoes} ocorrencia={resultados[resultado]??null} ferramenta={ferramenta==='imagem'&&!imagemNova?'selecao':ferramenta} cor={corDe(ferramenta==='selecao'?'grifo':ferramenta)} aoSelecionar={setSelecao} aoMarcarArea={s=>void salvar('area',s)} aoPonto={aoPontoEstavel} aoTraco={aoTracoEstavel} aoPagina={setPagina} aoZoom={aoZoom}/>:<p className="p-4">Preparando páginas…</p>}
+   {pronto?<DocumentoContinuo doc={pdf.doc} paginaInicial={pagina} destino={destino} escala={escala} ajustar={ajustar} rotacao={rotacao} marcas={marcas.anotacoes} ocorrencia={resultados[resultado]?.ocr?null:resultados[resultado]??null} ferramenta={ferramenta==='imagem'&&!imagemNova?'selecao':ferramenta} cor={corDe(ferramenta==='selecao'?'grifo':ferramenta)} aoSelecionar={setSelecao} aoMarcarArea={s=>void salvar('area',s)} aoPonto={aoPontoEstavel} aoTraco={aoTracoEstavel} aoPagina={setPagina} aoZoom={aoZoom}/>:<p className="p-4">Preparando páginas…</p>}
    {painel&&<aside className="max-h-[40%] min-w-0 shrink-0 space-y-3 overflow-y-auto border-t bg-card p-3 md:max-h-none md:w-72 md:border-l md:border-t-0" aria-label="Anotações do PDF">{editorNota&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();if(nota.trim())void salvar('nota')}}><Textarea aria-label="Texto da nota" value={nota} maxLength={5000} rows={3} onChange={e=>setNota(e.target.value)} autoFocus/><Button tamanho="sm" disabled={!nota.trim()}>Salvar nota</Button></form>}{!marcas.anotacoes.length&&<p className="text-sm text-muted-foreground">Selecione texto para grifar ou marque uma área da página. Você também pode salvar uma nota.</p>}{marcas.anotacoes.map(a=><div key={a.id} className="space-y-1 rounded-lg border p-2 text-sm" style={{borderLeft:`4px solid ${a.cor}`}}><button className="text-xs font-semibold text-primary underline" onClick={()=>irPagina(a.pagina)}>Página {a.pagina}</button><p className="whitespace-pre-wrap break-words">{a.tipo==='desenho'?'Desenho à caneta':a.tipo==='imagem'?'Imagem inserida':a.texto||a.nota||'Área marcada'}</p>{a.texto&&a.nota&&<p className="whitespace-pre-wrap break-words">{a.nota}</p>}<Button tamanho="sm" variante="fantasma" aria-label={`Excluir anotação da página ${a.pagina}`} disabled={marcas.salvando} onClick={()=>void marcas.excluir(a.id)}><Trash2 className="h-3.5 w-3.5"/>Excluir</Button></div>)}</aside>}
   </div>
  </div>
@@ -257,7 +282,7 @@ function PaginaPdf({doc,pagina,escala,ajustar,rotacao,largura,ativa,marcas,ocorr
     onPointerCancel={()=>setTraco(null)}/>}
    {modoArea&&view&&<div className="absolute inset-0 z-[4] touch-none cursor-crosshair" role="region" aria-label="Arraste para marcar uma área" onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);inicioArea.current=ponto(e)}} onPointerMove={e=>{const a=inicioArea.current;if(!a)return;const p=ponto(e);setArrasto({left:Math.min(a.x,p.x),top:Math.min(a.y,p.y),width:Math.abs(a.x-p.x),height:Math.abs(a.y-p.y)})}} onPointerUp={e=>{const a=inicioArea.current;inicioArea.current=null;setArrasto(null);if(!a)return;const p=ponto(e);if(Math.abs(a.x-p.x)>3&&Math.abs(a.y-p.y)>3)aoMarcarArea({pagina,texto:'',retangulos:[retanguloPdf(view,a.x,a.y,p.x,p.y)]})}} onPointerCancel={()=>{inicioArea.current=null;setArrasto(null)}}/>}
   </div>
-  {!carregando&&semTexto&&<p className="sticky bottom-0 bg-card/95 p-2 text-xs text-muted-foreground">Esta página é uma imagem digitalizada. Use “Marcar área” e notas; não há texto selecionável nesta página.</p>}
+  {!carregando&&semTexto&&<p className="sticky bottom-0 bg-card/95 p-2 text-xs text-muted-foreground">Esta página não tem texto selecionável. Abra “Texto de PDF digitalizado (OCR)” na barra para ler a imagem.</p>}
  </>}
  </section>
 }

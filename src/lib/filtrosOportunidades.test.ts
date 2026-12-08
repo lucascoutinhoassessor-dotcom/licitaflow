@@ -112,3 +112,19 @@ describe('vários estados', () => {
     expect(rotulos({ ufs: [] })).toContain('Brasil inteiro')
   })
 })
+
+it('confirma o fim mesmo quando o PNCP devolve páginas curtas',async()=>{
+ const fetch=vi.fn()
+  .mockResolvedValueOnce(Response.json(Array.from({length:45},(_,i)=>({numeroItem:i+1}))))
+  .mockResolvedValueOnce(Response.json(Array.from({length:45},(_,i)=>({numeroItem:i+46}))))
+  .mockResolvedValueOnce(Response.json([{numeroItem:91}]))
+  .mockResolvedValueOnce(Response.json([]))
+ vi.stubGlobal('fetch',fetch)
+ expect((await consultarItens(c,undefined,true)).map(i=>i.numeroItem)).toEqual(Array.from({length:91},(_,i)=>i+1))
+ expect(fetch).toHaveBeenCalledTimes(4)
+ expect(fetch.mock.calls[0][0]).toContain('tamanhoPagina=100')
+})
+it('preserva a parte oficial quando a segunda página falha',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json([{numeroItem:1}])).mockResolvedValueOnce(new Response(null,{status:503})))
+ await expect(consultarItens(c,undefined,true)).rejects.toMatchObject({itens:[{numeroItem:1}]})
+})
