@@ -55,7 +55,7 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
   const aplicar = (p: Partial<Filtros>) => { const novo = { ...f, ...p }; if (novo.precoMax && Number(novo.precoMin) > Number(novo.precoMax)) { setErroFiltro('O preço mínimo não pode ser maior que o máximo.'); return } setErroFiltro(''); setF(novo); setPagina(1) }
   const alternar = (k: 'uf' | 'tipo' | 'fonte' | 'venda' | 'descontoMin', v: string) => aplicar({ [k]: f[k] === v ? '' : v })
   const aplicarTexto = (e?: FormEvent) => { e?.preventDefault(); aplicar({ ...texto }) }
-  const limpar = () => { setTexto({ busca: '', cidade: '', precoMin: '', precoMax: '' }); setF((x) => ({ ...VAZIO, ordem: x.ordem })); setPagina(1) }
+  const limpar = () => { setErroFiltro(''); setTexto({ busca: '', cidade: '', precoMin: '', precoMax: '' }); setF((x) => ({ ...VAZIO, ordem: x.ordem })); setPagina(1) }
 
   const ativos: { rotulo: string; tirar: Partial<Filtros> }[] = [
     f.busca && { rotulo: `"${f.busca}"`, tirar: { busca: '' } },
@@ -126,7 +126,7 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
               placeholder={imoveis ? 'Bairro, rua ou característica (ex.: 3 quartos, piscina)' : 'O que você procura? (ex.: notebook, caminhonete, celular)'} />
           </div>
           <Button type="submit" carregando={r.isFetching && !r.isLoading}>Buscar</Button>
-          <Button type="button" variante="contorno" className="lg:hidden" onClick={() => setFiltrosAbertos((v) => !v)} aria-expanded={filtrosAbertos}>
+          <Button type="button" variante="contorno" className="lg:hidden" onClick={() => setFiltrosAbertos((v) => !v)} aria-label={filtrosAbertos ? 'Fechar filtros' : 'Abrir filtros'} aria-expanded={filtrosAbertos}>
             <SlidersHorizontal className="h-4 w-4" />{ativos.length || ''}
           </Button>
         </form>
