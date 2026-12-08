@@ -61,15 +61,12 @@ function versaoCompativel(versao = '') {
 }
 
 /** Coordena o pedido no navegador e guarda as propostas devolvidas pelo Compras.gov.br. */
-export function useBuscaPropostas(idCompra: string | null, itens: number[], automatico: boolean) {
+export function useBuscaPropostas(idCompra: string | null) {
   const qc = useQueryClient()
   const [estado, setEstado] = useState<EstadoBusca>({ fase: 'sem-extensao' })
   const [alvosAtuais, setAlvosAtuais] = useState<number[]>([])
   const ativa = useRef<BuscaAtiva | null>(null)
   const disponivel = useRef(false)
-  const tentouAutomatico = useRef<string | null>(null)
-  const listaItens = useRef(itens)
-  listaItens.current = itens
 
   const vigiar = useCallback((busca: BuscaAtiva) => {
     window.clearTimeout(busca.relogio)
@@ -81,14 +78,14 @@ export function useBuscaPropostas(idCompra: string | null, itens: number[], auto
     }, 25_000)
   }, [])
 
-  const buscar = useCallback((alvos = listaItens.current, visivel = false) => {
+  const buscar = useCallback((alvos: number[]) => {
     if (!idCompra || !alvos.length || ativa.current || !disponivel.current) return false
     const busca = { pedido: crypto.randomUUID(), idCompra }
     ativa.current = busca
     setAlvosAtuais(alvos)
     setEstado({ fase: 'buscando', feitos: 0, total: alvos.length })
     vigiar(busca)
-    paraExtensao({ tipo: 'buscar-propostas-v2', idCompra, pedido: busca.pedido, itens: alvos, visivel })
+    paraExtensao({ tipo: 'buscar-propostas-v2', idCompra, pedido: busca.pedido, itens: alvos, visivel: true })
     return true
   }, [idCompra, vigiar])
 
@@ -143,10 +140,6 @@ export function useBuscaPropostas(idCompra: string | null, itens: number[], auto
       ativa.current = null
     }
   }, [idCompra, qc, vigiar])
-
-  useEffect(() => {
-    if (automatico && estado.fase === 'pronta' && idCompra && itens.length && tentouAutomatico.current !== idCompra && buscar()) tentouAutomatico.current = idCompra
-  }, [automatico, estado.fase, idCompra, itens.length, buscar])
 
   return { estado, buscar, mostrarPortal, alvosAtuais }
 }

@@ -11,7 +11,7 @@ export interface CompraPreco {
   capacidade?: number | null; medida?: string | null
   /** Código do item no catálogo (CATMAT/CATSER) e a família (PDM) da compra. */
   codigoItem?: number | null; codigoPdm?: number | null; nomePdm?: string | null
-  /** Todas as propostas do item (qualquer colocação), quando alguém trouxe a compra do Compras.gov.br pelo botão favorito. */
+  /** Propostas e classificações disponíveis para o item no LicitaForce. */
   propostas?: PropostaPreco[]
 }
 export interface PropostaPreco {

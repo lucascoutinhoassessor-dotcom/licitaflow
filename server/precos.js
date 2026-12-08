@@ -172,9 +172,9 @@ export default async function handler(req, res) {
     const filtros = lerFiltrosPreco(q)
     const filtradas = temFiltroPreco(filtros) ? filtrarLinhas(base10.linhas, filtros) : base10.linhas
     const corpo = { tipo, codigo, exato, pdm: base10.pdm ?? null, incompleto: base10.incompleto, semFiltro: base10.linhas.length, opcoes: base10.opcoes, ...resumirLinhas(filtradas) }
-    // Todas as propostas (não só a homologada) das compras que alguém trouxe do Compras.gov.br pelo botão favorito.
+    // Inclui propostas já disponíveis no LicitaForce na própria resposta do histórico.
     const guardadas = await propostasGuardadas(base, anon, token, corpo.compras.map((c) => c.idCompra))
-    guardarNoNavegador(res, 600)
+    guardarNoNavegador(res, 60)
     return res.json(Object.keys(guardadas).length ? { ...corpo, compras: comPropostas(corpo.compras, guardadas) } : corpo)
   } catch (e) {
     return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível consultar os preços agora.' })

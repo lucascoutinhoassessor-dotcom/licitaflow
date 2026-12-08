@@ -1,4 +1,3 @@
-import type {PropostaPreco} from './precos'
 import type { AtasCompra, TipoOcorrencia } from './atas'
 import type { ItemCompraFederal } from './compraFederal'
 import { apenasDigitos } from './format'
@@ -138,18 +137,4 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
 
   lista.sort((a, b) => (a.colocacao ?? Infinity) - (b.colocacao ?? Infinity) || PRIORIDADE[a.situacao] - PRIORIDADE[b.situacao] || (a.valorUnitario ?? Infinity) - (b.valorUnitario ?? Infinity))
   return { lista, semItem }
-}
-
-
-/** Complementa o item exato do histórico sem descartar informações já publicadas. */
-export function propostasDoHistorico(base:PropostaPreco[],atas:Pick<AtasCompra,'itens'>[],numero:number|null):PropostaPreco[]{
- const todas=new Map(base.map(p=>[p.cnpj,p]))
- for(const sec of atas.flatMap(a=>a.itens??[])){
-  if(sec.tipo!=='item'||sec.numero!==numero)continue
-  for(const e of sec.empresas){
-   const anterior=todas.get(e.cnpj),situacao=e.adjudicada?'vencedora':e.situacao
-   todas.set(e.cnpj,{cnpj:e.cnpj,fornecedor:anterior?.fornecedor??e.nome,colocacao:anterior?.colocacao??e.colocacao??null,marca:anterior?.marca??e.marca??null,modelo:anterior?.modelo??e.modelo??null,quantidade:anterior?.quantidade??e.quantidade,preco:anterior?.preco??e.valor,precoInicial:anterior?.precoInicial??e.valorInicial??null,situacao:anterior?.situacao??situacao,motivo:anterior?anterior.motivo??(anterior.situacao===situacao?e.motivo:null):e.motivo})
-  }
- }
- return [...todas.values()].sort((a,b)=>(a.colocacao??Infinity)-(b.colocacao??Infinity)||(a.preco??Infinity)-(b.preco??Infinity)||a.cnpj.localeCompare(b.cnpj))
 }
