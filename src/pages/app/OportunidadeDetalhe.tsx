@@ -21,7 +21,7 @@ import CategoriasObjeto from '@/components/CategoriasObjeto'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista } from '@/hooks/useDados'
 import { linkCompra, type CompraPNCP } from '@/lib/pncp'
-import { buscarCompra, itensCompletos } from '@/lib/importarOportunidade'
+import { buscarCompra, consultarItensDoEdital } from '@/lib/importarOportunidade'
 import { useAdicionarOportunidade } from '@/hooks/useAdicionarOportunidade'
 import { itensDoEdital } from '@/lib/itensIndice'
 import { nomeModoDisputa } from '@/lib/filtrosOportunidades'
@@ -55,7 +55,8 @@ export default function OportunidadeDetalhe() {
   const compraEstado = estado?.compra && estado.compra.orgaoEntidade.cnpj === cnpj && String(estado.compra.anoCompra) === ano && String(estado.compra.sequencialCompra) === seq ? estado.compra : undefined
   const q = useQuery({ queryKey: ['oportunidade', cnpj, ano, seq], enabled: valida && !compraEstado, queryFn: ({ signal }) => buscarCompra(cnpj, ano, seq, signal), staleTime: 300_000, retry: 1 })
   const compra = compraEstado ?? q.data
-  const itens = useQuery({ queryKey: ['itens-edital', compra?.numeroControlePNCP], enabled: !!compra, queryFn: ({ signal }) => itensCompletos(compra!, signal), staleTime: 300_000, retry: 1 })
+  const consultaItens = useQuery({ queryKey: ['itens-edital-cobertura', compra?.numeroControlePNCP], enabled: !!compra, queryFn: ({ signal }) => consultarItensDoEdital(compra!, signal), staleTime: 300_000, retry: 1 })
+  const itens = { ...consultaItens, data: consultaItens.data?.itens }
   const encerrada = !!compra?.dataEncerramentoProposta && new Date(compra.dataEncerramentoProposta) < new Date()
   const temResultado = !!itens.data?.some((i) => i.temResultado)
   const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: temResultado, queryFn: ({ signal }) => resultadosDoEdital(compra!, itens.data!, signal), staleTime: 600_000, retry: 1 })
@@ -139,7 +140,10 @@ export default function OportunidadeDetalhe() {
           <GerarDocumento
             key={compra.numeroControlePNCP}
             processo={editalDocumento.processo}
-            oportunidade={editalDocumento.dados}
+            oportunidade={{...editalDocumento.dados,itens:oportunidadeParaDocumento(compra,itens.data??[]).itens,
+              falhouItens:itens.isError,parcialItens:consultaItens.data?.parcial}}
+            consultandoItens={consultaItens.isFetching}
+            atualizarItens={() => void consultaItens.refetch()}
           />
         </Suspense>
       </Modal>}
