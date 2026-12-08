@@ -1,138 +1,38 @@
-.lf-icone-assistente[data-tom="esmeralda"] { --acento: 36 212 153; --base: 16 123 107; --tinta: #00634f; --luz: #dbfff0; }
-.lf-icone-assistente[data-tom="ciano"] { --acento: 26 204 239; --base: 32 105 197; --tinta: #005d82; --luz: #defaff; }
-.lf-icone-assistente[data-tom="ambar"] { --acento: 255 181 65; --base: 215 100 32; --tinta: #824205; --luz: #fff1c9; }
-.lf-icone-assistente[data-tom="violeta"] { --acento: 179 137 255; --base: 111 62 216; --tinta: #5731ac; --luz: #f5e7ff; }
-.lf-icone-assistente[data-tom="azul"] { --acento: 110 157 255; --base: 57 96 202; --tinta: #214c9b; --luz: #e2eeff; }
-.lf-icone-assistente[data-tom="rosa"] { --acento: 255 132 176; --base: 189 55 116; --tinta: #a2255a; --luz: #ffe6ef; }
-.lf-icone-assistente[data-tom="turquesa"] { --acento: 55 224 201; --base: 23 137 162; --tinta: #00617a; --luz: #d5fff9; }
+/* Mesmos degradês dos ícones do menu. A Central usa a versão de 44 px dos cartões. */
+.lf-central-icone[data-tom="azul"] { --c1: #38bdf8; --c2: #2563eb; --cs: 56, 189, 248; }
+.lf-central-icone[data-tom="esmeralda"] { --c1: #34d399; --c2: #059669; --cs: 52, 211, 153; }
+.lf-central-icone[data-tom="ambar"] { --c1: #fbbf24; --c2: #d97706; --cs: 251, 191, 36; }
+.lf-central-icone[data-tom="violeta"] { --c1: #a78bfa; --c2: #7c3aed; --cs: 167, 139, 250; }
+.lf-central-icone[data-tom="rosa"] { --c1: #fb7185; --c2: #e11d48; --cs: 251, 113, 133; }
+.lf-central-icone[data-tom="ciano"],
+.lf-central-icone[data-tom="turquesa"] { --c1: #22d3ee; --c2: #0891b2; --cs: 34, 211, 238; }
 
-.lf-icone-assistente {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  isolation: isolate;
-  overflow: hidden;
-  width: 3rem;
-  height: 3rem;
-  border-radius: .95rem;
-  border: 1px solid rgb(var(--base) / .46);
-  background: radial-gradient(ellipse at 14% 8%, rgb(255 255 255 / .66), transparent 65%),
-    linear-gradient(146deg, rgb(var(--acento) / .88), rgb(var(--base) / .45));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .34), 0 3px 12px rgb(var(--base) / .18);
-  color: var(--tinta);
-}
-.dark .lf-icone-assistente {
-  color: var(--luz);
-  border-color: rgb(var(--acento) / .80);
-  background: radial-gradient(ellipse at 13% 6%, rgb(var(--acento) / .89), transparent 78%),
-    linear-gradient(146deg, rgb(var(--base)), rgb(var(--base) / .86));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 3px 15px rgb(var(--acento) / .36);
-}
-.lf-icone-assistente-orbita {
-  position: absolute;
-  z-index: -1;
-  inset: 4px;
+.lf-menu-icone.lf-central-icone {
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: .75rem;
-  opacity: .37;
-  border: 1px solid transparent;
-  border-top-color: rgb(var(--acento) / .67);
-  border-right-color: rgb(var(--acento) / .35);
-  pointer-events: none;
 }
-.lf-icone-assistente::after {
-  content: '';
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  top: 7px;
-  right: 7px;
-  border-radius: 1px;
-  transform: rotate(45deg);
-  background: var(--luz);
-  pointer-events: none;
-}
-.lf-icone-assistente-glyph { width: 1.5rem; height: 1.5rem; }
-.dark .lf-icone-assistente-glyph { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .68)); }
-.lf-icone-assistente[data-gesto="sino"] .lf-icone-assistente-glyph { transform-origin: 50% 20%; }
-.lf-icone-assistente[data-gesto="martelo"] .lf-icone-assistente-glyph { transform-origin: 25% 75%; }
-
-.lf-assistentes [data-realca-icone]:is(:hover,:focus-within) .lf-icone-assistente {
-  outline: 2px solid rgb(var(--acento) / .65);
-  outline-offset: 2px;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .44), 0 4px 18px rgb(var(--acento) / .56);
-  filter: saturate(1.25) brightness(1.12);
+.lf-central-icone::after { animation-delay: var(--lf-agente-intervalo, 0s); }
+.lf-assistentes[data-animacoes="pausadas"] .lf-central-icone::after { animation: none; }
+.lf-assistentes [data-realca-icone]:is(:hover,:focus-within) .lf-central-icone {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2), 0 8px 20px -6px rgba(var(--cs), 1);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-gesto="sino"] { --gesto: lf-assistente-sino; }
-  [data-gesto="radar"] { --gesto: lf-assistente-radar; }
-  [data-gesto="calculo"] { --gesto: lf-assistente-calculo; }
-  [data-gesto="dupla"] { --gesto: lf-assistente-dupla; }
-  [data-gesto="leitura"] { --gesto: lf-assistente-leitura; }
-  [data-gesto="martelo"] { --gesto: lf-assistente-martelo; }
-  [data-gesto="carteira"] { --gesto: lf-assistente-carteira; }
-  .lf-assistentes[data-animacoes="ativas"] .lf-icone-assistente-glyph {
-    animation: var(--gesto) 6.3s ease-in-out var(--lf-agente-intervalo) infinite;
+  .lf-assistentes[data-animacoes="ativas"] .lf-central-icone svg {
+    animation: lf-central-respira 4.6s ease-in-out var(--lf-agente-intervalo, 0s) infinite;
   }
-  .lf-assistentes[data-animacoes="ativas"] .lf-icone-assistente-orbita {
-    animation: lf-assistente-orbita 6.3s ease-in-out var(--lf-agente-intervalo) infinite;
+  .lf-assistentes[data-animacoes="ativas"] [data-realca-icone]:is(:hover,:focus-within) .lf-central-icone {
+    transform: scale(1.1) rotate(-6deg);
   }
-  .lf-assistentes[data-animacoes="ativas"] .lf-icone-assistente::after {
-    animation: lf-assistente-centelha 6.3s ease-in-out var(--lf-agente-intervalo) infinite;
-  }
-  .lf-assistentes[data-animacoes="ativas"] .lf-icone-assistente {
-    transition: transform 220ms cubic-bezier(.2, .8, .3, 1), filter 220ms ease, box-shadow 220ms ease;
-  }
-  .lf-assistentes[data-animacoes="ativas"] [data-realca-icone]:is(:hover,:focus-within) .lf-icone-assistente {
-    transform: translateY(-3px) scale(1.10);
+  .lf-assistentes[data-animacoes="ativas"] [data-realca-icone]:is(:hover,:focus-within) .lf-central-icone svg {
+    animation: lf-icone-balanca .5s ease-in-out;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .lf-pausar-assistentes { display: none !important; }
 }
-
-@keyframes lf-assistente-sino {
-  0%, 5%, 32%, 100% { transform: none; }
-  10% { transform: rotate(-15deg); }
-  17% { transform: rotate(12deg); }
-  23% { transform: rotate(-6deg); }
-}
-@keyframes lf-assistente-radar {
-  0%, 8%, 43%, 100% { transform: none; }
-  22% { transform: rotate(25deg) scale(1.08); }
-  36% { transform: rotate(-8deg); }
-}
-@keyframes lf-assistente-calculo {
-  0%, 8%, 37%, 100% { transform: none; }
-  18% { transform: translateY(-2px) scale(1.07); }
-  25% { transform: translateY(1px) scale(.96); }
-}
-@keyframes lf-assistente-dupla {
-  0%, 10%, 38%, 100% { transform: none; }
-  21% { transform: translateY(-2px) rotate(-5deg); }
-  28% { transform: translateY(0) rotate(4deg); }
-}
-@keyframes lf-assistente-leitura {
-  0%, 6%, 44%, 100% { transform: none; }
-  18% { transform: translate(1px, -1px) rotate(6deg); }
-  31% { transform: translate(-1px, 1px) rotate(-3deg); }
-}
-@keyframes lf-assistente-martelo {
-  0%, 7%, 36%, 100% { transform: none; }
-  16% { transform: rotate(-12deg) translateY(-1px); }
-  25% { transform: rotate(7deg); }
-}
-@keyframes lf-assistente-carteira {
-  0%, 5%, 42%, 100% { transform: none; }
-  19% { transform: translateY(-2px) scale(1.08); }
-  32% { transform: scale(.97); }
-}
-@keyframes lf-assistente-orbita {
-  0%, 5%, 45%, 100% { opacity: .37; transform: none; }
-  22% { opacity: .86; transform: rotate(24deg) scale(.94); }
-}
-@keyframes lf-assistente-centelha {
-  0%, 8%, 40%, 100% { opacity: .44; transform: rotate(45deg) scale(.8); }
-  21% { opacity: .95; transform: rotate(45deg) scale(1.22); }
+@keyframes lf-central-respira {
+  0%, 16%, 62%, 100% { transform: none; }
+  38% { transform: translateY(-2px); }
 }
