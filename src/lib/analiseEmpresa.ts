@@ -36,3 +36,17 @@ export function rotaPorControle(controle: string) {
   const m = /^(\d{14})-\d+-0*(\d+)\/(\d{4})$/.exec(controle)
   return m ? `/app/oportunidades/${m[1]}/${m[3]}/${m[2]}` : null
 }
+
+/** Aceita o identificador da compra ou o endereço oficial de acompanhamento. Não abre a URL informada. */
+export function idCompraParaAta(entrada: string) {
+  const valor = entrada.trim()
+  if (/^\d{17}$/.test(valor)) return valor
+  try {
+    const url = new URL(valor)
+    if (url.origin !== 'https://cnetmobile.estaleiro.serpro.gov.br' || !/^\/comprasnet-web\/public\/compras\/acompanhamento-compra(?:\/item\/\d+)?\/?$/.test(url.pathname)) return null
+    const compra = url.searchParams.get('compra')
+    return compra && /^\d{17}$/.test(compra) ? compra : null
+  } catch {
+    return null
+  }
+}

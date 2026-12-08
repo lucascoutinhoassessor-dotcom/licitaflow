@@ -39,7 +39,8 @@ export function ListaOcorrencias({ ocorrencias, mostrarCompra = false }: { ocorr
               <p className="mt-1.5 break-words text-muted-foreground">{o.motivo ? `“${o.motivo}”` : 'Motivo não informado na fonte.'}</p>
               <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
                 {o.url && <a href={o.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">Abrir fonte ({o.documento}) <ExternalLink className="h-3 w-3" /></a>}
-                {mostrarCompra && o.idCompra ? <Link to={`/app/compras/${o.idCompra}${o.numeroItem ? `?item=${o.numeroItem}` : ''}`} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">Ver compra</Link>
+                {!o.url && o.documento && <span className="text-muted-foreground">Fonte: {o.documento}</span>}
+                {mostrarCompra && o.idCompra ? <Link to={`/app/compras/${o.idCompra}${o.numeroItem ? `?${o.numeroItemPortal ? 'itemPortal' : 'item'}=${o.numeroItem}` : ''}`} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">Ver compra</Link>
                   : mostrarCompra && o.controle && (rota ? <Link to={rota} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">Compra {o.controle}</Link> : <span>Compra {o.controle}</span>)}
               </p>
             </li>

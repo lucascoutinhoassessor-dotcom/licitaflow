@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import handler, { cnpjValido, colocacoesNoTexto, extrairOcorrencias, extrairParticipantes, falaDaEmpresa, lerPorItem, prioridadeDocumento } from './atas.js'
+import handler, { cnpjValido, colocacoesNoTexto, extrairOcorrencias, extrairParticipantes, falaDaEmpresa, lerPorItem, prioridadeDocumento, resumirParticipacaoEmpresa } from './atas.js'
 
 const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
 
@@ -8,6 +8,7 @@ describe('escolha dos documentos', () => {
     expect(prioridadeDocumento('Ata da Sessao', 'Outros Documentos')).toBe(1)
     expect(prioridadeDocumento('Ata-Sessao-023_2026.pdf', 'Outros Documentos')).toBe(1)
     expect(prioridadeDocumento('Relatorio de julgamento', 'Outros Documentos')).toBe(2)
+    expect(prioridadeDocumento('Relatório da Dispensa 90002_2025.pdf', 'Outros Documentos')).toBe(2)
     expect(prioridadeDocumento('Termo de Adjudicacao e Homologacao', 'Outros Documentos')).toBe(4)
     expect(prioridadeDocumento('Minuta Ata SRP', 'Minuta de Ata de Registro de Preços')).toBeNull()
     expect(prioridadeDocumento('Edital e anexos.pdf', 'Edital')).toBeNull()
@@ -154,5 +155,80 @@ describe('envio de ata', () => {
     const res = resposta()
     await handler({ method: 'POST', headers: { authorization: 'Bearer t' }, query: { controle: '00394452000103-1-023239/2024' } }, res)
     expect(res.status).toHaveBeenCalledWith(405)
+  })
+})
+
+describe('cobertura e ocorrências na ficha por CNPJ', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+
+  it('recupera ata importada só pelos participantes e não confunde PNCP indisponível com ausência', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://exemplo.supabase.co')
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon')
+    const cnpj = '11222333000181'
+    const nome = 'ALFA COMERCIO LTDA'
+    const compra = '17303906900022025'
+    const documento = 'Relatório de Dispensa.pdf'
+    const importada = { id_compra: compra, hash: 'x', arquivo: documento, resultado: {
+      participantes: [{ cnpj, nome }],
+      ocorrencias: [{ cnpj: null, empresa: nome, tipo: 'desclassificacao', itens: 'Item 2', motivo: 'Sem comprovação exigida pelo aviso.', documento }],
+    } }
+    const semAta = '12345678000199-1-175/2026', falhou = '12345678000199-1-176/2026'
+    const get = vi.fn(async (url: string) => {
+      if (url.includes('/auth/v1/')) return Response.json({ id: '589894ad-1ec4-4d42-a621-a315b122faa9' })
+      if (url.includes('2026/175/arquivos')) return Response.json([{ titulo: 'Aviso de dispensa', url: 'https://pncp.gov.br/aviso.pdf' }])
+      if (url.includes('2026/176/arquivos')) return Response.json({}, { status: 503 })
+      if (url.includes('/rest/v1/atas_enviadas?')) {
+        const filtro = new URL(url).searchParams.get('resultado')!
+        return Response.json(filtro.includes('participantes') ? [importada] : [])
+      }
+      throw new Error(`URL inesperada: ${url}`)
+    })
+    vi.stubGlobal('fetch', get)
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() }
+    await handler({ method: 'GET', headers: { authorization: 'Bearer token' }, query: { cnpj, controles: `${semAta},${falhou}` } }, res)
+    expect(res.json.mock.calls[0][0]).toMatchObject({
+      cnpj, comprasConsultadas: 2, comAta: 0, importadasIndisponiveis: false, propostas: 0, comprasComRegistros: [compra],
+      coberturaPncp: [{ controle: semAta, estado: 'sem_documento' }, { controle: falhou, estado: 'indisponivel' }],
+      ocorrencias: [{ tipo: 'desclassificacao', empresa: nome, idCompra: compra, motivo: 'Sem comprovação exigida pelo aviso.', documento }],
+    })
+  })
+
+  it('prefere a decisão por item sem atribuir menção genérica de nome ao CNPJ', () => {
+    const cnpj = '11222333000181'
+    const decisao = { empresa: 'ALFA COMERCIO LTDA', tipo: 'desclassificacao', itens: null, documento: 'Relatório', motivo: 'Motivo: Exigência não comprovada.' }
+    const sim = { id_compra: '17303906900022025', resultado: {
+      ocorrencias: [{ ...decisao, cnpj }],
+      itens: [{ tipo: 'item', numero: 2, empresas: [{ cnpj, nome: decisao.empresa, situacao: decisao.tipo, motivo: 'Exigência não comprovada.' }] }],
+    } }
+    const outro = { id_compra: '17303906900032025', resultado: {
+      ocorrencias: [{ ...decisao, cnpj: null }], participantes: [{ cnpj: '44555666000181', nome: decisao.empresa }],
+    } }
+    const { ocorrencias } = resumirParticipacaoEmpresa(cnpj, decisao.empresa, [], [sim, outro])
+    expect(ocorrencias).toMatchObject([{ idCompra: sim.id_compra, itens: 'Item 2', motivo: 'Exigência não comprovada.' }])
+    expect(ocorrencias).toHaveLength(1)
+  })
+
+  it('preserva propostas encontradas se outra consulta de importação falhar', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://exemplo.supabase.co')
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon')
+    const cnpj = '11222333000181'
+    const compra = '17303906900022025'
+    const nome = 'ALFA COMERCIO LTDA'
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('/auth/v1/')) return Response.json({ id: '8aabab39-bc03-435b-85c6-af8b456c37bb' })
+      const filtro = new URL(url).searchParams.get('resultado')!
+      if (filtro.includes('itens')) return Response.json([{
+        id_compra: compra, hash: 'portal', arquivo: 'Propostas', resultado: { itens: [{
+          tipo: 'item', numero: 3, fonte: 'portal', empresas: [{ cnpj, nome, situacao: 'inabilitacao', marca: 'MARCA', motivo: 'Documento não apresentado' }],
+        }] },
+      }])
+      return Response.json({}, { status: 503 })
+    })
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() }
+    await handler({ method: 'GET', headers: { authorization: 'Bearer token' }, query: { cnpj, nome } }, res)
+    expect(res.json.mock.calls[0][0]).toMatchObject({
+      propostas: 1, marcas: [{ marca: 'MARCA', n: 1 }], importadasIndisponiveis: false, importadasParciais: true,
+      ocorrencias: [{ idCompra: compra, numeroItem: 3, numeroItemPortal: true, motivo: 'Documento não apresentado' }],
+    })
   })
 })

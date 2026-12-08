@@ -4,9 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Award, Building2, CalendarRange, ExternalLink, FileText, MapPin, ShieldAlert, ShieldCheck, Tag, Target, Trophy, XCircle } from 'lucide-react'
 import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
 import { ListaOcorrencias } from '@/components/OcorrenciasAta'
-import { atasDaEmpresa } from '@/lib/atas'
+import { atasDaEmpresa, type AtasEmpresa } from '@/lib/atas'
 import { Badge, Button, Card, Carregando, Input, Vazio } from '@/components/ui'
-import { analisarEmpresa, rotaPorControle } from '@/lib/analiseEmpresa'
+import { analisarEmpresa, idCompraParaAta, rotaPorControle } from '@/lib/analiseEmpresa'
 import { linkContratosPNCP } from '@/lib/fornecedores'
 import { formatarCnpj, formatarData, formatarMoeda } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -44,6 +44,10 @@ export default function AnaliseEmpresaDetalhe() {
   const cadastro = useQuery({ queryKey: ['contato-fornecedor', cnpj], enabled: valido, retry: false, staleTime: 3_600_000, queryFn: ({ signal }) => consultarContatoFornecedor(cnpj, signal) })
   if (!valido) return <Vazio titulo="CNPJ inválido" texto="Informe um CNPJ com 14 dígitos." acao={<Link to="/app/analise-empresas"><Button variante="contorno">Voltar</Button></Link>} />
   const a = q.data
+  const compraPorControle = new Map<string, string>()
+  for (const compra of a?.ultimos ?? []) {
+    if (compra.idCompra && /^\d{17}$/.test(compra.idCompra)) compraPorControle.set(compra.controle, compra.idCompra)
+  }
   const meses = mesesContinuos(a?.porMes ?? [])
   const maxMes = Math.max(1, ...meses.map((m) => m.valor))
   const nomeMes = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' })
@@ -90,7 +94,7 @@ export default function AnaliseEmpresaDetalhe() {
           ) : cadastro.data ? <DadosCadastrais dados={cadastro.data} /> : <p className="text-sm text-muted-foreground">CNPJ não localizado no cadastro público.</p>}
           <a href="https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/Cnpjreva_Solicitacao.asp" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Consultar comprovante na Receita Federal <ExternalLink className="h-3.5 w-3.5" /></a>
         </Secao>
-        {(q.isSuccess || q.isError) && <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} />}
+        {(q.isSuccess || q.isError) && <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} compraPorControle={compraPorControle} />}
       </div>
 
       {q.isLoading ? <Carregando texto="Consultando resultados oficiais…" /> : q.isError ? (
@@ -202,10 +206,10 @@ function DadosCadastrais({ dados }: { dados: ContatoFornecedor }) {
   </dl>
 }
 
-function ParticipacaoEmpresa({ cnpj, nome, compras }: { cnpj: string; nome: string; compras: string[] }) {
-  const lista = compras.filter((c) => /^\d{14}-1-\d+\/\d{4}$/.test(c)).slice(0, 15)
+function ParticipacaoEmpresa({ cnpj, nome, compras, compraPorControle }: { cnpj: string; nome: string; compras: string[]; compraPorControle: ReadonlyMap<string, string> }) {
+  const lista = [...new Set(compras.filter((c) => /^\d{14}-1-\d+\/\d{4}$/.test(c)))].slice(0, 15)
   const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista], staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
-  const cobertura = 'A consulta reúne atas públicas do período e propostas já importadas, inclusive de compras fora do período selecionado.'
+  const cobertura = 'Marcas indicam propostas registradas, não desclassificações. As importações podem incluir compras fora do período selecionado.'
   const reconsultar = <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button>
   if (q.isLoading) return <Carregando texto="Consultando marcas ofertadas e ocorrências…" />
   if (q.isError) return <Card className="p-5 text-sm">{q.error.message} {reconsultar}</Card>
@@ -214,14 +218,73 @@ function ParticipacaoEmpresa({ cnpj, nome, compras }: { cnpj: string; nome: stri
       {q.data?.marcas?.length ? <RankingCompleto linhas={q.data.marcas.map((m) => ({ chave: m.marca, nome: m.marca, valor: m.n, texto: `${m.n} ${m.n === 1 ? 'proposta' : 'propostas'}` }))} />
         : <p className="text-sm text-muted-foreground">Nenhuma marca identificada nas propostas disponíveis para este CNPJ.</p>}
       {q.data?.importadasIndisponiveis && <p className="mt-2 text-sm">A consulta às propostas importadas está indisponível. {reconsultar}</p>}
+      {q.data?.importadasParciais && <p className="mt-2 text-sm">Só parte dos registros importados pôde ser consultada. {reconsultar}</p>}
       {q.data?.importadasIncompletas && <p className="mt-2 text-xs text-muted-foreground">A lista inclui os registros importados mais recentes.</p>}
     </Secao>
     <Secao icone={<XCircle className="h-4 w-4 text-rose-400" />} titulo="Desclassificações, inabilitações e motivos">
-      <p className="mb-3 text-xs text-muted-foreground">{q.data?.comprasConsultadas ?? 0} compras consultadas no PNCP · {q.data?.comAta ?? 0} com ata lida.</p>
-      {q.data?.ocorrencias.length ? <ListaOcorrencias ocorrencias={q.data.ocorrencias} mostrarCompra />
-        : <p className="text-sm text-muted-foreground">Nenhuma ocorrência encontrada nas fontes consultadas.</p>}
+      {q.data && <CoberturaOcorrencias dados={q.data} reconsultar={reconsultar} compraPorControle={compraPorControle} />}
+      <AbrirCompraParaImportar />
     </Secao>
   </>
+}
+
+const ROTULOS_ATA = {
+  lida: 'Ata ou relatório lido',
+  indisponivel: 'PNCP não respondeu',
+  nao_lida: 'Documento encontrado, mas não foi possível ler',
+  sem_documento: 'Nenhuma ata ou relatório de disputa identificado',
+} as const
+
+export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: { dados: AtasEmpresa; reconsultar: ReactNode; compraPorControle?: ReadonlyMap<string, string> }) {
+  const { comprasConsultadas, comAta, ocorrencias, coberturaPncp = [], comprasComRegistros = [] } = dados
+  const falhas = coberturaPncp.filter(c => c.estado === 'indisponivel').length
+  return <>
+    <p className="mb-2 text-sm">{comprasConsultadas > 0
+      ? <>PNCP: <strong>{comAta} de {comprasConsultadas}</strong> compras com ata ou relatório lido.</>
+      : 'PNCP: sem compras homologadas selecionadas para consultar documentos.'}</p>
+    <p className="mb-3 text-xs text-muted-foreground">A amostra automática cobre até 15 compras com resultado homologado para o CNPJ. Ela não enumera todas as disputas em que a empresa participou. Registros importados podem incluir compras fora do período selecionado.</p>
+    {falhas > 0 && <p className="mb-3 text-sm">{falhas} {falhas === 1 ? 'consulta não respondeu' : 'consultas não responderam'}. {reconsultar}</p>}
+    {ocorrencias.length ? <ListaOcorrencias ocorrencias={ocorrencias} mostrarCompra />
+      : <p className="text-sm text-muted-foreground">{comAta
+        ? 'Nenhuma ocorrência atribuída a este CNPJ nos documentos lidos e registros disponíveis. A cobertura é parcial.'
+        : 'Sem ata lida, faltam dados para saber se houve desclassificação ou inabilitação. Nenhuma ocorrência consta nos registros disponíveis para esta consulta.'}</p>}
+    <p className="mt-3 text-sm text-muted-foreground">Para completar uma compra, obtenha a ata da sessão ou o termo de julgamento/habilitação no portal de origem. Em <strong>Ver compra</strong>, importe o PDF com texto em <strong>Importar ata ou termo de julgamento</strong>.</p>
+    {(coberturaPncp.length > 0 || comprasComRegistros.length > 0) && <details className="mt-3 rounded-md border p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Ver compras e fontes consultadas</summary>
+      {comprasComRegistros.length > 0 && <ul className="mt-2 space-y-1">{comprasComRegistros.map(id =>
+        <li key={id}><Link to={`/app/compras/${id}`} className="font-semibold text-primary hover:underline">Ver compra {id}</Link> <span className="text-muted-foreground">· registro importado</span></li>,
+      )}</ul>}
+      {coberturaPncp.length > 0 && <ul className="mt-2 space-y-1">{coberturaPncp.map(c => {
+        const rota = rotaPorControle(c.controle)
+        const idCompra = compraPorControle?.get(c.controle)
+        return <li key={c.controle}>{rota ? <Link to={rota} className="font-semibold text-primary hover:underline">{c.controle}</Link> : c.controle}
+          <span className="text-muted-foreground"> · {ROTULOS_ATA[c.estado]}</span>
+          {idCompra && <Link to={`/app/compras/${idCompra}`} className="ml-2 font-semibold text-primary hover:underline">Ver compra</Link>}</li>
+      })}</ul>}
+    </details>}
+  </>
+}
+
+function AbrirCompraParaImportar() {
+  const [entrada, setEntrada] = useState('')
+  const [erro, setErro] = useState(false)
+  const navigate = useNavigate()
+  return <details className="mt-3 text-sm">
+    <summary className="cursor-pointer font-semibold text-primary">Abrir outra compra do Compras.gov.br</summary>
+    <form className="mt-2 space-y-2" onSubmit={e => {
+      e.preventDefault()
+      const idCompra = idCompraParaAta(entrada)
+      setErro(!idCompra)
+      if (idCompra) navigate(`/app/compras/${idCompra}`)
+    }}>
+      <label className="block">
+        <span className="mb-1 block text-xs text-muted-foreground">Código de 17 dígitos ou link oficial de acompanhamento</span>
+        <Input value={entrada} maxLength={600} onChange={e => { setEntrada(e.target.value); setErro(false) }} />
+      </label>
+      <Button tamanho="sm" variante="contorno" type="submit">Ver compra para importar ata</Button>
+      {erro && <p role="alert" className="text-xs text-destructive">Informe um código de 17 dígitos ou o link oficial de acompanhamento da compra.</p>}
+    </form>
+  </details>
 }
 
 /** Cartão de seção em largura total, para as informações ficarem uma embaixo da outra. */

@@ -18,7 +18,7 @@ export function prioridadeDocumento(titulo = '', tipo = '') {
   const t = `${titulo} ${tipo}`.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   if (/minuta|registro de preco|\barp\b|edital|termo de referencia|estudo tecnico|contrato|aviso|dfd|mapa de risco|parecer/.test(t)) return null
   if (/\bata\b.*(sessao|preg|disputa|julg|licita|abertura|realiza)|sessao publica|ata_da_sessao|ata-sessao|ata da sessao/.test(t)) return 1
-  if (/julgament|relatorio.*(disputa|sessao|licita)|resultado.*(licita|julg)|habilitac/.test(t)) return 2
+  if (/julgament|relatorio.*(disputa|sessao|licitacao|dispensa)|resultado.*(licita|julg)|habilitac/.test(t)) return 2
   if (/\bata\b/.test(t) && !/registro/.test(t)) return 3
   if (/adjudica|homologa/.test(t)) return 4
   return null
@@ -248,7 +248,8 @@ export async function lerAtas(controle) {
   const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(controle)
   if (!m) throw Object.assign(new Error('Número de controle inválido.'), { status: 400 })
   const r = await fetch(`${PNCP}/${m[1]}/compras/${m[3]}/${m[2]}/arquivos`, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(15000) })
-  const arquivos = r.ok ? await r.json().catch(() => []) : []
+  const arquivos = r.status === 204 || r.status === 404 ? [] : r.ok ? await r.json().catch(() => null) : null
+  if (!Array.isArray(arquivos)) throw Object.assign(new Error('Não foi possível consultar os documentos no PNCP. Tente novamente.'), { status: 502 })
   const candidatos = (Array.isArray(arquivos) ? arquivos : [])
     .filter((a) => a.statusAtivo !== false && a.url)
     .map((a) => ({ titulo: a.titulo ?? a.tipoDocumentoNome ?? 'Documento', url: a.url, prioridade: prioridadeDocumento(a.titulo, a.tipoDocumentoNome) }))
@@ -510,18 +511,26 @@ async function emLotes(lista, n, fn) {
 
 /** Localiza propostas e ocorrências pelo CNPJ dentro das atas já importadas, inclusive quando a empresa não venceu. */
 async function atasImportadasDaEmpresa(base, anon, token, cnpj) {
-  const filtros = [{ itens: [{ empresas: [{ cnpj }] }] }, { ocorrencias: [{ cnpj }] }]
-  const paginas = await Promise.all(filtros.map(async (filtro) => {
-    const query = new URLSearchParams({ select: 'id_compra,arquivo,resultado', resultado: `cs.${JSON.stringify(filtro)}`, order: 'created_at.desc', limit: '101' })
+  const filtros = [{ itens: [{ empresas: [{ cnpj }] }] }, { ocorrencias: [{ cnpj }] }, { participantes: [{ cnpj }] }]
+  const respostas = await Promise.allSettled(filtros.map(async (filtro) => {
+    const query = new URLSearchParams({ select: 'id_compra,hash,arquivo,resultado', resultado: `cs.${JSON.stringify(filtro)}`, order: 'created_at.desc', limit: '101' })
     const r = await fetch(`${base}/rest/v1/atas_enviadas?${query}`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(10000) })
     if (!r.ok) throw new Error('Não foi possível consultar as propostas importadas.')
-    return r.json()
+    const lista = await r.json()
+    if (!Array.isArray(lista)) throw new Error('Resposta inválida das propostas importadas.')
+    return lista
   }))
-  return { atas: paginas.flatMap((p) => p.slice(0, 100)), incompleto: paginas.some((p) => p.length > 100) }
+  const paginas = respostas.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])
+  if (!paginas.length) throw new Error('Não foi possível consultar as propostas importadas.')
+  const porArquivo = new Map()
+  for (const pagina of paginas) for (const a of pagina.slice(0, 100)) {
+    porArquivo.set(`${a.id_compra}:${a.hash ?? a.arquivo}`, a)
+  }
+  return { atas: [...porArquivo.values()], incompleto: paginas.some((p) => p.length > 100), parcial: paginas.length !== filtros.length }
 }
 
 export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
-  const propostas = new Map(), ocorrencias = new Map()
+  const propostas = new Map(), ocorrencias = new Map(), comprasComRegistros = new Set()
   const registrarOcorrencia = (o) => {
     const chave = `${o.idCompra ?? o.controle}:${o.itens}:${o.tipo}:${so(o.motivo)}`
     if (!ocorrencias.has(chave)) ocorrencias.set(chave, o)
@@ -532,13 +541,29 @@ export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
   ]
   for (const { arquivo, id_compra: idCompra, resultado } of fontes) {
     if (!resultado) continue
+    if (idCompra && resultado.participantes?.some(p => p.cnpj === cnpj)) comprasComRegistros.add(idCompra)
     const { controle = null, documentos = [], itens = [] } = resultado
     const origem = documentos.find((d) => d.lido)
     const documento = arquivo ?? origem?.titulo ?? 'Documento da compra'
-    for (const o of resultado.ocorrencias ?? []) if (falaDaEmpresa(o, cnpj, nome)) registrarOcorrencia({ ...o, controle, idCompra })
-    for (const item of itens) {
-      const e = item.empresas?.find((p) => p.cnpj === cnpj)
-      if (!e) continue
+    const nomeNaAta = resultado.participantes?.find(p => p.cnpj === cnpj)?.nome
+    const propostasDoCnpj = itens.flatMap(item => {
+      const empresa = item.empresas?.find(p => p.cnpj === cnpj)
+      return empresa ? [{ item, empresa }] : []
+    })
+    for (const o of resultado.ocorrencias ?? []) {
+      // No perfil por CNPJ, homônimos e citações por nome solto não são evidência.
+      // Para um evento sem CNPJ, a mesma ata precisa vincular o nome exato ao CNPJ pesquisado.
+      const ocorrenciaDaEmpresa = falaDaEmpresa(o, cnpj, '') || (!o.cnpj && nomeNaAta && o.empresa && so(o.empresa) === so(nomeNaAta))
+      if (!ocorrenciaDaEmpresa) continue
+      // Ao ler PDF, o mesmo evento pode aparecer no texto corrido sem o item e no relatório por item.
+      // Se o motivo explícito coincide, mantenha o registro mais preciso, sem reaproveitar a data do trecho.
+      const motivo = so(o.motivo?.split(/\bMotivo\s*:/i).at(-1) ?? '')
+      if (!o.itens && motivo && propostasDoCnpj.some(({ empresa }) => empresa.situacao === o.tipo && so(empresa.motivo ?? '') === motivo)) continue
+      registrarOcorrencia({ ...o, controle, idCompra })
+      if (idCompra) comprasComRegistros.add(idCompra)
+    }
+    for (const { item, empresa: e } of propostasDoCnpj) {
+      if (idCompra) comprasComRegistros.add(idCompra)
       const chave = `${idCompra ?? controle}:${item.tipo}:${item.numero}`
       const anterior = propostas.get(chave)
       if (!anterior || (item.fonte === 'portal' && anterior.fonte !== 'portal')) {
@@ -549,7 +574,7 @@ export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
       }
       if (['desclassificacao', 'inabilitacao', 'recusa'].includes(e.situacao)) registrarOcorrencia({
         tipo: e.situacao, empresa: e.nome ?? (nome || null), cnpj, itens: `${item.tipo === 'grupo' ? 'Grupo/Lote' : 'Item'} ${item.numero}`,
-        numeroItem: item.tipo === 'item' ? item.numero : null, data: null, motivo: e.motivo ?? '', documento, url: origem?.url ?? null, controle, idCompra,
+        numeroItem: item.tipo === 'item' ? item.numero : null, numeroItemPortal: item.fonte === 'portal', data: null, motivo: e.motivo ?? '', documento, url: origem?.url ?? null, controle, idCompra,
       })
     }
   }
@@ -558,7 +583,7 @@ export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
     const marca = p.marca?.trim().toLocaleUpperCase('pt-BR')
     if (marca && !/^(?:NULL|N\/A|SEM MARCA|N[ÃA]O (?:INFORMAD[AO]|SE APLICA))$/.test(marca)) marcas.set(marca, (marcas.get(marca) ?? 0) + 1)
   }
-  return { propostas: propostas.size, marcas: [...marcas].map(([marca, n]) => ({ marca, n })).sort((a, b) => b.n - a.n || a.marca.localeCompare(b.marca)), ocorrencias: [...ocorrencias.values()] }
+  return { propostas: propostas.size, comprasComRegistros: [...comprasComRegistros].filter(id => /^\d{15,20}$/.test(id)), marcas: [...marcas].map(([marca, n]) => ({ marca, n })).sort((a, b) => b.n - a.n || a.marca.localeCompare(b.marca)), ocorrencias: [...ocorrencias.values()] }
 }
 
 export default async function handler(req, res) {
@@ -591,22 +616,28 @@ export default async function handler(req, res) {
     const usuario = await usuarioLogado(base, anon, token)
     if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
     if (excedeuLimite('atas', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
-    const ler = (c) => emCache('atas-v5', c, 6 * 60 * 60_000, () => lerAtas(c), 500)
+    const ler = (c) => emCache('atas-v6', c, 6 * 60 * 60_000, () => lerAtas(c), 500)
     if (controle) { const lida = await ler(controle); guardarNoNavegador(res, 3600); return res.json(lida) }
     // Empresa: lê as atas das compras dela e fica só com o que fala dela.
     const nome = String(q.nome ?? '').slice(0, 200)
     const [lidas, importadas] = await Promise.all([
-      emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(() => ({ controle: c, documentos: [], ocorrencias: [] }))),
+      emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(() => ({ controle: c, documentos: [], ocorrencias: [], falha: true }))),
       atasImportadasDaEmpresa(base, anon, token, cnpj).catch(() => null),
     ])
-    if (importadas) guardarNoNavegador(res, 300)
+    if (importadas && !importadas.parcial && !lidas.some(l => l.falha)) guardarNoNavegador(res, 300)
+    const coberturaPncp = lidas.map(l => ({
+      controle: l.controle,
+      estado: l.falha ? 'indisponivel' : l.documentos.some(d => d.lido) ? 'lida' : l.documentos.length ? 'nao_lida' : 'sem_documento',
+    }))
     return res.json({
       cnpj,
       comprasConsultadas: lidas.length,
-      comAta: lidas.filter((l) => l.documentos.some((d) => d.lido)).length,
+      comAta: coberturaPncp.filter(l => l.estado === 'lida').length,
+      coberturaPncp,
       ...resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas?.atas ?? []),
       importadasIndisponiveis: !importadas,
       importadasIncompletas: importadas?.incompleto ?? false,
+      importadasParciais: importadas?.parcial ?? false,
     })
   } catch (e) {
     return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível ler as atas agora.' })
