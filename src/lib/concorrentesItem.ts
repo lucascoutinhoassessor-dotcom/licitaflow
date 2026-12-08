@@ -113,16 +113,20 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
         atual.quantidade ??= e.quantidade
         const situacao = portal && e.adjudicada ? 'vencedora' : e.situacao
         const mesmaSituacao = atual.situacao === situacao
-        // Um resultado homologado ou registro do portal não herda preço/motivo de uma fase contraditória.
-        if ((atual.fonte === 'oficial' || atual.fonte === 'portal') && !mesmaSituacao) continue
-        atual.valorInicial ??= e.valorInicial
-        atual.colocacao ??= e.colocacao ?? null
-        atual.valorUnitario ??= e.valor
-        atual.valorTotal ??= e.valorTotal ?? null
-        if (mesmaSituacao) atual.motivo ??= e.motivo
-        else if (situacao !== 'participou' && situacao !== 'classificada' && PRIORIDADE[situacao] > PRIORIDADE[atual.situacao]) {
+        // Preço, colocação e motivo precisam vir da própria situação, não de outra fase da disputa.
+        if (mesmaSituacao) {
+          atual.valorInicial ??= e.valorInicial
+          atual.colocacao ??= e.colocacao ?? null
+          atual.valorUnitario ??= e.valor
+          atual.valorTotal ??= e.valorTotal ?? null
+          atual.motivo ??= e.motivo
+        } else if (atual.fonte === 'ata' && situacao !== 'participou' && situacao !== 'classificada' && PRIORIDADE[situacao] > PRIORIDADE[atual.situacao]) {
           atual.situacao = situacao
           atual.motivo = e.motivo
+          atual.valorInicial = e.valorInicial ?? null
+          atual.colocacao = e.colocacao ?? null
+          atual.valorUnitario = e.valor ?? null
+          atual.valorTotal = e.valorTotal ?? null
         }
         continue
       }
