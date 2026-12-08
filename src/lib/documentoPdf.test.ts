@@ -187,11 +187,11 @@ const dadosRevisao = {
   pagamento: 'Até 30 dias após o recebimento.',
 }
 
-it('mantém o título acima da empresa e distribui a proposta detalhada sem isolar a assinatura', async () => {
+it('mantém título, texto com entrelinha maior e fechamento juntos na proposta detalhada de três itens', async () => {
   const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), opcoesRevisao)
   const { text, totalPages } = await extractText(bytes)
-  expect(totalPages).toBe(2)
-  const pagina = text[0], fechamento = text[1]
+  expect(totalPages).toBe(1)
+  const pagina = text[0], fechamento = text[0]
   expect(pagina.trimStart().startsWith('Proposta comercial')).toBe(true)
   expect(pagina.indexOf(dadosRevisao.razao_social)).toBeGreaterThan(pagina.indexOf('Proposta comercial'))
   expect(pagina).toContain('Produto número 1')

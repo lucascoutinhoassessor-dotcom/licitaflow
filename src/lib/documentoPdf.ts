@@ -22,17 +22,15 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     catch { throw new Error('A logo não pôde ser lida. Envie uma imagem PNG ou JPG válida.') }
   }
   const proposta = modelo.categoria === 'proposta'
-  // Ainda ficam 11 pt livres acima do divisor do rodapé (48 pt).
-  const rodape = proposta ? 59 : 64
+  // Mantém o conteúdo afastado do divisor do rodapé, em todas as páginas.
+  const rodape = 59
   const areaAssinatura = 80, larguraAssinatura = 284
   const folgaAbaixoDaCaixa = 14, alturaLinhaNaCaixa = 8, recuoDaLinha = 10
-  const entrelinha = proposta ? 1.5 : 1.35
-  const folgaTexto = proposta ? 8 : 5
-  const passoSecao = proposta ? 19 : 18
+  const entrelinha = 1.5, folgaTexto = 8, passoSecao = 19
   const claroNaMarca = .2126 * cor.red + .7152 * cor.green + .0722 * cor.blue > .58
   const tintaMarca = claroNaMarca ? tinta : cor
   const tintaSobreMarca = claroNaMarca ? tinta : branco
-  const nomeContinuacao = wrap(modelo.nome, CW, 8.5, proposta)
+  const nomeContinuacao = wrap(modelo.nome, CW, 8.5, true)
   const yContinuacao = H - 75 - nomeContinuacao.length * 11
   function wrap(texto: string, largura = CW, size = 10, forte = false, fonte?: PDFFont) {
     const font = fonte ?? (forte ? bold : normal), linhas: string[] = []
@@ -62,11 +60,11 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   function nova(primeira = false) {
     p = pdf.addPage([W, H])
     p.drawRectangle({ x: 0, y: H - 4, width: W, height: 4, color: cor })
-    if (proposta && logo) {
+    if (logo) {
       const marca = logo.scaleToFit(236, 150)
       p.drawImage(logo, { x: (W - marca.width) / 2, y: 425 - marca.height / 2, width: marca.width, height: marca.height, opacity: .055 })
     }
-    if (primeira && proposta) {
+    if (primeira) {
       let yy = H - 45
       const largura = logo ? CW - 126 : CW
       if (logo) {
@@ -74,7 +72,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
         p.drawImage(logo, { x: W - M - s.width, y: H - 91 + (46 - s.height) / 2, width: s.width, height: s.height })
       }
       const linhasTitulo = wrap(modelo.nome, largura, 23, true, titulo)
-      if (linhasTitulo.length > 3) throw new Error('O título está muito longo. Reduza para caber no cabeçalho da proposta.')
+      if (linhasTitulo.length > 3) throw new Error('O título está muito longo. Reduza para caber no cabeçalho do documento.')
       for (const l of linhasTitulo) {
         p.drawText(l, { x: M, y: yy, font: titulo, size: 23, color: o.estilo === 'classico' ? tinta : tintaMarca })
         yy -= 30
@@ -88,52 +86,12 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
       }
       const limite = logo ? Math.min(yy, H - 99) : yy
       linha(limite - 1)
-      y = limite - 14
-    } else if (primeira) {
-      const xEmpresa = logo ? M + 116 : M
-      let baseLogo = Infinity
-      if (logo) {
-        const s = logo.scaleToFit(100, 38)
-        baseLogo = H - 29 - (38 + s.height) / 2
-        p.drawImage(logo, { x: M, y: baseLogo, width: s.width, height: s.height })
-      }
-      let yy = H - 37
-      for (const l of wrap(d.razao_social, W - M - xEmpresa, 13, true)) {
-        desenhar(l, xEmpresa, yy, 13, true, tintaMarca); yy -= 16
-      }
-      const contatos = [`CNPJ ${d.cnpj}`, [d.email, d.telefone].filter(Boolean).join('  |  '), d.endereco].filter(s => s.trim()).join('\n')
-      for (const l of wrap(contatos, W - M - xEmpresa, 8.5)) {
-        desenhar(l, xEmpresa, yy, 8.5, false, cinza); yy -= 11
-      }
-      const topo = Math.min(yy - 3, baseLogo - 12)
-      let tamanhoTitulo = 21, linhasTitulo = wrap(modelo.nome, CW - 30, tamanhoTitulo, true, titulo)
-      while (linhasTitulo.length > 2 && tamanhoTitulo > 16) {
-        tamanhoTitulo--
-        linhasTitulo = wrap(modelo.nome, CW - 30, tamanhoTitulo, true, titulo)
-      }
-      if (linhasTitulo.length > 2) throw new Error('O título está muito longo. Reduza para caber em até duas linhas.')
-      const executivo = o.estilo === 'executivo', corTitulo = executivo ? tintaSobreMarca : tintaMarca
-      const alturaFaixa = 30 + linhasTitulo.length * (tamanhoTitulo + 2)
-      p.drawRectangle({ x: M, y: topo - alturaFaixa, width: CW, height: alturaFaixa, color: executivo ? cor : claro })
-      if (!executivo) p.drawRectangle({ x: M, y: topo - alturaFaixa, width: 3, height: alturaFaixa, color: cor })
-      desenhar(modelo.categoria === 'proposta' ? 'PROPOSTA  /  LICITAÇÃO' : 'DOCUMENTAÇÃO INSTITUCIONAL', M + 14, topo - 14, 7.5, true, corTitulo)
-      let ty = topo - 36
-      for (const l of linhasTitulo) {
-        p.drawText(l, { x: M + 14, y: ty, font: titulo, size: tamanhoTitulo, color: corTitulo })
-        ty -= tamanhoTitulo + 2
-      }
-      y = topo - alturaFaixa - 19
+      y = limite - 10
     } else {
       let topo = H - 36
-      if (proposta) {
-        for (const l of nomeContinuacao) { desenhar(l, M, topo, 8.5, true, tintaMarca); topo -= 11 }
-        desenhar(wrap(d.razao_social, CW, 10, true)[0], M, topo - 3, 10, true, tinta)
-        topo -= 14
-      } else {
-        desenhar(wrap(d.razao_social, CW, 10, true)[0], M, topo, 10, true, tintaMarca)
-        topo -= 14
-        for (const l of nomeContinuacao) { desenhar(l, M, topo, 8.5, false, cinza); topo -= 11 }
-      }
+      for (const l of nomeContinuacao) { desenhar(l, M, topo, 8.5, true, tintaMarca); topo -= 11 }
+      desenhar(wrap(d.razao_social, CW, 10, true)[0], M, topo - 3, 10, true, tinta)
+      topo -= 14
       linha(topo - 2)
       y = yContinuacao
     }
@@ -159,22 +117,28 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   const dataLocal = `${d.local}, ${d.data}.`
   const alturaData = 7 + alturaTexto(dataLocal, 9)
   const identificacaoAssinatura = `Representante / signatário · ${d.razao_social}`
-  const alturaAssinatura = proposta
-    ? alturaData + 3 + 8 + areaAssinatura + folgaAbaixoDaCaixa + alturaTexto(d.representante, 10, true) + alturaTexto(identificacaoAssinatura, 9)
-    : alturaData + 54 + wrap(d.representante, CW, 10, true).length * 13.5 + wrap(d.razao_social, CW, 9).length * 12.15
-  const alturaFecho = o.mostrarAssinatura ? alturaAssinatura : alturaData
-  const secoesFinais = ([['Condições adicionais', o.observacoes], ['Dados bancários', o.dadosBancarios]] as const).filter(([, v]) => !!v)
+  const larguraDataAssinatura = CW - larguraAssinatura - 26
+  const linhasBancoLateral = proposta && o.mostrarAssinatura && o.dadosBancarios
+    ? wrap(o.dadosBancarios, larguraDataAssinatura, 10) : []
+  const bancoLateral = linhasBancoLateral.length > 0 && linhasBancoLateral.length <= 3
+  const alturaAssinatura = 6 + 8 + areaAssinatura + folgaAbaixoDaCaixa + alturaTexto(d.representante, 10, true)
+    + alturaTexto(identificacaoAssinatura, 9) - folgaTexto
+  const alturaDataLateral = 28 + wrap(dataLocal, larguraDataAssinatura, 9).length * 9 * entrelinha
+    + (bancoLateral ? 22 + linhasBancoLateral.length * 10 * entrelinha : 0)
+  const alturaFecho = o.mostrarAssinatura ? Math.max(alturaAssinatura, alturaDataLateral) : alturaData
+  const secoesFinais = ([['Condições adicionais', o.observacoes], ['Dados bancários', bancoLateral ? '' : o.dadosBancarios]] as const).filter(([, v]) => !!v)
+  const alturaSecoesFinais = secoesFinais.reduce((a, [, v]) => a + passoSecao + alturaTexto(v, 10), 0)
   nova(true)
   const larguraData = 132, intervalo = 24, larguraDestino = CW - larguraData - intervalo
   const xData = W - M - larguraData
   desenhar('DESTINATÁRIO', M, y, 8, true, cinza)
   desenhar('EMISSÃO', xData, y, 8, true, cinza)
-  y -= proposta ? 18 : 15
+  y -= 18
   let dadoY = y
-  for (const l of wrap(d.orgao, larguraDestino, 10.5, true)) { desenhar(l, M, y, 10.5, true); y -= proposta ? 16 : 14 }
-  for (const l of wrap(d.processo, larguraDestino, 9)) { desenhar(l, M, y, 9, false, cinza); y -= proposta ? 14 : 12 }
-  for (const l of wrap(d.data, larguraData, 10, true)) { desenhar(l, xData, dadoY, 10, true); dadoY -= proposta ? 16 : 14 }
-  for (const l of wrap(d.local, larguraData, 9)) { desenhar(l, xData, dadoY, 9, false, cinza); dadoY -= proposta ? 14 : 12 }
+  for (const l of wrap(d.orgao, larguraDestino, 10.5, true)) { desenhar(l, M, y, 10.5, true); y -= 16 }
+  for (const l of wrap(d.processo, larguraDestino, 9)) { desenhar(l, M, y, 9, false, cinza); y -= 14 }
+  for (const l of wrap(d.data, larguraData, 10, true)) { desenhar(l, xData, dadoY, 10, true); dadoY -= 16 }
+  for (const l of wrap(d.local, larguraData, 9)) { desenhar(l, xData, dadoY, 9, false, cinza); dadoY -= 14 }
   y = Math.min(y, dadoY) - 3
   linha(y + 3)
   y -= 11
@@ -192,9 +156,9 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 4 }).replace(/\u00a0/g, ' ')
   if (modelo.categoria === 'proposta') {
     const totais = totaisProposta(itens)
-    const colunas = [32, CW - 281, 56, 38, 75, 80]
+    const colunas = [26, CW - 253, 56, 32, 69, 70]
     const rotulos = ['ITEM', 'DESCRIÇÃO / ESPECIFICAÇÃO', 'UNIDADE', 'QTD.', 'UNITÁRIO', 'TOTAL']
-    const linhaAltura = 13, linhaFolga = 10, alturaCabecalho = 22, passoAbertura = 16, alturaAbertura = passoAbertura + alturaCabecalho
+    const linhaAltura = 13, linhaFolga = 10, alturaCabecalho = 22, passoAbertura = 14, alturaAbertura = passoAbertura + alturaCabecalho
     const arranjo = itens.map((i, n) => {
       const descricao = i.descricao + (o.mostrarMarca && i.marca ? '\nMarca / modelo: ' + i.marca : '')
       const valores = [i.numero || String(n + 1), descricao, i.unidade, i.quantidade, moeda(numeroDocumento(i.valor)), moeda(totais.itens[n])]
@@ -209,8 +173,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     const alturaTotal = 32
     const espacoAntesCondicoes = 17, passoCondicoes = 17, entrelinhaCondicoes = 13.5, folgaCondicoes = 16
     const alturaCondicao = espacoAntesCondicoes + passoCondicoes + linhasCondicao * entrelinhaCondicoes + folgaCondicoes
-    const alturaSecoes = secoesFinais.reduce((a, [, v]) => a + passoSecao + alturaTexto(v, 10), 0)
-    const fechoCurto = alturaSecoes <= 108 ? alturaSecoes + alturaFecho : 0
+    const fechoCurto = alturaSecoesFinais <= 108 ? alturaSecoesFinais + alturaFecho : 0
     const grupoFinal = curta ? alturaTotal + alturaCondicao + fechoCurto : alturaTotal
     const capacidade = (baseY: number) => Math.max(0, Math.floor((baseY - rodape - linhaFolga) / linhaAltura))
     const maxLinhas = capacidade(yContinuacao - alturaAbertura)
@@ -289,36 +252,40 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     }
   }
   for (const [indice, [nome, valor]] of secoesFinais.entries()) {
-    const reservar = proposta && indice === secoesFinais.length - 1 ? alturaFecho : 0
+    const reservar = indice === secoesFinais.length - 1 ? alturaFecho : 0
     const bloco = passoSecao + alturaTexto(valor, 10) + reservar
     if (reservar && bloco <= yContinuacao - rodape) espaco(bloco)
     secao(nome)
     texto(valor, 10, false, tinta, CW, M, reservar)
   }
   espaco(alturaFecho)
-  y -= 7
-  texto(dataLocal, 9, false, cinza)
   if (o.mostrarAssinatura) {
-    if (proposta) {
-      y -= 3
-      desenhar('ASSINATURA DO REPRESENTANTE', M, y, 8, true, tintaMarca)
-      y -= 8
-      // Linha interna para assinatura à mão, com espaço branco acima para assinatura digital.
-      p.drawRectangle({ x: M, y: y - areaAssinatura, width: larguraAssinatura, height: areaAssinatura, color: branco, borderColor: borda, borderWidth: .65 })
-      const yLinha = y - areaAssinatura + alturaLinhaNaCaixa
-      p.drawLine({ start: { x: M + recuoDaLinha, y: yLinha }, end: { x: M + larguraAssinatura - recuoDaLinha, y: yLinha }, color: cinza, thickness: .72 })
-      y -= areaAssinatura + folgaAbaixoDaCaixa
+    y -= 6
+    desenhar('ASSINATURA DO REPRESENTANTE', M, y, 8, true, tintaMarca)
+    const xDataAssinatura = M + larguraAssinatura + 26
+    let yLateral = y
+    if (bancoLateral) {
+      desenhar('DADOS BANCÁRIOS', xDataAssinatura, yLateral, 8, true, tintaMarca)
+      yLateral -= 17
+      for (const l of linhasBancoLateral) { desenhar(l, xDataAssinatura, yLateral); yLateral -= 10 * entrelinha }
+      yLateral -= 5
     } else {
-      y -= 14
-      p.drawLine({ start: { x: M, y }, end: { x: M + 255, y }, color: cinza, thickness: .7 })
-      y -= 14
+      yLateral -= 20
     }
+    for (const l of wrap(dataLocal, larguraDataAssinatura, 9)) {
+      desenhar(l, xDataAssinatura, yLateral, 9, false, cinza); yLateral -= 9 * entrelinha
+    }
+    y -= 8
+    // Linha interna para assinatura à mão, com espaço branco acima para assinatura digital.
+    p.drawRectangle({ x: M, y: y - areaAssinatura, width: larguraAssinatura, height: areaAssinatura, color: branco, borderColor: borda, borderWidth: .65 })
+    const yLinha = y - areaAssinatura + alturaLinhaNaCaixa
+    p.drawLine({ start: { x: M + recuoDaLinha, y: yLinha }, end: { x: M + larguraAssinatura - recuoDaLinha, y: yLinha }, color: cinza, thickness: .72 })
+    y -= areaAssinatura + folgaAbaixoDaCaixa
     texto(d.representante, 10, true)
-    if (proposta) texto(identificacaoAssinatura, 9, false, cinza)
-    else {
-      texto('Representante / signatário', 8, false, cinza)
-      texto(d.razao_social, 9)
-    }
+    texto(identificacaoAssinatura, 9, false, cinza)
+  } else {
+    y -= 7
+    texto(dataLocal, 9, false, cinza)
   }
   const paginas=pdf.getPages()
   paginas.forEach((pagina,n)=>{p=pagina;p.drawLine({start:{x:M,y:48},end:{x:W-M,y:48},color:borda,thickness:.7});desenhar(`CNPJ ${d.cnpj}`,M,33,7.5,false,cinza);if(numerar)desenhar(`${n+1} / ${paginas.length}`,W-M-34,33,8,false,cinza)})
