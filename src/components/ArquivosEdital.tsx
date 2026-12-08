@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useLeitorPdfComputador } from '@/hooks/useLeitorPdfComputador'
 
 const PdfLeitor = lazy(() => import('./PdfLeitor'))
+const PreviaPdfSalvo = lazy(() => import('./DocumentoPrevia').then(m => ({ default: m.DocumentoPrevia })))
 const ICONE = { pdf: FileText, zip: FileArchive, rar: FileArchive, word: FileText, planilha: FileSpreadsheet, imagem: FileImage, texto: FileText, outro: FileText }
 
 /**
@@ -76,7 +77,7 @@ export function Visor({ nome, bytes, formato, fonte, emModal=false }: { nome: st
     return () => URL.revokeObjectURL(u)
   }, [bytes, formato])
   const tamanho = bytes.length > 1024 * 1024 ? `${(bytes.length / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes.length / 1024))} KB`
-  if (formato === 'pdf') return url ? <PdfEmJanela bytes={bytes} nome={nome} fonte={fonte} url={url} emModal={emModal}/> : null
+  if (formato === 'pdf') return url ? <PdfEmJanela bytes={bytes} nome={nome} fonte={fonte} url={url} emModal={emModal}/> : <p role="status" className="p-4 text-sm">Preparando o PDF…</p>
   if (!url) return null
   const salvar = nomeParaSalvar(nome, formato)
   const acoes = (
@@ -144,7 +145,17 @@ function PdfEmJanela({bytes,nome,fonte,url,emModal=false}:{bytes:Uint8Array;nome
    {fonte?.startsWith('https://')&&<a href={fonte} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:underline">Fonte oficial</a>}
  </div>
  const leitor=<Suspense fallback={<p className="p-4">Preparando o leitor…</p>}><PdfLeitor bytes={bytes} nome={nome} documentoId={fonte} expandido/></Suspense>
- if(emModal)return <div className="flex h-full min-h-0 flex-col">{acoes}{aberto&&<><div className="px-3 pb-2"><Button variante="contorno" tamanho="sm" onClick={()=>setAberto(false)}>Voltar às opções do PDF</Button></div><div className="min-h-0 flex-1">{leitor}</div></>}</div>
+ if (emModal) return <div className={cn('flex min-h-0 flex-col', aberto && 'h-full')}>
+   {acoes}
+   {aberto ? <>
+     <div className="px-3 pb-2"><Button variante="contorno" tamanho="sm" onClick={() => setAberto(false)}>Voltar à prévia do PDF</Button></div>
+     <div className="min-h-0 flex-1">{leitor}</div>
+   </> : <div className="min-w-0 p-3 sm:p-4">
+     <Suspense fallback={<p role="status" className="text-sm">Preparando a prévia do documento…</p>}>
+       <PreviaPdfSalvo bytes={bytes} salvo/>
+     </Suspense>
+   </div>}
+ </div>
  return <Dialog.Root open={aberto} onOpenChange={setAberto}>{acoes}<Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className={cn('fixed z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card',computador?'inset-4 rounded-2xl':'inset-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]')}>
   <header className="flex shrink-0 items-center gap-1 border-b px-3 py-2"><FileText className="h-5 w-5 shrink-0 text-muted-foreground"/><Dialog.Title className="min-w-0 flex-1 truncate text-sm font-semibold">{nome}</Dialog.Title><span className="mr-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold">PDF</span>
    <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Abrir em outra aba" title="Abrir em outra aba" className="rounded-lg p-2 hover:bg-muted"><ExternalLink className="h-5 w-5"/></a>

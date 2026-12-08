@@ -4,7 +4,7 @@ import { chaveAnotacoes } from '@/lib/anotacoes'
 import AgendaSemana from '@/components/AgendaSemana'
 import ArquivosEdital from '@/components/ArquivosEdital'
 import { GerarDocumento } from '@/components/GerarDocumento'
-import { abrirArquivo } from '@/components/DocumentoForm'
+import { BotaoAbrirDocumento } from '@/components/DocumentoForm'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
 import { AcompanharOportunidade } from '@/components/AcompanharOportunidade'
 import { SentinelaNoProcesso } from '@/components/AcompanhamentoSentinela'
@@ -290,7 +290,7 @@ function Documentos({ processo, podeEditar }: { processo: Processo; podeEditar: 
       {edital && <ArquivosEdital cnpj={edital.cnpj} ano={edital.ano} seq={edital.seq} linkFonte={processo.link_edital ?? undefined} />}
       <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>
       <Card className="mt-4 space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Propostas e declarações padronizadas</h2>{podeEditar && <Button tamanho="sm" onClick={() => setGerando(true)}>Gerar documento</Button>}</div>
-        {gerados.isError ? <p className="text-sm text-destructive">Não foi possível carregar os documentos gerados.</p> : gerados.data?.map((d) => <div key={d.id} className="flex items-center justify-between gap-2 text-sm"><span>{d.nome}</span>{d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!)}>Abrir</Button>}</div>)}
+        {gerados.isError ? <p className="text-sm text-destructive">Não foi possível carregar os documentos gerados.</p> : gerados.data?.map((d) => <div key={d.id} className="flex items-center justify-between gap-2 text-sm"><span>{d.nome}</span><BotaoAbrirDocumento documento={d} /></div>)}
       </Card>
       <Modal aberto={gerando} aoFechar={() => setGerando(false)} titulo="Propostas e declarações padronizadas" largo><GerarDocumento key={processo.id} processo={processo} /></Modal>
     </>

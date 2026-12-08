@@ -12,11 +12,18 @@ import type { Documento } from '@/types/db'
 const TAMANHO_MAX = 50 * 1024 * 1024
 
 /** Abre o arquivo do documento (link temporário de 5 minutos). */
-export async function abrirArquivo(path: string, nome?: string) {
-  if (!window.dispatchEvent(new CustomEvent('lf-abrir-arquivo', {cancelable:true,detail:{path,nome}}))) return
+export async function abrirArquivo(path: string, nome?: string, acionador?: HTMLElement) {
+  if (!window.dispatchEvent(new CustomEvent('lf-abrir-arquivo', {cancelable:true,detail:{path,nome,acionador}}))) return
   const { data, error } = await supabase.storage.from('arquivos').createSignedUrl(path, 300)
   if (error) return toast.error(mensagemErro(error))
   window.open(data.signedUrl, '_blank', 'noopener')
+}
+
+/** Encaminha o nome cadastrado, nunca apenas a chave do objeto no Storage. */
+export function BotaoAbrirDocumento({ documento }: { documento: Pick<Documento, 'storage_path' | 'nome'> }) {
+  const path = documento.storage_path
+  if (!path) return null
+  return <Button tamanho="sm" variante="contorno" onClick={e => void abrirArquivo(path, documento.nome, e.currentTarget)}>Abrir</Button>
 }
 
 export function DocumentoForm({
