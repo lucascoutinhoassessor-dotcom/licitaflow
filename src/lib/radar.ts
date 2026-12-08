@@ -40,7 +40,8 @@ export function lerPalavras(texto: string): string[] {
 export function lerValor(texto: string): number | null | undefined {
   const t = texto.trim()
   if (!t) return null
-  const n = Number(t.replace(/\./g, '').replace(',', '.'))
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(t) && !/^\d+\.\d{1,2}$/.test(t)) return undefined
+  const n = Number(t.includes(',') || /^\d{1,3}(?:\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t)
   return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 

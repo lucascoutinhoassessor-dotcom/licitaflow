@@ -42,8 +42,8 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
   const [excluir, setExcluir] = useState((perfil?.excluir ?? []).join(', '))
   const [ufs, setUfs] = useState<string[]>(perfil?.ufs ?? [])
   const [mods, setMods] = useState<number[]>(perfil?.modalidades ?? [])
-  const [min, setMin] = useState(perfil?.valor_min != null ? String(perfil.valor_min) : '')
-  const [max, setMax] = useState(perfil?.valor_max != null ? String(perfil.valor_max) : '')
+  const [min, setMin] = useState(perfil?.valor_min != null ? String(perfil.valor_min).replace('.', ',') : '')
+  const [max, setMax] = useState(perfil?.valor_max != null ? String(perfil.valor_max).replace('.', ',') : '')
   const [horas, setHoras] = useState(String(perfil?.antecedencia_horas ?? 24))
   const [ativo, setAtivo] = useState(perfil?.ativo ?? true)
   const [salvando, setSalvando] = useState(false)
@@ -79,7 +79,8 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
         <Input id="rd-ex" value={excluir} onChange={(e) => setExcluir(e.target.value)} />
       </Campo>
       <div>
-        <p className="mb-1.5 text-sm font-medium">Estados <span className="font-normal text-muted-foreground">(nenhum marcado = todos)</span></p>
+        <p className="mb-1.5 text-sm font-medium">Estados de interesse <span className="font-normal text-muted-foreground">(nenhum marcado = todo o Brasil)</span></p>
+        <button type="button" className="mb-2 text-xs font-medium text-primary" onClick={() => setUfs([])}>Buscar nacionalmente</button>
         <div className="flex flex-wrap gap-1.5">{UFS.map((u) => (
           <button key={u} type="button" onClick={() => setUfs(alternar(ufs, u))} className={cn('rounded-md border px-2 py-1 text-xs font-medium', ufs.includes(u) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>{u}</button>
         ))}</div>
@@ -241,7 +242,7 @@ export default function Radar() {
                 </div>
                 {p && (p.ufs.length > 0 || p.modalidades.length > 0 || p.valor_min != null || p.valor_max != null || p.excluir.length > 0) && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    {[p.ufs.length ? p.ufs.join(', ') : null, p.modalidades.length ? p.modalidades.map(nomeModalidade).join(', ') : null,
+                    {[p.ufs.length ? p.ufs.join(', ') : 'Todo o Brasil', p.modalidades.length ? p.modalidades.map(nomeModalidade).join(', ') : null,
                       p.valor_min != null ? `a partir de ${formatarMoeda(p.valor_min)}` : null, p.valor_max != null ? `até ${formatarMoeda(p.valor_max)}` : null,
                       p.excluir.length ? `ignora: ${p.excluir.join(', ')}` : null].filter(Boolean).join(' · ')}
                   </p>

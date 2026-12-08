@@ -27,12 +27,29 @@ let demoTimer = null
 const PORTAIS_FUTUROS = []
 
 // Registro local de erros (userData/registro.log), para o suporte entender um problema no computador do cliente.
+const repetidas = new Map()
 function registrar(...partes) {
   try {
     const arq = path.join(app.getPath('userData'), 'registro.log')
     require('node:fs').appendFileSync(arq, `[${new Date().toISOString()}] ${partes.map((p) => (p instanceof Error ? p.stack : String(p))).join(' ')}\n`)
   } catch { /* sem registro */ }
+  // O mesmo vai para o registro da conta no master (a máquina de lances anota os lances por conta própria).
+  const [origem, ...resto] = partes
+  if (origem === 'maquina') return
+  const TIPOS = { erro: ['erro_programa', 'erro'], promessa: ['erro_programa', 'erro'], vigia: ['vigia_chat', 'erro'], atualizacao: ['atualizacao', 'erro'], atualizador: ['atualizacao', 'erro'],
+    'atualizando para': ['atualizacao', 'info'], instalador: ['atualizacao', 'info'], inicio: ['programa_aberto', 'info'], ajuste: ['ajuste_recebido', 'erro'] }
+  const [tipo, nivel] = TIPOS[origem] ?? ['programa', 'info']
+  const texto = `${origem}: ${resto.map((p) => (p instanceof Error ? p.message : String(p))).join(' ')}`
+  const pilha = resto.find((p) => p instanceof Error)?.stack
+  // A mesma mensagem (ex.: vigia do chat sem internet a cada 20 s) no máximo uma vez a cada 5 minutos.
+  const agora = Date.now(), repetida = repetidas.get(texto)
+  if (repetida && agora - repetida < 5 * 60_000) return
+  repetidas.set(texto, agora)
+  if (repetidas.size > 500) repetidas.clear()
+  anotarConta({ tipo, nivel: origem === 'vigia' && /aprendido/.test(texto) ? 'info' : nivel, texto, dados: pilha ? { pilha: String(pilha).slice(0, 1500) } : undefined })
 }
+/** Registro da conta que o master vê (pav_registros). Nunca lança erro. */
+function anotarConta(r) { try { nuvem?.registrarConta(r) } catch { /* sem registro */ } }
 process.on('uncaughtException', (e) => registrar('erro', e))
 process.on('unhandledRejection', (e) => registrar('promessa', e))
 
@@ -217,6 +234,9 @@ function abrirPortal(idConector, ambiente = 'producao') {
   // Escondida, a janela volta sozinha quando o portal pede o usuário (login de novo, captcha, gov.br).
   janela.webContents.on('did-navigate', (_e, url) => {
     if (reg.oculto && /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i.test(url)) {
+      const ligados = [...ctx.estado.values()].filter((it) => it.chave && estrategias.de(idConector, it.chave, it.item).ligado).length
+      anotarConta({ tipo: 'portal_login', nivel: ligados ? 'erro' : 'info', portal: idConector,
+        texto: `O portal pediu o login de novo${ligados ? ` com ${ligados} item(ns) ligado(s): a máquina fica parada até o cliente entrar` : ''}.` })
       reg.logado = false
       mostrarPortal(idConector, false, 'O portal pediu o login de novo. Entre na janela do portal; depois ela some sozinha.')
     }
@@ -236,6 +256,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
     aoLogin: () => {
       const primeira = !reg.logado
       reg.logado = true
+      if (primeira) anotarConta({ tipo: 'portal_login', nivel: 'info', portal: idConector, texto: `Entrou no portal (${reg.ambiente === 'treinamento' ? 'treinamento' : 'produção'}).` })
       status.erro = '' // erro antigo do acompanhamento não fica na tela depois de um login que deu certo
       atualizarUi()
       // Logado e sem a lista de compras depois de alguns segundos: leva a janela para "minhas compras".
@@ -376,7 +397,43 @@ function estadoMaquina() {
       if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
     }
   }
-  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id) }
+  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id) }
+}
+
+/** Registro de cada mudança feita pelo cliente num item: liga, desliga, mínimo, desconto, quando dar lances. */
+function anotarEstrategia(portal, chave, item, antes, depois) {
+  const CAMPOS = { minimo: 'lance mínimo', desconto: 'desconto', tipoDesconto: 'tipo de desconto', casas4: '4 casas', soNoFim: 'só na fase final', faltandoMs: 'faltando (ms)' }
+  const mudou = Object.keys(CAMPOS).filter((c) => antes[c] !== depois[c])
+  const base = { portal, chave, item, dados: { antes: Object.fromEntries(Object.keys(CAMPOS).map((c) => [c, antes[c]])), depois: Object.fromEntries(Object.keys(CAMPOS).map((c) => [c, depois[c]])), simulacao: estrategias.simulacao } }
+  if (antes.ligado !== depois.ligado) {
+    anotarConta({ ...base, tipo: depois.ligado ? 'item_ligado' : 'item_desligado', nivel: 'info',
+      texto: depois.ligado
+        ? `Cliente ligou a máquina no item ${item}: mínimo ${moeda(depois.minimo ?? 0)}, desconto ${depois.desconto}${depois.tipoDesconto === 'percentual' ? '%' : ' R$'}${depois.faltandoMs ? `, só faltando ${depois.faltandoMs / 1000} s` : ''}${estrategias.simulacao ? ' (simulação)' : ''}.`
+        : `Cliente desligou a máquina no item ${item}.` })
+  }
+  if (mudou.length) {
+    anotarConta({ ...base, tipo: 'estrategia', nivel: 'info',
+      texto: `Cliente mudou no item ${item}: ${mudou.map((c) => `${CAMPOS[c]} ${antes[c] ?? '—'} → ${depois[c] ?? '—'}`).join('; ')}.` })
+  }
+}
+
+/** Ajuste fino (reação e intervalo) definido pelo master: buscado a cada minuto, guardado no disco. */
+async function atualizarAjuste() {
+  const conta = nuvem.org?.id
+  try {
+    const a = await nuvem.ajustes()
+    if (!a || nuvem.org?.id !== conta || estrategias.conta !== conta) return
+    const antes = estrategias.ajuste
+    if (estrategias.definirAjuste(a)) {
+      const depois = estrategias.ajuste
+      anotarConta({ tipo: 'ajuste_recebido', nivel: 'info', dados: { antes, depois, proprio: !!a.proprio },
+        texto: `Ajuste fino do master aplicado: reação ${depois.reacaoMs} ms, intervalo ${depois.intervaloMs} ms${a.proprio ? ' (desta conta)' : ' (padrão geral)'}.` })
+      for (const id of portais.keys()) avaliar(id)
+    }
+  } catch (e) {
+    // Sem o ajuste novo, a máquina segue com a última cópia guardada.
+    registrar('ajuste', e)
+  }
 }
 
 // ---------- ciclo ----------
@@ -385,7 +442,9 @@ async function ciclo() {
   try {
     if (nuvem.org) {
       await nuvem.sinalDeVida(estadoMaquina())
+      await atualizarAjuste()
       const n = await nuvem.enviarFila()
+      await nuvem.enviarRegistros().catch(() => 0)
       status.conectado = true
       if (n) status.ultimoEnvio = new Date().toISOString()
       if (status.erro && /internet|conex/i.test(status.erro)) status.erro = ''
@@ -514,7 +573,9 @@ function pararDemo() {
 
 // Eventos saem em poucos segundos; o sinal de vida fica no ciclo de 1 minuto.
 async function enviarEventos() {
-  if (!nuvem?.org || !nuvem.pendentes()) return
+  if (!nuvem?.org) return
+  if (nuvem.registrosPendentes()) void nuvem.enviarRegistros().catch(() => 0)
+  if (!nuvem.pendentes()) return
   try {
     if (await nuvem.enviarFila()) { status.ultimoEnvio = new Date().toISOString(); status.conectado = true; atualizarUi() }
   } catch (e) { status.conectado = false; status.erro = nuvem.erroAmigavel(e); atualizarUi() }
@@ -526,16 +587,28 @@ function registrarIpc() {
   ipcMain.handle('entrar', async (_e, { email, senha }) => {
     if (typeof email !== 'string' || typeof senha !== 'string') throw new Error('Dados inválidos')
     const conta = await nuvem.entrar(email.trim(), senha)
+    estrategias.definirConta(nuvem.org?.id)
+    await atualizarAjuste()
+    anotarConta({ tipo: 'programa_aberto', nivel: 'info', texto: `Programa conectado à conta (versão ${app.getVersion()}).` })
     status.conectado = true; status.erro = ''
     atualizarUi()
     return conta
   })
   ipcMain.handle('sair', async () => {
+    estrategias.pararTudo()
+    anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: 'Máquina parada ao sair da conta.' })
     for (const p of portais.values()) if (!p.janela.isDestroyed()) p.janela.close()
-    await nuvem.sair(); recentes.length = 0; status.conectado = false
+    await nuvem.sair(); estrategias.definirConta(null); recentes.length = 0; historico.length = 0; status.conectado = false
     atualizarUi()
   })
-  ipcMain.handle('trocarOrg', async (_e, orgId) => { const c = await nuvem.prepararConta(String(orgId)); atualizarUi(); return c })
+  ipcMain.handle('trocarOrg', async (_e, orgId) => {
+    estrategias.pararTudo()
+    anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: 'Máquina parada para trocar de conta.' })
+    for (const p of portais.values()) if (!p.janela.isDestroyed()) p.janela.close()
+    const c = await nuvem.prepararConta(String(orgId))
+    estrategias.definirConta(nuvem.org?.id); recentes.length = 0; historico.length = 0
+    await atualizarAjuste(); atualizarUi(); return c
+  })
   ipcMain.handle('contas', async () => nuvem.prepararConta(nuvem.org?.id))
   ipcMain.handle('abrirPortal', (_e, { id, ambiente }) => { abrirPortal(String(id), ambiente === 'treinamento' ? 'treinamento' : 'producao') })
   ipcMain.handle('situacao', async (_e, { sessaoId, situacao }) => {
@@ -546,7 +619,9 @@ function registrarIpc() {
   ipcMain.handle('estrategia', (_e, { portal, chave, item, parcial }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
     if (parcial?.ligado && CONECTORES[portal].lances === false) throw new Error(`Lances automáticos no ${CONECTORES[portal].nome} ainda não estão disponíveis. Por enquanto o programa acompanha a sala, mostra a classificação e avisa você.`)
+    const antes = estrategias.de(portal, String(chave), String(item))
     const r = estrategias.mudar(portal, String(chave), String(item), parcial ?? {})
+    if (portal !== 'demo') anotarEstrategia(portal, String(chave), String(item), antes, r)
     avaliar(portal); atualizarUi(); void ciclo()
     return r
   })
@@ -585,12 +660,20 @@ function registrarIpc() {
     if (ligada) throw new Error('A máquina de lances está ligada: a janela do portal fica na sala até você parar os itens.')
     carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
   })
-  ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi(); void ciclo() })
+  ipcMain.handle('simulacao', (_e, ligada) => {
+    const antes = estrategias.simulacao
+    estrategias.definirSimulacao(ligada !== false)
+    if (antes !== estrategias.simulacao) anotarConta({ tipo: 'modo_simulacao', nivel: 'info', texto: estrategias.simulacao ? 'Cliente ligou o modo simulação (lances não são enviados).' : 'Cliente desligou o modo simulação: lances de verdade.' })
+    atualizarUi(); void ciclo()
+  })
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
   ipcMain.handle('atualizarAgora', () => { if (!instalarAtualizacao(true)) throw new Error('Nenhuma atualização pronta.') })
   ipcMain.handle('adiarAtualizacao', () => reinicio.adiar())
   ipcMain.handle('baixarInstalador', () => shell.openExternal(atualizacao.link ?? linkInstalador(atualizacao.versao)))
-  ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
+  ipcMain.handle('pararTudo', () => {
+    const ligados = estrategias.ligados().filter((k) => !k.startsWith('demo:'))
+    if (ligados.length) anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: `Cliente clicou em "Parar tudo" (${ligados.length} item(ns) ligado(s)).`, dados: { itens: ligados.slice(0, 30) } })
+    estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
 }
 
@@ -714,6 +797,7 @@ app.whenReady().then(async () => {
       return alvo.executeJavaScript(codigo, true)
     },
     validarSessao: async (idPortal, chave) => {
+      if (!nuvem.org || estrategias.conta !== nuvem.org.id || !estrategias.temAjuste) return false
       const reg = portais.get(idPortal), sessao = nuvem?.sessaoPorChave(idPortal, chave)
       if (!reg?.logado || !sessao || sessao.situacao !== 'acompanhando') return false
       const wc = reg.ativo
@@ -727,6 +811,7 @@ app.whenReady().then(async () => {
       return presente === true
     },
     registrar: registrarLance,
+    log: anotarConta,
     notificar: (titulo, corpo) => {
       if (Notification.isSupported()) new Notification({ silent: true, title: titulo, body: corpo, icon: icone }).show()
       enviarUi('tocar', { forte: true })
@@ -738,7 +823,8 @@ app.whenReady().then(async () => {
   criarPrincipal()
   criarBandeja()
   registrar('inicio', app.getVersion(), app.isPackaged ? 'instalado' : 'desenvolvimento')
-  try { if (await nuvem.usuario()) { await nuvem.prepararConta(); status.conectado = true } } catch (e) { status.erro = nuvem.erroAmigavel(e) }
+  estrategias.pararTudo()
+  try { if (await nuvem.usuario()) { await nuvem.prepararConta(); estrategias.definirConta(nuvem.org?.id); await atualizarAjuste(); anotarConta({ tipo: 'programa_aberto', nivel: 'info', texto: `Programa iniciado (versão ${app.getVersion()}).` }); status.conectado = true } } catch (e) { status.erro = nuvem.erroAmigavel(e) }
   atualizarUi()
   // Autoteste (LICITAFORCE_AUTOTESTE=arquivo.png): abre a tela, salva uma imagem dela e sai.
   if (process.env.LICITAFORCE_AUTOTESTE) {

@@ -59,6 +59,8 @@ const IMPACTO: Record<string, string> = {
   plataforma_saude: 'Chave de acesso e correção automática desta página',
   mensagens_ia_rascunhos: 'Mensagens da IA aos clientes',
   pav_sessoes: 'Pregão ao Vivo e vigia do chat',
+  pav_registros: 'Registro do Pregão ao Vivo por cliente (master)',
+  pav_ajustes: 'Ajuste fino da máquina de lances (master)',
   radar_sugestoes: 'Radar',
   sentinela_eventos: 'Sentinela',
 }

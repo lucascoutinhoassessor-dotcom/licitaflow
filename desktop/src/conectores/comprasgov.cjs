@@ -53,7 +53,10 @@ const textoDe = (v) => v == null ? undefined : typeof v === 'object' ? (v.descri
 const numeroDe = (v) => {
   if (v == null || v === '') return undefined
   if (typeof v === 'object') return numeroDe(v.valor ?? v.valorCalculado ?? v.valorInformado)
-  const n = typeof v === 'number' ? v : Number(String(v).replace(/\./g, '').replace(',', '.'))
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  const t = String(v).trim()
+  if (!t || !/^-?(?:\d+(?:\.\d+)?|(?:\d+|\d{1,3}(?:\.\d{3})+),\d+)$/.test(t)) return undefined
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t)
   return Number.isFinite(n) ? n : undefined
 }
 

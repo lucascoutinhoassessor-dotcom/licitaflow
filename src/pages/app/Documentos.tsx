@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button, CabecalhoPagina, Card, Carregando, Input, Modal, Select, Vazio } from '@/components/ui'
 import { BadgeValidade } from '@/components/Situacoes'
 import { DocumentoForm, abrirArquivo } from '@/components/DocumentoForm'
+import { GerarDocumento } from '@/components/GerarDocumento'
 import { CATEGORIAS_DOC, situacaoValidade } from '@/lib/dominio'
 import { formatarData } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
@@ -13,14 +14,15 @@ import { useOrg } from '@/providers/OrgProvider'
 import type { Documento } from '@/types/db'
 
 export default function Documentos() {
-  const { podeEditar, empresa, empresas } = useOrg()
+  const { org, podeEditar, empresa, empresas } = useOrg()
+  const [gerando, setGerando] = useState(false)
   const nomeEmpresa = useNomeEmpresa()
   const [busca, setBusca] = useState('')
   const [categoria, setCategoria] = useState('')
   const [situacao, setSituacao] = useState('')
   const [editando, setEditando] = useState<Documento | 'novo' | null>(null)
   // Documentos da empresa (os anexos de processo ficam dentro de cada processo)
-  const q = useLista<Documento>('documentos', { filtro: (x) => x.is('processo_id', null), chave: ['empresa'], ordem: ['validade', true] })
+  const q = useLista<Documento>('documentos', { filtro: (x) => x.is('processo_id', null).or('tipo.is.null,and(tipo.neq.modelo_padronizado,tipo.neq.identidade_proposta)'), chave: ['empresa'], ordem: ['validade', true] })
   const { excluir } = useSalvar('documentos')
   const mostrarEmpresa = !empresa && empresas.length > 1
 
@@ -50,7 +52,7 @@ export default function Documentos() {
       <CabecalhoPagina
         titulo="Documentos e certidões"
         descricao="Habilitação sempre em dia: cadastre a validade e o LicitaForce avisa antes de vencer."
-        acoes={podeEditar && <Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button>}
+        acoes={podeEditar && <div className="flex flex-wrap gap-2"><Button variante="contorno" onClick={() => setGerando(true)}><FileText className="h-4 w-4" />Propostas e declarações</Button><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button></div>}
       />
 
       {(vencidos > 0 || vencendo > 0) && (
@@ -127,6 +129,7 @@ export default function Documentos() {
         </Card>
       )}
 
+      <Modal aberto={gerando} aoFechar={() => setGerando(false)} titulo="Propostas e declarações padronizadas" largo><GerarDocumento key={org?.id} /></Modal>
       <Modal aberto={!!editando} aoFechar={() => setEditando(null)} titulo={editando === 'novo' ? 'Novo documento' : 'Editar documento'}>
         {editando && <DocumentoForm documento={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
       </Modal>
