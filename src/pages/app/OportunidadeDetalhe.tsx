@@ -1,13 +1,13 @@
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink, FileSearch, FileText, Plus, Users } from 'lucide-react'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { toast } from 'sonner'
-import { Badge, Button, Card, Carregando, Vazio } from '@/components/ui'
+import { Badge, Button, Card, Carregando, Modal, Vazio } from '@/components/ui'
 import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import ItensAcordeao from '@/components/ItensAcordeao'
 import PotenciaisItem from '@/components/PotenciaisItem'
@@ -36,6 +36,9 @@ import { identificacaoGrupo } from '@/lib/itensEdital'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
 import { idCompraComprasnet, resultadosDoEdital } from '@/lib/resultadosEdital'
+import { oportunidadeParaDocumento, type OportunidadeDocumento } from '@/lib/oportunidadeDocumento'
+
+const GerarDocumento = lazy(() => import('@/components/GerarDocumento').then(m => ({ default: m.GerarDocumento })))
 
 export default function OportunidadeDetalhe() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
@@ -47,6 +50,7 @@ export default function OportunidadeDetalhe() {
   const { estado: estadoRecurso } = useRecursos()
   const padrao = useEmpresaPadrao()
   const [empresaId, setEmpresaId] = useState(padrao)
+  const [editalDocumento, setEditalDocumento] = useState<{ dados: OportunidadeDocumento; processo?: Processo } | null>(null)
   const valida = /^\d{14}$/.test(cnpj) && /^\d{4}$/.test(ano) && /^\d+$/.test(seq)
   const compraEstado = estado?.compra && estado.compra.orgaoEntidade.cnpj === cnpj && String(estado.compra.anoCompra) === ano && String(estado.compra.sequencialCompra) === seq ? estado.compra : undefined
   const q = useQuery({ queryKey: ['oportunidade', cnpj, ano, seq], enabled: valida && !compraEstado, queryFn: ({ signal }) => buscarCompra(cnpj, ano, seq, signal), staleTime: 300_000, retry: 1 })
@@ -75,6 +79,18 @@ export default function OportunidadeDetalhe() {
   const existente = processos.data?.find((p) => p.empresa_id === (empresaId || padrao) && p.pncp_controle === compra.numeroControlePNCP)
   const origem = urlOrigem(compra)
   const modo = nomeModoDisputa(compra.modoDisputaId)
+  const podeGerarDocumento = podeEditar && estadoModulo('/app/documentos') === 'liberado'
+  function abrirDocumentos() {
+    if (!compra) return
+    setEditalDocumento({
+      dados: {
+        ...oportunidadeParaDocumento(compra, itens.data ?? [], codigoComprasnet(compra)?.numero),
+        empresaId: empresaId || padrao,
+        falhouItens: itens.isError,
+      },
+      processo: existente,
+    })
+  }
   async function adicionar() {
     const empresa = empresaId || padrao
     if (!empresa) { toast.error('Selecione a empresa.'); return }
@@ -105,11 +121,22 @@ export default function OportunidadeDetalhe() {
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {origem && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
           <BotaoArquivos />
+          {podeGerarDocumento && <Button variante="contorno" tamanho="sm" disabled={itens.isLoading || processos.isLoading} onClick={abrirDocumentos}><FileText className="h-4 w-4" />Preparar proposta e declarações</Button>}
           {estadoModulo('/app/agentes') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
           {estadoModulo('/app/agentes') === 'liberado' && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
           <EnviarAosMentorados compra={compra} />
         </div>
       </Card>
+
+      {podeGerarDocumento && editalDocumento && editalDocumento.dados.controle === compra.numeroControlePNCP && <Modal aberto aoFechar={() => setEditalDocumento(null)} titulo="Preparar proposta e declarações deste edital" largo>
+        <Suspense fallback={<Carregando texto="Abrindo o editor de documentos…" />}>
+          <GerarDocumento
+            key={compra.numeroControlePNCP}
+            processo={editalDocumento.processo}
+            oportunidade={editalDocumento.dados}
+          />
+        </Suspense>
+      </Modal>}
 
       <Card className="mb-5 flex flex-col items-center gap-3 p-5 text-center">
         {existente ? (
