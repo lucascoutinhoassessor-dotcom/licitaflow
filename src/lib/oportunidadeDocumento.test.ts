@@ -63,7 +63,7 @@ it('exporta no PDF só os itens marcados, inclusive da última página do editor
   const { gerarPdfDocumento } = await import('./documentoPdf')
   const { extractText } = await import('unpdf')
   const { MODELOS_DOCUMENTO, CAMPOS_MODELO } = await import('./documentosPadronizados')
-  const oficiais = oportunidadeParaDocumento(edital,Array.from({length:36},(_,i)=>({numeroItem:i+1,descricao:`Produto do certame ${i+1}XY`,unidadeMedida:'UN',quantidade:2,numeroGrupo:1})))
+  const oficiais = oportunidadeParaDocumento(edital,Array.from({length:36},(_,i)=>({numeroItem:i+1,descricao:`Produto do certame ${i+1}XY`,unidadeMedida:'UN',quantidade:2,numeroGrupo:1,valorUnitarioEstimado:100})))
   const itens=oficiais.itens.map((i,n)=>({...i,incluir:n===0||n===35,valor:n===0||n===35?'5':''}))
   const d=Object.fromEntries(CAMPOS_MODELO.map(k=>[k,'Dados de teste'])) as import('./documentosPadronizados').DadosDocumento
   const bytes=await gerarPdfDocumento(MODELOS_DOCUMENTO[0],d,itens)
