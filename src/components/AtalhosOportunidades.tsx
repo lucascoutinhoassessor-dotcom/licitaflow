@@ -25,9 +25,10 @@ export default function AtalhosOportunidades({ aoEscolher }: { aoEscolher: (a: A
   }, [aberto])
 
   const localizar = estado('recurso-localizar-edital') === 'liberado'
+  const semPropostas = estado('recurso-sem-propostas') === 'liberado'
   const semVencedor = estado('recurso-sem-vencedor') === 'liberado'
   const proximas = estado('recurso-proximas-disputas') === 'liberado'
-  if (!localizar && !semVencedor && !proximas) return null
+  if (!localizar && !semPropostas && !semVencedor && !proximas) return null
   const escolher = (a: AcaoAtalho) => { setAberto(false); aoEscolher(a) }
   const chip = 'flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-1.5 text-xs font-semibold hover:border-primary hover:bg-primary/10 focus-visible:border-primary focus-visible:outline-none sm:min-h-8'
   const item = 'flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none sm:min-h-0'
@@ -60,7 +61,7 @@ export default function AtalhosOportunidades({ aoEscolher }: { aoEscolher: (a: A
       {localizar && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'localizar' })}>
         <Hash className="h-4 w-4 shrink-0 text-muted-foreground" /><span><span className="block font-medium">Localizar edital</span><span className="block text-xs text-muted-foreground">Pelo número, UASG, CNPJ ou link</span></span>
       </button>}
-      {semVencedor && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'iminencia' })}>
+      {semPropostas && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'iminencia' })}>
         <Sparkles className="h-4 w-4 shrink-0 text-emerald-500" /><span><span className="block font-medium">Sem propostas ainda</span><span className="block text-xs text-muted-foreground">Portal de Compras Públicas: ninguém propôs até agora</span></span>
       </button>}
       {semVencedor && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'sem-vencedor', portal: '' })}>

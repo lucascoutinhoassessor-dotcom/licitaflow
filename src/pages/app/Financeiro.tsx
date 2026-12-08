@@ -9,6 +9,7 @@ import { FILTROS_FATURAMENTO, faturaAtrasada, hojeBrasilia, pagamentoPorOrgao, r
 import { useContratosDoFluxo, useDadosDoFluxo } from '@/hooks/useFluxoContratual'
 import { useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { BadgeFatura } from './contratos/ContratoDetalhe'
 
 export default function Financeiro() {
@@ -94,7 +95,7 @@ export default function Financeiro() {
   return (
     <>
       <CabecalhoPagina titulo="Financeiro" descricao="Acompanhe contratos, empenhos, entregas e notas fiscais até o recebimento."
-        acoes={<BaixarRelatorioContratual rotulo="Baixar relatório PDF" nome={`financeiro-${escopo}-${mes || 'todos-os-periodos'}`} gerar={relatorio} desabilitado={!fluxos.contratos.length || salvar.isPending || dados.atualizando || contratos.isFetching} />} />
+        acoes={<RecursoLiberado id="recurso-exportar-financeiro-pdf"><BaixarRelatorioContratual rotulo="Baixar relatório PDF" nome={`financeiro-${escopo}-${mes || 'todos-os-periodos'}`} gerar={relatorio} desabilitado={!fluxos.contratos.length || salvar.isPending || dados.atualizando || contratos.isFetching} /></RecursoLiberado>} />
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span className="block">Período</span>
@@ -138,7 +139,7 @@ export default function Financeiro() {
                     <span className="font-semibold tabular-nums">{formatarMoeda(f.valor)}</span>
                     <BadgeFatura f={f} />
                     {podeEditar && f.status !== 'paga' && f.status !== 'cancelada' && (
-                      <button disabled={salvar.isPending} onClick={() => salvar.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hoje } })} className="text-xs text-primary hover:underline">Marcar paga</button>
+                      <RecursoLiberado id="recurso-marcar-fatura-paga"><button disabled={salvar.isPending} onClick={() => salvar.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hoje } })} className="text-xs text-primary hover:underline">Marcar paga</button></RecursoLiberado>
                     )}
                   </div>
                 </div>

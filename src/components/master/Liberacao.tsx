@@ -16,8 +16,12 @@ export interface PlanoLiberacao { id: string; nome: string; ativo: boolean }
 export interface ItemLiberacao { id: string; rotulo: string }
 
 /** Mesma regra do banco (public.modulo_liberado). */
-export function liberadoPara(reg: Registro | undefined, org: Pick<OrgLiberacao, 'id' | 'plano'>): boolean {
-  if (!reg) return false
+export function estadoPadraoDoItem(id: string): EstadoModulo {
+  return padraoRecurso(id) ?? padraoSemCadastro(id) ?? 'oculto'
+}
+
+export function liberadoPara(reg: Registro | undefined, org: Pick<OrgLiberacao, 'id' | 'plano'>, id?: string): boolean {
+  if (!reg) return !!id && estadoPadraoDoItem(id) === 'liberado'
   if (reg.estado === 'liberado') return true
   return reg.estado === 'teste' && (reg.orgs_teste.includes(org.id) || (reg.planos ?? []).includes(org.plano))
 }
@@ -57,7 +61,7 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   const [teste, setTeste] = useState<{ item: ItemLiberacao; orgs: string[]; planos: string[] } | null>(null)
   const [busca, setBusca] = useState('')
 
-  const estado = (id: string): EstadoModulo => registros?.[id]?.estado ?? padraoRecurso(id) ?? padraoSemCadastro(id) ?? 'oculto'
+  const estado = (id: string): EstadoModulo => registros?.[id]?.estado ?? estadoPadraoDoItem(id)
   const atualizar = () => { for (const k of [['admin-modulos'], ['modulos-org'], ['admin-mercados'], ['mercados-catalogo'], ...invalidar]) void qc.invalidateQueries({ queryKey: k }) }
   const abrirTeste = (item: ItemLiberacao) => setTeste({ item, orgs: registros?.[item.id]?.orgs_teste ?? [], planos: registros?.[item.id]?.planos ?? [] })
 
@@ -78,6 +82,8 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   }
 
   async function porCliente(item: ItemLiberacao, org: OrgLiberacao, liberar: boolean) {
+    // O RPC antigo inicializa recursos sem registro como ocultos. Não envie por aqui um padrão liberado.
+    if (!registros?.[item.id] && estadoPadraoDoItem(item.id) === 'liberado') return
     setOcupado(item.id)
     try {
       const { error } = await consultarComLimite(signal => supabase.rpc('admin_modulo_cliente', { p_id: item.id, p_org: org.id, p_liberar: liberar }).abortSignal(signal))

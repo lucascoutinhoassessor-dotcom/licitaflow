@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Pencil, Plus, Trash2, Truck } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,6 +10,8 @@ import { useDadosDoFluxo } from '@/hooks/useFluxoContratual'
 import { STATUS_ENTREGA, faturaAtrasada, hojeBrasilia, resumoDoFluxo, vincularFluxo } from '@/lib/fluxoContratual'
 import { BaixarRelatorioContratual } from '@/components/BaixarRelatorioContratual'
 import { useOrg } from '@/providers/OrgProvider'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
+import { useRecursos } from '@/hooks/useModulos'
 import type { Contrato, Empenho, Fatura } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { BadgeVigencia, ContratoForm } from './Contratos'
@@ -138,6 +140,7 @@ export default function ContratoDetalhe() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { podeEditar } = useOrg()
+  const { estado } = useRecursos()
   const nomeEmpresa = useNomeEmpresa()
   const q = useRegistro<Contrato>('contratos', id)
   const dados = useDadosDoFluxo(q.data ? [q.data] : [])
@@ -146,6 +149,16 @@ export default function ContratoDetalhe() {
   const salvarFat = useSalvar('faturas').salvar
   const [aba, setAba] = useState<Aba>('empenhos')
   const [modal, setModal] = useState<null | { tipo: 'editar' } | { tipo: 'empenho'; e?: Empenho } | { tipo: 'entrega'; e: Empenho } | { tipo: 'fatura'; f?: Fatura }>(null)
+
+  const recursoModal = modal?.tipo === 'editar' ? 'recurso-editar-contrato'
+    : modal?.tipo === 'entrega' ? 'recurso-registrar-entrega'
+    : modal?.tipo === 'empenho' ? modal.e ? 'recurso-editar-empenho' : 'recurso-registrar-empenho'
+    : modal?.tipo === 'fatura' ? modal.f ? 'recurso-editar-fatura' : 'recurso-registrar-fatura'
+    : null
+  const modalPermitido = podeEditar && recursoModal !== null && estado(recursoModal) === 'liberado'
+  useEffect(() => {
+    if (!modalPermitido) setModal(null)
+  }, [modalPermitido])
 
   if (q.isLoading || dados.carregando) return <Carregando />
   if (q.isError || dados.falhou) {
@@ -211,10 +224,10 @@ export default function ContratoDetalhe() {
           {c.processo_id && <Link to={`/app/processos/${c.processo_id}`} className="mt-1 inline-block text-sm text-primary hover:underline">Ver processo de origem</Link>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <BaixarRelatorioContratual nome={`contrato-${c.numero || c.id}`} gerar={relatorio} desabilitado={dados.atualizando || q.isFetching} rotulo="Baixar relatório PDF" />
+          <RecursoLiberado id="recurso-exportar-contrato-pdf"><BaixarRelatorioContratual nome={`contrato-${c.numero || c.id}`} gerar={relatorio} desabilitado={dados.atualizando || q.isFetching} rotulo="Baixar relatório PDF" /></RecursoLiberado>
           {podeEditar && <>
-            <Button variante="contorno" tamanho="sm" onClick={() => setModal({ tipo: 'editar' })}><Pencil className="h-4 w-4" /> Editar</Button>
-            <Button
+            <RecursoLiberado id="recurso-editar-contrato"><Button variante="contorno" tamanho="sm" onClick={() => setModal({ tipo: 'editar' })}><Pencil className="h-4 w-4" /> Editar</Button></RecursoLiberado>
+            <RecursoLiberado id="recurso-excluir-contrato"><Button
               variante="fantasma"
               tamanho="sm"
               className="text-destructive hover:bg-destructive/10"
@@ -226,7 +239,7 @@ export default function ContratoDetalhe() {
               }}
             >
               <Trash2 className="h-4 w-4" />
-            </Button>
+            </Button></RecursoLiberado>
           </>}
         </div>
       </div>
@@ -244,7 +257,7 @@ export default function ContratoDetalhe() {
 
       {aba === 'empenhos' && (
         <>
-          {podeEditar && <div className="mb-3 flex justify-end"><Button tamanho="sm" onClick={() => setModal({ tipo: 'empenho' })}><Plus className="h-4 w-4" /> Registrar empenho</Button></div>}
+          {podeEditar && <div className="mb-3 flex justify-end"><RecursoLiberado id="recurso-registrar-empenho"><Button tamanho="sm" onClick={() => setModal({ tipo: 'empenho' })}><Plus className="h-4 w-4" /> Registrar empenho</Button></RecursoLiberado></div>}
           {empenhos.length === 0 ? (
             <Vazio titulo="Nenhum empenho" texto="Registre cada nota de empenho recebida para controlar entregas e o saldo do contrato." />
           ) : (
@@ -264,9 +277,9 @@ export default function ContratoDetalhe() {
                         <Badge cor={e.status === 'entregue' ? 'verde' : e.status === 'cancelado' ? 'neutro' : atrasado ? 'vermelho' : 'azul'}>{atrasado ? 'Entrega atrasada' : STATUS_EMPENHO[e.status]}</Badge>
                         {podeEditar && (
                           <>
-                            <Button tamanho="sm" variante="contorno" onClick={() => setModal({ tipo: 'entrega', e })}><Truck className="h-3.5 w-3.5" /> Entrega</Button>
-                            <button onClick={() => setModal({ tipo: 'empenho', e })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar empenho"><Pencil className="h-4 w-4" /></button>
-                            <button onClick={() => confirm('Excluir este empenho e suas entregas?') && exclEmp.mutate(e.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir empenho"><Trash2 className="h-4 w-4" /></button>
+                            <RecursoLiberado id="recurso-registrar-entrega"><Button tamanho="sm" variante="contorno" onClick={() => setModal({ tipo: 'entrega', e })}><Truck className="h-3.5 w-3.5" /> Entrega</Button></RecursoLiberado>
+                            <RecursoLiberado id="recurso-editar-empenho"><button onClick={() => setModal({ tipo: 'empenho', e })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar empenho"><Pencil className="h-4 w-4" /></button></RecursoLiberado>
+                            <RecursoLiberado id="recurso-excluir-empenho"><button onClick={() => confirm('Excluir este empenho e suas entregas?') && exclEmp.mutate(e.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir empenho"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>
                           </>
                         )}
                       </div>
@@ -291,7 +304,7 @@ export default function ContratoDetalhe() {
 
       {aba === 'faturas' && (
         <>
-          {podeEditar && <div className="mb-3 flex justify-end"><Button tamanho="sm" onClick={() => setModal({ tipo: 'fatura' })}><Plus className="h-4 w-4" /> Registrar fatura</Button></div>}
+          {podeEditar && <div className="mb-3 flex justify-end"><RecursoLiberado id="recurso-registrar-fatura"><Button tamanho="sm" onClick={() => setModal({ tipo: 'fatura' })}><Plus className="h-4 w-4" /> Registrar fatura</Button></RecursoLiberado></div>}
           {faturas.length === 0 ? (
             <Vazio titulo="Nenhuma fatura" texto="Registre as notas fiscais emitidas para acompanhar o que já foi pago e o que está atrasado." />
           ) : (
@@ -306,9 +319,9 @@ export default function ContratoDetalhe() {
                     <span className="font-semibold tabular-nums">{formatarMoeda(f.valor)}</span>
                     <BadgeFatura f={f} />
                     {podeEditar && f.status !== 'paga' && f.status !== 'cancelada' && (
-                      <Button tamanho="sm" variante="contorno" disabled={salvarFat.isPending} onClick={() => salvarFat.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hojeISO() } })}>Marcar paga</Button>
+                      <RecursoLiberado id="recurso-marcar-fatura-paga"><Button tamanho="sm" variante="contorno" disabled={salvarFat.isPending} onClick={() => salvarFat.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hojeISO() } })}>Marcar paga</Button></RecursoLiberado>
                     )}
-                    {podeEditar && <button onClick={() => setModal({ tipo: 'fatura', f })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar fatura"><Pencil className="h-4 w-4" /></button>}
+                    {podeEditar && <RecursoLiberado id="recurso-editar-fatura"><button onClick={() => setModal({ tipo: 'fatura', f })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar fatura"><Pencil className="h-4 w-4" /></button></RecursoLiberado>}
                   </div>
                 </div>
               ))}
@@ -317,11 +330,11 @@ export default function ContratoDetalhe() {
         </>
       )}
 
-      <Modal aberto={!!modal} aoFechar={() => setModal(null)} titulo={modal?.tipo === 'editar' ? 'Editar contrato' : modal?.tipo === 'empenho' ? 'Empenho' : modal?.tipo === 'entrega' ? 'Registrar entrega' : 'Fatura'}>
-        {modal?.tipo === 'editar' && <ContratoForm contrato={c} aoSalvar={() => setModal(null)} />}
-        {modal?.tipo === 'empenho' && <EmpenhoForm contrato={c} empenho={modal.e} aoSalvar={() => setModal(null)} />}
-        {modal?.tipo === 'entrega' && <EntregaForm empenho={modal.e} aoSalvar={() => setModal(null)} />}
-        {modal?.tipo === 'fatura' && <FaturaForm contrato={c} empenhos={empenhos} fatura={modal.f} aoSalvar={() => setModal(null)} />}
+      <Modal aberto={!!modal && modalPermitido} aoFechar={() => setModal(null)} titulo={modal?.tipo === 'editar' ? 'Editar contrato' : modal?.tipo === 'empenho' ? 'Empenho' : modal?.tipo === 'entrega' ? 'Registrar entrega' : 'Fatura'}>
+        {modalPermitido && modal?.tipo === 'editar' && <ContratoForm contrato={c} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'empenho' && <EmpenhoForm contrato={c} empenho={modal.e} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'entrega' && <EntregaForm empenho={modal.e} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'fatura' && <FaturaForm contrato={c} empenhos={empenhos} fatura={modal.f} aoSalvar={() => setModal(null)} />}
       </Modal>
     </>
   )

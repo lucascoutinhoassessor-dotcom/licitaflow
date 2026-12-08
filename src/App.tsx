@@ -227,7 +227,7 @@ export default function App() {
             <Route path="contratos" element={<Contratos />} />
             <Route path="contratos/:id" element={<ContratoDetalhe />} />
             <Route path="financeiro" element={<Financeiro />} />
-            <Route path="juridico" element={<Navigate to="/app/juridico/impugnacao" replace />} />
+            <Route path="juridico" element={<Juridico />} />
             <Route path="juridico/:tipo" element={<Juridico />} />
             <Route path="agentes" element={<Agentes />} />
             <Route path="agentes/leitor/:cnpj/:ano/:seq" element={<LeitorEdital />} />

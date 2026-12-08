@@ -223,7 +223,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const instalacao = useInstalacao()
   // Instalador do Pregão ao Vivo: só no computador com Windows e com o módulo liberado.
   const { estado: estadoModulo } = useModulos()
-  const instalarPregao = estadoModulo('/app/pregao-ao-vivo') === 'liberado' && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+  const instalarPregao = estadoModulo('/app/pregao-ao-vivo/instalar') === 'liberado' && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
   return (
     <div className="lf-app flex h-dvh w-full min-w-0 flex-col">

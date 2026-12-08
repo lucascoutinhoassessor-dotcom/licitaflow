@@ -1,3 +1,4 @@
+import { combinarEstadoMonitor, recursosDosSelosAtivos } from '@/lib/recursosOportunidadesProcessos'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type TouchEvent as EventoToque } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
@@ -110,11 +111,13 @@ function MenuCartao({
   aoArquivar,
   aoExcluir,
   aoCriarPeca,
+  pecasDisponiveis,
 }: {
   p: Processo
   estadoMonitor: string
   /** Abre o Jurídico já preenchido com este processo; ausente = módulo Jurídico indisponível. */
   aoCriarPeca?: (tipo: string) => void
+  pecasDisponiveis: typeof PECAS
   /** Estado real da Sentinela neste processo (do banco); mostra se está mesmo ativa e, se não, por quê. */
   sentinela?: StatusAgente
   aoMonitorar: (ligar: boolean) => void
@@ -160,7 +163,7 @@ function MenuCartao({
               </Menu.ItemIndicator>
             </Menu.CheckboxItem>
           )}
-          {aoCriarPeca && (
+          {aoCriarPeca && pecasDisponiveis.length > 0 && (
             <Menu.Sub>
               <Menu.SubTrigger className={itemMenu}>
                 <Gavel className="h-4 w-4" />
@@ -169,7 +172,7 @@ function MenuCartao({
               </Menu.SubTrigger>
               <Menu.Portal>
                 <Menu.SubContent sideOffset={6} collisionPadding={8} className="z-50 min-w-[13rem] rounded-xl border bg-card p-1.5 text-card-foreground shadow-xl">
-                  {PECAS.map((peca) => (
+                  {pecasDisponiveis.map((peca) => (
                     <Menu.Item key={peca.id} className={itemMenu} onSelect={() => aoCriarPeca(peca.id)}>
                       <FileText className="h-4 w-4" /> {peca.rotulo}
                     </Menu.Item>
@@ -363,13 +366,16 @@ export default function Processos() {
   const { org, podeEditar, empresa, empresas } = useOrg()
   const nomeEmpresa = useNomeEmpresa()
   const { estado: estadoRecurso } = useRecursos()
-  const estadoMonitor = estadoRecurso('recurso-monitorar-processo')
+  const recursoSentinela = estadoRecurso('recurso-agente-sentinela')
+  const estadoMonitor = combinarEstadoMonitor(estadoRecurso('recurso-monitorar-processo'), recursoSentinela)
   // Selos dos agentes só com o módulo "agentes" liberado para a organização (senão o Kanban não fala de IA).
   const { estado: estadoModulo } = useModulos()
   const agentesLiberados = estadoModulo('/app/agentes') === 'liberado'
-  const juridicoLiberado = estadoModulo('/app/juridico/impugnacao') === 'liberado'
-  const estadosAgentes = useEstadosAgentes(agentesLiberados || estadoMonitor === 'liberado')
-  const agentesDe = (p: Processo) => (agentesLiberados ? estadosAgentes.data?.[p.id] : undefined)
+  const juridicoLiberado = estadoRecurso('recurso-agente-juridico') === 'liberado' && estadoRecurso('recurso-juridico-minuta') === 'liberado'
+  const pecasDisponiveis = juridicoLiberado ? PECAS.filter(({ id }) => estadoModulo(`/app/juridico/${id}`) === 'liberado') : []
+  const visiveis = agentesLiberados ? recursosDosSelosAtivos(estadoRecurso) : []
+  const estadosAgentes = useEstadosAgentes(visiveis.length > 0 || estadoMonitor === 'liberado')
+  const agentesDe = (p: Processo) => Object.fromEntries(Object.entries(estadosAgentes.data?.[p.id] ?? {}).filter(([agente]) => visiveis.includes(agente)))
   const qc = useQueryClient()
   const [visao, setVisao] = useState(lerVisao)
   const [novo, setNovo] = useState(false)
@@ -631,10 +637,11 @@ export default function Processos() {
       <MenuCartao
         p={p}
         estadoMonitor={estadoMonitor}
-        sentinela={estadosAgentes.data?.[p.id]?.sentinela}
+        sentinela={estadoMonitor === 'liberado' ? estadosAgentes.data?.[p.id]?.sentinela : undefined}
         aoMonitorar={(v) => monitorar(p, v)}
         aoArquivar={(v) => arquivar(p, v)}
         aoExcluir={() => apagar(p)}
+        pecasDisponiveis={pecasDisponiveis}
         aoCriarPeca={juridicoLiberado ? (tipo) => navigate(`/app/juridico/${tipo}?aba=minuta&processo=${p.id}`) : undefined}
       />
     ) : undefined

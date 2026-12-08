@@ -8,6 +8,7 @@ import {
 import { Aviso, Badge, Button, Card, Carregando, Vazio } from '@/components/ui'
 import { useOrg } from '@/providers/OrgProvider'
 import { useMinhaIA } from '@/hooks/useMinhaIA'
+import { useRecursos } from '@/hooks/useModulos'
 import { PROVEDORES_IA } from '@/lib/minhaIA'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
@@ -99,6 +100,7 @@ function Dado({ rotulo, valor }: { rotulo: string; valor?: ReactNode }) {
 
 /** Cabeçalho do relatório: dados oficiais do PNCP + características lidas no edital. */
 function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: string; leitura?: LeituraEdital | null }) {
+  const juridico = useRecursos().estado('recurso-agente-juridico')
   const c = leitura?.resultado.caracteristicas
   const prazo = prazoImpugnacao(f?.encerramento)
   const vencido = prazo ? prazo.getTime() < new Date(new Date().toDateString()).getTime() : false
@@ -130,7 +132,8 @@ function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: stri
             <span><span className="font-medium">Esclarecimentos e impugnações {vencido ? 'eram aceitos' : 'até'} {prazo.toLocaleDateString('pt-BR')}</span>
               <span className="block text-xs text-muted-foreground">3 dias úteis antes da abertura (Lei 14.133, art. 164), contando feriados nacionais. Confira o horário no edital.</span></span>
           </p>
-          {!vencido && <Link to="/app/juridico/impugnacao" className="shrink-0"><Button tamanho="sm" variante="contorno"><Gavel className="h-4 w-4" />Preparar minuta</Button></Link>}
+          {!vencido && juridico === 'liberado' && <Link to="/app/juridico/impugnacao" className="shrink-0"><Button tamanho="sm" variante="contorno"><Gavel className="h-4 w-4" />Preparar minuta</Button></Link>}
+          {!vencido && juridico === 'em_breve' && <Button tamanho="sm" variante="contorno" disabled><Gavel className="h-4 w-4" />Preparar minuta · Em breve</Button>}
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -236,6 +239,7 @@ function Resultado({ leitura, chaveConferidos }: { leitura: LeituraEdital; chave
 export default function LeitorEdital() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
   const { org } = useOrg()
+  const termometro = useRecursos().estado('recurso-agente-termometro')
   const propria = useMinhaIA()
   const qc = useQueryClient()
   const valido = /^\d{14}$/.test(cnpj) && /^\d{4}$/.test(ano) && /^\d{1,9}$/.test(seq)
@@ -260,7 +264,8 @@ export default function LeitorEdital() {
     <>
       {voltar}
       <Ficha f={leitura?.resultado.ficha ?? ficha.data ?? null} controle={controle} leitura={leitura} />
-      {(() => {
+      {termometro === 'em_breve' && (ficha.data ?? leitura?.resultado.ficha) && <Card className="mb-5 flex items-center justify-between gap-2 p-4 text-sm"><span className="font-semibold">Saúde financeira do órgão</span><Badge cor="azul">Em breve</Badge></Card>}
+      {termometro === 'liberado' && (() => {
         const f = ficha.data ?? leitura?.resultado.ficha ?? null
         if (!f) return null
         const alvoPncp = alvoPeloPncp(f.esfera, f.codigo_ibge, f.uf, f.codigo_unidade)

@@ -1,3 +1,4 @@
+import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -7,6 +8,7 @@ import { ArrowLeft, ExternalLink, FilePenLine, FileSearch, Plus, Users } from 'l
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { toast } from 'sonner'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { Badge, Button, Card, Carregando, Modal, Vazio } from '@/components/ui'
 import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import ItensAcordeao from '@/components/ItensAcordeao'
@@ -49,6 +51,13 @@ export default function OportunidadeDetalhe() {
   const { podeEditar } = useOrg()
   const { estado: estadoModulo } = useModulos()
   const { estado: estadoRecurso } = useRecursos()
+  const agentes = estadoModulo('/app/agentes') === 'liberado'
+  const concorrentes = estadoRecurso('recurso-concorrentes-edital') === 'liberado'
+  const arquivos = estadoRecurso('recurso-arquivos-edital') === 'liberado'
+  const geraDocumentos = estadoRecurso('recurso-gerar-propostas-declaracoes')
+  const categorias = categoriasGeracaoDocumento(estadoRecurso)
+  const acaoDocumento = categorias.propostas && categorias.declaracoes ? 'Preparar proposta e declarações'
+    : categorias.propostas ? 'Preparar proposta' : 'Preparar declarações'
   const padrao = useEmpresaPadrao()
   const [empresaId, setEmpresaId] = useState(padrao)
   const [editalDocumento, setEditalDocumento] = useState<{ dados: OportunidadeDocumento; processo?: Processo } | null>(null)
@@ -60,13 +69,13 @@ export default function OportunidadeDetalhe() {
   const itens = { ...consultaItens, data: consultaItens.data?.itens }
   const encerrada = !!compra?.dataEncerramentoProposta && new Date(compra.dataEncerramentoProposta) < new Date()
   const temResultado = !!itens.data?.some((i) => i.temResultado)
-  const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: temResultado, queryFn: ({ signal }) => resultadosDoEdital(compra!, itens.data!, signal), staleTime: 600_000, retry: 1 })
+  const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: concorrentes && temResultado, queryFn: ({ signal }) => resultadosDoEdital(compra!, itens.data!, signal), staleTime: 600_000, retry: 1 })
   // Mesmas consultas do quadro de empresas e da página da compra (cache compartilhado): atas do PNCP e propostas enviadas.
   const idCompra = compra ? idCompraComprasnet(compra) : null
-  const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: !!compra && (encerrada || temResultado || !compra.dataEncerramentoProposta), staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
-  const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
+  const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: concorrentes && !!compra && (encerrada || temResultado || !compra.dataEncerramentoProposta), staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
+  const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: concorrentes && !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
   const atasJuntas = juntarAtas(atasPncp.data, enviadas.data)
-  const mostrarConcorrentes = encerrada || temResultado || Boolean(atasJuntas?.itens?.some((secao) => secao.empresas.length))
+  const mostrarConcorrentes = concorrentes && (encerrada || temResultado || Boolean(atasJuntas?.itens?.some((secao) => secao.empresas.length)))
   const carregandoPropostas = atasPncp.isLoading || enviadas.isLoading || resultados.isLoading
   const temHomologados = new Set(resultados.data?.map(r => r.item))
   const tentarNovamente = atasPncp.isError || enviadas.isError || resultados.isError ? () => {
@@ -87,9 +96,10 @@ export default function OportunidadeDetalhe() {
   const existente = processos.data?.find((p) => p.empresa_id === (empresaId || padrao) && p.pncp_controle === compra.numeroControlePNCP)
   const origem = urlOrigem(compra)
   const modo = nomeModoDisputa(compra.modoDisputaId)
-  const podeGerarDocumento = podeEditar && estadoModulo('/app/documentos') === 'liberado'
+  const podeGerarDocumento = podeEditar && estadoModulo('/app/documentos') === 'liberado' && categorias.alguma && geraDocumentos === 'liberado'
+  const podeImportar = estadoRecurso('recurso-importar-oportunidade') === 'liberado'
   function abrirDocumentos() {
-    if (!compra) return
+    if (!compra || !podeGerarDocumento) return
     setEditalDocumento({
       dados: {
         ...oportunidadeParaDocumento(compra, itens.data ?? [], codigoComprasnet(compra)?.numero),
@@ -100,6 +110,7 @@ export default function OportunidadeDetalhe() {
     })
   }
   async function adicionar() {
+    if (!podeImportar || !podeEditar) return
     const empresa = empresaId || padrao
     if (!empresa) { toast.error('Selecione a empresa.'); return }
     try { const p = await importacao.adicionar(compra!, empresa); navigate(`/app/processos/${p.id}`) } catch { /* useSalvar mostra o erro */ }
@@ -127,16 +138,16 @@ export default function OportunidadeDetalhe() {
           <ContagemDisputa data={compra.dataEncerramentoProposta} className="mt-4 justify-center" />
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {origem && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
-          <BotaoArquivos />
-          {podeGerarDocumento && <Button variante="contorno" tamanho="sm" data-realca-icone disabled={itens.isLoading || processos.isLoading} onClick={abrirDocumentos}><IconeFuncionalidade icone={FilePenLine} compacto />Preparar proposta e declarações</Button>}
-          {estadoModulo('/app/agentes') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
-          {estadoModulo('/app/agentes') === 'liberado' && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
+          {origem && estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
+          <RecursoLiberado id="recurso-arquivos-edital"><BotaoArquivos /></RecursoLiberado>
+          {podeEditar && categorias.alguma && estadoModulo('/app/documentos') === 'liberado' && <RecursoLiberado id="recurso-gerar-propostas-declaracoes"><Button variante="contorno" tamanho="sm" data-realca-icone disabled={(categorias.propostas && itens.isLoading) || processos.isLoading} onClick={abrirDocumentos}><IconeFuncionalidade icone={FilePenLine} compacto />{acaoDocumento}</Button></RecursoLiberado>}
+          {agentes && estadoRecurso('recurso-agente-leitor') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
+          {agentes && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
           <EnviarAosMentorados compra={compra} />
         </div>
       </Card>
 
-      {podeGerarDocumento && editalDocumento && editalDocumento.dados.controle === compra.numeroControlePNCP && <Modal aberto aoFechar={() => setEditalDocumento(null)} titulo="Preparar proposta e declarações deste edital" largo>
+      {podeGerarDocumento && editalDocumento && editalDocumento.dados.controle === compra.numeroControlePNCP && <Modal aberto aoFechar={() => setEditalDocumento(null)} titulo={`${acaoDocumento} deste edital`} largo>
         <Suspense fallback={<Carregando texto="Abrindo o editor de documentos…" />}>
           <GerarDocumento
             key={compra.numeroControlePNCP}
@@ -149,7 +160,7 @@ export default function OportunidadeDetalhe() {
         </Suspense>
       </Modal>}
 
-      <Card className="mb-5 flex flex-col items-center gap-3 p-5 text-center">
+      {(existente || podeImportar) && <Card className="mb-5 flex flex-col items-center gap-3 p-5 text-center">
         {existente ? (
           <>
             <p className="text-sm text-muted-foreground">Este edital já está nos seus processos.</p>
@@ -162,10 +173,10 @@ export default function OportunidadeDetalhe() {
             <Button onClick={adicionar} carregando={importacao.ocupado} disabled={processos.isLoading}><Plus className="h-4 w-4" />Adicionar aos processos</Button>
           </>
         ) : <p className="text-sm text-muted-foreground">Peça a um administrador para adicionar este edital aos processos.</p>}
-      </Card>
+      </Card>}
 
       {/* Termômetro de Pagamento: nota CAPAG do órgão comprador (esfera e IBGE do PNCP; sem eles, pelo nome); federal, prazos pela UG. */}
-      {(() => {
+      {estadoRecurso('recurso-agente-termometro') === 'liberado' && (() => {
         const alvoPncp = alvoPeloPncp(compra.orgaoEntidade.esferaId, compra.unidadeOrgao?.codigoIbge, compra.unidadeOrgao?.ufSigla, compra.unidadeOrgao?.codigoUnidade)
         const alvo = alvoPncp ?? alvoPeloNome(compra.orgaoEntidade.razaoSocial, compra.unidadeOrgao?.ufSigla, compra.unidadeOrgao?.municipioNome)
         return <CartaoTermometro alvo={alvo} peloNome={!alvoPncp} className="mb-5" />
@@ -179,7 +190,7 @@ export default function OportunidadeDetalhe() {
 
       {existente && <details className="mb-5 rounded-xl border p-4"><summary className="cursor-pointer font-semibold">Tarefas e checklist deste certame</summary><div className="mt-4"><TarefasProcesso processo={existente} podeEditar={podeEditar}/></div></details>}
 
-      <div id="arquivos" className="scroll-mt-20"><ArquivosEdital cnpj={compra.orgaoEntidade.cnpj} ano={compra.anoCompra} seq={compra.sequencialCompra} linkFonte={linkCompra(compra)} /></div>
+      {arquivos && <div id="arquivos" className="scroll-mt-20"><ArquivosEdital cnpj={compra.orgaoEntidade.cnpj} ano={compra.anoCompra} seq={compra.sequencialCompra} linkFonte={linkCompra(compra)} /></div>}
 
       <section id="itens">
         <h2 className="mb-3 text-lg font-semibold">Itens do edital</h2>

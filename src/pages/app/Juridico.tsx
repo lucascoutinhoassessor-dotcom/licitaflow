@@ -7,6 +7,7 @@ import BuscaPecas from '@/components/BuscaPecas'
 import { textoDoModelo, type PecaPublicada } from '@/lib/pecasJuridicas'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
+import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { MODALIDADES } from '@/lib/dominio'
 import { DADOS_VAZIOS, PECAS, htmlParaWord, montarPeca, pecaPorId, pedidosPadrao, prazoDaPeca, type DadosPeca, type TipoPeca } from '@/lib/juridico'
 import { cn } from '@/lib/utils'
@@ -50,8 +51,16 @@ export default function Juridico() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
-  if (!def) return <Navigate to="/app/juridico/impugnacao" replace />
-  const aba: Aba = params.get('aba') === 'minuta' ? 'minuta' : 'modelos'
+  const { estado: estadoRota } = useModulos()
+  const { estado: estadoRecurso } = useRecursos()
+  const disponiveis = PECAS.filter((p) => estadoRota(`/app/juridico/${p.id}`) === 'liberado')
+  const modelos = estadoRecurso('recurso-juridico-modelos')
+  const minuta = estadoRecurso('recurso-juridico-minuta')
+  if (!def && disponiveis.length) return <Navigate to={`/app/juridico/${disponiveis[0].id}`} replace />
+  if (!def || (modelos !== 'liberado' && minuta !== 'liberado')) {
+    return <><CabecalhoPagina titulo="Jurídico" /><Aviso>Nenhuma ferramenta jurídica está disponível neste momento.</Aviso></>
+  }
+  const aba: Aba = minuta === 'liberado' && (params.get('aba') === 'minuta' || modelos !== 'liberado') ? 'minuta' : 'modelos'
   const modelo = (location.state as { modelo?: Modelo } | null)?.modelo ?? null
 
   function usarModelo(p: PecaPublicada, texto: string) {
@@ -69,15 +78,17 @@ export default function Juridico() {
           : 'Monte a peça com os dados do processo, revise o texto e baixe em Word para protocolar no portal.'}
       />
       <div className="mb-5">
-        <Abas<Aba>
+        {modelos === 'liberado' && minuta === 'liberado' && <Abas<Aba>
           abas={[{ id: 'modelos', rotulo: 'Modelos publicados' }, { id: 'minuta', rotulo: 'Escrever minuta' }]}
           atual={aba}
           aoTrocar={(a) => navigate(`/app/juridico/${def.id}${a === 'minuta' ? '?aba=minuta' : ''}`)}
-        />
+        />}
+        {modelos === 'em_breve' && <Badge>Modelos publicados · Em breve</Badge>}
+        {minuta === 'em_breve' && <Badge>Escrever minuta · Em breve</Badge>}
       </div>
       {aba === 'minuta' && (
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Tipo de peça">
-        {PECAS.map((p) => (
+        {disponiveis.map((p) => (
           <Link key={p.id} to={`/app/juridico/${p.id}?aba=minuta`} role="tab" aria-selected={p.id === def.id}
             className={cn('flex h-9 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors',
               p.id === def.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:text-foreground')}>
@@ -87,7 +98,7 @@ export default function Juridico() {
       </div>
       )}
       {aba === 'modelos'
-        ? <BuscaPecas tipoInicial={def.id} aoUsarModelo={usarModelo}
+        ? <BuscaPecas key={disponiveis.map((p) => p.id).join(',')} tipoInicial={def.id} tiposDisponiveis={disponiveis.map((p) => p.id)} aoUsarModelo={minuta === 'liberado' ? usarModelo : undefined}
             aoMudarTipo={(t) => { if (t !== def.id) navigate(`/app/juridico/${t}`, { replace: true }) }} />
         : <Editor key={`${def.id}-${location.key}`} tipo={def.id} modelo={modelo} />}
     </>
