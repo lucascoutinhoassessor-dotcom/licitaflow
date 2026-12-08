@@ -86,7 +86,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
       }
       const limite = logo ? Math.min(yy, H - 99) : yy
       linha(limite - 1)
-      y = limite - 13
+      y = limite - 11
     } else if (primeira) {
       const xEmpresa = logo ? M + 116 : M
       let baseLogo = Infinity
@@ -158,7 +158,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   const alturaData = 7 + alturaTexto(dataLocal, 9)
   const identificacaoAssinatura = `Representante / signatário · ${d.razao_social}`
   const alturaAssinatura = proposta
-    ? alturaData + 5 + 8 + areaAssinatura + 14 + alturaTexto(d.representante, 10, true) + alturaTexto(identificacaoAssinatura, 9)
+    ? alturaData + 3 + 8 + areaAssinatura + 14 + alturaTexto(d.representante, 10, true) + alturaTexto(identificacaoAssinatura, 9)
     : alturaData + 54 + wrap(d.representante, CW, 10, true).length * 13.5 + wrap(d.razao_social, CW, 9).length * 12.15
   const alturaFecho = o.mostrarAssinatura ? alturaAssinatura : alturaData
   const secoesFinais = ([['Condições adicionais', o.observacoes], ['Dados bancários', o.dadosBancarios]] as const).filter(([, v]) => !!v)
@@ -175,7 +175,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   for (const l of wrap(d.local, larguraData, 9)) { desenhar(l, xData, dadoY, 9, false, cinza); dadoY -= 12 }
   y = Math.min(y, dadoY) - 3
   linha(y + 3)
-  y -= proposta ? 7 : 11
+  y -= proposta ? 6 : 11
 
   if (d.objeto.trim() && !/\{\{\s*objeto\s*\}\}/.test(modelo.texto)) { secao('Objeto'); texto(d.objeto, 9, false, cinza) }
   if (modelo.categoria === 'proposta') secao('Apresentação da proposta')
@@ -205,7 +205,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     const linhasCondicao = Math.max(...valoresCondicao.map(v => v.length))
     const curta = linhasCondicao <= 7
     const alturaTotal = 32
-    const alturaCondicao = 36 + linhasCondicao * 11.5
+    const alturaCondicao = 41 + linhasCondicao * 11.5
     const alturaSecoes = secoesFinais.reduce((a, [, v]) => a + passoSecao + alturaTexto(v, 10), 0)
     const fechoCurto = alturaSecoes <= 108 ? alturaSecoes + alturaFecho : 0
     const grupoFinal = curta ? alturaTotal + alturaCondicao + fechoCurto : alturaTotal
@@ -263,7 +263,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     desenhar('VALOR TOTAL DA PROPOSTA', M + 12, y - 22, 8, true, tintaSobreMarca)
     desenhar(textoTotal, W - M - 12 - bold.widthOfTextAtSize(textoTotal, 15), y - 23, 15, true, tintaSobreMarca)
     y -= alturaTotal
-    y -= 8
+    y -= 13
     if (curta) {
       desenhar('CONDIÇÕES COMERCIAIS', M, y, 9, true, tintaMarca)
       y -= 14
@@ -297,7 +297,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   texto(dataLocal, 9, false, cinza)
   if (o.mostrarAssinatura) {
     if (proposta) {
-      y -= 5
+      y -= 3
       desenhar('ASSINATURA DO REPRESENTANTE', M, y, 8, true, tintaMarca)
       y -= 8
       // Área limpa para posicionar, em outro aplicativo, a aparência visível da assinatura.

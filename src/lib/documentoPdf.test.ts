@@ -46,7 +46,7 @@ it('pagina condições comerciais extensas sem perder texto ou ultrapassar as ma
   const entrega = ('Entrega em remessas identificadas conforme solicitação da unidade destinatária. ').repeat(100) + 'FIM DAS CONDIÇÕES'
   const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], { ...dados, entrega }, [{ numero: '1', descricao: 'Material de escritório', marca: '', unidade: 'UN', quantidade: '1', valor: '15,50' }])
   const pdf = await getDocumentProxy(bytes)
-  expect(pdf.numPages).toBeGreaterThan(2)
+  expect(pdf.numPages).toBeGreaterThan(1)
   const textos: string[] = []
   try {
     for (let n = 1; n <= pdf.numPages; n++) {
@@ -60,7 +60,9 @@ it('pagina condições comerciais extensas sem perder texto ou ultrapassar as ma
         expect(item.transform[5]).toBeLessThanOrEqual(815)
       }
     }
-    expect(textos.join(' ')).toContain('FIM DAS CONDIÇÕES')
+    const textoCompleto = textos.join(' ').replace(/\s+/g, ' ')
+    expect(textoCompleto).toContain('FIM DAS CONDIÇÕES')
+    expect(textoCompleto.match(/\bremessas\b/g)).toHaveLength(100)
     expect(textos.join(' ')).toContain(dados.representante)
   } finally { await pdf.destroy() }
 })
