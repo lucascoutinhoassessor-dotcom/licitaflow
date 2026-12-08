@@ -16,18 +16,19 @@ import { cn } from '@/lib/utils'
 import EnviarAta from '@/components/EnviarAta'
 
 function Item({ item, todos, atas, atasCarregando, selecionado }: { item: ItemCompraFederal; todos: ItemCompraFederal[]; atas?: AtasCompra; atasCarregando: boolean; selecionado: boolean }) {
-  const [aberto, setAberto] = useState(selecionado)
+  const [escolha, setEscolha] = useState<boolean | null>(null)
   const cartao = useRef<HTMLElement>(null)
   useEffect(() => {
     if (selecionado) cartao.current?.scrollIntoView({ block: 'start' })
   }, [selecionado])
   const vencedor = item.resultados[0]
   const { lista, semItem } = concorrentesDoItem(item, todos, atas, 'item')
+  const aberto = escolha ?? (selecionado || lista.some(c => c.fonte !== 'oficial'))
   // Sem marca nos dados abertos, vale a marca da proposta vencedora trazida do Compras.gov.br.
   const marcaVencedora = item.marca ?? lista.find((c) => c.situacao === 'vencedora' && c.marca)?.marca ?? null
   return (
     <article ref={cartao} className={cn('lf-cartao scroll-mt-28 overflow-hidden rounded-2xl border bg-card', aberto && 'border-primary/40')}>
-      <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-muted/40">
+      <button type="button" onClick={() => setEscolha(!aberto)} aria-expanded={aberto} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-muted/40">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-sm font-semibold">{item.numero}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{item.resumo || item.descricao || 'Item sem descrição'}</span>

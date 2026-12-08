@@ -1,7 +1,3 @@
-import {propostasDoHistorico} from '@/lib/concorrentesItem'
-import {useQuery} from '@tanstack/react-query'
-import {atasEnviadas} from '@/lib/atas'
-import {DisputaComprasGov} from '@/components/ConcorrentesItem'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ExternalLink, Loader2, Search } from 'lucide-react'
@@ -19,7 +15,7 @@ import { cn } from '@/lib/utils'
 function TodasPropostas({ propostas }: { propostas: PropostaPreco[] }) {
   return (
     <div>
-      <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">Todas as propostas do item · {propostas.length}</p>
+      <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">Propostas disponíveis do item · {propostas.length}</p>
       <ol className="divide-y rounded-xl border">
         {propostas.map((p) => (
           <li key={p.cnpj} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
@@ -47,11 +43,11 @@ function TodasPropostas({ propostas }: { propostas: PropostaPreco[] }) {
 /** Uma compra do histórico de preços, no formato: órgão · modalidade, "Item N — descrição", objeto e dados do item. */
 export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }) {
   const navigate = useNavigate()
-  const [aberto, setAberto] = useState(false)
+  const [escolha, setEscolha] = useState<boolean | null>(null)
   const [abrindo, setAbrindo] = useState(false)
   const idValido = /^\d{15,20}$/.test(c.idCompra)
-  const capturadas=useQuery({queryKey:['atas-enviadas',c.idCompra],enabled:aberto&&idValido,staleTime:300000,retry:1,queryFn:({signal})=>atasEnviadas(c.idCompra,signal)})
-  const propostas=propostasDoHistorico(c.propostas??[],(capturadas.data??[]).map(a=>a.resultado),c.numeroItem)
+  const propostas = c.propostas ?? []
+  const aberto = escolha ?? (propostas.length > 0)
 
   async function abrirEdital() {
     if (!idValido || abrindo) return
@@ -79,12 +75,12 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
         {c.uf && <span className="rounded-full bg-muted px-2 py-0.5 normal-case tracking-normal text-foreground">{UF_NOME[c.uf] ?? c.uf}</span>}
       </div>
 
-      <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto} className="mt-2 flex w-full items-start justify-between gap-3 text-left">
+      <button type="button" onClick={() => setEscolha(!aberto)} aria-expanded={aberto} className="mt-2 flex w-full items-start justify-between gap-3 text-left">
         <span className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300">{titulo}</span>
         <ChevronDown className={cn('mt-0.5 h-5 w-5 shrink-0 text-muted-foreground transition-transform', aberto && 'rotate-180')} />
       </button>
       {c.objeto && <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{c.objeto}</p>}
-      {c.propostas?.length ? <button type="button" onClick={() => setAberto(true)} className="mt-2 inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300">{c.propostas.length} propostas com marca e colocação</button> : null}
+      {propostas.length > 0 && <div className="mt-2"><Badge cor="verde">{propostas.length} {propostas.length === 1 ? 'proposta' : 'propostas'}</Badge></div>}
 
       <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-muted/60 p-3 text-sm sm:grid-cols-4">
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Data</dt><dd className="mt-0.5 font-semibold">{formatarData(c.data ?? c.dataCompra)}</dd></div>
@@ -106,12 +102,12 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
           </div>
           <p><span className="text-[11px] font-semibold uppercase text-muted-foreground">Vencedor </span>
             {c.fornecedor ? (c.cnpj && /^\d{14}$/.test(c.cnpj) ? <Link className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>{c.fornecedor}</Link> : c.fornecedor) : 'Não informado'}</p>
-          {propostas.length?<TodasPropostas propostas={propostas}/>:<p className="text-xs text-muted-foreground">A fonte de preços informou o resultado homologado. As demais propostas aparecem quando a fonte ou o conector disponibiliza a classificação completa.</p>}{capturadas.isError&&<p className="text-xs text-amber-700">Não foi possível atualizar as propostas capturadas. Os registros disponíveis foram preservados.</p>}{idValido&&<DisputaComprasGov idCompra={c.idCompra} itens={c.numeroItem?[c.numeroItem]:[]} guardados={capturadas.isSuccess?(capturadas.data??[]).flatMap(a=>a.resultado.itens??[]).length:null}/>}
+          {propostas.length > 0 ? <TodasPropostas propostas={propostas} /> : <p className="text-xs text-muted-foreground">Resultado homologado disponível. As demais propostas serão exibidas quando estiverem disponíveis na compra.</p>}
           {c.detalhe && <p className="whitespace-pre-wrap break-words text-muted-foreground">{c.detalhe}</p>}
           <p className="text-xs text-muted-foreground">{c.unidadeCompradora ?? ''}{c.municipio ? ` · ${c.municipio}` : ''}{c.uf ? `/${c.uf}` : ''}</p>
           {idValido && <div className="flex flex-wrap gap-2">
             <button type="button" onClick={abrirEdital} className="lf-degrade inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white hover:brightness-110"><ExternalLink className="h-4 w-4" />Acessar a oportunidade</button>
-            <Link to={`/app/compras/${c.idCompra}`} className="inline-flex h-9 items-center rounded-full border px-4 text-sm font-semibold hover:bg-muted">Ver todos os itens, empresas e marcas</Link>
+            <Link to={`/app/compras/${c.idCompra}${c.numeroItem ? `?item=${c.numeroItem}` : ''}`} className="inline-flex h-9 items-center rounded-full border px-4 text-sm font-semibold hover:bg-muted">Ver compra</Link>
           </div>}
         </div>
       )}

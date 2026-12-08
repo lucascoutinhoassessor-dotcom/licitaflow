@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import handler, { itensDoPortal, resumirParticipacaoEmpresa } from './atas.js'
-import { comPropostas } from './propostas-portal.js'
+import { comPropostas, propostasGuardadas } from './propostas-portal.js'
 
 // Formato curto mandado pelo coletor (public/coletor-propostas.js), com CNPJs válidos de verdade.
 const coletado = [
@@ -45,6 +45,35 @@ describe('propostas do Compras.gov.br', () => {
     expect(com.propostas.map((p: { colocacao: number | null }) => p.colocacao)).toEqual([1, 2, null])
     expect(com.propostas[0]).toMatchObject({ situacao: 'vencedora', marca: 'Teca', preco: 148, precoInicial: 300, quantidade: 200 })
     expect(sem.propostas).toBeUndefined()
+  })
+
+  it('carrega propostas de atas junto com as do portal e preserva o resultado já registrado', async () => {
+    const id_compra = '15200405001792026'
+    const empresas = itens[0].empresas
+    const termo = { tipo: 'item', numero: 1, empresas: [
+      { cnpj: empresas[0].cnpj, nome: empresas[0].nome, valor: null, marca: null, situacao: 'recusa', motivo: 'Antes do recurso' },
+      { cnpj: '40938465000102', nome: 'TAVSAN', valor: 155, marca: 'Outra', situacao: 'classificada' },
+    ] }
+    const fetch = vi.fn(async (url: string) => Response.json([{ id_compra, itens: url.includes('hash=eq.') ? itens : [termo] }]))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const guardadas = await propostasGuardadas('https://exemplo.supabase.co', 'anon', 'Bearer t', [id_compra, id_compra])
+      const [item, outroItem] = comPropostas([{ idCompra: id_compra, numeroItem: 1 }, { idCompra: id_compra, numeroItem: 3 }], guardadas)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(item.propostas).toHaveLength(4)
+      expect(item.propostas[0]).toMatchObject({ situacao: 'vencedora', marca: 'Teca', preco: 148, colocacao: 1, motivo: null })
+      expect(item.propostas).toContainEqual(expect.objectContaining({ cnpj: '40938465000102', marca: 'Outra' }))
+      expect(outroItem.propostas).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('envia todas as colocações no histórico em ordem de classificação', () => {
+    const idCompra = '15200405001792026'
+    const empresas = Array.from({ length: 20 }, (_, i) => ({ cnpj: String(i + 1).padStart(14, '0'), colocacao: i + 1, valor: 120 - i })).reverse()
+    const [item] = comPropostas([{ idCompra, numeroItem: 1 }], { [idCompra]: [{ tipo: 'item', numero: 1, empresas }] })
+    expect(item.propostas.map((p: { colocacao: number }) => p.colocacao)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
   })
 
   it('mostra a marca e a desclassificação de uma empresa mesmo em compra sem vitória', () => {

@@ -53,12 +53,14 @@ export default function OportunidadeDetalhe() {
   const compra = compraEstado ?? q.data
   const itens = useQuery({ queryKey: ['itens-edital', compra?.numeroControlePNCP], enabled: !!compra, queryFn: ({ signal }) => itensCompletos(compra!, signal), staleTime: 300_000, retry: 1 })
   const encerrada = !!compra?.dataEncerramentoProposta && new Date(compra.dataEncerramentoProposta) < new Date()
-  const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: encerrada && !!itens.data?.some((i) => i.temResultado), queryFn: ({ signal }) => resultadosDoEdital(compra!, itens.data!, signal), staleTime: 600_000, retry: 1 })
+  const temResultado = !!itens.data?.some((i) => i.temResultado)
+  const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: temResultado, queryFn: ({ signal }) => resultadosDoEdital(compra!, itens.data!, signal), staleTime: 600_000, retry: 1 })
   // Mesmas consultas do quadro de empresas e da página da compra (cache compartilhado): atas do PNCP e propostas enviadas.
   const idCompra = compra ? idCompraComprasnet(compra) : null
-  const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: encerrada && !!compra, staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
-  const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: encerrada && !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
+  const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: !!compra && (encerrada || temResultado || !compra.dataEncerramentoProposta), staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
+  const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
   const atasJuntas = juntarAtas(atasPncp.data, enviadas.data)
+  const mostrarConcorrentes = encerrada || temResultado || Boolean(atasJuntas?.itens?.some((secao) => secao.empresas.length))
   const carregandoPropostas = atasPncp.isLoading || enviadas.isLoading || resultados.isLoading
   const processos = useLista<Processo>('processos', { porEmpresa: false })
   const importacao = useAdicionarOportunidade()
@@ -135,7 +137,7 @@ export default function OportunidadeDetalhe() {
       <AnotacoesOportunidade chave={chaveAnotacoes({ controle: compra.numeroControlePNCP })} />
 
       {/* Depois da abertura das propostas, as atas publicadas no PNCP mostram quem disputou. */}
-      {encerrada && <EmpresasDisputa controle={compra.numeroControlePNCP} colocacoes={resultados.data} portal={(enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal')} carregandoResultados={resultados.isLoading && resultados.fetchStatus !== 'idle'} />}
+      {mostrarConcorrentes && <EmpresasDisputa controle={compra.numeroControlePNCP} colocacoes={resultados.data} portal={(enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal')} carregandoResultados={resultados.isLoading && resultados.fetchStatus !== 'idle'} />}
 
       {existente && <details className="mb-5 rounded-xl border p-4"><summary className="cursor-pointer font-semibold">Tarefas e checklist deste certame</summary><div className="mt-4"><TarefasProcesso processo={existente} podeEditar={podeEditar}/></div></details>}
 
@@ -143,14 +145,16 @@ export default function OportunidadeDetalhe() {
 
       <section id="itens">
         <h2 className="mb-3 text-lg font-semibold">Itens do edital</h2>
-        {encerrada && idCompra && <EnviarAta idCompra={idCompra} controle={compra.numeroControlePNCP} enviadas={enviadas.data ?? []} />}
+        {mostrarConcorrentes && idCompra && <EnviarAta idCompra={idCompra} controle={compra.numeroControlePNCP} enviadas={enviadas.data ?? []} />}
         {itens.isLoading ? <Carregando texto="Carregando itens…" /> : itens.isError ? (
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
-        ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={encerrada ? idCompra : null}>
-          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} extra={(i) => <>
+        ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={mostrarConcorrentes ? idCompra : null}>
+          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => Boolean(atasJuntas?.itens?.some(sec =>
+            sec.tipo === 'item' && sec.numero === (sec.fonte === 'portal' ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
+          ))} extra={(i) => <>
             <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />
-            {encerrada && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} carregando={carregandoPropostas} />}
-          </>} extraGrupo={(tipo, id) => encerrada && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasJuntas} carregando={carregandoPropostas} />} />
+            {mostrarConcorrentes && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} carregando={carregandoPropostas} />}
+          </>} extraGrupo={(tipo, id) => mostrarConcorrentes && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasJuntas} carregando={carregandoPropostas} />} />
         </PropostasDaCompra>}
       </section>
     </>
