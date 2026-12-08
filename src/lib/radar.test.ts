@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { aderencia, faltam, lerPalavras, lerValor, linkSugestao } from './radar'
+import { aderencia, faltam, identificacaoRadar, lerPalavras, lerValor, linkSugestao } from './radar'
+import type { CompraPNCP } from './pncp'
 
 describe('Radar', () => {
   it('classifica a aderência pela pontuação', () => {
@@ -34,5 +35,28 @@ describe('Radar', () => {
     const url = new URL(linkSugestao({ id: 42, org_id: 'org-1', empresa_id: 'emp-2' }), 'https://x')
     expect(url.pathname).toBe('/app/agentes/radar')
     expect(Object.fromEntries(url.searchParams)).toEqual({ org: 'org-1', empresa: 'emp-2', sugestao: '42' })
+  })
+})
+
+describe('identificação das sugestões', () => {
+  const controle = '28645794000160-1-000104/2026'
+  const compra: CompraPNCP = {
+    numeroControlePNCP: controle, numeroCompra: '51', processo: '550/2026', anoCompra: 2026, sequencialCompra: 104,
+    modalidadeId: 6, modalidadeNome: 'Pregão eletrônico', objetoCompra: 'Aquisição de mobiliário',
+    orgaoEntidade: { cnpj: '28645794000160', razaoSocial: 'Município de Cantagalo' },
+    unidadeOrgao: { municipioNome: 'Cantagalo', ufSigla: 'RJ' },
+    valorTotalEstimado: null, dataPublicacaoPncp: null, dataAberturaProposta: null, dataEncerramentoProposta: null,
+  }
+  it('separa o número do Comprasnet do número de processo e do sequencial PNCP', () => {
+    const oficial = { ...compra, linkSistemaOrigem: 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento?compra=12345605000512026' }
+    expect(identificacaoRadar({ compra: oficial, controle })).toEqual({ numero: '00051/2026', processo: '550/2026', pncp: controle, rota: '/app/oportunidades/28645794000160/2026/104', portal: 'Comprasnet', comprasnet: oficial })
+  })
+  it('mostra o número da fonte sem criar botões de cópia para outro portal', () => {
+    const outro = { ...compra, usuarioNome: 'comprasnet', linkSistemaOrigem: 'https://licitanet.com.br/?compra=12345605000512026' }
+    expect(identificacaoRadar({ compra: outro, controle })).toMatchObject({ numero: '51', portal: 'Licitanet', comprasnet: null })
+  })
+  it('mantém o edital acessível mesmo sem a cópia da compra, sem inventar números', () => {
+    expect(identificacaoRadar({ compra: null, controle })).toEqual({ numero: null, processo: null, portal: null, comprasnet: null, pncp: controle, rota: '/app/oportunidades/28645794000160/2026/104' })
+    expect(identificacaoRadar({ compra: null, controle: 'inválido' }).rota).toBeNull()
   })
 })

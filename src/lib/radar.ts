@@ -1,4 +1,5 @@
-import type { CompraPNCP } from './pncp'
+import { rotaOportunidade, type CompraPNCP } from './pncp'
+import { codigoComprasnet, portalCompra, urlOrigem } from './portais'
 import type { LimiteIA } from './agentesIA'
 
 export interface EmpresaRadar {
@@ -14,6 +15,23 @@ export interface SugestaoRadar {
   id: number; org_id: string; empresa_id: string; controle: string; objeto: string | null; orgao: string | null; uf: string | null
   modalidade: number | null; valor: number | null; publicacao: string | null; encerramento: string | null; pontuacao: number
   motivos: string[]; compra: CompraPNCP | null; status: 'nova' | 'adicionada' | 'descartada'; processo_id: string | null; created_at: string
+}
+
+/** O controle PNCP identifica o edital, mas seu sequencial não é o número da compra. */
+export function identificacaoRadar({ compra, controle }: Pick<SugestaoRadar, 'compra' | 'controle'>) {
+  const pncp = controle.trim() || compra?.numeroControlePNCP?.trim() || ''
+  const id = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(pncp)
+  const rota = id
+    ? rotaOportunidade({ orgaoEntidade: { cnpj: id[1], razaoSocial: '' }, anoCompra: Number(id[3]), sequencialCompra: Number(id[2]) })
+    : null
+  const origem = compra ? urlOrigem(compra) : null
+  const ehComprasnet = !!(origem && compra && portalCompra({ ...compra, usuarioNome: undefined })[0] === 'comprasnet')
+  const codigo = compra && ehComprasnet ? codigoComprasnet(compra) : null
+  const numero = codigo?.numero || compra?.numeroCompra?.trim() || null
+  const processo = compra?.processo?.trim() || null
+  const portal = compra ? portalCompra(compra) : null
+  return { pncp, rota, numero, processo: processo !== numero ? processo : null, comprasnet: codigo ? compra : null,
+    portal: portal && portal[0] !== 'outros' ? portal[1] : null }
 }
 
 /** Aderência pela pontuação: alta (objeto cita várias palavras), média (objeto ou itens) ou baixa (só complemento). */

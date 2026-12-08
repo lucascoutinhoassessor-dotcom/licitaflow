@@ -9,17 +9,18 @@ import { useSalvar } from '@/hooks/useDados'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { textoLimite } from '@/lib/agentesIA'
 import { haQuanto } from '@/lib/agentesProcesso'
-import { dadosProcesso, rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
+import { dadosProcesso, type CompraPNCP } from '@/lib/pncp'
 import { preencherProcesso, resumoPreenchimento } from '@/lib/importarOportunidade'
 import { MODALIDADES } from '@/lib/filtrosOportunidades'
 import { UFS } from '@/lib/pecasJuridicas'
-import { aderencia, faltam, lerPalavras, lerValor, type EmpresaRadar, type PerfilRadar, type ResumoRadar, type SugestaoRadar } from '@/lib/radar'
+import { aderencia, faltam, identificacaoRadar, lerPalavras, lerValor, type EmpresaRadar, type PerfilRadar, type ResumoRadar, type SugestaoRadar } from '@/lib/radar'
 import { cn } from '@/lib/utils'
 import { alvoPeloNome } from '@/lib/termometro'
 import { notaDe, useCapag, useTermometroLiberado } from '@/hooks/useTermometro'
 import { SeloTermometro } from '@/components/Termometro'
 import { Abas, Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Textarea, Vazio } from '@/components/ui'
 import Paginacao, { POR_PAGINA } from '@/components/Paginacao'
+import IdentificacaoRadar from '@/components/IdentificacaoRadar'
 
 const nomeModalidade = (id: number | null) => MODALIDADES.find(([m]) => Number(m) === id)?.[1] ?? 'Outra modalidade'
 
@@ -281,7 +282,7 @@ export default function Radar() {
         <div className="space-y-3">
           {lista.map((s) => {
             const a = aderencia(s.pontuacao)
-            const compraLink = s.compra?.orgaoEntidade ? rotaOportunidade(s.compra) : null
+            const identificacao = identificacaoRadar(s)
             return (
               <Card key={s.id} className="p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -292,6 +293,7 @@ export default function Radar() {
                 </div>
                 <p className="mt-1.5 font-medium leading-snug">{s.objeto}</p>
                 {s.orgao && <p className="mt-0.5 text-sm text-muted-foreground">{s.orgao}</p>}
+                <IdentificacaoRadar dados={identificacao} />
                 {termometroLiberado && capag.data && <SeloTermometro className="mt-1" alvo={alvoDe(s)} ente={notaDe(capag.data, alvoDe(s))} peloNome />}
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                   <span className="font-medium">{s.valor ? formatarMoeda(s.valor) : 'Valor não divulgado'}</span>
@@ -303,7 +305,7 @@ export default function Radar() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   {s.status === 'nova' && podeEditar && <Button tamanho="sm" carregando={ocupado === `a-${s.id}`} onClick={() => adicionar(s)}><Plus className="h-4 w-4" />Adicionar ao funil</Button>}
                   {s.status === 'adicionada' && s.processo_id && <Link to={`/app/processos/${s.processo_id}`}><Button tamanho="sm">Abrir processo</Button></Link>}
-                  {compraLink && <Link to={compraLink}><Button tamanho="sm" variante="contorno"><ExternalLink className="h-4 w-4" />Ver edital</Button></Link>}
+                  {identificacao.rota && <Link to={identificacao.rota}><Button tamanho="sm" variante="contorno"><ExternalLink className="h-4 w-4" />Ver edital</Button></Link>}
                   {s.status === 'nova' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => decidir(s, 'descartada')}><X className="h-4 w-4" />Descartar</Button>}
                   {s.status === 'descartada' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => decidir(s, 'nova')}>Voltar para avaliar</Button>}
                 </div>
