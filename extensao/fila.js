@@ -67,8 +67,8 @@ export function criarFila(efeitos) {
     buscar(idCompra, itens, origem) {
       const lista = [...new Set(itens)].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b).slice(0, MAX_ITENS)
       if (!/^\d{15,20}$/.test(idCompra) || !lista.length) return
-      const igual = [atual, ...espera].find((j) => j && j.idCompra === idCompra)
-      if (igual) { igual.origem = origem; return progresso(igual) }
+      const igual = [atual, ...espera].find((j) => j && j.idCompra === idCompra && j.origem === origem && j.itens.join(',') === lista.join(','))
+      if (igual) return progresso(igual)
       const job = { idCompra, itens: lista, pos: 0, origem, aba: null, dados: {}, falhas: 0, relogio: null }
       if (atual) {
         if (espera.length >= MAX_FILA) return avisar(job, { tipo: 'erro', mensagem: 'Muitas compras na fila. Tente daqui a pouco.' })
@@ -89,6 +89,10 @@ export function criarFila(efeitos) {
     abaFechada(aba) {
       if (atual && atual.aba === aba) { atual.aba = null; terminar(atual, 'A aba do Compras.gov.br foi fechada antes do fim.') }
       else if (atual && atual.origem === aba) terminar(atual, 'A página do LicitaForce foi fechada.')
+      else {
+        const i = espera.findIndex((job) => job.origem === aba)
+        if (i >= 0) espera.splice(i, 1)
+      }
     },
     estado: () => (atual ? { idCompra: atual.idCompra, pos: atual.pos, total: atual.itens.length, fila: espera.length } : null),
   }

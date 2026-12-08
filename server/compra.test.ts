@@ -29,6 +29,17 @@ describe('detalhe de compra federal', () => {
 describe('endpoint da compra', () => {
   beforeEach(() => { process.env.SUPABASE_URL = 'https://exemplo.supabase.co'; process.env.SUPABASE_ANON_KEY = 'anon' })
   afterEach(() => vi.unstubAllGlobals())
+  it('expõe somente o contato e os campos cadastrais do CNPJ exato', async () => {
+    const cnpj = '49042895000116'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/auth/v1/user')
+      ? Response.json({ id: 'cadastro-empresa' })
+      : Response.json({ cnpj, razao_social: 'PAPELARIA LTDA', logradouro: 'DO COMERCIO', descricao_tipo_de_logradouro: 'RUA', numero: '10', municipio: 'RIBEIRAO PRETO', uf: 'SP', cep: '14000000', ddd_telefone_1: '(16) 3333-4444', ddd_telefone_2: '1633334444', descricao_situacao_cadastral: 'ATIVA', qsa: ['fora da ficha'] })))
+    const res = resposta()
+    await handler({ method: 'GET', headers: { authorization: 'Bearer t' }, query: { so: 'contato', cnpj } }, res)
+    const contato = res.json.mock.calls[0][0].contato
+    expect(contato).toMatchObject({ endereco: 'RUA DO COMERCIO, 10, RIBEIRAO PRETO / SP, CEP 14000-000', telefones: ['1633334444'], razaoSocial: 'PAPELARIA LTDA', situacao: 'ATIVA' })
+    expect(contato).not.toHaveProperty('qsa')
+  })
   it('exige login e código válido sem chamar a fonte', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
     let res = resposta(); await handler({ method: 'GET', headers: {}, query: { idCompra: '13503606000242026' } }, res)

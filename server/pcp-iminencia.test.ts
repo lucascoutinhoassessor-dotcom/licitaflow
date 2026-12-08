@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { dataPCP, lerPaginaPCP } from './pcp-iminencia.js'
+import { dataPCP, lerPaginaPCP, limparObjetoPCP } from './pcp-iminencia.js'
 import { PAGINA_PCP } from './pcp-iminencia.fixture'
 
 describe('iminência de deserto do PCP', () => {
+  it('extrai o objeto mesmo quando o portal publica apenas a data de publicação', () => {
+    const html = PAGINA_PCP.replace('Abertura das Propostas', 'Data de Publicação')
+    expect(lerPaginaPCP(html).processos[0]).toMatchObject({ objeto: 'CONTRATAÇÃO DE EMPRESA PARA MONTAGEM DE GALPÃO & ESTRUTURA', abertura: null, modalidade: 'Dispensa' })
+    expect(limparObjetoPCP('AQUISIÇÃO DE HORTIFRUTIGRANJEIROS Data de Publicação: 25/11/2026 às 10:55 Comprador: Prefeitura <a data-color="primary"')).toBe('AQUISIÇÃO DE HORTIFRUTIGRANJEIROS')
+  })
   it('não perde processo com objeto longo entre o número e o link', () => {
     const longa = PAGINA_PCP.replace('CONTRATAÇÃO DE EMPRESA', 'Objeto longo '.repeat(600) + 'CONTRATAÇÃO DE EMPRESA')
     expect(lerPaginaPCP(longa).processos).toHaveLength(lerPaginaPCP(PAGINA_PCP).processos.length)

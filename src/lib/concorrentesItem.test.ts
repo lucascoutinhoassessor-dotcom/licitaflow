@@ -75,6 +75,16 @@ describe('concorrentes do item', () => {
 })
 
 describe('propostas do Compras.gov.br no item', () => {
+  it('distingue o número no portal do número no PNCP e preserva a disputa do grupo separadamente', () => {
+    const i1 = { ...item(1, 9, [res('ALFA', '49042895000116', 1, 0.49)]), numeroPortal: 3 }
+    const e = { cnpj: '49042895000116', nome: 'ALFA', situacao: 'classificada' as const, motivo: null, valor: 0.49 }
+    const atas = ata({ itens: [
+      { tipo: 'grupo', numero: 9, fonte: 'portal', empresas: [{ ...e, marca: 'Marca do grupo', valor: 100 }] },
+      { tipo: 'item', numero: 3, fonte: 'portal', empresas: [{ ...e, marca: 'Marca do item', modelo: 'Caneta T1', uf: 'SP' }] },
+    ] })
+    expect(concorrentesDoItem(i1, [i1], atas, 'item').lista).toMatchObject([{ marca: 'Marca do item', modelo: 'Caneta T1', uf: 'SP', valorUnitario: 0.49 }])
+    expect(concorrentesDoItem({ ...i1, resultados: [] }, [i1], atas, 'grupo').lista).toMatchObject([{ marca: 'Marca do grupo', valorUnitario: 100 }])
+  })
   it('traz todas as colocações com marca, mesmo quem não foi homologado', () => {
     const i1 = item(1, null, [res('LIBRASIL', '48943133000128', 1, 148)])
     const atas = ata({

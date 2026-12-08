@@ -9,6 +9,12 @@ const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; LicitaForce/1.0)', Accept: 
 const entidades = { '&amp;': '&', '&quot;': '"', '&#x27;': "'", '&#39;': "'", '&lt;': '<', '&gt;': '>', '&nbsp;': ' ' }
 const texto = (html) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '\n').replace(/&[#\w]+;/g, (e) => entidades[e] ?? e)
   .split('\n').map((s) => s.trim()).filter(Boolean)
+const METADADOS = /^(?:Abertura das Propostas|Data de Publicação|Modalidade|Comprador)\b/i
+
+/** Remove metadados e o início do link que ficaram no objeto nas coletas antigas. */
+export function limparObjetoPCP(objeto) {
+  return objeto?.split(/\s+(?:Abertura das Propostas|Data de Publicação|Modalidade|Comprador)\s*:|\s*<a\b/i, 1)[0].trim() || null
+}
 
 /** "03/12/2026 às 08:00" (horário de Brasília) → ISO. */
 export function dataPCP(s) {
@@ -28,11 +34,11 @@ export function lerPaginaPCP(html) {
     const inicioAnterior = fimAnterior
     fimAnterior = re.lastIndex
     if (ini < inicioAnterior) continue
-    const partes = texto(html.slice(ini, m.index))
+    const inicioLink = html.lastIndexOf('<a ', m.index)
+    const partes = texto(html.slice(ini, inicioLink >= ini ? inicioLink : m.index))
     const valor = (rotulo) => { const i = partes.findIndex((p) => p.startsWith(rotulo)); return i < 0 ? null : (partes[i].slice(rotulo.length).replace(/^:\s*/, '') || partes[i + 1]?.replace(/^:\s*/, '') || null) }
-    const iAbertura = partes.findIndex((p) => p.startsWith('Abertura'))
-    // Depois do número vêm a situação e o objeto, até "Abertura das Propostas".
-    const meio = partes.slice(1, iAbertura < 0 ? undefined : iAbertura).filter((p) => p !== ':' && p !== m[1] && !/^Nº do Processo/.test(p))
+    const iMetadados = partes.findIndex((p) => METADADOS.test(p))
+    const meio = partes.slice(1, iMetadados < 0 ? undefined : iMetadados).filter((p) => p !== ':' && p !== m[1] && !/^Nº do Processo/.test(p))
     const caminho = m[2]
     const uf = /^\/processos\/([a-z]{2})\//i.exec(caminho)?.[1]?.toUpperCase() ?? null
     processos.push({

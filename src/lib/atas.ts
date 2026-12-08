@@ -3,7 +3,8 @@ import { supabase } from './supabase'
 export type TipoOcorrencia = 'desclassificacao' | 'inabilitacao' | 'recusa' | 'sem_proposta'
 export interface OcorrenciaAta {
   tipo: TipoOcorrencia; empresa: string | null; cnpj: string | null; itens: string | null
-  data: string | null; motivo: string; documento: string; url: string; controle?: string
+  data: string | null; motivo: string; documento: string; url: string | null; controle?: string | null
+  idCompra?: string | null; numeroItem?: number | null
 }
 export interface DocumentoAta { titulo: string; url: string; lido: boolean; paginas?: number; ocorrencias?: number; aviso?: string }
 export interface SituacaoAta { tipo: TipoOcorrencia; itens: string | null; motivo: string }
@@ -18,7 +19,11 @@ export interface EmpresaItemAta {
 export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal'; empresas: EmpresaItemAta[] }
 export interface AtasCompra { controle: string; documentos: DocumentoAta[]; ocorrencias: OcorrenciaAta[]; participantes?: ParticipanteAta[]; itens?: ItemAta[] }
 export interface AtaEnviada { hash: string; arquivo: string; created_at: string; resultado: Omit<AtasCompra, 'controle'> }
-export interface AtasEmpresa { cnpj: string; comprasConsultadas: number; comAta: number; ocorrencias: OcorrenciaAta[] }
+export interface AtasEmpresa {
+  cnpj: string; comprasConsultadas: number; comAta: number; ocorrencias: OcorrenciaAta[]
+  propostas?: number; marcas?: { marca: string; n: number }[]
+  importadasIndisponiveis?: boolean; importadasIncompletas?: boolean
+}
 
 export const NOME_TIPO: Record<TipoOcorrencia, string> = { desclassificacao: 'Desclassificação', inabilitacao: 'Inabilitação', recusa: 'Proposta recusada', sem_proposta: 'Não enviou proposta' }
 

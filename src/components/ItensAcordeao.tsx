@@ -64,7 +64,7 @@ function Item({ item, tipoPadrao, extra }: { item: ItemCompra; tipoPadrao?: stri
 /** Itens do edital em lista que abre e fecha, com busca e agrupamento por lote ou grupo. */
 /** tipoEdital: M ou S quando todos os itens do edital são do mesmo tipo. */
 /** extra: conteúdo a mais dentro do item aberto (ex.: concorrentes do item). */
-export default function ItensAcordeao({ itens, tipoEdital, extra }: { itens: ItemCompra[]; tipoEdital?: string; extra?: (item: ItemCompra) => ReactNode }) {
+export default function ItensAcordeao({ itens, tipoEdital, extra, extraGrupo }: { itens: ItemCompra[]; tipoEdital?: string; extra?: (item: ItemCompra) => ReactNode; extraGrupo?: (tipo: 'lote' | 'grupo', id: string) => ReactNode }) {
   const tipoPadrao = tipoEdital === 'M' ? 'Material' : tipoEdital === 'S' ? 'Serviço' : undefined
   const [busca, setBusca] = useState('')
   const temLote = itens.some((i) => identificacaoGrupo(i, 'lote'))
@@ -100,6 +100,7 @@ export default function ItensAcordeao({ itens, tipoEdital, extra }: { itens: Ite
                 <span className="text-muted-foreground">{lista.length} {lista.length === 1 ? 'item' : 'itens'}</span>
               </h3>
             )}
+            {visao !== 'item' && nome.startsWith(visao === 'grupo' ? 'Grupo ' : 'Lote ') && extraGrupo?.(visao, nome.split(' ').slice(1).join(' '))}
             <div className="space-y-2">{lista.map((i) => <Item key={i.numeroItem} item={i} tipoPadrao={tipoPadrao} extra={extra} />)}</div>
           </section>
         ))}

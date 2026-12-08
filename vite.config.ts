@@ -45,7 +45,15 @@ function apiLocal(): Plugin {
           status(c: number) { res.statusCode = c; return resposta },
           json(o: unknown) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)) },
         }
-        await mod.default({ method: req.method, headers: req.headers, query: Object.fromEntries(url.searchParams) }, resposta)
+        let body: string | undefined
+        if (nome === 'atas' && req.method === 'POST') {
+          body = ''
+          for await (const parte of req) {
+            body += parte.toString()
+            if (Buffer.byteLength(body) > 4_500_000) return resposta.status(413).json({ error: 'Requisição grande demais' })
+          }
+        }
+        await mod.default({ method: req.method, headers: req.headers, query: Object.fromEntries(url.searchParams), body }, resposta)
       })
     },
   }

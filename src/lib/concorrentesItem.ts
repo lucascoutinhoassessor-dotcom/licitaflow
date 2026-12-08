@@ -1,6 +1,7 @@
 import type {PropostaPreco} from './precos'
 import type { AtasCompra, TipoOcorrencia } from './atas'
 import type { ItemCompraFederal } from './compraFederal'
+import { apenasDigitos } from './format'
 
 // Todas as empresas que disputaram um item (ou o grupo/lote dele), juntando:
 // - resultados homologados (vencedora e cadastro de reserva, com colocação e valores);
@@ -16,7 +17,7 @@ export interface Concorrente {
   chave: string; cnpj: string | null; nome: string | null; porte: string | null; meEpp: boolean
   colocacao: number | null; valorUnitario: number | null; valorTotal: number | null
   situacao: SituacaoConcorrente; motivo: string | null; fonte: 'oficial' | 'ata' | 'portal'
-  marca?: string | null; valorInicial?: number | null; quantidade?: number | null
+  marca?: string | null; modelo?: string | null; uf?: string | null; valorInicial?: number | null; quantidade?: number | null
 }
 
 /** "Itens 1, 3 a 5" → { tipo: 'item', numeros: {1,3,4,5} }. Lote e grupo viram 'grupo'. */
@@ -50,18 +51,18 @@ const PRIORIDADE: Record<SituacaoConcorrente, number> = { vencedora: 0, classifi
  * Concorrentes do item, em ordem: vencedora, classificadas pela colocação, recusadas, desclassificadas,
  * inabilitadas, canceladas, sem proposta. `semItem` são empresas da ata que não dá para ligar ao item.
  */
-export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFederal[], atas?: AtasCompra | null): { lista: Concorrente[]; semItem: Concorrente[] } {
+export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFederal[], atas?: AtasCompra | null, escopo?: 'item' | 'grupo'): { lista: Concorrente[]; semItem: Concorrente[] } {
   const grupos = new Set(todos.map((i) => (i.grupo && i.grupo > 0 ? `g${i.grupo}` : `i${i.numero}`)))
   const unico = grupos.size <= 1
   const lista: Concorrente[] = []
   // Mesmo CNPJ; sem CNPJ de um dos lados, nome contido no outro (a ata costuma abreviar a razão social).
   const mesmoNome = (a: string | null, b: string | null) => { const [x, y] = [so(a), so(b)]; return x.length >= 5 && y.length >= 5 && (x.includes(y) || y.includes(x)) }
   const achar = (cnpj: string | null, nome: string | null) =>
-    lista.find((c) => (cnpj && c.cnpj ? c.cnpj === cnpj : mesmoNome(c.nome, nome)))
+    lista.find((c) => (cnpj && c.cnpj ? apenasDigitos(c.cnpj) === apenasDigitos(cnpj) : mesmoNome(c.nome, nome)))
 
   item.resultados.forEach((r, i) => {
     const colocacao = r.ordem ?? (item.resultados.length === 1 ? 1 : i + 1)
-    lista.push({ chave: `r${i}`, cnpj: r.cnpj, nome: r.fornecedor, porte: r.porte, meEpp: r.meEpp, colocacao, valorUnitario: r.valorUnitario, valorTotal: r.valorTotal, situacao: colocacao === 1 ? 'vencedora' : 'classificada', motivo: null, fonte: 'oficial' })
+    lista.push({ chave: `r${i}`, cnpj: r.cnpj, nome: r.fornecedor, porte: r.porte, meEpp: r.meEpp, colocacao, valorUnitario: r.valorUnitario, valorTotal: r.valorTotal, situacao: colocacao === 1 ? 'vencedora' : 'classificada', motivo: null, fonte: 'oficial', uf: r.uf, marca: colocacao === 1 ? item.marca : null })
   })
   ;(item.cancelados ?? []).forEach((r, i) => {
     if (achar(r.cnpj, r.fornecedor)) return
@@ -71,6 +72,8 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
   const semItem: Concorrente[] = []
   const vistosSemItem = new Set<string>(), deOutroItem = new Set<string>()
   const juntar = (cnpj: string | null, nome: string | null, tipo: TipoOcorrencia, itens: string | null, motivo: string, colocacao: number | null = null) => {
+    if (escopo === 'grupo' && numerosCitados(itens)?.tipo !== 'grupo') return
+    if (escopo === 'item' && numerosCitados(itens)?.tipo === 'grupo') return
     const cita = citaItem(itens, item, unico)
     if (cita === false) { if (cnpj) deOutroItem.add(cnpj); return }
     if (cita === null) {
@@ -94,18 +97,29 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
   const secoes = [...(atas?.itens ?? [])].sort((a, b) => Number(b.fonte === 'portal') - Number(a.fonte === 'portal'))
   for (const sec of secoes) {
     const portal = sec.fonte === 'portal'
-    const doItem = sec.tipo === 'item' ? sec.numero === item.numero : item.grupo != null && item.grupo > 0 ? sec.numero === item.grupo : unico
+    const doItem = sec.tipo === 'item'
+      ? escopo !== 'grupo' && sec.numero === (portal ? item.numeroPortal ?? item.numero : item.numero)
+      : escopo !== 'item' && sec.numero === item.grupo
     for (const e of sec.empresas) {
       if (!doItem) { deOutroItem.add(e.cnpj); continue }
       const atual = achar(e.cnpj, e.nome)
       if (atual) {
-        if (atual.fonte === 'oficial' || atual.fonte === 'portal') { atual.marca ??= e.marca ?? null; atual.valorInicial ??= e.valorInicial ?? null; atual.colocacao ??= e.colocacao ?? null; continue }
-        if (e.situacao !== 'participou' && e.situacao !== 'classificada' && PRIORIDADE[e.situacao] > PRIORIDADE[atual.situacao]) atual.situacao = e.situacao
+        atual.cnpj ??= e.cnpj
+        atual.nome ??= e.nome
+        atual.marca ??= e.marca
+        atual.modelo ??= e.modelo
+        atual.uf ??= e.uf
+        atual.quantidade ??= e.quantidade
+        atual.valorInicial ??= e.valorInicial
+        atual.colocacao ??= e.colocacao ?? null
         atual.valorUnitario ??= e.valor
+        atual.valorTotal ??= e.valorTotal ?? null
+        if (atual.fonte === 'oficial' || atual.fonte === 'portal') continue
+        if (e.situacao !== 'participou' && e.situacao !== 'classificada' && PRIORIDADE[e.situacao] > PRIORIDADE[atual.situacao]) atual.situacao = e.situacao
         atual.motivo ??= e.motivo
         continue
       }
-      lista.push({ chave: `t${lista.length}`, cnpj: e.cnpj, nome: e.nome, porte: portal && e.meEpp ? 'ME/EPP' : null, meEpp: false, colocacao: e.colocacao ?? null, valorUnitario: e.valor, valorTotal: e.valorTotal ?? null, situacao: portal && e.adjudicada ? 'vencedora' : e.situacao, motivo: e.motivo, fonte: portal ? 'portal' : 'ata', marca: e.marca ?? null, valorInicial: e.valorInicial ?? null, quantidade: e.quantidade ?? null })
+      lista.push({ chave: `t${lista.length}`, cnpj: e.cnpj, nome: e.nome, porte: portal && e.meEpp ? 'ME/EPP' : null, meEpp: false, colocacao: e.colocacao ?? null, valorUnitario: e.valor, valorTotal: e.valorTotal ?? null, situacao: portal && e.adjudicada ? 'vencedora' : e.situacao, motivo: e.motivo, fonte: portal ? 'portal' : 'ata', marca: e.marca, modelo: e.modelo, uf: e.uf, valorInicial: e.valorInicial, quantidade: e.quantidade })
     }
   }
   for (const c of lista) if (c.cnpj) deOutroItem.delete(c.cnpj)
@@ -115,6 +129,7 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
 
   // Demais citadas na ata, sem situação: concorrentes do item só quando a compra tem um item/grupo.
   for (const p of atas?.participantes ?? []) {
+    if (escopo === 'grupo') break
     if (achar(p.cnpj, p.nome) || vistosSemItem.has(p.cnpj) || deOutroItem.has(p.cnpj)) continue
     const c: Concorrente = { chave: `p${p.cnpj}`, cnpj: p.cnpj, nome: p.nome, porte: null, meEpp: false, colocacao: unico ? p.colocacao ?? null : null, valorUnitario: null, valorTotal: null, situacao: unico && p.colocacao ? 'classificada' : 'participou', motivo: null, fonte: 'ata' }
     if (unico) lista.push(c)
