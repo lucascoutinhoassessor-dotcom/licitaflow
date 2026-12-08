@@ -116,10 +116,18 @@ export default function Sentinela() {
           <div>
             <h1 className="flex items-center gap-2 text-xl font-semibold"><ScanEye className="h-6 w-6 text-primary" />Sentinela</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Acompanha as publicações do PNCP, avisa o que mudou e confere os resultados pelo CNPJ da empresa de cada processo.
+              Acompanha publicações, resultados e avisos dos portais. O acompanhamento de chat depende da fonte e, quando necessário, do programa conectado.
             </p>
           </div>
           <Badge cor="azul">Seu plano: {textoLimite(r.limite.limite, 'simultaneo')}</Badge>
+        </div>
+        <div className="mt-4 space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-sm">
+          <h2 className="font-semibold">Chat e convocações sem deixar a sala aberta</h2>
+          <p className="max-w-2xl text-muted-foreground">No Compras.gov.br, o Vigia consulta as participações que o portal disponibiliza enquanto o programa do Windows está rodando e o login está ativo. Você pode minimizar e deixar o programa na bandeja. Se o computador desligar ou a sessão expirar, confira o portal por outro aparelho.</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <Link to="/app/pregao-ao-vivo" className="font-semibold text-primary underline">Ver conexão do programa</Link>
+            <Link to="/app/avisos" className="font-semibold text-primary underline">Receber avisos no celular</Link>
+          </div>
         </div>
         <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Processos vigiados</p><p className="mt-1 text-2xl font-semibold">{r.vigiados.length}</p></div>
