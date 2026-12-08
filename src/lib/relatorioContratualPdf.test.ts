@@ -41,3 +41,31 @@ it('gera relatório de contrato válido mesmo com texto colado e seções sem da
     }
   } finally { await pdf.destroy() }
 })
+
+
+it('mantém indicadores separados, repete colunas na paginação e conserva os valores', async () => {
+  const valores = ['R$ 120.000,00', 'R$ 60.000,00', 'R$ 0,00']
+  const bytes = await gerarRelatorioContratual({
+    titulo: 'Relatório Financeiro',
+    escopo: 'Empresa: Exemplo',
+    metadados: [{ rotulo: 'Empresa', valor: 'Exemplo' }, { rotulo: 'Período', valor: '12/2026' }],
+    indicadores: { titulo: 'Resumo', grupos: [valores.map((valor, i) => ({ rotulo: 'Indicador ' + i, valor, detalhe: 'Etapa demonstrativa' }))] },
+    notas: { titulo: 'Como interpretar', linhas: ['Não some etapas diferentes.'] },
+    secoes: [{ titulo: 'Faturas', tabela: { colunas: [{ rotulo: 'Identificação', peso: 3 }, { rotulo: 'Valor da fatura', peso: 1, alinhar: 'direita' }],
+      linhas: Array.from({ length: 75 }, (_, i) => [`Fatura ${i + 1}\nReferência desta fatura\nIdentificador ${i + 1001}`, 'R$ 3.100,72']) } }],
+  })
+  const { text, totalPages } = await extractText(bytes.slice())
+  expect(totalPages).toBeGreaterThan(1)
+  valores.forEach(v => expect(text[0]).toContain(v))
+  expect(text[0]).toContain('Não some etapas diferentes.')
+  expect(text.at(-1)).toContain('Fatura 75')
+  text.forEach(p => expect(p).toContain('Valor da fatura'))
+  for (let i = 1; i <= 75; i++) expect(text.some(p => new RegExp(`\\bFatura ${i}\\b`).test(p) && p.includes(`Identificador ${i + 1000}`))).toBe(true)
+  const doc = await getDocumentProxy(bytes)
+  try {
+    const first = (await (await doc.getPage(1)).getTextContent()).items
+    const marca = first.find(i => 'str' in i && i.str.includes('ACOMPANHAMENTO CONTRATUAL'))
+    const titulo = first.find(i => 'str' in i && i.str === 'Relatório Financeiro')
+    expect(marca && 'transform' in marca && titulo && 'transform' in titulo && (marca.transform[5] - titulo.transform[5] > titulo.height)).toBe(true)
+  } finally { await doc.destroy() }
+})
