@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import { extractText, getDocumentProxy } from 'unpdf'
-import { gerarPdfColetanea, gerarPdfDocumento } from './documentoPdf'
+import { gerarPdfColetanea, gerarPdfDocumento, gerarPdfPacote } from './documentoPdf'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, type DadosDocumento } from './documentosPadronizados'
 const dados = Object.fromEntries(CAMPOS_MODELO.map((k) => [k, `Informação: ${k}`])) as DadosDocumento
 it('exporta PDFs A4 legíveis com páginas adicionais para propostas longas', async () => {
@@ -63,4 +63,39 @@ it('pagina condições comerciais extensas sem perder texto ou ultrapassar as ma
     expect(textos.join(' ')).toContain('FIM DAS CONDIÇÕES')
     expect(textos.join(' ')).toContain(dados.representante)
   } finally { await pdf.destroy() }
+})
+
+it('coloca a proposta antes das declarações e restringe informações comerciais à proposta', async () => {
+  const declaracoes = [MODELOS_DOCUMENTO[3], MODELOS_DOCUMENTO[1]]
+  const itens = Array.from({ length: 25 }, (_, n) => ({ numero: String(n + 1), descricao: 'Fornecimento de matéria-prima para a unidade solicitante', unidade: 'UN', quantidade: '1', valor: '75,90', marca: 'Marca de referência' }))
+  const proposta = MODELOS_DOCUMENTO[0]
+  const opcoes = { dadosBancarios: 'Agência FICTÍCIA', observacoes: 'Garantia COMERCIAL' }
+  const paginaProposta = (await PDFDocument.load(await gerarPdfDocumento(proposta, dados, itens, opcoes))).getPageCount()
+  expect(paginaProposta).toBeGreaterThan(1)
+  const bytes = await gerarPdfPacote(proposta, declaracoes, dados, itens, opcoes)
+  const { text, totalPages } = await extractText(bytes)
+  expect(totalPages).toBe(paginaProposta + 2)
+  expect(text[0]).toContain(proposta.nome)
+  expect(text.slice(0, paginaProposta).join(' ')).toContain('Agência FICTÍCIA')
+  expect(text.slice(0, paginaProposta).join(' ')).toContain('Garantia COMERCIAL')
+  for (let n = 0; n < text.length; n++) {
+    expect(text[n]).toContain(`Página ${n + 1} de ${totalPages}`)
+    const indiceDocumento = n < paginaProposta ? 1 : n - paginaProposta + 2
+    expect(text[n]).toContain(`Documento ${indiceDocumento} de 3`)
+    expect(text[n]).not.toMatch(/\b\d+ +\/ +\d+\b/)
+    if (n >= paginaProposta) {
+      expect(text[n]).toContain(declaracoes[n - paginaProposta].nome)
+      expect(text[n]).toContain(dados.cnpj)
+      expect(text[n]).not.toContain('Agência FICTÍCIA')
+      expect(text[n]).not.toContain('Garantia COMERCIAL')
+    }
+  }
+})
+it('evita pacote vazio ou classificação errada e identifica a declaração incompleta', async () => {
+  const proposta = MODELOS_DOCUMENTO[0], declaracao = MODELOS_DOCUMENTO[1]
+  const itens = [{ numero: '', descricao: 'Item', unidade: 'UN', quantidade: '1', valor: '1', marca: '' }]
+  await expect(gerarPdfPacote(proposta, [], dados, itens)).rejects.toThrow('pelo menos uma declaração')
+  await expect(gerarPdfPacote(declaracao, [declaracao], dados, itens)).rejects.toThrow('modelo de proposta')
+  await expect(gerarPdfPacote(proposta, [proposta], dados, itens)).rejects.toThrow('somente declarações')
+  await expect(gerarPdfPacote(proposta, [{ ...declaracao, texto: '{{email}}' }], { ...dados, email: '' }, itens)).rejects.toThrow(`${declaracao.nome}: Preencha o campo email.`)
 })

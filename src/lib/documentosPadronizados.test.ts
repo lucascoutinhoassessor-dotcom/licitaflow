@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAMPOS_MODELO, MODELOS_DOCUMENTO, gerarDocumento, preencherModelo, totaisProposta, type DadosDocumento } from './documentosPadronizados'
+import { CAMPOS_MODELO, MODELOS_DOCUMENTO, gerarDocumento, nomeArquivoDocumento, preencherModelo, totaisProposta, type DadosDocumento } from './documentosPadronizados'
 const dados = Object.fromEntries(CAMPOS_MODELO.map((k) => [k, k === 'razao_social' ? 'Cliente <script>alert(1)</script>' : `valor de ${k}`])) as DadosDocumento
 const item = { numero: '1', descricao: 'Papel A4', unidade: 'CX', marca: 'Marca', quantidade: '3', valor: '0,10' }
 describe('documentos padronizados', () => {
@@ -43,4 +43,10 @@ describe('documentos padronizados', () => {
     expect(() => gerarDocumento(MODELOS_DOCUMENTO[0], dados, [item], { logo: 'https://logo-externa.test/x.png' })).toThrow('logo')
     expect(() => gerarDocumento(MODELOS_DOCUMENTO[0], dados, [item], { cor: 'red; background: url(x)' })).toThrow('Cor')
   })
+})
+
+it('identifica o PDF pelo título e processo sem introduzir delimitadores de arquivo', () => {
+  expect(nomeArquivoDocumento('Proposta e declarações', 'PE 009/2026', 'pdf')).toBe('proposta-e-declaracoes-pe-009-2026.pdf')
+  expect(nomeArquivoDocumento(' ../ ', ' -- ', 'html')).toBe('documento.html')
+  expect(nomeArquivoDocumento('a'.repeat(100), 'b'.repeat(100), 'pdf')).toHaveLength(125)
 })
