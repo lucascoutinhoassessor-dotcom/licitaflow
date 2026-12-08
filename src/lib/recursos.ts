@@ -1,4 +1,5 @@
 import type { EstadoModulo, Estados } from './modulos'
+import { RECURSOS_PREGAO_PORTAIS } from './recursosPregaoPortais'
 import { RECURSOS_INDIVIDUAIS } from './recursosIndividuais'
 import { RECURSOS_DOCUMENTAIS } from './recursosDocumentais'
 import { RECURSOS_OPORTUNIDADES_PROCESSOS } from './recursosOportunidadesProcessos'
@@ -19,6 +20,7 @@ export interface RecursoCatalogo {
  * até o master liberar (igual aos módulos e filtros). Para controlar um botão: <RecursoLiberado id="recurso-...">.
  */
 export const CATALOGO_RECURSOS: RecursoCatalogo[] = [
+  ...RECURSOS_PREGAO_PORTAIS,
   ...RECURSOS_DOCUMENTAIS,
   ...RECURSOS_OPORTUNIDADES_PROCESSOS,
   ...RECURSOS_INDIVIDUAIS.map((r): RecursoCatalogo => ({ ...r, padrao: 'liberado' })),
