@@ -23,9 +23,9 @@ export function StatusExtensao({ idCompra, itens, guardados: carregados }: { idC
         </p>
         {comoInstalar && (
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
-            <li><a href={PACOTE_EXTENSAO} download className="inline-flex items-center gap-1 font-semibold text-sky-700 underline dark:text-sky-300"><Download className="h-3 w-3" />Baixe a extensão</a> e descompacte o arquivo numa pasta.</li>
+            <li><a href={PACOTE_EXTENSAO} download className="inline-flex items-center gap-1 font-semibold text-sky-700 underline dark:text-sky-300"><Download className="h-3 w-3" />Baixe a extensão</a> e use “Extrair tudo” para criar uma pasta com o arquivo <code>manifest.json</code>.</li>
             <li>No Chrome ou no Edge, abra <b>chrome://extensions</b> (no Edge, <b>edge://extensions</b>) e ligue o <b>Modo do desenvolvedor</b>.</li>
-            <li>Remova a versão anterior, clique em <b>Carregar sem compactação</b> e escolha a nova pasta.</li>
+            <li>Remova a versão anterior, se estiver instalada. Clique em <b>Carregar sem compactação</b> e escolha a pasta que contém <code>manifest.json</code>.</li>
             <li>Volte a esta página e recarregue. A busca começa sozinha.</li>
           </ol>
         )}
