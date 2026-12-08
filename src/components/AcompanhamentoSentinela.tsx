@@ -4,6 +4,7 @@ import { ScanEye } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { formatarDataHora } from '@/lib/format'
+import { estadoChatSentinela, type CanalChatSentinela } from '@/lib/sentinelaChatEstado'
 import { Badge, Card } from '@/components/ui'
 import type { Processo } from '@/types/db'
 
@@ -20,8 +21,8 @@ export interface Vigiado {
 
 export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
   const {org}=useOrg()
-  const canais=useQuery({queryKey:['sentinela-canais',org?.id],enabled:!!org,refetchInterval:30000,queryFn:async()=>{const{data,error}=await supabase.rpc('sentinela_canais',{p_org:org!.id});if(error)throw error;return data as Record<string,{publico?:{fonte?:string;estado?:string;ultima_leitura?:string;erro?:string;parcial?:boolean};conector?:{online:boolean;sinal_em:string;ultima_mensagem?:string;vigia?:boolean}}>} })
-  const canal=canais.data?.[v.processo_id],publico=canal?.publico,conector=canal?.conector,chatRecente=publico?.estado==='consultado'&&!!publico.ultima_leitura&&Date.parse(publico.ultima_leitura)>Date.now()-5*60000
+  const canais=useQuery({queryKey:['sentinela-canais',org?.id],enabled:!!org,refetchInterval:30000,queryFn:async()=>{const{data,error}=await supabase.rpc('sentinela_canais',{p_org:org!.id});if(error)throw error;return data as Record<string,CanalChatSentinela>} })
+  const chat = estadoChatSentinela(canais.data?.[v.processo_id])
   // Histórico ou resultados pendentes não são falha: a situação e os documentos foram lidos e o resto vem na próxima verificação.
   const falha = !!v.falhas
   const atrasado = !!v.proxima_em && Date.parse(v.proxima_em) < Date.now() - 30 * 60e3
@@ -49,7 +50,22 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
       </li>
       <li><strong>4. Próxima verificação</strong><p className="mt-1 text-muted-foreground">{v.proxima_em ? `${formatarDataHora(v.proxima_em)}${atrasado ? ' · aguardando o agendador' : ' · novas publicações entram no histórico e nos avisos'}.` : 'Aguardando o agendador iniciar o acompanhamento.'}</p></li>
     </ol>
-    <div className="mt-3 space-y-2 rounded-lg border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><strong>Chat e convocações</strong><Badge cor={chatRecente?'verde':conector?.online?'azul':'amarelo'}>{canais.isLoading?'Verificando canal':chatRecente?'Chat público consultado':conector?.online?(conector.vigia?'Chat lido pelo vigia':'Conector online'):'Chat sem leitura confirmada'}</Badge></div><p className="text-xs text-muted-foreground">{canais.isError?'Não foi possível confirmar a leitura do chat. Confira o portal até restabelecer a conexão.':chatRecente?`Última leitura: ${formatarDataHora(publico!.ultima_leitura!)}.${publico?.parcial?' A fonte retornou uma lista parcial de mensagens.':''}`:publico?.estado==='falha'?`A leitura do chat falhou: ${publico.erro}. Os dados anteriores foram preservados.`:conector?.online&&conector.vigia?`O vigia do chat do Pregão ao Vivo leu o chat do pregoeiro às ${formatarDataHora(conector.sinal_em)}${conector.ultima_mensagem?`; última mensagem em ${formatarDataHora(conector.ultima_mensagem)}`:''}. Ele relê sozinho, a cada 2 minutos durante a sessão.`:conector?.online?conector.ultima_mensagem?`Última mensagem recebida em ${formatarDataHora(conector.ultima_mensagem)}. Confira se o portal continua autorizado no programa de acompanhamento.`:'Conector conectado, ainda sem mensagens registradas. Confira se a sala da compra está autorizada no programa.':'A leitura das publicações não confirma acompanhamento do chat. No Compras.gov.br, deixe o Pregão ao Vivo aberto com o login do portal feito: o vigia do chat lê sozinho o chat de todas as compras em que sua empresa participa, sem abrir a sala.'}</p>{!chatRecente&&<Link to="/app/pregao-ao-vivo" className="inline-block py-1 text-xs font-semibold text-primary underline">Abrir acompanhamento do portal</Link>}<p className="text-xs text-muted-foreground">Convocações recebidas pelo conector entram no histórico e nos avisos. Um prazo só é criado automaticamente quando a fonte informa uma data de vencimento válida.</p></div>
+    <div className="mt-3 space-y-3 rounded-lg border p-3">
+      <strong>Chat e convocações</strong>
+      {canais.isLoading ? <p role="status" className="text-xs text-muted-foreground">Verificando os canais…</p>
+        : canais.isError ? <p role="alert" className="text-xs text-muted-foreground">Não foi possível confirmar a leitura. Confira o portal enquanto a conexão é restabelecida.</p>
+        : <div className="grid gap-2 sm:grid-cols-2">{[chat.publico, chat.computador].map((status) =>
+          <div key={status.titulo} className="space-y-1.5 rounded-md bg-muted/35 p-2.5">
+            <Badge cor={status.cor}>{status.titulo}</Badge>
+            <p className="text-xs text-muted-foreground">{status.descricao}</p>
+          </div>)}</div>}
+      <p className="text-xs text-muted-foreground">Para o chat autenticado do Compras.gov.br, mantenha o programa do Windows rodando na bandeja e a sessão do portal ativa. A sala do pregão não precisa ficar aberta. Confira o portal se o computador desligar, perder conexão ou pedir novo login.</p>
+      <div className="flex flex-wrap gap-3 text-xs">
+        <Link to="/app/pregao-ao-vivo" className="font-semibold text-primary underline">Configurar o acompanhamento</Link>
+        <Link to="/app/avisos" className="font-semibold text-primary underline">Ativar avisos no celular</Link>
+      </div>
+      <p className="text-xs text-muted-foreground">Quando uma convocação é recebida, ela aparece no histórico e nos avisos. Um prazo automático depende de a fonte informar o vencimento.</p>
+    </div>
     {!!v.historico?.length && <div className="mt-3 border-t pt-3">
       <p className="text-xs font-semibold">Últimas publicações consultadas</p>
       <ol className="mt-2 space-y-2 border-l pl-3 text-xs text-muted-foreground">{v.historico.slice(0, 5).map((h, i) => <li key={`${h.data}-${i}`}>
