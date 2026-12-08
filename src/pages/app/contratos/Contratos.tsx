@@ -3,12 +3,15 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { CircleDot, FileSignature, Plus, Search } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
 import { toast } from 'sonner'
-import { Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
+import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import { STATUS_CONTRATO, TIPOS_CONTRATO } from '@/lib/dominio'
 import { diasAte, formatarData, formatarMoeda } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
-import { useLista, useNomeEmpresa, useSalvar } from '@/hooks/useDados'
+import { useNomeEmpresa, useSalvar } from '@/hooks/useDados'
+import { useContratosDoFluxo, useEmpenhosDoFluxo } from '@/hooks/useFluxoContratual'
+import { somarValores, hojeBrasilia } from '@/lib/fluxoContratual'
+import { BaixarRelatorioContratual } from '@/components/BaixarRelatorioContratual'
 import { useOrg } from '@/providers/OrgProvider'
 import type { Contrato, Empenho, Processo } from '@/types/db'
 
@@ -124,8 +127,8 @@ export default function Contratos() {
   const [status, setStatus] = useState('ativo')
   const [novo, setNovo] = useState(false)
   const [processo, setProcesso] = useState<Processo | null>(null)
-  const q = useLista<Contrato>('contratos', { ordem: ['fim_vigencia', true] })
-  const empenhos = useLista<Empenho>('empenhos', { porEmpresa: false })
+  const q = useContratosDoFluxo()
+  const empenhos = useEmpenhosDoFluxo(q.data ?? [])
   const mostrarEmpresa = !empresa && empresas.length > 1
 
   // Vindo de um processo ganho: abre o formulário já preenchido
@@ -146,14 +149,44 @@ export default function Contratos() {
     return (q.data ?? []).filter((c) => (!status || c.status === status) && (!t || `${c.numero} ${c.orgao_nome} ${c.objeto}`.toLowerCase().includes(t)))
   }, [q.data, busca, status])
 
-  const executado = (id: string) => (empenhos.data ?? []).filter((e) => e.contrato_id === id && e.status !== 'cancelado').reduce((a, e) => a + Number(e.valor), 0)
+  const mEmpenhos = useMemo(() => {
+    const mapa = new Map<string, Empenho[]>()
+    for (const e of empenhos.data ?? []) {
+      if (e.status === 'cancelado' || !e.contrato_id) continue
+      const lista = mapa.get(e.contrato_id) ?? []
+      lista.push(e)
+      mapa.set(e.contrato_id, lista)
+    }
+    return mapa
+  }, [empenhos.data])
+  const executado = (id: string) => empenhos.isError || empenhos.isLoading ? null : somarValores(mEmpenhos.get(id) ?? [], e => e.valor) ?? 0
+  const empresaEscopo = empresa?.nome_fantasia || empresa?.razao_social || 'Todas as empresas visíveis'
+  const statusEscopo = status ? STATUS_CONTRATO[status as keyof typeof STATUS_CONTRATO] : 'Todos os status'
+  function relatorio() {
+    return {
+      titulo: 'Contratos e atas',
+      escopo: `Empresa: ${empresaEscopo} | Situação: ${statusEscopo} | Busca: ${busca.trim() || 'Sem filtro'} | Emissão: ${formatarData(hojeBrasilia())}`,
+      secoes: [{
+        titulo: `${lista.length} contrato(s) ou ata(s) no recorte`,
+        linhas: lista.map(c => {
+          const emp = executado(c.id)
+          const saldo = c.valor_total != null && emp != null ? c.valor_total - emp : null
+          return `${TIPOS_CONTRATO[c.tipo]} ${c.numero || 'sem número'} · ${STATUS_CONTRATO[c.status]} · ${nomeEmpresa(c.empresa_id) || 'Empresa não informada'}\n${c.orgao_nome || 'Órgão não informado'} · ${c.objeto || 'Objeto não informado'}\nVigência: ${formatarData(c.inicio_vigencia)} a ${formatarData(c.fim_vigencia)} | Valor: ${formatarMoeda(c.valor_total)} | Empenhado: ${formatarMoeda(emp)} | Saldo a empenhar: ${formatarMoeda(saldo)}`
+        }),
+      }],
+    }
+  }
 
   return (
     <>
       <CabecalhoPagina
         titulo="Contratos e atas"
         descricao="Pós-pregão sob controle: vigências, saldos, empenhos, entregas e faturamento."
-        acoes={podeEditar && <Button onClick={() => { setProcesso(null); setNovo(true) }}><Plus className="h-4 w-4" /> Novo contrato</Button>}
+        acoes={<div className="flex flex-wrap gap-2">
+          <BaixarRelatorioContratual rotulo="Baixar relatório PDF" nome={`contratos-${empresaEscopo}-${statusEscopo}`} gerar={relatorio}
+            desabilitado={!lista.length || q.isError || empenhos.isError || q.isFetching || empenhos.isFetching} />
+          {podeEditar && <Button onClick={() => { setProcesso(null); setNovo(true) }}><Plus className="h-4 w-4" /> Novo contrato</Button>}
+        </div>}
       />
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
@@ -170,7 +203,13 @@ export default function Contratos() {
         </MenuFiltros>
       </div>
 
-      {q.isLoading ? (
+      {empenhos.isError && !q.isError && <div className="mb-3"><Aviso>Os empenhos não foram carregados. Os saldos e a exportação aguardam a consulta completa.</Aviso>
+        <Button tamanho="sm" variante="contorno" className="mt-2" onClick={() => void empenhos.refetch()}>Tentar empenhos novamente</Button>
+      </div>}
+
+      {q.isError ? (
+        <><Aviso>Não foi possível carregar os contratos.</Aviso><Button variante="contorno" className="mt-2" onClick={() => void q.refetch()}>Tentar novamente</Button></>
+      ) : q.isLoading ? (
         <Carregando />
       ) : (q.data?.length ?? 0) === 0 ? (
         <Vazio
@@ -183,7 +222,7 @@ export default function Contratos() {
         <div className="grid gap-4 md:grid-cols-2">
           {lista.map((c) => {
             const exec = executado(c.id)
-            const pct = c.valor_total ? Math.min(100, (exec / c.valor_total) * 100) : 0
+            const pct = c.valor_total && exec != null ? Math.max(0, Math.min(100, (exec / c.valor_total) * 100)) : 0
             return (
               <Link key={c.id} to={`/app/contratos/${c.id}`}>
                 <Card className="h-full p-5 transition hover:border-primary/40 hover:shadow">
