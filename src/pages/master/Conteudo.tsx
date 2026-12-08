@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowDown, ArrowUp, ChevronDown, Copy, ExternalLink, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
+import { atualizarConfiguracoesSite } from '@/lib/configuracoesSite'
 import { conteudoPadrao, lerConteudo, novoUid, secaoExemplo, TIPOS_SECAO, validarConteudo, type ConteudoSite, type SecaoSite, type TipoSecao } from '@/lib/conteudoSite'
 import { Abas, Aviso, Button, CabecalhoPagina, Card, Carregando, Select, Textarea } from '@/components/ui'
 import { formatarDataHora } from '@/lib/format'
@@ -191,13 +192,17 @@ function Editor({ estado }: { estado: Estado }) {
       if (error) throw error
       setVersao(data); setAlterado(false)
       await qc.invalidateQueries({ queryKey: ['site-historico'] })
-      await qc.invalidateQueries({ queryKey: ['site-publico'] })
-      toast.success(publicar ? 'Landing publicada. Visitantes verão a nova versão ao carregar a página.' : 'Rascunho salvo. A página pública não mudou.')
+      qc.setQueryData<Estado>(['site-admin'], atual => atual && ({
+        ...atual, versao: data, rascunho: c,
+        ...(publicar ? { publicado: c, publicado_em: new Date().toISOString() } : {}),
+      }))
+      if (publicar) await atualizarConfiguracoesSite(qc)
+      toast.success(publicar ? 'Landing publicada. As páginas abertas serão atualizadas automaticamente.' : 'Rascunho salvo. A página pública não mudou.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setPendente(false) }
   }
 
   return (
-    <div className="space-y-4">
+    <fieldset disabled={pendente} className="min-w-0 space-y-4">
       <Card className="flex flex-wrap items-center gap-3 p-3">
         <span className="mr-auto text-sm">
           Revisão {versao}{estado.publicado_em && <span className="text-muted-foreground"> · publicada em {formatarDataHora(estado.publicado_em)}</span>}
@@ -240,7 +245,7 @@ function Editor({ estado }: { estado: Estado }) {
           <Previa conteudo={c} ativa={aberta} />
         </div>
       </div>
-    </div>
+    </fieldset>
   )
 }
 

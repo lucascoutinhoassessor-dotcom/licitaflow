@@ -2,6 +2,7 @@ import { useState,type FormEvent } from 'react'
 import { useQuery,useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { supabase,mensagemErro } from '@/lib/supabase'
+import { atualizarConfiguracoesSite } from '@/lib/configuracoesSite'
 import { formatarMoeda } from '@/lib/format'
 import { useCatalogoPlanos,type PlanoCatalogo } from '@/hooks/useCatalogoPlanos'
 import { Aviso,Badge,Button,CabecalhoPagina,Campo,Card,Carregando,Input,Modal } from '@/components/ui'
@@ -29,6 +30,7 @@ export default function Planos(){
       for(const a of AGENTES_IA){const l=lerLimite(ia[a.id]??'');if(l===undefined)throw new Error(`Limite inválido em ${a.nome}: use um número inteiro ou deixe em branco.`);limitesIa[a.id]=l}
       const {error}=await supabase.rpc('admin_salvar_plano',{p_id:f.id,p_nome:f.nome,p_mensal:Math.round(Number(f.mensal.replace(',','.'))*100),p_anual:Math.round(Number(f.anual.replace(',','.'))*100),p_empresas:limite(f.empresas),p_usuarios:limite(f.usuarios),p_processos:limite(f.processos),p_ativo:f.ativo})
       if(error)throw error
+      await atualizarConfiguracoesSite(qc)
       const r=await supabase.rpc('admin_salvar_limites_ia_plano',{p_plano:f.id,p_limites:limitesIa})
       if(r.error)throw r.error
       await qc.invalidateQueries({queryKey:['catalogo-planos']});setEdicao(null);toast.success('Catálogo atualizado. Nenhuma cobrança foi emitida.')
@@ -43,7 +45,7 @@ export default function Planos(){
   async function excluir(p:PlanoCatalogo){
     if(!confirm(`Excluir o plano "${p.nome}" (${p.id})? Só é possível se nenhum cliente estiver nele nem houver assinatura no histórico. Para tirar do site sem apagar, desmarque "Exibir no catálogo público".`))return
     setOcupado(true)
-    try{const {error}=await supabase.rpc('admin_excluir_plano',{p_id:p.id});if(error)throw error;await qc.invalidateQueries({queryKey:['catalogo-planos']});toast.success('Plano excluído e registrado na auditoria.')}
+    try{const {error}=await supabase.rpc('admin_excluir_plano',{p_id:p.id});if(error)throw error;await atualizarConfiguracoesSite(qc);toast.success('Plano excluído e registrado na auditoria.')}
     catch(e){toast.error(mensagemErro(e))}finally{setOcupado(false)}
   }
   return <><CabecalhoPagina titulo="Planos e limites" descricao="Catálogo comercial e limites aplicados no banco. Preços de catálogo não geram cobranças nem renovam assinaturas automaticamente." acoes={<Button onClick={()=>editar('novo')}>Novo plano</Button>}/>

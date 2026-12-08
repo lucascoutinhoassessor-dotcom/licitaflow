@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Gift } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
+import { atualizarConfiguracoesSite } from '@/lib/configuracoesSite'
 import { Aviso, Badge, Button, Campo, Card, Input } from '@/components/ui'
 
 interface Status { ativo: boolean; dias: number; bloquear: boolean; em_teste: number; bloqueadas: number }
@@ -28,7 +29,8 @@ export function TesteGratisConfig() {
     try {
       const { data, error } = await supabase.rpc('admin_teste_gratis', { p_dias: n, p_bloquear: bloquear, p_ajustar_atuais: ativo && ajustar, p_ativo: ativo })
       if (error) throw error
-      await Promise.all(['admin-teste-status', 'dias-teste-gratis', 'admin-orgs', 'admin-resumo', 'admin-financeiro'].map(k => qc.invalidateQueries({ queryKey: [k] })))
+      await atualizarConfiguracoesSite(qc)
+      await Promise.all(['admin-teste-status', 'admin-orgs', 'admin-resumo', 'admin-financeiro'].map(k => qc.invalidateQueries({ queryKey: [k] })))
       setAjustar(false)
       toast.success(!ativo ? 'Teste grátis desativado para novos cadastros.' : ajustar ? `Prazo salvo e ${data} teste(s) recalculado(s).` : 'Prazo salvo. A landing page já mostra o novo prazo.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
