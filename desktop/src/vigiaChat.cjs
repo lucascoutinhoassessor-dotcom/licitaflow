@@ -100,6 +100,12 @@ function codigoLerChat(urls) {
   })()`
 }
 
+/** Só uma negativa inequívoca encerra o estado autenticado; um item proibido não é um logout. */
+function sessaoRecusada(respostas) {
+  if (!Array.isArray(respostas) || !respostas.length) return false
+  return respostas.some((r) => r?.sessao === false) || respostas.every((r) => r?.status === 401)
+}
+
 /** A resposta parece um chat (lista de mensagens ou objeto com lista)? Página HTML ou erro não serve. */
 function pareceChat(corpo) {
   try {
@@ -153,4 +159,4 @@ function criarVigia(arquivo) {
   }
 }
 
-module.exports = { CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, separarNovos, criarVigia }
+module.exports = { CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }

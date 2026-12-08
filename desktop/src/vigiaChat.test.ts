@@ -105,3 +105,12 @@ describe('vigia do chat', () => {
     } finally { rmSync(pasta, { recursive: true, force: true }) }
   })
 })
+
+it('marca sessão recusada por token ausente ou 401 geral, mas não por rede, 403 ou resposta parcial', () => {
+  expect(v.sessaoRecusada([{ sessao: false, status: 0 }])).toBe(true)
+  expect(v.sessaoRecusada([{ status: 401 }, { status: 401 }])).toBe(true)
+  expect(v.sessaoRecusada([{ status: 401 }, { status: 200, ok: true }])).toBe(false)
+  expect(v.sessaoRecusada([{ status: 403 }, { status: 0 }])).toBe(false)
+  expect(v.sessaoRecusada([{ status: 401 }, { status: 0 }])).toBe(false)
+  expect(v.sessaoRecusada([])).toBe(false)
+})

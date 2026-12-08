@@ -479,10 +479,14 @@ async function vigiar() {
         for (const u of urls) reg.vigiaUrls.add(u)
         let r
         try { r = await wc.executeJavaScript(vigiaChat.codigoLerChat(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
-        if (r?.[0]?.sessao === false) { reg.logado = false; vigiaStatus.erro = 'A sessão do portal terminou. Entre de novo na janela do portal.'; if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro); return }
+        if (vigiaChat.sessaoRecusada(r)) {
+          reg.logado = false
+          vigiaStatus.erro = 'O Compras.gov.br recusou a sessão. Entre de novo na janela do portal para retomar o vigia.'
+          if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
+          return
+        }
         const boas = (r ?? []).filter((x) => x.ok && vigiaChat.pareceChat(x.corpo))
         if (boas.length) { lidas = boas; modeloUsado = modelo; break }
-        if ((r ?? []).some((x) => x.status === 401)) { vigiaStatus.erro = 'O portal recusou a leitura do chat (sessão expirada). Entre de novo na janela do portal.'; return }
       }
       const anterior = vigia.compras[p.chave]
       if (!lidas) {
