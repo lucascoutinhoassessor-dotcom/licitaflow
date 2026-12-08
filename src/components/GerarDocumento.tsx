@@ -110,11 +110,11 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     const e = empresas.find((x) => x.id === id)
     setDados((d) => ({ ...d, razao_social: e?.razao_social ?? '', cnpj: e?.cnpj ?? '', endereco: Object.values(e?.endereco ?? {}).filter(Boolean).join(', '), email: e?.email ?? '', telefone: e?.telefone ?? '', local: [e?.municipio, e?.uf].filter(Boolean).join(' / '), representante: '' })); setPreview(null)
   }
-  async function escolher(id: string) {
+  async function escolher(id: string, revisar = false) {
     modelosEditados.current[modelo.id] = modelo
     const disponivel = modelosEditados.current[id] ?? MODELOS_DOCUMENTO.find(m => m.id === id)
     setPreview(null)
-    setAba('dados')
+    setAba(revisar || disponivel?.condicional ? 'texto' : 'dados')
     if (disponivel) { setModelo({ ...disponivel }); return }
     const doc = modelos.data?.find((m) => m.id === id)
     if (!doc?.storage_path) return
@@ -227,7 +227,12 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
   const paginaAtual = Math.min(paginaItens, totalPaginas - 1)
   const primeiroItem = paginaAtual * ITENS_POR_PAGINA
   const saidaAtiva = aba === 'previa' && preview ? tipoPrevia : 'documento'
-  const modelosRapidos = MODELOS_DOCUMENTO.filter(m => m.categoria === 'declaracao' && !coletanea.some(c => c.id === m.id))
+  const declaracoesSistema = MODELOS_DOCUMENTO.filter(m => m.categoria === 'declaracao')
+  const gerais = declaracoesSistema.filter(m => !m.condicional)
+  const condicionais = declaracoesSistema.filter(m => m.condicional)
+  const foraDaColetanea = (m: ModeloDocumento) => !coletanea.some(c => c.id === m.id)
+  const modelosRapidos = gerais.filter(foraDaColetanea)
+  const modelosParaRevisar = condicionais.filter(foraDaColetanea)
   function moverDeclaracao(n: number, delta: number) {
     setColetanea(lista => {
       if (n + delta < 0 || n + delta >= lista.length) return lista
@@ -248,8 +253,20 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     </div>}
     <div className="grid gap-3 sm:grid-cols-2">
       <Campo rotulo={oportunidade ? 'Empresa proponente' : 'Cliente'} htmlFor="gd-empresa"><Select id="gd-empresa" value={empresaId} disabled={!!processo || ocupado} onChange={(e) => mudarEmpresa(e.target.value)}><option value="">Selecione…</option>{empresas.map((e) => <option key={e.id} value={e.id}>{e.razao_social}</option>)}</Select></Campo>
-      <Campo rotulo="Modelo" htmlFor="gd-modelo"><Select id="gd-modelo" value={modelo.id} onChange={(e) => void escolher(e.target.value)}><optgroup label="Modelos do sistema">{MODELOS_DOCUMENTO.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>{!!modelos.data?.length && <optgroup label="Modelos da organização">{modelos.data.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}</Select></Campo>
+      <Campo rotulo="Modelo" htmlFor="gd-modelo" ajuda="As declarações do sistema estão agrupadas abaixo da proposta. Confira o texto e o edital antes de usar.">
+        <Select id="gd-modelo" value={modelo.id} onChange={(e) => void escolher(e.target.value)}>
+          <optgroup label="Proposta do sistema">{MODELOS_DOCUMENTO.filter(m => m.categoria === 'proposta').map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>
+          <optgroup label="Declarações mais comuns">{gerais.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>
+          {condicionais.length > 0 && <optgroup label="Declarações conforme o edital ou a empresa">{condicionais.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
+          {!!modelos.data?.length && <optgroup label="Modelos da organização">{modelos.data.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
+        </Select>
+      </Campo>
     </div>
+    {modelo.categoria === 'declaracao' && <div className="space-y-1 rounded-xl border bg-muted/30 p-3 text-sm">
+      <p className="font-semibold">Confira a declaração antes de usar</p>
+      {modelo.quandoUsar && <p className="text-muted-foreground">{modelo.quandoUsar}</p>}
+      <p className="text-muted-foreground">O LicitaForce preenche os dados, mas não verifica as afirmações feitas pela empresa. Se o edital pedir texto próprio ou preenchimento no portal, siga a instrução do edital.</p>
+    </div>}
     {(modelos.isError || identidade.isError) && <p role="alert" className="text-sm text-destructive">Não foi possível carregar um dos padrões salvos. Tente novamente antes de gerar o documento.</p>}
     <Abas abas={[{ id: 'identidade', rotulo: 'Identidade visual' }, { id: 'dados', rotulo: 'Dados e condições' }, ...(modelo.categoria === 'proposta' ? [{ id: 'itens', rotulo: `Itens (${selecionados})` }] : []), { id: 'texto', rotulo: 'Texto e modelo' }, { id: 'coletanea', rotulo: `Coletânea (${coletanea.length})` }, { id: 'previa', rotulo: 'Prévia' }]} atual={aba} aoTrocar={setAba} />
     {aba === 'identidade' && <div className="space-y-4">
@@ -298,6 +315,15 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
       {!!modelosRapidos.length && coletanea.length < 30 && <div className="space-y-2">
         <p className="text-sm font-semibold">Adicionar modelos do sistema</p>
         <div className="flex flex-wrap gap-2">{modelosRapidos.map(m => <Button key={m.id} tamanho="sm" variante="contorno" onClick={() => adicionarDeclaracao(modelosEditados.current[m.id] ?? (modelo.id === m.id ? modelo : m))}>{m.nome}</Button>)}</div>
+      </div>}
+      {modelosParaRevisar.length > 0 && coletanea.length < 30 && <div className="space-y-2 rounded-xl border p-3">
+        <h4 className="text-sm font-semibold">Revisar conforme o edital ou a empresa</h4>
+        <p className="text-xs text-muted-foreground">Abra o modelo, confira se ele se aplica e só então adicione à coletânea.</p>
+        <div className="grid gap-2 sm:grid-cols-2">{modelosParaRevisar.map(m => <div key={m.id} className="min-w-0 rounded-lg border p-2.5">
+          <p className="break-words text-sm font-medium">{m.nome}</p>
+          {m.quandoUsar && <p className="mt-1 text-xs text-muted-foreground">{m.quandoUsar}</p>}
+          <Button className="mt-2" tamanho="sm" variante="contorno" onClick={() => void escolher(m.id, true)} aria-label={`Revisar: ${m.nome}`}>Revisar modelo</Button>
+        </div>)}</div>
       </div>}
       {coletanea.length ? <ol className="space-y-3">{coletanea.map((m, n) => <li key={m.id} className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
         <span className="mr-auto text-sm font-semibold">{n + 1}. {m.nome}</span>
