@@ -24,6 +24,7 @@ export interface AtasEmpresa {
   propostas?: number; marcas?: { marca: string; n: number }[]
   coberturaPncp?: { controle: string; estado: 'lida' | 'indisponivel' | 'nao_lida' | 'sem_documento' }[]
   comprasComRegistros?: string[]
+  indiceOficial?: { estado: 'desativado' | 'sem_periodo' | 'indisponivel' | 'consultado'; ocorrencias: OcorrenciaAta[] }
   importadasIndisponiveis?: boolean; importadasIncompletas?: boolean; importadasParciais?: boolean
 }
 
@@ -43,8 +44,8 @@ async function chamar<T>(qs: URLSearchParams, signal?: AbortSignal): Promise<T> 
 export const atasDaCompra = (controle: string, signal?: AbortSignal) => chamar<AtasCompra>(new URLSearchParams({ controle }), signal)
 
 /** Lê as atas das compras de uma empresa e devolve só o que fala dela. */
-export const atasDaEmpresa = (cnpj: string, nome: string, controles: string[], signal?: AbortSignal) =>
-  chamar<AtasEmpresa>(new URLSearchParams({ cnpj, nome, controles: controles.slice(0, 15).join(',') }), signal)
+export const atasDaEmpresa = (cnpj: string, nome: string, controles: string[], signal?: AbortSignal, periodo?: { de: string; ate: string }) =>
+  chamar<AtasEmpresa>(new URLSearchParams({ cnpj, nome, controles: controles.slice(0, 15).join(','), ...(periodo ?? {}) }), signal)
 
 async function comLogin() {
   const { data } = await supabase.auth.getSession()

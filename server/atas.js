@@ -2,6 +2,7 @@ import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './pro
 import { cnpjBloqueado } from './bloqueio.js'
 import { createHash } from 'node:crypto'
 import { HASH_PORTAL } from './propostas-portal.js'
+import { consultarDecisoesOficiais } from './decisoes-oficiais.js'
 // Leitura das atas de sessão publicadas no PNCP: abre os PDFs (ata da sessão, julgamento, homologação)
 // e separa os trechos de desclassificação, inabilitação e recusa, com empresa, itens e motivo.
 // As atas do Compras.gov.br (federais) ficam atrás de captcha e normalmente não vão para o PNCP;
@@ -634,6 +635,7 @@ export default async function handler(req, res) {
       comprasConsultadas: lidas.length,
       comAta: coberturaPncp.filter(l => l.estado === 'lida').length,
       coberturaPncp,
+      indiceOficial: consultarDecisoesOficiais(env.ATAS_INDICE_OFICIAL_JSON, { cnpj, de: q.de, ate: q.ate }),
       ...resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas?.atas ?? []),
       importadasIndisponiveis: !importadas,
       importadasIncompletas: importadas?.incompleto ?? false,
