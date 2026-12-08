@@ -7,6 +7,7 @@ export interface CompraPNCP {
   srp?: boolean
   numeroControlePNCP: string
   numeroCompra: string
+  processo?: string | null
   anoCompra: number
   sequencialCompra: number
   informacaoComplementar?: string | null
