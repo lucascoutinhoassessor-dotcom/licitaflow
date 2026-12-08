@@ -93,7 +93,7 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
     lista.push({ chave: `a${lista.length}`, cnpj, nome, porte: null, meEpp: false, colocacao, valorUnitario: null, valorTotal: null, situacao: tipo, motivo, fonte: 'ata' })
   }
 
-  // Termo de julgamento enviado: seção do próprio item (ou do grupo dele) traz todas as propostas com valor.
+  // O termo e o portal podem registrar propostas do próprio item ou grupo mesmo sem preço.
   // Propostas do portal primeiro: são o registro oficial da disputa, e a leitura de PDF só completa o que faltar.
   const secoes = [...(atas?.itens ?? [])].sort((a, b) => Number(b.fonte === 'portal') - Number(a.fonte === 'portal'))
   for (const sec of secoes) {
@@ -111,13 +111,19 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
         atual.modelo ??= e.modelo
         atual.uf ??= e.uf
         atual.quantidade ??= e.quantidade
+        const situacao = portal && e.adjudicada ? 'vencedora' : e.situacao
+        const mesmaSituacao = atual.situacao === situacao
+        // Um resultado homologado ou registro do portal não herda preço/motivo de uma fase contraditória.
+        if ((atual.fonte === 'oficial' || atual.fonte === 'portal') && !mesmaSituacao) continue
         atual.valorInicial ??= e.valorInicial
         atual.colocacao ??= e.colocacao ?? null
         atual.valorUnitario ??= e.valor
         atual.valorTotal ??= e.valorTotal ?? null
-        if (atual.fonte === 'oficial' || atual.fonte === 'portal') continue
-        if (e.situacao !== 'participou' && e.situacao !== 'classificada' && PRIORIDADE[e.situacao] > PRIORIDADE[atual.situacao]) atual.situacao = e.situacao
-        atual.motivo ??= e.motivo
+        if (mesmaSituacao) atual.motivo ??= e.motivo
+        else if (situacao !== 'participou' && situacao !== 'classificada' && PRIORIDADE[situacao] > PRIORIDADE[atual.situacao]) {
+          atual.situacao = situacao
+          atual.motivo = e.motivo
+        }
         continue
       }
       lista.push({ chave: `t${lista.length}`, cnpj: e.cnpj, nome: e.nome, porte: portal && e.meEpp ? 'ME/EPP' : null, meEpp: false, colocacao: e.colocacao ?? null, valorUnitario: e.valor, valorTotal: e.valorTotal ?? null, situacao: portal && e.adjudicada ? 'vencedora' : e.situacao, motivo: e.motivo, fonte: portal ? 'portal' : 'ata', marca: e.marca, modelo: e.modelo, uf: e.uf, valorInicial: e.valorInicial, quantidade: e.quantidade })
