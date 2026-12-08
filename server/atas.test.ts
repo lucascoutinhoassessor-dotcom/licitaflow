@@ -118,6 +118,21 @@ describe('leitura por item (termo de julgamento enviado)', () => {
     expect(i11[2]).toMatchObject({ cnpj: '42923049000247', valor: 4730, situacao: 'classificada' })
   })
 
+  it('só usa a posição explícita do fornecedor no seu item ou lote', () => {
+    const lista = lerPorItem(`Item 7 - Caneta
+      ALFA COMERCIO LTDA, CNPJ 11.222.333/0001-81, Valor: R$ 1,10.
+      BETA SERVICOS EIRELI, CNPJ 44.555.666/0001-81, Classificação: 3º, Valor: R$ 1,20.
+      Grupo 7 - Caneta e papel
+      ALFA COMERCIO LTDA, CNPJ 11.222.333/0001-81, Colocação: 2, Valor: R$ 40,00.
+      BETA SERVICOS EIRELI, CNPJ 44.555.666/0001-81, Valor: R$ 42,00.`)
+    expect(lista.find(i => i.tipo === 'item')?.empresas.map(e => [e.cnpj, e.colocacao ?? null])).toEqual([
+      ['11222333000181', null], ['44555666000181', 3],
+    ])
+    expect(lista.find(i => i.tipo === 'grupo')?.empresas.map(e => [e.cnpj, e.colocacao ?? null])).toEqual([
+      ['11222333000181', 2], ['44555666000181', null],
+    ])
+  })
+
   it('sem seções de item, não inventa nada', () => {
     expect(lerPorItem('ALFA COMERCIO LTDA, CNPJ 11.222.333/0001-81 desclassificada.')).toEqual([])
   })

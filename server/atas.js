@@ -367,6 +367,10 @@ export function lerPorItem(textoBruto, cnpjOrgao = null) {
       const atual = empresas.get(cnpj)
       const nova = { cnpj, nome: nomes.get(cnpj) ?? null, valor: valor ? valorBr(valor) : null, situacao, motivo: motivo ? limpar(motivo).slice(0, 300) : null }
       const dadosProposta = depoisLimpo.split(/\bMotivo\s*:/i, 1)[0]
+      // A colocação é por item/lote, não a ordem de leitura nem o preço. Só copie quando
+      // estiver explícita logo depois do CNPJ deste fornecedor, antes de outra linha/evento.
+      const ordem = /^\s*[,;:-]?\s*(?:classifica[çc][ãa]o|coloca[çc][ãa]o|posi[çc][ãa]o)\s*[:–-]\s*([1-9]\d{0,2})\s*(?:[º°ª]|(?=\s|[,;](?!\d)|\.(?!\d)|$))/i.exec(dadosProposta)
+      if (ordem) nova.colocacao = Number(ordem[1])
       const marca = MARCA_PROPOSTA.exec(dadosProposta)?.[1].trim()
       const modelo = MODELO_PROPOSTA.exec(dadosProposta)?.[1].trim()
       if (marca) nova.marca = marca
@@ -374,6 +378,7 @@ export function lerPorItem(textoBruto, cnpjOrgao = null) {
       if (!atual) { empresas.set(cnpj, nova); return }
       if (GRAVIDADE[situacao] > GRAVIDADE[atual.situacao]) { atual.situacao = situacao; atual.motivo = nova.motivo ?? atual.motivo }
       atual.valor ??= nova.valor
+      atual.colocacao ??= nova.colocacao
       atual.motivo ??= nova.motivo
       if (!atual.marca && marca) atual.marca = marca
       if (!atual.modelo && modelo) atual.modelo = modelo

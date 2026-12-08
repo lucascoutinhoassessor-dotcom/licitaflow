@@ -94,6 +94,7 @@ export function useBuscaPropostas(idCompra: string | null) {
   }, [])
 
   useEffect(() => {
+    if (!idCompra) return
     const ouvir = async (e: MessageEvent<MsgExtensao>) => {
       if (e.source !== window || e.origin !== window.location.origin || e.data?.origem !== 'lf-extensao') return
       const m = e.data

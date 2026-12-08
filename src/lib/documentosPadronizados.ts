@@ -41,8 +41,11 @@ export function totaisProposta(itens: ItemProposta[]) {
     const [inteiro, fracao = ''] = texto.trim().replace(/\./g, '').split(',')
     return BigInt(inteiro) * 10000n + BigInt(fracao.padEnd(4, '0'))
   }
-  const centavos = itens.map((i) => {
-    if (!i.descricao.trim() || !i.unidade.trim()) throw new Error('Preencha a descrição e a unidade de cada item.')
+  const centavos = itens.map((i, n) => {
+    const id = i.numero.trim() || String(n + 1)
+    if (!i.descricao.trim() || !i.unidade.trim()) throw new Error(`Preencha a descrição e a unidade do item ${id}.`)
+    if (!i.quantidade.trim()) throw new Error(`Informe a quantidade do item ${id}.`)
+    if (!i.valor.trim()) throw new Error(`Informe o preço unitário do item ${id}.`)
     const qtd = escalado(i.quantidade), valor = escalado(i.valor)
     if (qtd <= 0n) throw new Error('A quantidade deve ser maior que zero.')
     // Quantidade e unitário têm quatro casas. Arredonda metade para cima, sem ponto flutuante.
@@ -62,4 +65,11 @@ export function gerarDocumento(modelo: ModeloDocumento, dados: DadosDocumento, i
   const texto = preencherModelo(modelo.texto, dados)
   const totais = modelo.categoria === 'proposta' ? totaisProposta(selecionados) : null
   return htmlDocumento(modelo, dados, selecionados, o, texto, totais)
+}
+
+/** O número do processo identifica a exportação, sem barras ou caracteres de caminho. */
+export function nomeArquivoDocumento(titulo: string, processo: string, extensao: 'pdf' | 'html'): string {
+  const parte = (texto: string, limite: number) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').slice(0, limite).replace(/^-+|-+$/g, '')
+  return [parte(titulo, 80) || 'documento', parte(processo, 40)].filter(Boolean).join('-') + '.' + extensao
 }

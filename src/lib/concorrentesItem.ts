@@ -10,7 +10,7 @@ import { apenasDigitos } from './format'
 // - todas as propostas de cada item capturadas no Compras.gov.br pelo botão favorito (fonte 'portal', a mais completa);
 // - demais empresas citadas na ata, que só se ligam ao item quando a compra tem um item (ou um grupo) só.
 
-export type SituacaoConcorrente = 'vencedora' | 'classificada' | 'cancelado' | TipoOcorrencia | 'participou'
+export type SituacaoConcorrente = 'vencedora' | 'homologada' | 'classificada' | 'cancelado' | TipoOcorrencia | 'participou'
 
 export interface Concorrente {
   chave: string; cnpj: string | null; nome: string | null; porte: string | null; meEpp: boolean
@@ -44,7 +44,7 @@ function citaItem(itens: string | null, item: ItemCompraFederal, unico: boolean)
 }
 
 const so = (s: string | null) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '')
-const PRIORIDADE: Record<SituacaoConcorrente, number> = { vencedora: 0, classificada: 1, recusa: 2, desclassificacao: 3, inabilitacao: 4, cancelado: 5, sem_proposta: 6, participou: 7 }
+const PRIORIDADE: Record<SituacaoConcorrente, number> = { vencedora: 0, homologada: 1, classificada: 1, recusa: 2, desclassificacao: 3, inabilitacao: 4, cancelado: 5, sem_proposta: 6, participou: 7 }
 
 /**
  * Concorrentes do item, em ordem: vencedora, classificadas pela colocação, recusadas, desclassificadas,
@@ -52,7 +52,7 @@ const PRIORIDADE: Record<SituacaoConcorrente, number> = { vencedora: 0, classifi
  */
 export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFederal[], atas?: AtasCompra | null, escopo?: 'item' | 'grupo'): { lista: Concorrente[]; semItem: Concorrente[] } {
   const grupos = new Set(todos.map((i) => (i.grupo && i.grupo > 0 ? `g${i.grupo}` : `i${i.numero}`)))
-  const unico = grupos.size <= 1
+  const unico = escopo === 'item' ? todos.length <= 1 : grupos.size <= 1
   const lista: Concorrente[] = []
   // Mesmo CNPJ; sem CNPJ de um dos lados, nome contido no outro (a ata costuma abreviar a razão social).
   const mesmoNome = (a: string | null, b: string | null) => { const [x, y] = [so(a), so(b)]; return x.length >= 5 && y.length >= 5 && (x.includes(y) || y.includes(x)) }
@@ -60,8 +60,10 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
     lista.find((c) => (cnpj && c.cnpj ? apenasDigitos(c.cnpj) === apenasDigitos(cnpj) : mesmoNome(c.nome, nome)))
 
   item.resultados.forEach((r, i) => {
-    const colocacao = r.ordem ?? (item.resultados.length === 1 ? 1 : i + 1)
-    lista.push({ chave: `r${i}`, cnpj: r.cnpj, nome: r.fornecedor, porte: r.porte, meEpp: r.meEpp, colocacao, valorUnitario: r.valorUnitario, valorTotal: r.valorTotal, situacao: colocacao === 1 ? 'vencedora' : 'classificada', motivo: null, fonte: 'oficial', uf: r.uf, marca: colocacao === 1 ? item.marca : null })
+    const ordem = Number(r.ordem)
+    const colocacao = Number.isInteger(ordem) && ordem > 0 ? ordem : null
+    const vencedora = colocacao === 1 || (colocacao == null && item.resultados.length === 1)
+    lista.push({ chave: `r${i}`, cnpj: r.cnpj, nome: r.fornecedor, porte: r.porte, meEpp: r.meEpp, colocacao, valorUnitario: r.valorUnitario, valorTotal: r.valorTotal, situacao: vencedora ? 'vencedora' : colocacao == null ? 'homologada' : 'classificada', motivo: null, fonte: 'oficial', uf: r.uf, marca: vencedora ? item.marca : null })
   })
   ;(item.cancelados ?? []).forEach((r, i) => {
     if (achar(r.cnpj, r.fornecedor)) return
