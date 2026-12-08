@@ -4,7 +4,7 @@ export type TipoOcorrencia = 'desclassificacao' | 'inabilitacao' | 'recusa' | 's
 export interface OcorrenciaAta {
   tipo: TipoOcorrencia; empresa: string | null; cnpj: string | null; itens: string | null
   data: string | null; motivo: string; documento: string; url: string | null; controle?: string | null
-  idCompra?: string | null; numeroItem?: number | null
+  idCompra?: string | null; numeroItem?: number | null; numeroItemPortal?: boolean
 }
 export interface DocumentoAta { titulo: string; url: string; lido: boolean; paginas?: number; ocorrencias?: number; aviso?: string }
 export interface SituacaoAta { tipo: TipoOcorrencia; itens: string | null; motivo: string }
@@ -22,7 +22,9 @@ export interface AtaEnviada { hash: string; arquivo: string; created_at: string;
 export interface AtasEmpresa {
   cnpj: string; comprasConsultadas: number; comAta: number; ocorrencias: OcorrenciaAta[]
   propostas?: number; marcas?: { marca: string; n: number }[]
-  importadasIndisponiveis?: boolean; importadasIncompletas?: boolean
+  coberturaPncp?: { controle: string; estado: 'lida' | 'indisponivel' | 'nao_lida' | 'sem_documento' }[]
+  comprasComRegistros?: string[]
+  importadasIndisponiveis?: boolean; importadasIncompletas?: boolean; importadasParciais?: boolean
 }
 
 export const NOME_TIPO: Record<TipoOcorrencia, string> = { desclassificacao: 'Desclassificação', inabilitacao: 'Inabilitação', recusa: 'Proposta recusada', sem_proposta: 'Não enviou proposta' }
