@@ -1,0 +1,38 @@
+/* Mesmo estilo do menu, com um degradê distinto para cada assistente. */
+.lf-central-icone[data-tom="azul"] { --c1: #3b70ff; --c2: #2142c2; --cs: 59, 112, 255; }
+.lf-central-icone[data-tom="esmeralda"] { --c1: #34d399; --c2: #059669; --cs: 52, 211, 153; }
+.lf-central-icone[data-tom="ambar"] { --c1: #fbbf24; --c2: #d97706; --cs: 251, 191, 36; }
+.lf-central-icone[data-tom="violeta"] { --c1: #a78bfa; --c2: #7c3aed; --cs: 167, 139, 250; }
+.lf-central-icone[data-tom="rosa"] { --c1: #fb7185; --c2: #e11d48; --cs: 251, 113, 133; }
+.lf-central-icone[data-tom="ciano"] { --c1: #22d3ee; --c2: #0891b2; --cs: 34, 211, 238; }
+.lf-central-icone[data-tom="laranja"] { --c1: #ff7827; --c2: #c23a0e; --cs: 255, 120, 39; }
+
+.lf-menu-icone.lf-central-icone {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .75rem;
+}
+.lf-central-icone::after { animation-delay: var(--lf-agente-intervalo, 0s); }
+.lf-assistentes[data-animacoes="pausadas"] .lf-central-icone::after { animation: none; }
+.lf-assistentes [data-realca-icone]:is(:hover,:focus-within) .lf-central-icone {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2), 0 8px 20px -6px rgba(var(--cs), 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lf-assistentes[data-animacoes="ativas"] .lf-central-icone svg {
+    animation: lf-central-respira 4.6s ease-in-out var(--lf-agente-intervalo, 0s) infinite;
+  }
+  .lf-assistentes[data-animacoes="ativas"] [data-realca-icone]:is(:hover,:focus-within) .lf-central-icone {
+    transform: scale(1.1) rotate(-6deg);
+  }
+  .lf-assistentes[data-animacoes="ativas"] [data-realca-icone]:is(:hover,:focus-within) .lf-central-icone svg {
+    animation: lf-icone-balanca .5s ease-in-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-pausar-assistentes { display: none !important; }
+}
+@keyframes lf-central-respira {
+  0%, 16%, 62%, 100% { transform: none; }
+  38% { transform: translateY(-2px); }
+}
