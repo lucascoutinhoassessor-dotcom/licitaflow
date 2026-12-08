@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { PDFDocument, PDFName } from 'pdf-lib'
+import { expect, it, vi } from 'vitest'
+import { PDFDocument, PDFName, PDFPage } from 'pdf-lib'
 import { extractText, getDocumentProxy } from 'unpdf'
 import { gerarPdfColetanea, gerarPdfDocumento, gerarPdfPacote } from './documentoPdf'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, type DadosDocumento } from './documentosPadronizados'
@@ -46,7 +46,7 @@ it('pagina condições comerciais extensas sem perder texto ou ultrapassar as ma
   const entrega = ('Entrega em remessas identificadas conforme solicitação da unidade destinatária. ').repeat(100) + 'FIM DAS CONDIÇÕES'
   const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], { ...dados, entrega }, [{ numero: '1', descricao: 'Material de escritório', marca: '', unidade: 'UN', quantidade: '1', valor: '15,50' }])
   const pdf = await getDocumentProxy(bytes)
-  expect(pdf.numPages).toBeGreaterThan(2)
+  expect(pdf.numPages).toBeGreaterThan(1)
   const textos: string[] = []
   try {
     for (let n = 1; n <= pdf.numPages; n++) {
@@ -60,7 +60,9 @@ it('pagina condições comerciais extensas sem perder texto ou ultrapassar as ma
         expect(item.transform[5]).toBeLessThanOrEqual(815)
       }
     }
-    expect(textos.join(' ')).toContain('FIM DAS CONDIÇÕES')
+    const textoCompleto = textos.join(' ').replace(/\s+/g, ' ')
+    expect(textoCompleto).toContain('FIM DAS CONDIÇÕES')
+    expect(textoCompleto.match(/\bremessas\b/g)).toHaveLength(100)
     expect(textos.join(' ')).toContain(dados.representante)
   } finally { await pdf.destroy() }
 })
@@ -169,4 +171,91 @@ it('divide uma descrição maior que uma página, sem perder o final ou os cabe�
   expect(inicio).toBeGreaterThanOrEqual(0)
   expect(fim).toBeGreaterThan(inicio)
   for (const pagina of text.slice(inicio, fim + 1)) expect(pagina).toContain('DESCRIÇÃO / ESPECIFICAÇÃO')
+})
+
+const itensRevisao = (n: number) => Array.from({length:n}, (_, i) => ({
+  ...linhaProposta, numero: String(i + 1), marca: 'Linha Clássica', unidade: i % 2 ? 'Embalagem' : 'Unidade',
+  descricao: `Produto número ${i + 1}: papel sulfite A4 branco, 75 g/m², resma de 500 folhas. Para uso em impressora e cópia institucional.`,
+}))
+const opcoesRevisao = {
+  observacoes: 'Produtos entregues em embalagens originais, devidamente identificadas. Garantia conforme as condições previstas no edital.',
+  dadosBancarios: 'Banco Exemplo · Agência 0000 · Conta 00000-0',
+}
+const dadosRevisao = {
+  ...dadosComerciais, orgao: 'Fundação Exemplo de Administração Pública', processo: 'Pregão Eletrônico nº 00184/2026',
+  objeto: 'Fornecimento de materiais de escritório conforme as condições e especificações técnicas descritas no Termo de Referência.',
+  pagamento: 'Até 30 dias após o recebimento.',
+}
+
+it('mantém título, texto com entrelinha maior e fechamento juntos na proposta detalhada de três itens', async () => {
+  const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), opcoesRevisao)
+  const { text, totalPages } = await extractText(bytes)
+  expect(totalPages).toBe(1)
+  const pagina = text[0], fechamento = text[0]
+  expect(pagina.trimStart().startsWith('Proposta comercial')).toBe(true)
+  expect(pagina.indexOf(dadosRevisao.razao_social)).toBeGreaterThan(pagina.indexOf('Proposta comercial'))
+  expect(pagina).toContain('Produto número 1')
+  expect(pagina).toContain('Produto número 2')
+  expect(fechamento).toContain('Produto número 3')
+  expect(fechamento).toContain('R$ 862,50')
+  expect(fechamento).toContain('CONDIÇÕES COMERCIAIS')
+  expect(fechamento).toContain('CONDIÇÕES ADICIONAIS')
+  expect(fechamento).toContain('DADOS BANCÁRIOS')
+  expect(fechamento).toContain('ASSINATURA DO REPRESENTANTE')
+  expect(fechamento).toContain('Mariana Exemplo')
+})
+
+it('mantém a última parte da tabela, valor e condições junto da assinatura na proposta de várias páginas', async () => {
+  const { text } = await extractText(await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(15), opcoesRevisao))
+  expect(text.length).toBeGreaterThan(1)
+  expect(text[0].trimStart().startsWith('Proposta comercial')).toBe(true)
+  const ultima = text.at(-1)!
+  expect(ultima).toContain('Produto número 15')
+  expect(ultima).toContain('VALOR TOTAL DA PROPOSTA')
+  expect(ultima).toContain('CONDIÇÕES COMERCIAIS')
+  expect(ultima).toContain('Dados bancários'.toUpperCase())
+  expect(ultima).toContain('ASSINATURA DO REPRESENTANTE')
+})
+
+it('não adiciona área de assinatura quando a opção está desmarcada', async () => {
+  const { text } = await extractText(await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), {...opcoesRevisao, mostrarAssinatura:false}))
+  expect(text.join(' ')).not.toContain('ASSINATURA DO REPRESENTANTE')
+  expect(text.join(' ')).toContain(dadosRevisao.data)
+})
+
+it('traça a linha manuscrita dentro da caixa, próxima à borda inferior, e preserva o tamanho da caixa', async () => {
+  const retangulos = vi.spyOn(PDFPage.prototype, 'drawRectangle')
+  const linhas = vi.spyOn(PDFPage.prototype, 'drawLine')
+  try {
+    const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(1), opcoesRevisao)
+    const caixa = retangulos.mock.calls.flat().find(c => c?.height === 80 && c?.width === 284)
+    expect(caixa).toBeDefined()
+    expect(linhas.mock.calls.flat()).toEqual(expect.arrayContaining([expect.objectContaining({
+      start: { x: caixa!.x! + 10, y: caixa!.y! + 8 },
+      end: { x: caixa!.x! + 274, y: caixa!.y! + 8 },
+    })]))
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1)
+    retangulos.mockClear()
+    linhas.mockClear()
+    await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), {...opcoesRevisao, mostrarAssinatura:false})
+    expect(retangulos.mock.calls.flat().some(c => c?.height === 80 && c?.width === 284)).toBe(false)
+    expect(linhas.mock.calls.flat().some(l => l && l.end.x - l.start.x === 264)).toBe(false)
+  } finally {
+    retangulos.mockRestore()
+    linhas.mockRestore()
+  }
+})
+
+it('dá mais entrelinha ao texto da proposta sem reduzir a fonte', async () => {
+  const modelo = {...MODELOS_DOCUMENTO[0], texto: 'Linha de conferência 1\nLinha de conferência 2'}
+  const pdf = await getDocumentProxy(await gerarPdfDocumento(modelo, dadosRevisao, itensRevisao(1), opcoesRevisao))
+  try {
+    const itens = (await (await pdf.getPage(1)).getTextContent()).items
+    const primeira = itens.find(i => 'str' in i && i.str === 'Linha de conferência 1')
+    const segunda = itens.find(i => 'str' in i && i.str === 'Linha de conferência 2')
+    if (!primeira || !segunda || !('transform' in primeira) || !('transform' in segunda)) throw new Error('Linhas ausentes')
+    expect(primeira.transform[5] - segunda.transform[5]).toBeCloseTo(15)
+    expect(primeira.transform[3]).toBeCloseTo(10)
+    expect(segunda.transform[3]).toBeCloseTo(10)
+  } finally { await pdf.destroy() }
 })

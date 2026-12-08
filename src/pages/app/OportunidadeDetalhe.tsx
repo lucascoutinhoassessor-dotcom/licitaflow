@@ -3,7 +3,7 @@ import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ExternalLink, FileSearch, FileText, Plus, Users } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FilePenLine, FileSearch, Plus, Users } from 'lucide-react'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import ItensAcordeao from '@/components/ItensAcordeao'
 import PotenciaisItem from '@/components/PotenciaisItem'
 import IconePortal from '@/components/IconePortal'
+import { IconeFuncionalidade } from '@/components/IconeFuncionalidade'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import EmpresasDisputa from '@/components/EmpresasDisputa'
 import ArquivosEdital, { BotaoArquivos } from '@/components/ArquivosEdital'
@@ -128,7 +129,7 @@ export default function OportunidadeDetalhe() {
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {origem && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
           <BotaoArquivos />
-          {podeGerarDocumento && <Button variante="contorno" tamanho="sm" disabled={itens.isLoading || processos.isLoading} onClick={abrirDocumentos}><FileText className="h-4 w-4" />Preparar proposta e declarações</Button>}
+          {podeGerarDocumento && <Button variante="contorno" tamanho="sm" data-realca-icone disabled={itens.isLoading || processos.isLoading} onClick={abrirDocumentos}><IconeFuncionalidade icone={FilePenLine} compacto />Preparar proposta e declarações</Button>}
           {estadoModulo('/app/agentes') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
           {estadoModulo('/app/agentes') === 'liberado' && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
           <EnviarAosMentorados compra={compra} />

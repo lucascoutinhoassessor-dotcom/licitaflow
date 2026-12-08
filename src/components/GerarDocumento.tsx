@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { Download, Eye, FilePenLine, Save } from 'lucide-react'
 import { Abas, Button, Campo, Input, Select, Textarea } from '@/components/ui'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, OPCOES_DOCUMENTO, gerarDocumento, nomeArquivoDocumento, totaisProposta, validarOpcoesDocumento, type DadosDocumento, type ItemProposta, type ModeloDocumento, type OpcoesDocumento } from '@/lib/documentosPadronizados'
 import { DocumentoPrevia } from '@/components/DocumentoPrevia'
+import { IconeFuncionalidade } from '@/components/IconeFuncionalidade'
 import { gerarPdfColetanea, gerarPdfDocumento, gerarPdfPacote } from '@/lib/documentoPdf'
 import type { Documento, Processo, ProcessoItem } from '@/types/db'
 import { itensParaProposta, juntarItensDaProposta, oportunidadeParaDocumento, type ItemEditavel, type OportunidadeDocumento } from '@/lib/oportunidadeDocumento'
@@ -238,7 +240,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
   }
   const mover = (n: number, delta: number) => { setItens((lista) => { const proxima = [...lista]; [proxima[n], proxima[n + delta]] = [proxima[n + delta], proxima[n]]; return proxima }); setPreview(null) }
   return <fieldset disabled={ocupado} className="min-w-0 space-y-5">
-    <div className="rounded-xl bg-slate-900 p-5 text-white"><p className="text-[10px] font-semibold uppercase tracking-[.25em] text-slate-400">Estúdio de documentos</p><h3 className="mt-1 text-xl font-semibold">A sua empresa, bem apresentada.</h3><p className="mt-2 text-sm text-slate-300">Personalize a identidade, escolha os itens e confira a proposta antes de salvar ou exportar.</p></div>
+    <div className="flex items-start gap-3 rounded-xl border bg-card p-4 sm:p-5"><IconeFuncionalidade icone={FilePenLine} /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Estúdio de documentos</p><h3 className="mt-1 text-xl font-semibold">A sua empresa, bem apresentada.</h3><p className="mt-2 text-sm text-muted-foreground">Personalize a identidade, escolha os itens e confira a proposta antes de salvar ou exportar.</p></div></div>
     {oportunidade && <div className="space-y-1 rounded-xl border bg-muted/40 p-4 text-sm">
       <p className="font-semibold">Dados da oportunidade · {oportunidade.controle}</p>
       <p className="text-muted-foreground">Revise os dados do edital e da sua empresa antes de exportar. Nenhum documento é enviado ao portal.</p>
@@ -315,6 +317,6 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
       </div>}
     </div>}
     {aba === 'previa' && (preview ? <div className="space-y-2"><h4 className="font-semibold">{tituloSaida(tipoPrevia)}</h4><DocumentoPrevia bytes={preview} /></div> : <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Preencha os dados e clique em Visualizar para conferir o PDF final.</div>)}
-    <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-card py-3"><Button variante="contorno" onClick={() => void visualizar()}>Visualizar documento</Button><Button variante="contorno" onClick={() => void baixarPdf(saidaAtiva)}>{saidaAtiva === 'pacote' ? 'Baixar pacote PDF' : saidaAtiva === 'coletanea' ? 'Baixar coletânea PDF' : 'Baixar PDF'}</Button>{saidaAtiva === 'documento' && <Button variante="fantasma" onClick={baixar}>Baixar HTML</Button>}{podeEditar && <Button className="sm:ml-auto" carregando={ocupado} onClick={() => void salvarDocumento(saidaAtiva)}>{saidaAtiva === 'pacote' ? 'Salvar pacote no cliente' : saidaAtiva === 'coletanea' ? 'Salvar coletânea no cliente' : 'Salvar documento no cliente'}</Button>}</div>
+    <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-card py-3"><Button variante="contorno" data-realca-icone onClick={() => void visualizar()}><IconeFuncionalidade icone={Eye} compacto />Visualizar documento</Button><Button variante="contorno" data-realca-icone onClick={() => void baixarPdf(saidaAtiva)}><IconeFuncionalidade icone={Download} compacto ordem={1} />{saidaAtiva === 'pacote' ? 'Baixar pacote PDF' : saidaAtiva === 'coletanea' ? 'Baixar coletânea PDF' : 'Baixar PDF'}</Button>{saidaAtiva === 'documento' && <Button variante="fantasma" onClick={baixar}>Baixar HTML</Button>}{podeEditar && <Button className="sm:ml-auto" data-realca-icone carregando={ocupado} onClick={() => void salvarDocumento(saidaAtiva)}>{!ocupado && <IconeFuncionalidade icone={Save} compacto corHerdada ordem={2} />}{saidaAtiva === 'pacote' ? 'Salvar pacote no cliente' : saidaAtiva === 'coletanea' ? 'Salvar coletânea no cliente' : 'Salvar documento no cliente'}</Button>}</div>
   </fieldset>
 }

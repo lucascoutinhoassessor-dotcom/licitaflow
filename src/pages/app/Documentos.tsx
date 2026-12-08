@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, CalendarClock, FileCheck2, FileText, FolderOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, CalendarClock, FileCheck2, FilePenLine, FileText, FolderOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
 import { toast } from 'sonner'
 import { Button, CabecalhoPagina, Card, Carregando, Input, Modal, Select, Vazio } from '@/components/ui'
 import { BadgeValidade } from '@/components/Situacoes'
 import { DocumentoForm, abrirArquivo } from '@/components/DocumentoForm'
 import { GerarDocumento } from '@/components/GerarDocumento'
+import { IconeFuncionalidade } from '@/components/IconeFuncionalidade'
 import { CATEGORIAS_DOC, situacaoValidade } from '@/lib/dominio'
 import { formatarData } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
@@ -52,7 +53,7 @@ export default function Documentos() {
       <CabecalhoPagina
         titulo="Documentos e certidões"
         descricao="Habilitação sempre em dia: cadastre a validade e o LicitaForce avisa antes de vencer."
-        acoes={podeEditar && <div className="flex flex-wrap gap-2"><Button variante="contorno" onClick={() => setGerando(true)}><FileText className="h-4 w-4" />Propostas e declarações</Button><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button></div>}
+        acoes={podeEditar && <div className="flex flex-wrap gap-2"><Button variante="contorno" data-realca-icone onClick={() => setGerando(true)}><IconeFuncionalidade icone={FilePenLine} compacto />Propostas e declarações</Button><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button></div>}
       />
 
       {(vencidos > 0 || vencendo > 0) && (
