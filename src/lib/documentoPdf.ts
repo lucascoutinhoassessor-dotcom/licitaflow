@@ -21,11 +21,16 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     try { logo = o.logo.startsWith('data:image/png;') ? await pdf.embedPng(o.logo) : await pdf.embedJpg(o.logo) }
     catch { throw new Error('A logo não pôde ser lida. Envie uma imagem PNG ou JPG válida.') }
   }
-  const rodape = 64
+  const proposta = modelo.categoria === 'proposta'
+  // Ainda ficam 11 pt livres acima do divisor do rodapé (48 pt).
+  const rodape = proposta ? 59 : 64
+  const areaAssinatura = 80
+  const folgaTexto = proposta ? 4 : 5
+  const passoSecao = proposta ? 15 : 18
   const claroNaMarca = .2126 * cor.red + .7152 * cor.green + .0722 * cor.blue > .58
   const tintaMarca = claroNaMarca ? tinta : cor
   const tintaSobreMarca = claroNaMarca ? tinta : branco
-  const nomeContinuacao = wrap(modelo.nome, CW, 8.5)
+  const nomeContinuacao = wrap(modelo.nome, CW, 8.5, proposta)
   const yContinuacao = H - 75 - nomeContinuacao.length * 11
   function wrap(texto: string, largura = CW, size = 10, forte = false, fonte?: PDFFont) {
     const font = fonte ?? (forte ? bold : normal), linhas: string[] = []
@@ -55,7 +60,34 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   function nova(primeira = false) {
     p = pdf.addPage([W, H])
     p.drawRectangle({ x: 0, y: H - 4, width: W, height: 4, color: cor })
-    if (primeira) {
+    if (proposta && logo) {
+      const marca = logo.scaleToFit(236, 150)
+      p.drawImage(logo, { x: (W - marca.width) / 2, y: 425 - marca.height / 2, width: marca.width, height: marca.height, opacity: .055 })
+    }
+    if (primeira && proposta) {
+      let yy = H - 45
+      const largura = logo ? CW - 126 : CW
+      if (logo) {
+        const s = logo.scaleToFit(103, 46)
+        p.drawImage(logo, { x: W - M - s.width, y: H - 91 + (46 - s.height) / 2, width: s.width, height: s.height })
+      }
+      const linhasTitulo = wrap(modelo.nome, largura, 23, true, titulo)
+      if (linhasTitulo.length > 3) throw new Error('O título está muito longo. Reduza para caber no cabeçalho da proposta.')
+      for (const l of linhasTitulo) {
+        p.drawText(l, { x: M, y: yy, font: titulo, size: 23, color: o.estilo === 'classico' ? tinta : tintaMarca })
+        yy -= 27
+      }
+      for (const l of wrap(d.razao_social, largura, 13, true)) {
+        desenhar(l, M, yy, 13, true); yy -= 16
+      }
+      const contatos = [[`CNPJ ${d.cnpj}`, d.email, d.telefone].filter(Boolean).join('  |  '), d.endereco].filter(v => v.trim()).join('\n')
+      for (const l of wrap(contatos, largura, 8.5)) {
+        desenhar(l, M, yy, 8.5, false, cinza); yy -= 11
+      }
+      const limite = logo ? Math.min(yy, H - 99) : yy
+      linha(limite - 1)
+      y = limite - 11
+    } else if (primeira) {
       const xEmpresa = logo ? M + 116 : M
       let baseLogo = Infinity
       if (logo) {
@@ -90,9 +122,16 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
       }
       y = topo - alturaFaixa - 19
     } else {
-      desenhar(wrap(d.razao_social, CW, 10, true)[0], M, H - 36, 10, true, tintaMarca)
-      let topo = H - 50
-      for (const l of nomeContinuacao) { desenhar(l, M, topo, 8.5, false, cinza); topo -= 11 }
+      let topo = H - 36
+      if (proposta) {
+        for (const l of nomeContinuacao) { desenhar(l, M, topo, 8.5, true, tintaMarca); topo -= 11 }
+        desenhar(wrap(d.razao_social, CW, 10, true)[0], M, topo - 3, 10, true, tinta)
+        topo -= 14
+      } else {
+        desenhar(wrap(d.razao_social, CW, 10, true)[0], M, topo, 10, true, tintaMarca)
+        topo -= 14
+        for (const l of nomeContinuacao) { desenhar(l, M, topo, 8.5, false, cinza); topo -= 11 }
+      }
       linha(topo - 2)
       y = yContinuacao
     }
@@ -100,18 +139,29 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   function espaco(altura: number) {
     if (y - altura < rodape) nova()
   }
-  function texto(conteudo: string, size = 10, forte = false, color = tinta, largura = CW, x = M) {
+  const alturaTexto = (conteudo: string, size: number, forte = false) => wrap(conteudo, CW, size, forte).length * size * 1.35 + folgaTexto
+  function texto(conteudo: string, size = 10, forte = false, color = tinta, largura = CW, x = M, reservarFim = 0) {
     const alturaLinha = size * 1.35
-    for (const l of wrap(conteudo, largura, size, forte)) {
+    const linhas = wrap(conteudo, largura, size, forte)
+    for (const [i, l] of linhas.entries()) {
+      if (reservarFim && i === Math.max(0, linhas.length - 2)) espaco((linhas.length - i) * alturaLinha + folgaTexto + reservarFim)
       espaco(alturaLinha); desenhar(l, x, y, size, forte, color); y -= alturaLinha
     }
-    y -= 5
+    y -= folgaTexto
   }
   function secao(nome: string, reserva = 15) {
-    espaco(18 + reserva)
+    espaco(passoSecao + reserva)
     desenhar(nome.toUpperCase(), M, y, 9, true, tintaMarca)
-    y -= 18
+    y -= passoSecao
   }
+  const dataLocal = `${d.local}, ${d.data}.`
+  const alturaData = 7 + alturaTexto(dataLocal, 9)
+  const identificacaoAssinatura = `Representante / signatário · ${d.razao_social}`
+  const alturaAssinatura = proposta
+    ? alturaData + 3 + 8 + areaAssinatura + 14 + alturaTexto(d.representante, 10, true) + alturaTexto(identificacaoAssinatura, 9)
+    : alturaData + 54 + wrap(d.representante, CW, 10, true).length * 13.5 + wrap(d.razao_social, CW, 9).length * 12.15
+  const alturaFecho = o.mostrarAssinatura ? alturaAssinatura : alturaData
+  const secoesFinais = ([['Condições adicionais', o.observacoes], ['Dados bancários', o.dadosBancarios]] as const).filter(([, v]) => !!v)
   nova(true)
   const larguraData = 132, intervalo = 24, larguraDestino = CW - larguraData - intervalo
   const xData = W - M - larguraData
@@ -125,7 +175,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
   for (const l of wrap(d.local, larguraData, 9)) { desenhar(l, xData, dadoY, 9, false, cinza); dadoY -= 12 }
   y = Math.min(y, dadoY) - 3
   linha(y + 3)
-  y -= 11
+  y -= proposta ? 6 : 11
 
   if (d.objeto.trim() && !/\{\{\s*objeto\s*\}\}/.test(modelo.texto)) { secao('Objeto'); texto(d.objeto, 9, false, cinza) }
   if (modelo.categoria === 'proposta') secao('Apresentação da proposta')
@@ -135,14 +185,14 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     const size = modelo.categoria === 'declaracao' ? 11 : 10
     espaco(Math.min(wrap(paragrafo, CW, size).length, 2) * size * 1.35 + 5)
     texto(paragrafo, size)
-    y -= modelo.categoria === 'declaracao' ? 8 : 2
+    y -= proposta ? 0 : 8
   }
   const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 4 }).replace(/\u00a0/g, ' ')
   if (modelo.categoria === 'proposta') {
     const totais = totaisProposta(itens)
     const colunas = [32, CW - 281, 56, 38, 75, 80]
     const rotulos = ['ITEM', 'DESCRIÇÃO / ESPECIFICAÇÃO', 'UNIDADE', 'QTD.', 'UNITÁRIO', 'TOTAL']
-    const linhaAltura = 11.5, linhaFolga = 11, alturaCabecalho = 22, alturaAbertura = 16 + alturaCabecalho
+    const linhaAltura = 11.5, linhaFolga = 8, alturaCabecalho = 20, passoAbertura = 13, alturaAbertura = passoAbertura + alturaCabecalho
     const arranjo = itens.map((i, n) => {
       const descricao = i.descricao + (o.mostrarMarca && i.marca ? '\nMarca / modelo: ' + i.marca : '')
       const valores = [i.numero || String(n + 1), descricao, i.unidade, i.quantidade, moeda(numeroDocumento(i.valor)), moeda(totais.itens[n])]
@@ -154,16 +204,18 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     const valoresCondicao = condicoes.map(([, v]) => wrap(v || 'Conforme edital', larguraCondicao - 4, 9))
     const linhasCondicao = Math.max(...valoresCondicao.map(v => v.length))
     const curta = linhasCondicao <= 7
-    const alturaTotal = 36
-    const alturaCondicao = 34 + linhasCondicao * 11.5
-    const grupoFinal = curta ? alturaTotal + alturaCondicao : alturaTotal
+    const alturaTotal = 32
+    const alturaCondicao = 41 + linhasCondicao * 11.5
+    const alturaSecoes = secoesFinais.reduce((a, [, v]) => a + passoSecao + alturaTexto(v, 10), 0)
+    const fechoCurto = alturaSecoes <= 108 ? alturaSecoes + alturaFecho : 0
+    const grupoFinal = curta ? alturaTotal + alturaCondicao + fechoCurto : alturaTotal
     const capacidade = (baseY: number) => Math.max(0, Math.floor((baseY - rodape - linhaFolga) / linhaAltura))
     const maxLinhas = capacidade(yContinuacao - alturaAbertura)
     const alturaLinha = (n: number) => n * linhaAltura + linhaFolga
 
     function iniciarTabela(continuacao: boolean) {
       desenhar(continuacao ? 'ITENS E VALORES  /  CONTINUAÇÃO' : 'ITENS E COMPOSIÇÃO DE VALORES', M, y, 9, true, tintaMarca)
-      y -= 16
+      y -= passoAbertura
       p.drawRectangle({ x: M, y: y - alturaCabecalho + 1, width: CW, height: alturaCabecalho, color: cor })
       let x = M
       rotulos.forEach((r, n) => {
@@ -194,7 +246,7 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
           ls.slice(offset, offset + quantidade).forEach((l, j) => {
             const size = c === 1 || c === 2 ? 8.5 : 8, font = c === 5 ? bold : normal
             const xx = c >= 3 ? x + colunas[c] - 5 - font.widthOfTextAtSize(l, size) : x + 5
-            desenhar(l, xx, y - 13 - j * linhaAltura, size, c === 5)
+            desenhar(l, xx, y - 11 - j * linhaAltura, size, c === 5)
           })
           x += colunas[c]
         })
@@ -211,37 +263,57 @@ async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento
     desenhar('VALOR TOTAL DA PROPOSTA', M + 12, y - 22, 8, true, tintaSobreMarca)
     desenhar(textoTotal, W - M - 12 - bold.widthOfTextAtSize(textoTotal, 15), y - 23, 15, true, tintaSobreMarca)
     y -= alturaTotal
-    y -= 10
+    y -= 13
     if (curta) {
       desenhar('CONDIÇÕES COMERCIAIS', M, y, 9, true, tintaMarca)
-      y -= 17
+      y -= 14
       const topo = y
       condicoes.forEach(([k], n) => {
         const x = M + n * (larguraCondicao + 13)
         desenhar(k, x, topo, 8, true, cinza)
         valoresCondicao[n].forEach((l, j) => desenhar(l, x, topo - 13 - j * 11.5, 9))
       })
-      y = topo - 7 - linhasCondicao * 11.5
+      y = topo - 14 - linhasCondicao * 11.5
     } else {
       secao('Condições comerciais')
-      for (const [k, v] of condicoes) { espaco(31); texto(k, 9, true, tintaMarca); texto(v || 'Conforme edital', 9) }
+      for (const [indice, [k, v]] of condicoes.entries()) {
+        const valor = v || 'Conforme edital'
+        const reservar = indice === condicoes.length - 1 && !secoesFinais.length ? alturaFecho : 0
+        const bloco = alturaTexto(k, 9, true) + alturaTexto(valor, 9) + reservar
+        espaco(reservar && bloco <= yContinuacao - rodape ? bloco : 31)
+        texto(k, 9, true, tintaMarca); texto(valor, 9, false, tinta, CW, M, reservar)
+      }
     }
   }
-  if(o.observacoes){secao('Condições adicionais');texto(o.observacoes)}
-  if(o.dadosBancarios){secao('Dados bancários');texto(o.dadosBancarios)}
-  const dataLocal = `${d.local}, ${d.data}.`
-  const alturaData = wrap(dataLocal, CW, 9).length * 12.15 + 12
-  const alturaAssinatura = alturaData + 54 + wrap(d.representante, CW, 10, true).length * 13.5 + wrap(d.razao_social, CW, 9).length * 12.15
-  espaco(o.mostrarAssinatura ? alturaAssinatura : alturaData)
+  for (const [indice, [nome, valor]] of secoesFinais.entries()) {
+    const reservar = proposta && indice === secoesFinais.length - 1 ? alturaFecho : 0
+    const bloco = passoSecao + alturaTexto(valor, 10) + reservar
+    if (reservar && bloco <= yContinuacao - rodape) espaco(bloco)
+    secao(nome)
+    texto(valor, 10, false, tinta, CW, M, reservar)
+  }
+  espaco(alturaFecho)
   y -= 7
   texto(dataLocal, 9, false, cinza)
   if (o.mostrarAssinatura) {
-    y -= 14
-    p.drawLine({ start: { x: M, y }, end: { x: M + 255, y }, color: cinza, thickness: .7 })
-    y -= 14
+    if (proposta) {
+      y -= 3
+      desenhar('ASSINATURA DO REPRESENTANTE', M, y, 8, true, tintaMarca)
+      y -= 8
+      // Área limpa para posicionar, em outro aplicativo, a aparência visível da assinatura.
+      p.drawRectangle({ x: M, y: y - areaAssinatura, width: 284, height: areaAssinatura, color: branco, borderColor: borda, borderWidth: .65 })
+      y -= areaAssinatura + 14
+    } else {
+      y -= 14
+      p.drawLine({ start: { x: M, y }, end: { x: M + 255, y }, color: cinza, thickness: .7 })
+      y -= 14
+    }
     texto(d.representante, 10, true)
-    texto('Representante / signatário', 8, false, cinza)
-    texto(d.razao_social, 9)
+    if (proposta) texto(identificacaoAssinatura, 9, false, cinza)
+    else {
+      texto('Representante / signatário', 8, false, cinza)
+      texto(d.razao_social, 9)
+    }
   }
   const paginas=pdf.getPages()
   paginas.forEach((pagina,n)=>{p=pagina;p.drawLine({start:{x:M,y:48},end:{x:W-M,y:48},color:borda,thickness:.7});desenhar(`CNPJ ${d.cnpj}`,M,33,7.5,false,cinza);if(numerar)desenhar(`${n+1} / ${paginas.length}`,W-M-34,33,8,false,cinza)})
