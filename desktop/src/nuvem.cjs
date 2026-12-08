@@ -129,18 +129,41 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
    * Sessão do vigia do chat (não conta no limite de salas do plano e não liga a máquina de lances).
    * Respeita a decisão do usuário: sessão pausada ou encerrada no site não volta a ser lida.
    */
-  async function garantirVigia(portal, chave, titulo) {
+  const contaVigia = () => org?.id && usuarioId ? `${org.id}:${usuarioId}` : null
+
+  async function garantirVigia(portal, chave, titulo, conta) {
+    if (!conta || conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+    const orgId = org.id
     const k = `${portal}:${chave}`
     const atual = sessoes.get(k)
     if (atual) return atual.situacao === 'acompanhando' || atual.situacao === 'vigia' ? atual : null
     const { error } = await sb.from('pav_sessoes')
-      .upsert({ org_id: org.id, portal, chave, titulo, computador_id: computadorId, situacao: 'vigia', sinal_em: new Date().toISOString() }, { onConflict: 'org_id,portal,chave', ignoreDuplicates: true })
+      .upsert({ org_id: orgId, portal, chave, titulo, computador_id: computadorId, situacao: 'vigia', sinal_em: new Date().toISOString() }, { onConflict: 'org_id,portal,chave', ignoreDuplicates: true })
     if (error) throw new Error(erroAmigavel(error))
-    const { data, error: e2 } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', org.id).eq('portal', portal).eq('chave', chave).maybeSingle()
+    if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+    const { data, error: e2 } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', orgId).eq('portal', portal).eq('chave', chave).maybeSingle()
+    if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
     if (e2) throw new Error(erroAmigavel(e2))
     if (!data) return null
     sessoes.set(k, data)
     return data.situacao === 'acompanhando' || data.situacao === 'vigia' ? data : null
+  }
+
+  /** Vigia só confirma a leitura depois do Supabase. Repetir o mesmo fingerprint não duplica avisos. */
+  async function confirmarEventosVigia(conta, sessao, eventos) {
+    if (!conta || conta !== contaVigia() || sessao.org_id !== org.id) throw new Error('Conta alterada durante a leitura.')
+    const orgId = org.id
+    if (eventos.length) {
+      const u = await usuario()
+      if (!u || conta !== `${orgId}:${u.id}` || conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+    }
+    for (let i = 0; i < eventos.length; i += 100) {
+      if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+      const lote = eventos.slice(i, i + 100).map(e => ({ ...e, sessao_id: sessao.id, org_id: orgId }))
+      const { error } = await sb.from('pav_eventos').upsert(lote, { onConflict: 'sessao_id,impressao', ignoreDuplicates: true })
+      if (error) throw new Error(erroAmigavel(error))
+    }
+    if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
   }
 
   async function mudarSituacao(sessaoId, situacao) {
@@ -221,7 +244,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   return {
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
-    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila,
+    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
     marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,

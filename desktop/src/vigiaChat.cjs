@@ -148,6 +148,10 @@ function criarVigia(arquivo) {
     },
     confirmar(modelo) { if (dados.modelo !== modelo) { dados.modelo = modelo; dados.fonteModelo = 'teste'; sujo = true } },
     esquecerModelo() { if (dados.fonteModelo === 'teste') { dados.modelo = null; dados.fonteModelo = null; sujo = true } },
+    comprasDaConta(conta) {
+      return Object.fromEntries(Object.entries(dados.compras).filter(([k]) => k.startsWith(conta + ':'))
+        .map(([k, v]) => [k.slice(conta.length + 1), v]))
+    },
     registrar(chave, parcial) { dados.compras[chave] = { ...(dados.compras[chave] ?? {}), ...parcial }; sujo = true },
     salvar() {
       if (!sujo) return
@@ -159,4 +163,10 @@ function criarVigia(arquivo) {
   }
 }
 
-module.exports = { CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }
+/** O cursor só muda quando o lote confirmado (inclusive vazio) pertence à leitura atual. */
+async function confirmarLeitura({ novos, confirmar, registrar }) {
+  await confirmar(novos)
+  registrar()
+}
+
+module.exports = { confirmarLeitura, CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }

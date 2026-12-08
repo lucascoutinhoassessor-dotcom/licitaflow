@@ -464,13 +464,18 @@ async function vigiar() {
   const wc = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
   if (!comprasgov.paginaDoPortal(wc.getURL())) return
   const agora = new Date()
-  const lista = vigiaChat.devidas(comprasgov.participacoesDe(reg.ctx), vigia.compras, agora, 3)
+  const conta = nuvem.contaVigia()
+  if (!conta) return
+  const estado = vigia.comprasDaConta(conta)
+  const lista = vigiaChat.devidas(comprasgov.participacoesDe(reg.ctx), estado, agora, 3)
   if (!lista.length) return
   vigiando = true
   if (!reg.vigiaUrls) reg.vigiaUrls = new Set()
+  let falhaDeEnvio = false
   try {
     for (const p of lista) {
-      if (reg.janela.isDestroyed() || !reg.logado) break
+      if (reg.janela.isDestroyed() || !reg.logado || conta !== nuvem.contaVigia()) break
+      const chaveCursor = conta + ':' + p.chave
       const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
       let lidas = null, modeloUsado = null
       for (const modelo of vigia.modelos()) {
@@ -488,9 +493,10 @@ async function vigiar() {
         const boas = (r ?? []).filter((x) => x.ok && vigiaChat.pareceChat(x.corpo))
         if (boas.length) { lidas = boas; modeloUsado = modelo; break }
       }
-      const anterior = vigia.compras[p.chave]
+      if (reg.janela.isDestroyed() || conta !== nuvem.contaVigia()) break
+      const anterior = estado[p.chave]
       if (!lidas) {
-        vigia.registrar(p.chave, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
+        vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
         if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) vigia.esquecerModelo()
         continue
       }
@@ -498,14 +504,34 @@ async function vigiar() {
       const ctx = { ...reg.ctx, empresas: nuvem?.empresas ?? [], agora }
       const eventos = lidas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
       const { novos, avisar: paraAvisar, vistos } = vigiaChat.separarNovos(eventos, anterior, agora)
-      vigia.registrar(p.chave, { lidoEm: agora.getTime(), falhas: 0, vistos })
-      vigiaStatus.ultimaLeitura = agora.toISOString(); vigiaStatus.erro = ''; vigiaStatus.lidas++
       const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
-      const s = await nuvem.garantirVigia('comprasgov', p.chave, titulo).catch((e) => { registrar('vigia', e.message); return null })
-      if (!s) continue
+      let s
+      try {
+        s = await nuvem.garantirVigia('comprasgov', p.chave, titulo, conta)
+        if (!s) {
+          if (conta === nuvem.contaVigia()) vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: 0 })
+          continue
+        }
+        await vigiaChat.confirmarLeitura({
+          novos,
+          confirmar: (eventos) => nuvem.confirmarEventosVigia(conta, s, eventos),
+          registrar: () => vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: 0, vistos }),
+        })
+      } catch (e) {
+        if (conta !== nuvem.contaVigia()) break
+        // Não avance os fingerprints: a próxima leitura pode recuperar a mensagem no próprio portal.
+        vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
+        falhaDeEnvio = true
+        vigiaStatus.erro = 'O chat foi lido, mas o LicitaForce não confirmou o recebimento. O vigia vai tentar de novo.'
+        registrar('vigia', e.message)
+        continue
+      }
+      if (conta !== nuvem.contaVigia()) break
+      vigiaStatus.ultimaLeitura = agora.toISOString()
+      if (!falhaDeEnvio) vigiaStatus.erro = ''
+      vigiaStatus.lidas++
       nuvem.marcarLidaVigia(s.id)
       if (!novos.length) continue
-      nuvem.enfileirar(s.id, novos)
       vigiaStatus.mensagens += novos.length
       const avisos = new Set(paraAvisar.map((e) => e.impressao))
       for (const e of novos) {
