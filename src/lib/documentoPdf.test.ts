@@ -187,17 +187,22 @@ const dadosRevisao = {
   pagamento: 'Até 30 dias após o recebimento.',
 }
 
-it('põe o título acima da empresa e mantém a assinatura da proposta de 3 itens na mesma página', async () => {
+it('mantém o título acima da empresa e distribui a proposta detalhada sem isolar a assinatura', async () => {
   const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), opcoesRevisao)
   const { text, totalPages } = await extractText(bytes)
-  expect(totalPages).toBe(1)
-  const pagina = text[0]
+  expect(totalPages).toBe(2)
+  const pagina = text[0], fechamento = text[1]
   expect(pagina.trimStart().startsWith('Proposta comercial')).toBe(true)
   expect(pagina.indexOf(dadosRevisao.razao_social)).toBeGreaterThan(pagina.indexOf('Proposta comercial'))
-  expect(pagina).toContain('Produto número 3')
-  expect(pagina).toContain('R$ 862,50')
-  expect(pagina).toContain('ASSINATURA DO REPRESENTANTE')
-  expect(pagina).toContain('Mariana Exemplo')
+  expect(pagina).toContain('Produto número 1')
+  expect(pagina).toContain('Produto número 2')
+  expect(fechamento).toContain('Produto número 3')
+  expect(fechamento).toContain('R$ 862,50')
+  expect(fechamento).toContain('CONDIÇÕES COMERCIAIS')
+  expect(fechamento).toContain('CONDIÇÕES ADICIONAIS')
+  expect(fechamento).toContain('DADOS BANCÁRIOS')
+  expect(fechamento).toContain('ASSINATURA DO REPRESENTANTE')
+  expect(fechamento).toContain('Mariana Exemplo')
 })
 
 it('mantém a última parte da tabela, valor e condições junto da assinatura na proposta de várias páginas', async () => {
@@ -218,25 +223,39 @@ it('não adiciona área de assinatura quando a opção está desmarcada', async 
   expect(text.join(' ')).toContain(dadosRevisao.data)
 })
 
-it('traça a linha manuscrita abaixo da caixa digital reservada e preserva o tamanho da caixa', async () => {
+it('traça a linha manuscrita dentro da caixa, próxima à borda inferior, e preserva o tamanho da caixa', async () => {
   const retangulos = vi.spyOn(PDFPage.prototype, 'drawRectangle')
   const linhas = vi.spyOn(PDFPage.prototype, 'drawLine')
   try {
-    const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), opcoesRevisao)
+    const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(1), opcoesRevisao)
     const caixa = retangulos.mock.calls.flat().find(c => c?.height === 80 && c?.width === 284)
     expect(caixa).toBeDefined()
     expect(linhas.mock.calls.flat()).toEqual(expect.arrayContaining([expect.objectContaining({
-      start: { x: caixa!.x, y: caixa!.y! - 4 },
-      end: { x: caixa!.x! + 284, y: caixa!.y! - 4 },
+      start: { x: caixa!.x! + 10, y: caixa!.y! + 8 },
+      end: { x: caixa!.x! + 274, y: caixa!.y! + 8 },
     })]))
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1)
     retangulos.mockClear()
     linhas.mockClear()
     await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosRevisao, itensRevisao(3), {...opcoesRevisao, mostrarAssinatura:false})
     expect(retangulos.mock.calls.flat().some(c => c?.height === 80 && c?.width === 284)).toBe(false)
-    expect(linhas.mock.calls.flat().some(l => l && l.end.x - l.start.x === 284)).toBe(false)
+    expect(linhas.mock.calls.flat().some(l => l && l.end.x - l.start.x === 264)).toBe(false)
   } finally {
     retangulos.mockRestore()
     linhas.mockRestore()
   }
+})
+
+it('dá mais entrelinha ao texto da proposta sem reduzir a fonte', async () => {
+  const modelo = {...MODELOS_DOCUMENTO[0], texto: 'Linha de conferência 1\nLinha de conferência 2'}
+  const pdf = await getDocumentProxy(await gerarPdfDocumento(modelo, dadosRevisao, itensRevisao(1), opcoesRevisao))
+  try {
+    const itens = (await (await pdf.getPage(1)).getTextContent()).items
+    const primeira = itens.find(i => 'str' in i && i.str === 'Linha de conferência 1')
+    const segunda = itens.find(i => 'str' in i && i.str === 'Linha de conferência 2')
+    if (!primeira || !segunda || !('transform' in primeira) || !('transform' in segunda)) throw new Error('Linhas ausentes')
+    expect(primeira.transform[5] - segunda.transform[5]).toBeCloseTo(15)
+    expect(primeira.transform[3]).toBeCloseTo(10)
+    expect(segunda.transform[3]).toBeCloseTo(10)
+  } finally { await pdf.destroy() }
 })
