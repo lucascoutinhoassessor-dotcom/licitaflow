@@ -1,7 +1,7 @@
 // Service worker da extensão: liga a fila (fila.js) às abas do Chrome.
 import { criarFila } from './fila.js'
 
-const LICITAFORCE = /^(https:\/\/(licitaforce-app|licitaflow-prod)\.vercel\.app|http:\/\/localhost(:\d+)?)$/
+const LICITAFORCE = /^(https:\/\/(?:(?:www\.)?licitaforce\.com\.br|(?:licitaforce-app|licitaflow-prod)\.vercel\.app)|http:\/\/localhost(?::\d+)?)$/
 
 const fila = criarFila({
   abrirAba: async (url) => (await chrome.tabs.create({ url, active: false })).id,

@@ -12,10 +12,10 @@
     return null
   }
   // Mesmo formato curto que o servidor do LicitaForce aceita (server/atas.js, itensDoPortal).
-  function reduzir(item) {
+  function reduzir(item, numero) {
     return {
-      t: item.tipo === 'G' ? 'g' : 'i', n: Number(item.numero), d: texto(item.descricao, 120),
-      p: item.propostasItem.slice(0, 300).map(function (p) {
+      t: item.isGrupo === true || item.tipo === 'G' ? 'g' : 'i', n: Number(item.numero ?? numero), d: texto(item.descricao, 120),
+      p: item.propostasItem.map(function (p) {
         var part = p.participante || {}, vals = p.valores || {}
         var final = vals.valorNegociado ? 'valorNegociado' : vals.valorPropostaInicialOuLances ? 'valorPropostaInicialOuLances' : 'valorPropostaInicial'
         return {
@@ -31,6 +31,6 @@
     if (e.source !== window || !e.data || e.data.__licitaforce !== 'propostas') return
     var m = RE.exec(e.data.url || '')
     if (!m) return
-    try { chrome.runtime.sendMessage({ tipo: 'propostas', idCompra: m[1], item: reduzir(e.data.corpo) }) } catch (err) { /* extensão recarregada */ }
+    try { chrome.runtime.sendMessage({ tipo: 'propostas', idCompra: m[1], item: reduzir(e.data.corpo, m[2]) }) } catch (err) { /* extensão recarregada */ }
   })
 })()

@@ -24,17 +24,18 @@ import { linkCompra, type CompraPNCP } from '@/lib/pncp'
 import { buscarCompra, itensCompletos } from '@/lib/importarOportunidade'
 import { useAdicionarOportunidade } from '@/hooks/useAdicionarOportunidade'
 import { itensDoEdital } from '@/lib/itensIndice'
-import { consultarItens, nomeModoDisputa } from '@/lib/filtrosOportunidades'
+import { nomeModoDisputa } from '@/lib/filtrosOportunidades'
 import { codigoComprasnet, portalCompra, urlOrigem } from '@/lib/portais'
 import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
-import { ConcorrentesEdital, DisputaComprasGov } from '@/components/ConcorrentesItem'
+import { ConcorrentesEdital, ConcorrentesGrupo, itemParaConcorrentes, PropostasDaCompra } from '@/components/ConcorrentesItem'
+import EnviarAta from '@/components/EnviarAta'
 import { atasDaCompra, atasEnviadas, juntarAtas } from '@/lib/atas'
-import { comGrupos } from '@/lib/itensEdital'
+import { identificacaoGrupo } from '@/lib/itensEdital'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
-import { gruposDaCompra, idCompraComprasnet, resultadosDoEdital } from '@/lib/resultadosEdital'
+import { idCompraComprasnet, resultadosDoEdital } from '@/lib/resultadosEdital'
 
 export default function OportunidadeDetalhe() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
@@ -58,6 +59,7 @@ export default function OportunidadeDetalhe() {
   const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: encerrada && !!compra, staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
   const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: encerrada && !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
   const atasJuntas = juntarAtas(atasPncp.data, enviadas.data)
+  const carregandoPropostas = atasPncp.isLoading || enviadas.isLoading || resultados.isLoading
   const processos = useLista<Processo>('processos', { porEmpresa: false })
   const importacao = useAdicionarOportunidade()
   // "Ver itens" na lista abre a página já na seção de itens.
@@ -141,13 +143,15 @@ export default function OportunidadeDetalhe() {
 
       <section id="itens">
         <h2 className="mb-3 text-lg font-semibold">Itens do edital</h2>
-        {encerrada && idCompra && <DisputaComprasGov idCompra={idCompra} itens={(itens.data ?? []).map((i) => i.numeroItem)} guardados={enviadas.isSuccess ? (enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal').length : null} className="mb-4" />}
+        {encerrada && idCompra && <EnviarAta idCompra={idCompra} controle={compra.numeroControlePNCP} enviadas={enviadas.data ?? []} />}
         {itens.isLoading ? <Carregando texto="Carregando itens…" /> : itens.isError ? (
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
-        ) : <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} extra={(i) => <>
-          <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />
-          {encerrada && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} comDisputa={!!idCompra} />}
-        </>} />}
+        ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={encerrada ? idCompra : null}>
+          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} extra={(i) => <>
+            <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />
+            {encerrada && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} carregando={carregandoPropostas} />}
+          </>} extraGrupo={(tipo, id) => encerrada && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasJuntas} carregando={carregandoPropostas} />} />
+        </PropostasDaCompra>}
       </section>
     </>
   )

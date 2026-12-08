@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { Agent, fetch as fetchUndici } from 'undici'
 import { gzipSync, gunzipSync } from 'node:zlib'
-import { PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminencia.js'
+import { limparObjetoPCP, PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminencia.js'
 import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
 import { chavesConsumo, cicloAtual, comandoSomar, configCota, nivelCota, peloMenos } from './turso-cota.js'
 
@@ -722,6 +722,7 @@ export async function iminenciaPCPTurso(turso, agora = new Date()) {
     ])
   } catch (e) { if (!/no such table/i.test(String(e?.message))) throw e }
   const processos = linhas.map((l) => JSON.parse(l.dados)).filter((p) => !/cancelad|suspens|revogad|anulad/i.test(p.situacao ?? ''))
+    .map((p) => ({ ...p, objeto: limparObjetoPCP(p.objeto) }))
   return { processos, lidoEm: estado[0]?.valor ?? null }
 }
 

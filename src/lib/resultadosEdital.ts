@@ -11,12 +11,12 @@ export function idCompraComprasnet(c: Pick<CompraPNCP, 'linkSistemaOrigem'>) {
 }
 
 /** Número do grupo de cada item no Compras.gov (o PNCP não publica). Falha vira "sem grupos". */
-export async function gruposDaCompra(idCompra: string, signal?: AbortSignal): Promise<Record<string, number>> {
+export async function gruposDaCompra(idCompra: string, signal?: AbortSignal): Promise<{ grupos?: Record<string, number>; numerosPortal?: Record<string, number> }> {
   const { data } = await supabase.auth.getSession()
   if (!data.session) return {}
   const r = await fetch(`/api/compra?so=grupos&idCompra=${encodeURIComponent(idCompra)}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
   const corpo = await r.json().catch(() => null)
-  return r.ok && corpo?.grupos && typeof corpo.grupos === 'object' ? corpo.grupos : {}
+  return r.ok && corpo?.grupos && typeof corpo.grupos === 'object' ? corpo : {}
 }
 
 /** Uma colocação homologada de um item (PNCP). Ordem 1 = vencedora; 2, 3... = cadastro de reserva do registro de preço. */

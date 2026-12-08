@@ -45,6 +45,7 @@ export function normalizarSelecoes<T extends Pick<FiltrosOportunidades, 'modalid
 }
 export interface ItemCompra {
   numeroItem: number; descricao?: string; quantidade?: number; unidadeMedida?: string
+  numeroPortal?: number
   valorUnitarioEstimado: number | null; valorTotal?: number | null; orcamentoSigiloso?: boolean
   tipoBeneficio?: number; tipoBeneficioNome?: string; criterioJulgamentoNome?: string; situacaoCompraItemNome?: string
   numeroGrupo?: string | number; numeroLote?: string | number; grupo?: string | number; lote?: string | number

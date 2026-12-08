@@ -29,7 +29,8 @@ export async function itensCompletos(compra: CompraPNCP, signal?: AbortSignal): 
   const grupos = id ? gruposDaCompra(id, signal).catch(() => ({})) : Promise.resolve({})
   let itens
   try { itens = await consultarItens(compra, signal) } catch (e) { if (signal?.aborted) throw e; itens = await itensDoEdital(compra, signal) }
-  return comGrupos(itens, await grupos)
+  const dados: Awaited<ReturnType<typeof gruposDaCompra>> = await grupos
+  return comGrupos(itens, dados.grupos, dados.numerosPortal)
 }
 
 /** Data da sessão pública (disputa): no PNCP é o fim do recebimento de propostas; o início dele não serve. */

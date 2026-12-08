@@ -30,15 +30,20 @@ const paraExtensao = (dados: Record<string, unknown>) => window.postMessage({ or
 export function useBuscaPropostas(idCompra: string | null, itens: number[], automatico: boolean) {
   const qc = useQueryClient()
   const [estado, setEstado] = useState<EstadoBusca>({ fase: 'sem-extensao' })
+  const [alvosAtuais, setAlvosAtuais] = useState<number[]>([])
   const pedido = useRef<string | null>(null)
+  const emAndamento = useRef(false)
   const listaItens = useRef(itens)
   listaItens.current = itens
 
-  const buscar = useCallback(() => {
-    if (!idCompra || !listaItens.current.length) return
+  const buscar = useCallback((alvos = listaItens.current) => {
+    if (!idCompra || !alvos.length || emAndamento.current) return false
     pedido.current = idCompra
-    setEstado({ fase: 'buscando', feitos: 0, total: listaItens.current.length })
-    paraExtensao({ tipo: 'buscar-propostas', idCompra, itens: listaItens.current })
+    emAndamento.current = true
+    setAlvosAtuais(alvos)
+    setEstado({ fase: 'buscando', feitos: 0, total: alvos.length })
+    paraExtensao({ tipo: 'buscar-propostas', idCompra, itens: alvos })
+    return true
   }, [idCompra])
 
   useEffect(() => {
@@ -46,7 +51,7 @@ export function useBuscaPropostas(idCompra: string | null, itens: number[], auto
       if (e.source !== window || e.origin !== window.location.origin || e.data?.origem !== 'lf-extensao') return
       const m = e.data
       if (m.tipo === 'pronta') { setEstado((s) => (s.fase === 'sem-extensao' ? { fase: 'pronta' } : s)); return }
-      if (!idCompra || m.idCompra !== idCompra) return
+      if (!idCompra || m.idCompra !== idCompra || pedido.current !== idCompra || !emAndamento.current) return
       if (m.tipo === 'fila') setEstado({ fase: 'fila', posicao: m.posicao ?? 1 })
       if (m.tipo === 'progresso') setEstado({ fase: 'buscando', feitos: m.feitos ?? 0, total: m.total ?? 0 })
       if (m.tipo === 'ajuda') setEstado({ fase: 'ajuda', mensagem: m.mensagem ?? '' })
@@ -60,8 +65,13 @@ export function useBuscaPropostas(idCompra: string | null, itens: number[], auto
           setEstado({ fase: 'concluida', itens: m.itens.length, faltaram: m.faltaram ?? 0 })
         } catch (err) {
           setEstado({ fase: 'erro', mensagem: (err as Error).message })
+        } finally {
+          emAndamento.current = false
         }
-      } else if (m.tipo === 'erro') setEstado({ fase: 'erro', mensagem: m.mensagem ?? 'A busca não terminou.' })
+      } else if (m.tipo === 'erro' || m.tipo === 'concluido') {
+        emAndamento.current = false
+        setEstado({ fase: 'erro', mensagem: m.mensagem ?? 'O Compras.gov.br ainda não retornou propostas.' })
+      }
     }
     window.addEventListener('message', ouvir)
     paraExtensao({ tipo: 'ping' })
@@ -73,5 +83,5 @@ export function useBuscaPropostas(idCompra: string | null, itens: number[], auto
     if (automatico && estado.fase === 'pronta' && idCompra && itens.length && pedido.current !== idCompra) buscar()
   }, [automatico, estado.fase, idCompra, itens.length, buscar])
 
-  return { estado, buscar }
+  return { estado, buscar, alvosAtuais }
 }

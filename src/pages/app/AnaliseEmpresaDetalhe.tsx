@@ -10,6 +10,8 @@ import { analisarEmpresa, rotaPorControle } from '@/lib/analiseEmpresa'
 import { linkContratosPNCP } from '@/lib/fornecedores'
 import { formatarCnpj, formatarData, formatarMoeda } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { consultarContatoFornecedor, type ContatoFornecedor } from '@/lib/compraFederal'
+import { formatarWhatsapp } from '@/lib/telefone'
 
 const iso = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 /** Preenche com zero os meses sem resultado, para o eixo do gráfico ficar contínuo. */
@@ -39,6 +41,7 @@ export default function AnaliseEmpresaDetalhe() {
   const [rascunho, setRascunho] = useState(periodo)
   const valido = /^\d{14}$/.test(cnpj)
   const q = useQuery({ queryKey: ['analise-empresa-itens-v2', cnpj, periodo], enabled: valido, retry: 1, staleTime: 300_000, queryFn: ({ signal }) => analisarEmpresa(cnpj, periodo.de, periodo.ate, signal) })
+  const cadastro = useQuery({ queryKey: ['contato-fornecedor', cnpj], enabled: valido, retry: false, staleTime: 3_600_000, queryFn: ({ signal }) => consultarContatoFornecedor(cnpj, signal) })
   if (!valido) return <Vazio titulo="CNPJ inválido" texto="Informe um CNPJ com 14 dígitos." acao={<Link to="/app/analise-empresas"><Button variante="contorno">Voltar</Button></Link>} />
   const a = q.data
   const meses = mesesContinuos(a?.porMes ?? [])
@@ -59,9 +62,9 @@ export default function AnaliseEmpresaDetalhe() {
 
       <Card className="mb-5 p-5 sm:p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-500">Empresa</p>
-        <h1 className="mt-1 break-words text-xl font-bold sm:text-2xl">{a?.nome ?? formatarCnpj(cnpj)}</h1>
+        <h1 className="mt-1 break-words text-xl font-bold sm:text-2xl">{cadastro.data?.razaoSocial ?? a?.nome ?? formatarCnpj(cnpj)}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <span>CNPJ {formatarCnpj(cnpj)}</span>{a?.porte && <Badge>Porte: {a.porte}</Badge>}
+          <span>CNPJ {formatarCnpj(cnpj)}</span>{(cadastro.data?.porte ?? a?.porte) && <Badge>Porte · {cadastro.data?.porte ?? a?.porte}</Badge>}
           <a className="inline-flex items-center gap-1 text-primary hover:underline" href={linkContratosPNCP(cnpj)} target="_blank" rel="noopener noreferrer">Ver contratos <ExternalLink className="h-3.5 w-3.5" /></a>
         </div>
         <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setPeriodo(rascunho) }}>
@@ -79,6 +82,16 @@ export default function AnaliseEmpresaDetalhe() {
           })}
         </div>
       </Card>
+
+      <div className="mb-5 space-y-5">
+        <Secao icone={<Building2 className="h-4 w-4 text-sky-400" />} titulo="Dados cadastrais do CNPJ">
+          {cadastro.isLoading ? <Carregando texto="Consultando cadastro público…" /> : cadastro.isError ? (
+            <p className="text-sm">O cadastro público está indisponível. <button className="font-semibold text-primary underline" onClick={() => cadastro.refetch()}>Tentar novamente</button></p>
+          ) : cadastro.data ? <DadosCadastrais dados={cadastro.data} /> : <p className="text-sm text-muted-foreground">CNPJ não localizado no cadastro público.</p>}
+          <a href="https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/Cnpjreva_Solicitacao.asp" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Consultar comprovante na Receita Federal <ExternalLink className="h-3.5 w-3.5" /></a>
+        </Secao>
+        {(q.isSuccess || q.isError) && <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} />}
+      </div>
 
       {q.isLoading ? <Carregando texto="Consultando resultados oficiais…" /> : q.isError ? (
         <Card className="p-5 text-sm"><p>{(q.error as Error).message}</p><Button className="mt-3" variante="contorno" onClick={() => q.refetch()}>Tentar novamente</Button></Card>
@@ -149,8 +162,6 @@ export default function AnaliseEmpresaDetalhe() {
           </Secao>
         </div>
 
-        <DesclassificacoesEmpresa cnpj={cnpj} nome={a.nome ?? ''} compras={a.compras ?? [...new Set(a.ultimos.map((u) => u.controle))]} />
-
         <Card className="p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Últimos itens vencidos</h2>
@@ -166,7 +177,7 @@ export default function AnaliseEmpresaDetalhe() {
                   <span className="font-semibold tabular-nums">{r.valorTotal ? formatarMoeda(r.valorTotal) : 'Valor não informado'}</span>
                   {r.marca && <Badge cor="azul">Marca: {r.marca}</Badge>}
                   {r.meEpp && <Badge cor="verde">ME/EPP</Badge>}
-                  {r.idCompra && /^\d{17}$/.test(r.idCompra) && <Link to={`/app/compras/${r.idCompra}`} className="ml-auto text-xs font-semibold text-primary hover:underline">Ver compra</Link>}
+                  {r.idCompra && /^\d{17}$/.test(r.idCompra) && <Link to={`/app/compras/${r.idCompra}?item=${r.item}`} className="ml-auto text-xs font-semibold text-primary hover:underline">Ver compra</Link>}
                 </span>
               </li>
             })}
@@ -178,27 +189,39 @@ export default function AnaliseEmpresaDetalhe() {
   )
 }
 
-/** Lê as atas (PNCP) das compras em que a empresa venceu algo e mostra onde ela foi desclassificada ou inabilitada. */
-function DesclassificacoesEmpresa({ cnpj, nome, compras }: { cnpj: string; nome: string; compras: string[] }) {
+function DadosCadastrais({ dados }: { dados: ContatoFornecedor }) {
+  const campos = [
+    ['Nome fantasia', dados.nomeFantasia], ['Situação cadastral', dados.situacao],
+    ['Início da atividade', dados.abertura ? formatarData(dados.abertura) : null],
+    ['Natureza jurídica', dados.naturezaJuridica], ['Atividade principal', dados.atividadePrincipal], ['Endereço', dados.endereco],
+  ]
+  return <dl className="grid gap-3 text-sm sm:grid-cols-2">
+    {campos.filter(([rotulo, valor]) => valor || rotulo === 'Endereço').map(([rotulo, valor]) => <div key={rotulo} className="min-w-0 break-words"><dt className="font-semibold">{rotulo}</dt><dd className="text-muted-foreground">{valor ?? 'Não informado'}</dd></div>)}
+    <div><dt className="font-semibold">Telefone</dt><dd className="flex flex-wrap gap-x-3 text-muted-foreground">{dados.telefones.length ? dados.telefones.map((n) => <a className="text-primary hover:underline" key={n} href={`tel:+55${n}`}>{formatarWhatsapp(n)}</a>) : 'Não informado'}</dd></div>
+    {dados.email && <div className="min-w-0 break-words"><dt className="font-semibold">E-mail</dt><dd><a className="text-primary hover:underline" href={`mailto:${dados.email}`}>{dados.email}</a></dd></div>}
+  </dl>
+}
+
+function ParticipacaoEmpresa({ cnpj, nome, compras }: { cnpj: string; nome: string; compras: string[] }) {
   const lista = compras.filter((c) => /^\d{14}-1-\d+\/\d{4}$/.test(c)).slice(0, 15)
-  const q = useQuery({ queryKey: ['atas-empresa', cnpj, lista], enabled: lista.length > 0, staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
-  return (
-    <Card className="mb-5 p-5">
-      <h2 className="mb-2 flex items-center gap-2 font-semibold"><XCircle className="h-4 w-4 text-rose-400" />Desclassificações, inabilitações e motivos</h2>
-      {!lista.length ? <p className="text-sm text-muted-foreground">Sem compras no período para ler as atas.</p>
-        : q.isLoading ? <Carregando texto={`Lendo as atas de ${lista.length} compras…`} />
-        : q.isError ? <p className="text-sm">{(q.error as Error).message} <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button></p>
-        : q.data && (
-          <>
-            <p className="mb-3 text-xs text-muted-foreground">{q.data.comprasConsultadas} compras consultadas · {q.data.comAta} com ata da sessão publicada.</p>
-            {q.data.ocorrencias.length === 0
-              ? <p className="text-sm text-muted-foreground">Nenhuma desclassificação ou inabilitação desta empresa encontrada nas atas lidas.</p>
-              : <ListaOcorrencias ocorrencias={q.data.ocorrencias} mostrarCompra />}
-          </>
-        )}
-      <p className="mt-3 text-xs text-muted-foreground">Lemos as atas das compras mais recentes em que a empresa venceu algum item. Compras do governo federal quase nunca têm a ata publicada. Por isso, a cobertura é maior em estados e municípios. Confira sempre o trecho na ata original.</p>
-    </Card>
-  )
+  const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista], staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
+  const cobertura = 'A consulta reúne atas públicas do período e propostas já importadas, inclusive de compras fora do período selecionado.'
+  const reconsultar = <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button>
+  if (q.isLoading) return <Carregando texto="Consultando marcas ofertadas e ocorrências…" />
+  if (q.isError) return <Card className="p-5 text-sm">{q.error.message} {reconsultar}</Card>
+  return <>
+    <Secao icone={<Tag className="h-4 w-4 text-sky-400" />} titulo="Marcas ofertadas em licitações" nota={cobertura}>
+      {q.data?.marcas?.length ? <RankingCompleto linhas={q.data.marcas.map((m) => ({ chave: m.marca, nome: m.marca, valor: m.n, texto: `${m.n} ${m.n === 1 ? 'proposta' : 'propostas'}` }))} />
+        : <p className="text-sm text-muted-foreground">Nenhuma marca identificada nas propostas disponíveis para este CNPJ.</p>}
+      {q.data?.importadasIndisponiveis && <p className="mt-2 text-sm">A consulta às propostas importadas está indisponível. {reconsultar}</p>}
+      {q.data?.importadasIncompletas && <p className="mt-2 text-xs text-muted-foreground">A lista inclui os registros importados mais recentes.</p>}
+    </Secao>
+    <Secao icone={<XCircle className="h-4 w-4 text-rose-400" />} titulo="Desclassificações, inabilitações e motivos">
+      <p className="mb-3 text-xs text-muted-foreground">{q.data?.comprasConsultadas ?? 0} compras consultadas no PNCP · {q.data?.comAta ?? 0} com ata lida.</p>
+      {q.data?.ocorrencias.length ? <ListaOcorrencias ocorrencias={q.data.ocorrencias} mostrarCompra />
+        : <p className="text-sm text-muted-foreground">Nenhuma ocorrência encontrada nas fontes consultadas.</p>}
+    </Secao>
+  </>
 }
 
 /** Cartão de seção em largura total, para as informações ficarem uma embaixo da outra. */

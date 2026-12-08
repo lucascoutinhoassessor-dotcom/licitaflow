@@ -1,15 +1,17 @@
-import { supabase } from './supabase'
+import { fetchComSessao, supabase } from './supabase'
 
 export interface ResultadoItemFederal {
   fornecedor: string | null; cnpj: string | null; porte: string | null; quantidade: number | null
   valorUnitario: number | null; valorTotal: number | null; ordem: number | null; meEpp: boolean; desconto: number | null; situacao: string | null
   /** Só nos resultados cancelados. */
   motivoCancelamento?: string | null; cancelamento?: string | null
+  uf?: string | null
 }
 export interface ItemCompraFederal {
   numero: number; descricao: string; resumo: string | null; tipo: string | null; quantidade: number | null; unidade: string | null
   valorEstimado: number | null; sigiloso: boolean; situacao: string | null; criterio: string | null; beneficio: string | null
   grupo: number | null; marca: string | null; resultados: ResultadoItemFederal[]
+  numeroPortal?: number | null
   /** Resultados cancelados depois de informados (ex.: vencedora que caiu). Ausente em respostas antigas do cache. */
   cancelados?: ResultadoItemFederal[]
 }
@@ -33,6 +35,19 @@ export async function abrirCompra(idCompra: string, signal?: AbortSignal): Promi
 /** Página pública de acompanhamento da compra no Compras.gov.br. */
 export function linkCompraComprasGov(idCompra: string) {
   return `https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=${encodeURIComponent(idCompra)}`
+}
+
+export interface ContatoFornecedor {
+  endereco: string | null; telefones: string[]; email: string | null
+  razaoSocial: string | null; nomeFantasia: string | null; situacao: string | null; abertura: string | null
+  porte: string | null; naturezaJuridica: string | null; atividadePrincipal: string | null
+}
+
+export async function consultarContatoFornecedor(cnpj: string, signal?: AbortSignal): Promise<ContatoFornecedor | null> {
+  const r = await fetchComSessao(`/api/compra?so=contato&cnpj=${encodeURIComponent(cnpj)}`, { signal })
+  const corpo = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível consultar o contato agora.')
+  return corpo?.contato ?? null
 }
 
 /** Número de controle do PNCP de uma compra federal (para abrir a página do edital). */

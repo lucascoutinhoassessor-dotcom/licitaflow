@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { itensDoPortal } from './atas.js'
+import { describe, expect, it, vi } from 'vitest'
+import handler, { itensDoPortal, resumirParticipacaoEmpresa } from './atas.js'
 import { comPropostas } from './propostas-portal.js'
 
 // Formato curto mandado pelo coletor (public/coletor-propostas.js), com CNPJs válidos de verdade.
@@ -45,5 +45,34 @@ describe('propostas do Compras.gov.br', () => {
     expect(com.propostas.map((p: { colocacao: number | null }) => p.colocacao)).toEqual([1, 2, null])
     expect(com.propostas[0]).toMatchObject({ situacao: 'vencedora', marca: 'Teca', preco: 148, precoInicial: 300, quantidade: 200 })
     expect(sem.propostas).toBeUndefined()
+  })
+
+  it('mostra a marca e a desclassificação de uma empresa mesmo em compra sem vitória', () => {
+    const importada = { id_compra: '15200405001792026', arquivo: 'Propostas do Compras.gov.br', resultado: { itens } }
+    const perfil = resumirParticipacaoEmpresa('61720863000128', 'APEX', [], [importada, importada])
+    expect(perfil).toMatchObject({ propostas: 1, marcas: [{ marca: 'APEX', n: 1 }], ocorrencias: [{ tipo: 'desclassificacao', idCompra: '15200405001792026', numeroItem: 1, motivo: 'acima do valor estimado.' }] })
+    expect(perfil.ocorrencias).toHaveLength(1)
+  })
+
+  it('preserva o item gravado por outra sincronização entre a leitura e a gravação', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://exemplo.supabase.co')
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon')
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'servico')
+    const consultas = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/auth/v1/')) return Response.json({ id: '1976616a-034a-46b7-a04e-f67a4dddcad9' })
+      if (init?.method === 'POST') return Response.json({}, { status: 409 })
+      if (init?.method === 'PATCH') return Response.json([{ created_at: '2026-11-21' }])
+      return Response.json(consultas.mock.calls.length === 2 ? [] : [{ created_at: '2026-11-20T00:00:00+00:00', resultado: { itens: [itens[1]] } }])
+    })
+    vi.stubGlobal('fetch', consultas)
+    const res = { status: vi.fn().mockReturnThis(), setHeader: vi.fn(), json: vi.fn() }
+    try {
+      await handler({ method: 'POST', headers: { authorization: 'Bearer t' }, query: { acao: 'propostas', idCompra: '15200405001792026' }, body: { itens: [coletado[0]] } }, res)
+      expect(res.json.mock.calls[0][0].resultado.itens.map((i: { numero: number }) => i.numero)).toEqual([1, 3])
+      expect(consultas.mock.calls.at(-1)?.[0]).toContain('created_at=eq.')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    }
   })
 })

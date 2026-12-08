@@ -73,6 +73,7 @@ export function resumirResultados(resultados) {
 async function paginaResultados(cnpj, janela, pagina) {
   const u = `${FONTE}?pagina=${pagina}&tamanhoPagina=500&niFornecedor=${cnpj}&dataResultadoPncpInicial=${janela.de}&dataResultadoPncpFinal=${janela.ate}`
   const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-analise' }, signal: AbortSignal.timeout(25000) })
+  if (r.status === 204) return { resultado: [], totalPaginas: 1 }
   if (!r.ok) throw Object.assign(new Error('A consulta de resultados não respondeu. Tente novamente em instantes.'), { status: 502 })
   const j = await r.json()
   if (!Array.isArray(j.resultado)) throw Object.assign(new Error('A fonte de resultados respondeu em formato inesperado.'), { status: 502 })

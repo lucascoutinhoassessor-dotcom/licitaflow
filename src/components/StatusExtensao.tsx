@@ -44,7 +44,7 @@ export function StatusExtensao({ idCompra, itens, guardados: carregados }: { idC
     <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3 text-sm">
       {ocupado && <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />}
       <p className={estado.fase === 'erro' ? 'min-w-0 flex-1 text-red-600 dark:text-red-400' : 'min-w-0 flex-1'} role="status">{texto}</p>
-      <Button tamanho="sm" variante="contorno" disabled={ocupado || !itens.length} onClick={buscar}>{guardados ? 'Atualizar propostas' : 'Buscar propostas'}</Button>
+      <Button tamanho="sm" variante="contorno" disabled={ocupado || !itens.length} onClick={() => buscar()}>{guardados ? 'Atualizar propostas' : 'Buscar propostas'}</Button>
     </div>
   )
 }

@@ -255,7 +255,7 @@ export async function lerAtas(controle) {
     .filter((a) => a.prioridade !== null)
     .sort((a, b) => a.prioridade - b.prioridade)
     .slice(0, MAX_DOCS)
-  const documentos = [], ocorrencias = [], participantes = new Map(), colocacoes = {}
+  const documentos = [], ocorrencias = [], itens = [], participantes = new Map(), colocacoes = {}
   for (const d of candidatos) {
     try {
       const lido = await textoDoPdf(d.url)
@@ -267,6 +267,7 @@ export async function lerAtas(controle) {
         else { atual.mencoes += p.mencoes; atual.nome ??= p.nome }
       }
       for (const [c, n] of Object.entries(colocacoesNoTexto(lido.texto))) colocacoes[c] ??= n
+      itens.push(...lerPorItem(lido.texto, m[1]))
       const achadas = extrairOcorrencias(lido.texto)
       documentos.push({ titulo: d.titulo, url: d.url, lido: true, paginas: lido.paginas, ocorrencias: achadas.length })
       for (const o of achadas) if (!falaDeBloqueada(o) && !ocorrencias.some((x) => so(x.motivo).slice(0, 160) === so(o.motivo).slice(0, 160))) ocorrencias.push({ ...o, documento: d.titulo, url: d.url })
@@ -279,7 +280,7 @@ export async function lerAtas(controle) {
     ...p, colocacao: colocacoes[p.cnpj] ?? null,
     situacoes: ocorrencias.filter((o) => falaDaEmpresa(o, p.cnpj, p.nome)).map((o) => ({ tipo: o.tipo, itens: o.itens, motivo: o.motivo.slice(0, 240) })),
   }))
-  return { controle, documentos, ocorrencias, participantes: lista }
+  return { controle, documentos, ocorrencias, participantes: lista, itens }
 }
 
 /** Ocorrência que cita uma empresa bloqueada (pelo CNPJ, com ou sem pontuação). */
@@ -289,7 +290,7 @@ const falaDeBloqueada = (o) => cnpjBloqueado(o.cnpj) ||
 const PALAVRAS_VAZIAS = new Set(['LTDA', 'EIRELI', 'ME', 'EPP', 'SA', 'MEI', 'COMERCIO', 'SERVICOS', 'DE', 'DA', 'DO', 'DOS', 'DAS', 'E', 'EM', 'INDUSTRIA', 'DISTRIBUIDORA'])
 /** A ocorrência fala desta empresa? Pelo CNPJ ou pelas primeiras palavras marcantes da razão social. */
 export function falaDaEmpresa(o, cnpj, nome) {
-  if (o.cnpj && o.cnpj === cnpj) return true
+  if (o.cnpj) return o.cnpj.replace(/\D/g, '') === cnpj
   const texto = so(`${o.empresa ?? ''} ${o.motivo}`)
   if (texto.replace(/ /g, '').includes(cnpj)) return true
   const chave = so(nome ?? '').split(' ').filter((p) => p.length >= 3 && !PALAVRAS_VAZIAS.has(p)).slice(0, 2)
@@ -317,6 +318,8 @@ function situacaoDoTrecho(t) {
 }
 
 const valorBr = (s) => { const n = Number(s.replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null }
+const MARCA_PROPOSTA = /\bMarca(?:\s*(?:\/|e)\s*Fabricante)?\s*:\s*(.{1,80}?)(?=\s+(?:Modelo|Vers[ãa]o|Descri[çc][ãa]o|Quantidade|Valor|Motivo)\b|[;|]|$)/i
+const MODELO_PROPOSTA = /\bModelo(?:\s*\/\s*Vers[ãa]o)?\s*:\s*(.{1,120}?)(?=\s+(?:Marca|Descri[çc][ãa]o|Quantidade|Valor|Motivo)\b|[;|]|$)/i
 
 /**
  * Divide o texto em seções "Item N - ..." / "Grupo N - ..." e, em cada uma, junta as empresas (CNPJ e nome),
@@ -363,12 +366,19 @@ export function lerPorItem(textoBruto, cnpjOrgao = null) {
       const motivo = /Motivo\s*:?\s*(.{5,300}?)(?=\s*(?:Fornecedor|CNPJ|Valor)\s*:|$)/i.exec(depoisLimpo)?.[1] ?? null
       const atual = empresas.get(cnpj)
       const nova = { cnpj, nome: nomes.get(cnpj) ?? null, valor: valor ? valorBr(valor) : null, situacao, motivo: motivo ? limpar(motivo).slice(0, 300) : null }
+      const dadosProposta = depoisLimpo.split(/\bMotivo\s*:/i, 1)[0]
+      const marca = MARCA_PROPOSTA.exec(dadosProposta)?.[1].trim()
+      const modelo = MODELO_PROPOSTA.exec(dadosProposta)?.[1].trim()
+      if (marca) nova.marca = marca
+      if (modelo) nova.modelo = modelo
       if (!atual) { empresas.set(cnpj, nova); return }
       if (GRAVIDADE[situacao] > GRAVIDADE[atual.situacao]) { atual.situacao = situacao; atual.motivo = nova.motivo ?? atual.motivo }
       atual.valor ??= nova.valor
       atual.motivo ??= nova.motivo
+      if (!atual.marca && marca) atual.marca = marca
+      if (!atual.modelo && modelo) atual.modelo = modelo
     })
-    if (empresas.size) saida.push({ tipo: sec.tipo, numero: sec.numero, empresas: [...empresas.values()].slice(0, 100) })
+    if (empresas.size) saida.push({ tipo: sec.tipo, numero: sec.numero, empresas: [...empresas.values()] })
   }
   return saida.sort((a, b) => a.tipo.localeCompare(b.tipo) || a.numero - b.numero).slice(0, 1000)
 }
@@ -433,7 +443,7 @@ export function itensDoPortal(itens) {
     if (!Number.isInteger(numero) || numero < 1 || numero > 99999 || !Array.isArray(i?.p)) continue
     const empresas = []
     const vistos = new Set()
-    for (const p of i.p.slice(0, 300)) {
+    for (const p of i.p) {
       const cnpj = String(p?.c ?? '')
       // Pessoa física (CPF) fica de fora: só empresas com CNPJ válido.
       if (!cnpjValido(cnpj) || vistos.has(cnpj) || cnpjBloqueado(cnpj)) continue
@@ -458,27 +468,92 @@ async function propostasDoPortal({ base, servico, req, res, idCompra, usuario })
   const novos = itensDoPortal(corpo.itens)
   if (!novos.length) return res.status(422).json({ error: 'Nenhuma proposta com CNPJ veio do Compras.gov.br. Abra os itens na página da compra e tente de novo.' })
   const cabecalho = { apikey: servico, Authorization: `Bearer ${servico}`, 'Content-Type': 'application/json' }
-  // Uma linha por compra: cada envio junta os itens novos aos já guardados (o item reenviado substitui o antigo).
-  const atual = await fetch(`${base}/rest/v1/atas_enviadas?id_compra=eq.${idCompra}&hash=eq.${HASH_PORTAL}&select=resultado`, { headers: cabecalho, signal: AbortSignal.timeout(15000) })
-  const antigos = atual.ok ? ((await atual.json())[0]?.resultado?.itens ?? []) : []
-  const porChave = new Map([...antigos, ...novos].map((i) => [`${i.tipo}${i.numero}`, i]))
-  const itens = [...porChave.values()].sort((a, b) => a.numero - b.numero)
-  const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+  const tabela = `${base}/rest/v1/atas_enviadas`
+  const filtro = `id_compra=eq.${idCompra}&hash=eq.${HASH_PORTAL}`
   const url = `https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=${idCompra}`
-  const resultado = { documentos: [{ titulo: `${ARQUIVO_PORTAL} (${itens.length} itens, ${hoje})`, url, lido: true }], ocorrencias: [], participantes: [], itens }
-  const linha = { id_compra: idCompra, hash: HASH_PORTAL, arquivo: ARQUIVO_PORTAL, resultado, enviado_por: /^[0-9a-f-]{36}$/i.test(usuario) ? usuario : null }
-  const r = await fetch(`${base}/rest/v1/atas_enviadas?on_conflict=id_compra,hash`, {
-    method: 'POST', body: JSON.stringify(linha), signal: AbortSignal.timeout(15000),
-    headers: { ...cabecalho, Prefer: 'resolution=merge-duplicates,return=minimal' },
-  })
-  if (!r.ok) return res.status(502).json({ error: 'As propostas chegaram, mas não foi possível guardá-las. Tente de novo.' })
-  return res.json({ hash: HASH_PORTAL, arquivo: ARQUIVO_PORTAL, resultado, created_at: new Date().toISOString(), novos: novos.length })
+  const enviado_por = /^[0-9a-f-]{36}$/i.test(usuario) ? usuario : null
+  // A data da última atualização permite refazer a união quando chegam dois itens ao mesmo tempo.
+  for (let tentativa = 0; tentativa < 4; tentativa++) {
+    const atual = await fetch(`${tabela}?${filtro}&select=resultado,created_at`, { headers: cabecalho, signal: AbortSignal.timeout(6000) })
+    if (!atual.ok) break
+    const [anterior] = await atual.json()
+    const antigos = anterior?.resultado?.itens ?? []
+    const porChave = new Map([...antigos, ...novos].map((i) => [`${i.tipo}${i.numero}`, i]))
+    const itens = [...porChave.values()].sort((a, b) => a.numero - b.numero)
+    const agora = new Date(Math.max(Date.now(), anterior ? Date.parse(anterior.created_at) + 1 : 0))
+    const created_at = agora.toISOString()
+    const hoje = agora.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+    const resultado = { documentos: [{ titulo: `${ARQUIVO_PORTAL} (${itens.length} itens, ${hoje})`, url, lido: true }], ocorrencias: [], participantes: [], itens }
+    const linha = { id_compra: idCompra, hash: HASH_PORTAL, arquivo: ARQUIVO_PORTAL, resultado, enviado_por, created_at }
+    const endereco = anterior ? `${tabela}?${filtro}&created_at=eq.${encodeURIComponent(anterior.created_at)}&select=created_at` : `${tabela}?select=created_at`
+    const r = await fetch(endereco, {
+      method: anterior ? 'PATCH' : 'POST', body: JSON.stringify(linha), signal: AbortSignal.timeout(6000),
+      headers: { ...cabecalho, Prefer: 'return=representation' },
+    })
+    if (r.status === 409 && !anterior) continue
+    if (!r.ok) break
+    if ((await r.json()).length) return res.json({ hash: HASH_PORTAL, arquivo: ARQUIVO_PORTAL, resultado, created_at, novos: novos.length })
+  }
+  return res.status(502).json({ error: 'As propostas chegaram, mas não foi possível guardá-las. Tente de novo.' })
 }
 
 async function emLotes(lista, n, fn) {
   const saida = []
   for (let i = 0; i < lista.length; i += n) saida.push(...(await Promise.all(lista.slice(i, i + n).map(fn))))
   return saida
+}
+
+/** Localiza propostas e ocorrências pelo CNPJ dentro das atas já importadas, inclusive quando a empresa não venceu. */
+async function atasImportadasDaEmpresa(base, anon, token, cnpj) {
+  const filtros = [{ itens: [{ empresas: [{ cnpj }] }] }, { ocorrencias: [{ cnpj }] }]
+  const paginas = await Promise.all(filtros.map(async (filtro) => {
+    const query = new URLSearchParams({ select: 'id_compra,arquivo,resultado', resultado: `cs.${JSON.stringify(filtro)}`, order: 'created_at.desc', limit: '101' })
+    const r = await fetch(`${base}/rest/v1/atas_enviadas?${query}`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(10000) })
+    if (!r.ok) throw new Error('Não foi possível consultar as propostas importadas.')
+    return r.json()
+  }))
+  return { atas: paginas.flatMap((p) => p.slice(0, 100)), incompleto: paginas.some((p) => p.length > 100) }
+}
+
+export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
+  const propostas = new Map(), ocorrencias = new Map()
+  const registrarOcorrencia = (o) => {
+    const chave = `${o.idCompra ?? o.controle}:${o.itens}:${o.tipo}:${so(o.motivo)}`
+    if (!ocorrencias.has(chave)) ocorrencias.set(chave, o)
+  }
+  const fontes = [
+    ...lidas.map((resultado) => ({ resultado, id_compra: null, arquivo: null })),
+    ...importadas,
+  ]
+  for (const { arquivo, id_compra: idCompra, resultado } of fontes) {
+    if (!resultado) continue
+    const { controle = null, documentos = [], itens = [] } = resultado
+    const origem = documentos.find((d) => d.lido)
+    const documento = arquivo ?? origem?.titulo ?? 'Documento da compra'
+    for (const o of resultado.ocorrencias ?? []) if (falaDaEmpresa(o, cnpj, nome)) registrarOcorrencia({ ...o, controle, idCompra })
+    for (const item of itens) {
+      const e = item.empresas?.find((p) => p.cnpj === cnpj)
+      if (!e) continue
+      const chave = `${idCompra ?? controle}:${item.tipo}:${item.numero}`
+      const anterior = propostas.get(chave)
+      if (!anterior || (item.fonte === 'portal' && anterior.fonte !== 'portal')) {
+        propostas.set(chave, { idCompra, controle, tipo: item.tipo, numero: item.numero, fonte: item.fonte ?? 'ata', marca: e.marca ?? anterior?.marca ?? null, modelo: e.modelo ?? anterior?.modelo ?? null, situacao: e.adjudicada ? 'vencedora' : e.situacao })
+      } else {
+        anterior.marca ??= e.marca ?? null
+        anterior.modelo ??= e.modelo ?? null
+      }
+      if (['desclassificacao', 'inabilitacao', 'recusa'].includes(e.situacao)) registrarOcorrencia({
+        tipo: e.situacao, empresa: e.nome ?? (nome || null), cnpj, itens: `${item.tipo === 'grupo' ? 'Grupo/Lote' : 'Item'} ${item.numero}`,
+        numeroItem: item.tipo === 'item' ? item.numero : null, data: null, motivo: e.motivo ?? '', documento, url: origem?.url ?? null, controle, idCompra,
+      })
+    }
+  }
+  const marcas = new Map()
+  for (const p of propostas.values()) {
+    const marca = p.marca?.trim().toLocaleUpperCase('pt-BR')
+    if (marca && !/^(?:NULL|N\/A|SEM MARCA|N[ÃA]O (?:INFORMAD[AO]|SE APLICA))$/.test(marca)) marcas.set(marca, (marcas.get(marca) ?? 0) + 1)
+  }
+  return { propostas: propostas.size, marcas: [...marcas].map(([marca, n]) => ({ marca, n })).sort((a, b) => b.n - a.n || a.marca.localeCompare(b.marca)), ocorrencias: [...ocorrencias.values()] }
 }
 
 export default async function handler(req, res) {
@@ -505,23 +580,28 @@ export default async function handler(req, res) {
   const controle = String(q.controle ?? '')
   const cnpj = String(q.cnpj ?? '').replace(/\D/g, '')
   const controles = String(q.controles ?? '').split(',').map((c) => c.trim()).filter((c) => /^\d{14}-1-\d+\/\d{4}$/.test(c))
-  if (!controle && !(cnpj.length === 14 && controles.length)) return res.status(400).json({ error: 'Informe a compra ou a empresa.' })
+  if (!controle && cnpj.length !== 14) return res.status(400).json({ error: 'Informe a compra ou a empresa.' })
   if (cnpjBloqueado(cnpj)) return res.status(404).json({ error: 'Empresa não encontrada.' })
   try {
     const usuario = await usuarioLogado(base, anon, token)
     if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
     if (excedeuLimite('atas', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
-    const ler = (c) => emCache('atas-v4', c, 6 * 60 * 60_000, () => lerAtas(c), 500)
+    const ler = (c) => emCache('atas-v5', c, 6 * 60 * 60_000, () => lerAtas(c), 500)
     if (controle) { const lida = await ler(controle); guardarNoNavegador(res, 3600); return res.json(lida) }
     // Empresa: lê as atas das compras dela e fica só com o que fala dela.
-    const lidas = await emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(() => ({ controle: c, documentos: [], ocorrencias: [] })))
     const nome = String(q.nome ?? '').slice(0, 200)
-    guardarNoNavegador(res, 1800)
+    const [lidas, importadas] = await Promise.all([
+      emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(() => ({ controle: c, documentos: [], ocorrencias: [] }))),
+      atasImportadasDaEmpresa(base, anon, token, cnpj).catch(() => null),
+    ])
+    if (importadas) guardarNoNavegador(res, 300)
     return res.json({
       cnpj,
       comprasConsultadas: lidas.length,
       comAta: lidas.filter((l) => l.documentos.some((d) => d.lido)).length,
-      ocorrencias: lidas.flatMap((l) => l.ocorrencias.filter((o) => falaDaEmpresa(o, cnpj, nome)).map((o) => ({ ...o, controle: l.controle }))),
+      ...resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas?.atas ?? []),
+      importadasIndisponiveis: !importadas,
+      importadasIncompletas: importadas?.incompleto ?? false,
     })
   } catch (e) {
     return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível ler as atas agora.' })
