@@ -156,8 +156,8 @@ export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, nume
           <summary className="cursor-pointer font-semibold">{estado.fase === 'desatualizada' ? `Atualize a extensão para ${VERSAO_EXTENSAO}` : 'Como importar as propostas do Compras.gov.br'}</summary>
           <p className="mt-1">Envie o termo de julgamento em PDF na seção de itens ou sincronize pelo Chrome ou Edge no computador.</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li><a href={PACOTE_EXTENSAO} download className="font-semibold underline">Baixe a extensão {VERSAO_EXTENSAO}</a> e descompacte o arquivo.</li>
-            <li>Em <code>chrome://extensions</code> ou <code>edge://extensions</code>, remova a versão anterior. Ligue o modo do desenvolvedor e selecione a nova pasta em “Carregar sem compactação”.</li>
+            <li><a href={PACOTE_EXTENSAO} download className="font-semibold underline">Baixe a extensão {VERSAO_EXTENSAO}</a> e use “Extrair tudo” para criar uma pasta com o arquivo <code>manifest.json</code>.</li>
+            <li>Em <code>chrome://extensions</code> ou <code>edge://extensions</code>, remova a versão anterior, se estiver instalada. Ligue o modo do desenvolvedor e selecione a pasta que contém <code>manifest.json</code> em “Carregar sem compactação”.</li>
             <li>Recarregue a compra e abra o item no LicitaForce para sincronizar.</li>
           </ol>
         </details>

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { enviarPropostas, type AtaEnviada, type PropostasColetadas } from './atas'
 
 export const VERSAO_EXTENSAO = '1.0.2'
-export const PACOTE_EXTENSAO = `/licitaforce-extensao.zip?v=${VERSAO_EXTENSAO}`
+export const PACOTE_EXTENSAO = `/licitaforce-extensao.zip?v=${VERSAO_EXTENSAO}&formato=raiz`
 
 export type EstadoBusca =
   | { fase: 'sem-extensao' }
