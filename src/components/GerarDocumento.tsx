@@ -6,7 +6,8 @@ import { useOrg } from '@/providers/OrgProvider'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, OPCOES_DOCUMENTO, gerarDocumento, totaisProposta, validarOpcoesDocumento, type DadosDocumento, type ItemProposta, type ModeloDocumento, type OpcoesDocumento } from '@/lib/documentosPadronizados'
-import { gerarPdfDocumento } from '@/lib/documentoPdf'
+import { DocumentoPrevia } from '@/components/DocumentoPrevia'
+import { gerarPdfColetanea, gerarPdfDocumento } from '@/lib/documentoPdf'
 import type { Documento, Processo, ProcessoItem } from '@/types/db'
 
 const vazio = (): ItemProposta => ({ numero: '', descricao: '', unidade: 'UN', marca: '', quantidade: '1', valor: '' })
@@ -27,8 +28,10 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
   const [modelo, setModelo] = useState<ModeloDocumento>({ ...MODELOS_DOCUMENTO[0] })
   const [itens, setItens] = useState<ItemProposta[]>([vazio()])
   const [ocupado, setOcupado] = useState(false)
-  const [preview, setPreview] = useState('')
-  const quadro = useRef<HTMLIFrameElement>(null)
+  const [preview, setPreview] = useState<Uint8Array | null>(null)
+  const [previaColetanea, setPreviaColetanea] = useState(false)
+  const [coletanea, setColetanea] = useState<ModeloDocumento[]>([])
+  const textoRef = useRef<HTMLTextAreaElement>(null)
   const modelos = useLista<Documento>('documentos', { porEmpresa: false, chave: ['modelos-padronizados'], filtro: (q) => q.eq('tipo', 'modelo_padronizado'), ordem: ['nome'] })
   const itensProcesso = useLista<ProcessoItem>('processo_itens', { porEmpresa: false, habilitado: !!processo, chave: ['modelo', processo?.id], filtro: (q) => q.eq('processo_id', processo?.id), ordem: ['numero_item'] })
   const { salvar } = useSalvar('documentos')
@@ -41,7 +44,7 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
     return validarOpcoesDocumento(JSON.parse(await arquivo.data.text()))
   } })
   const opcoes = identidades[empresaId] ?? identidade.data ?? OPCOES_DOCUMENTO
-  const mudarOpcoes = (parcial: Partial<OpcoesDocumento>) => { setIdentidades((atual) => ({ ...atual, [empresaId]: { ...opcoes, ...parcial } })); setPreview('') }
+  const mudarOpcoes = (parcial: Partial<OpcoesDocumento>) => { setIdentidades((atual) => ({ ...atual, [empresaId]: { ...opcoes, ...parcial } })); setPreview(null) }
   async function carregarLogo(file?: File) {
     if (!file) return
     if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 2 * 1024 * 1024) return toast.error('Use uma logo PNG ou JPG de até 2 MB.')
@@ -63,11 +66,11 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
   function mudarEmpresa(id: string) {
     setEmpresaId(id)
     const e = empresas.find((x) => x.id === id)
-    setDados((d) => ({ ...d, razao_social: e?.razao_social ?? '', cnpj: e?.cnpj ?? '', endereco: Object.values(e?.endereco ?? {}).filter(Boolean).join(', '), email: e?.email ?? '', telefone: e?.telefone ?? '', local: [e?.municipio, e?.uf].filter(Boolean).join(' / '), representante: '' })); setPreview('')
+    setDados((d) => ({ ...d, razao_social: e?.razao_social ?? '', cnpj: e?.cnpj ?? '', endereco: Object.values(e?.endereco ?? {}).filter(Boolean).join(', '), email: e?.email ?? '', telefone: e?.telefone ?? '', local: [e?.municipio, e?.uf].filter(Boolean).join(' / '), representante: '' })); setPreview(null)
   }
   async function escolher(id: string) {
     const padrao = MODELOS_DOCUMENTO.find((m) => m.id === id)
-    setPreview('')
+    setPreview(null)
     setAba('dados')
     if (padrao) { setModelo({ ...padrao }); return }
     const doc = modelos.data?.find((m) => m.id === id)
@@ -81,13 +84,13 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
       setModelo({ id, nome: m.nome, texto: m.texto, categoria: m.categoria })
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
-  async function guardar(blob: Blob, nome: string, comoModelo: boolean, tipo?: string) {
+  async function guardar(blob: Blob, nome: string, comoModelo: boolean, tipo?: string, categoria = modelo.categoria) {
     if (!podeEditar || !org) throw new Error('Sem permissão para salvar.')
     const caminho = `${org.id}/documentos/${crypto.randomUUID()}.${comoModelo ? 'json' : 'pdf'}`
     const { error } = await supabase.storage.from('arquivos').upload(caminho, blob, { contentType: blob.type })
     if (error) throw error
     try {
-      await salvar.mutateAsync({ dados: { nome, categoria: modelo.categoria, tipo: tipo ?? (comoModelo ? 'modelo_padronizado' : 'documento_padronizado'), storage_path: caminho, tamanho_bytes: blob.size, mime_type: blob.type, empresa_id: comoModelo && tipo !== 'identidade_proposta' ? null : empresaId, processo_id: comoModelo ? null : processo?.id ?? null } })
+      await salvar.mutateAsync({ dados: { nome, categoria, tipo: tipo ?? (comoModelo ? 'modelo_padronizado' : 'documento_padronizado'), storage_path: caminho, tamanho_bytes: blob.size, mime_type: blob.type, empresa_id: comoModelo && tipo !== 'identidade_proposta' ? null : empresaId, processo_id: comoModelo ? null : processo?.id ?? null } })
     } catch (e) { await supabase.storage.from('arquivos').remove([caminho]); throw e }
   }
   async function salvarModelo() {
@@ -100,22 +103,48 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
       toast.success('Modelo salvo na organização para reutilizar com qualquer cliente.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
-  function documentoAtual() {
+  function validarCliente() {
     if (identidade.isLoading) throw new Error('Aguarde o carregamento da identidade do cliente.')
     if (identidade.isError && !identidades[empresaId]) throw new Error('Não foi possível carregar a identidade. Selecione as opções novamente antes de gerar.')
     if (!empresas.some((e) => e.id === empresaId)) throw new Error('Selecione o cliente do documento.')
     if (processo && empresaId !== processo.empresa_id) throw new Error('Use a empresa vinculada ao processo.')
+  }
+  function documentoAtual() {
+    validarCliente()
     if (!modelo.nome.trim() || !modelo.texto.trim()) throw new Error('Preencha o nome e o texto do documento.')
     return gerarDocumento(modelo, dados, itens, opcoes)
   }
-  function visualizar() { try { setPreview(documentoAtual()); setAba('previa') } catch (e) { toast.error(mensagemErro(e)) } }
-  async function salvarDocumento() {
+  async function prepararPdf(emColetanea = false) {
+    validarCliente()
+    if (preview && previaColetanea === emColetanea) return preview
+    if (emColetanea) return gerarPdfColetanea(coletanea, dados, opcoes)
+    documentoAtual()
+    return gerarPdfDocumento(modelo, dados, itens, opcoes)
+  }
+  async function visualizar(emColetanea = false) {
+    setOcupado(true)
+    try { setPreview(await prepararPdf(emColetanea)); setPreviaColetanea(emColetanea); setAba('previa') }
+    catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
+  }
+  function adicionarDeclaracao() {
+    if (!modelo.nome.trim() || !modelo.texto.trim()) return toast.error('Preencha o título e o texto da declaração.')
+    if (coletanea.length >= 30 && !coletanea.some(m => m.id === modelo.id)) return toast.error('Use até 30 declarações por coletânea.')
+    setColetanea(lista => lista.some(m => m.id === modelo.id) ? lista.map(m => m.id === modelo.id ? { ...modelo } : m) : [...lista, { ...modelo }])
+    setPreview(null); setAba('coletanea')
+    toast.success('Declaração incluída na coletânea.')
+  }
+  function inserirCampo(campo: string) {
+    const el = textoRef.current, inicio = el?.selectionStart ?? modelo.texto.length, fim = el?.selectionEnd ?? inicio
+    const token = '{{' + campo + '}}'
+    setModelo(m => ({ ...m, texto: m.texto.slice(0, inicio) + token + m.texto.slice(fim) })); setPreview(null)
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(inicio + token.length, inicio + token.length) })
+  }
+  async function salvarDocumento(emColetanea = false) {
     setOcupado(true)
     try {
-      const html = documentoAtual()
-      const pdf = await gerarPdfDocumento(modelo, dados, itens, opcoes)
-      await guardar(new Blob([pdf], { type: 'application/pdf' }), `${modelo.nome} · ${dados.razao_social} · ${dados.processo}.pdf`, false)
-      setPreview(html); toast.success('Documento salvo na lista deste cliente ou processo.')
+      const pdf = await prepararPdf(emColetanea)
+      await guardar(new Blob([pdf], { type: 'application/pdf' }), `${emColetanea ? 'Coletânea de declarações' : modelo.nome} · ${dados.razao_social} · ${dados.processo}.pdf`, false, undefined, emColetanea ? 'declaracao' : modelo.categoria)
+      setPreview(pdf); setPreviaColetanea(emColetanea); toast.success('Documento salvo na lista deste cliente ou processo.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
   function baixar() {
@@ -124,21 +153,20 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
       const a = document.createElement('a'); a.href = url; a.download = `${modelo.categoria}-${dados.cnpj.replace(/\D/g, '')}.html`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) { toast.error(mensagemErro(e)) }
   }
-  async function baixarPdf() {
+  async function baixarPdf(emColetanea = false) {
     setOcupado(true)
     try {
-      documentoAtual()
-      const pdf = await gerarPdfDocumento(modelo, dados, itens, opcoes)
+      const pdf = await prepararPdf(emColetanea)
       const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }))
-      const a = document.createElement('a'); a.href = url; a.download = `${modelo.categoria}-${dados.cnpj.replace(/\D/g, '')}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const a = document.createElement('a'); a.href = url; a.download = `${emColetanea ? 'coletanea-declaracoes' : modelo.categoria}-${dados.cnpj.replace(/\D/g, '')}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
-  const alterar = (k: keyof DadosDocumento, v: string) => { setDados((d) => ({ ...d, [k]: v })); setPreview('') }
-  const alterarItem = (n: number, k: keyof ItemProposta, v: string) => { setItens((lista) => lista.map((i, j) => j === n ? { ...i, [k]: v } : i)); setPreview('') }
+  const alterar = (k: keyof DadosDocumento, v: string) => { setDados((d) => ({ ...d, [k]: v })); setPreview(null) }
+  const alterarItem = (n: number, k: keyof ItemProposta, v: string) => { setItens((lista) => lista.map((i, j) => j === n ? { ...i, [k]: v } : i)); setPreview(null) }
   let total: number | null = null
   try { total = totaisProposta(itens.filter((i) => i.incluir !== false)).total } catch { /* valores ainda em edição */ }
   const selecionados = itens.filter((i) => i.incluir !== false).length
-  const mover = (n: number, delta: number) => { setItens((lista) => { const proxima = [...lista]; [proxima[n], proxima[n + delta]] = [proxima[n + delta], proxima[n]]; return proxima }); setPreview('') }
+  const mover = (n: number, delta: number) => { setItens((lista) => { const proxima = [...lista]; [proxima[n], proxima[n + delta]] = [proxima[n + delta], proxima[n]]; return proxima }); setPreview(null) }
   return <fieldset disabled={ocupado} className="min-w-0 space-y-5">
     <div className="rounded-xl bg-slate-900 p-5 text-white"><p className="text-[10px] font-semibold uppercase tracking-[.25em] text-slate-400">Estúdio de documentos</p><h3 className="mt-1 text-xl font-semibold">A sua empresa, bem apresentada.</h3><p className="mt-2 text-sm text-slate-300">Personalize a identidade, escolha os itens e confira a proposta antes de salvar ou exportar.</p></div>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -146,7 +174,7 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
       <Campo rotulo="Modelo" htmlFor="gd-modelo"><Select id="gd-modelo" value={modelo.id} onChange={(e) => void escolher(e.target.value)}><optgroup label="Modelos do sistema">{MODELOS_DOCUMENTO.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>{!!modelos.data?.length && <optgroup label="Modelos da organização">{modelos.data.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}</Select></Campo>
     </div>
     {(modelos.isError || identidade.isError) && <p role="alert" className="text-sm text-destructive">Não foi possível carregar um dos padrões salvos. Tente novamente antes de gerar o documento.</p>}
-    <Abas abas={[{ id: 'identidade', rotulo: 'Identidade visual' }, { id: 'dados', rotulo: 'Dados e condições' }, ...(modelo.categoria === 'proposta' ? [{ id: 'itens', rotulo: `Itens (${selecionados})` }] : []), { id: 'texto', rotulo: 'Texto e modelo' }, { id: 'previa', rotulo: 'Prévia' }]} atual={aba} aoTrocar={setAba} />
+    <Abas abas={[{ id: 'identidade', rotulo: 'Identidade visual' }, { id: 'dados', rotulo: 'Dados e condições' }, ...(modelo.categoria === 'proposta' ? [{ id: 'itens', rotulo: `Itens (${selecionados})` }] : []), { id: 'texto', rotulo: 'Texto e modelo' }, ...(modelo.categoria === 'declaracao' || coletanea.length ? [{ id: 'coletanea', rotulo: `Coletânea (${coletanea.length})` }] : []), { id: 'previa', rotulo: 'Prévia' }]} atual={aba} aoTrocar={setAba} />
     {aba === 'identidade' && <div className="space-y-4">
       <fieldset disabled={!empresaId || identidade.isLoading} className="space-y-4">
         {!empresaId && <p className="text-sm text-muted-foreground">Selecione o cliente para personalizar a identidade.</p>}
@@ -160,14 +188,20 @@ export function GerarDocumento({ processo }: { processo?: Processo }) {
         <p className="text-xs text-muted-foreground">A logo e as cores ficam vinculadas a este cliente. Os modelos de texto podem ser reutilizados com outras empresas.</p>
       </fieldset>
     </div>}
-    {aba === 'dados' && <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2">{CAMPOS_MODELO.filter((k) => modelo.categoria === 'proposta' || !['validade','entrega','pagamento'].includes(k)).map((k) => <Campo key={k} rotulo={ROTULOS[k]} htmlFor={`gd-${k}`}><Input id={`gd-${k}`} value={dados[k]} onChange={(e) => alterar(k,e.target.value)} /></Campo>)}</div><Campo rotulo="Condições adicionais / garantia" htmlFor="gd-observacoes"><Textarea id="gd-observacoes" rows={3} value={opcoes.observacoes} onChange={(e) => mudarOpcoes({ observacoes: e.target.value })} placeholder="Informações complementares desta proposta" /></Campo><Campo rotulo="Dados bancários (opcional)" htmlFor="gd-banco"><Textarea id="gd-banco" rows={2} value={opcoes.dadosBancarios} onChange={(e) => mudarOpcoes({ dadosBancarios: e.target.value })} placeholder="Banco, agência, conta e titular" /></Campo></div>}
-    {aba === 'texto' && <div className="space-y-4"><Campo rotulo="Título do documento" htmlFor="gd-titulo"><Input id="gd-titulo" value={modelo.nome} onChange={(e) => { setModelo((m) => ({ ...m,nome:e.target.value }));setPreview('') }} /></Campo><Campo rotulo="Texto padronizado" htmlFor="gd-texto" ajuda="Os campos entre chaves duplas são preenchidos com os dados do cliente e da licitação."><Textarea id="gd-texto" rows={10} value={modelo.texto} onChange={(e) => {setModelo((m) => ({...m,texto:e.target.value}));setPreview('')}} /></Campo><p className="break-words text-xs text-muted-foreground">Campos: {CAMPOS_MODELO.map((k) => `{{${k}}}`).join(', ')}</p>{podeEditar && <Button variante="contorno" onClick={() => void salvarModelo()}>Salvar como novo modelo de texto</Button>}<p className="text-xs text-muted-foreground">Confira as exigências do edital antes de assinar a proposta ou declaração.</p></div>}
+    {aba === 'dados' && <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2">{CAMPOS_MODELO.filter((k) => modelo.categoria === 'proposta' || !['validade','entrega','pagamento'].includes(k)).map((k) => <Campo key={k} rotulo={ROTULOS[k]} htmlFor={`gd-${k}`}>{k === 'objeto' ? <Textarea id={`gd-${k}`} rows={3} value={dados[k]} onChange={e => alterar(k,e.target.value)} /> : <Input id={`gd-${k}`} value={dados[k]} onChange={(e) => alterar(k,e.target.value)} />}</Campo>)}</div><Campo rotulo="Condições adicionais / garantia" htmlFor="gd-observacoes"><Textarea id="gd-observacoes" rows={3} value={opcoes.observacoes} onChange={(e) => mudarOpcoes({ observacoes: e.target.value })} placeholder="Informações complementares desta proposta" /></Campo><Campo rotulo="Dados bancários (opcional)" htmlFor="gd-banco"><Textarea id="gd-banco" rows={2} value={opcoes.dadosBancarios} onChange={(e) => mudarOpcoes({ dadosBancarios: e.target.value })} placeholder="Banco, agência, conta e titular" /></Campo></div>}
+    {aba === 'texto' && <div className="space-y-4"><Campo rotulo="Título do documento" htmlFor="gd-titulo"><Input id="gd-titulo" value={modelo.nome} onChange={(e) => { setModelo((m) => ({ ...m,nome:e.target.value }));setPreview(null) }} /></Campo><Campo rotulo="Texto padronizado" htmlFor="gd-texto" ajuda="Os campos entre chaves duplas são preenchidos com os dados do cliente e da licitação."><Textarea ref={textoRef} id="gd-texto" rows={10} value={modelo.texto} onChange={(e) => {setModelo((m) => ({...m,texto:e.target.value}));setPreview(null)}} /></Campo><div className="space-y-2"><p className="text-xs text-muted-foreground">Clique para inserir um campo no ponto do texto em que estiver o cursor.</p><div className="flex flex-wrap gap-2">{CAMPOS_MODELO.map(k => <button key={k} type="button" className="rounded-md border px-2 py-1 text-xs hover:bg-muted" onClick={() => inserirCampo(k)}>{ROTULOS[k]}</button>)}</div></div>{modelo.categoria === 'declaracao' && <Button variante="contorno" onClick={adicionarDeclaracao}>{coletanea.some(m => m.id === modelo.id) ? 'Atualizar na coletânea' : 'Adicionar à coletânea'}</Button>}{podeEditar && <Button variante="contorno" onClick={() => void salvarModelo()}>Salvar como novo modelo de texto</Button>}<p className="text-xs text-muted-foreground">Confira as exigências do edital antes de assinar a proposta ou declaração.</p></div>}
     {aba === 'itens' && modelo.categoria === 'proposta' && <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">{processo && <Button tamanho="sm" variante="contorno" disabled={itensProcesso.isLoading || itensProcesso.isError || !itensProcesso.data?.length} onClick={() => {setItens(itensProcesso.data!.map((i) => ({numero:[i.numero_item,i.lote && `Lote ${i.lote}`].filter((v)=>v!=null&&v!=='').join(' / '),descricao:i.descricao,unidade:i.unidade||'UN',marca:i.marca_modelo||'',quantidade:numero(i.quantidade),valor:numero(i.preco_proposto_unit??i.lance_final_unit),incluir:true})));setPreview('')}}>Carregar itens do processo</Button>}<Button tamanho="sm" variante="contorno" onClick={() => {setItens((l)=>[...l,vazio()]);setPreview('')}}>Adicionar item</Button><Button tamanho="sm" variante="fantasma" onClick={()=>{setItens(l=>l.map(i=>({...i,incluir:true})));setPreview('')}}>Selecionar todos</Button><Button tamanho="sm" variante="fantasma" onClick={()=>{setItens(l=>l.map(i=>({...i,incluir:false})));setPreview('')}}>Desmarcar todos</Button></div>
-      {itens.map((i,n) => <div key={n} className={`space-y-3 rounded-xl border p-4 ${i.incluir===false?'bg-muted/40 opacity-60':''}`}><div className="flex flex-wrap items-center gap-3 text-sm"><label className="mr-auto flex items-center gap-2 font-semibold"><input type="checkbox" checked={i.incluir!==false} onChange={(e)=>{setItens(l=>l.map((v,j)=>j===n?{...v,incluir:e.target.checked}:v));setPreview('')}} />Incluir item {n+1}</label><button type="button" disabled={n===0} className="text-xs disabled:opacity-30" onClick={()=>mover(n,-1)}>Subir</button><button type="button" disabled={n===itens.length-1} className="text-xs disabled:opacity-30" onClick={()=>mover(n,1)}>Descer</button><button type="button" className="text-xs text-destructive" onClick={()=>{setItens(l=>l.filter((_,j)=>j!==n));setPreview('')}}>Remover</button></div><div className="grid gap-3 sm:grid-cols-3">{(Object.keys(ROTULOS_ITEM) as (keyof typeof ROTULOS_ITEM)[]).map(k=><Campo key={k} rotulo={ROTULOS_ITEM[k]} htmlFor={`gd-i-${n}-${k}`}><Input id={`gd-i-${n}-${k}`} inputMode={k==='quantidade'||k==='valor'?'decimal':undefined} value={i[k]} onChange={e=>alterarItem(n,k,e.target.value)} /></Campo>)}</div></div>)}
+      <div className="flex flex-wrap gap-2">{processo && <Button tamanho="sm" variante="contorno" disabled={itensProcesso.isLoading || itensProcesso.isError || !itensProcesso.data?.length} onClick={() => {setItens(itensProcesso.data!.map((i) => ({numero:[i.numero_item,i.lote && `Lote ${i.lote}`].filter((v)=>v!=null&&v!=='').join(' / '),descricao:i.descricao,unidade:i.unidade||'UN',marca:i.marca_modelo||'',quantidade:numero(i.quantidade),valor:numero(i.preco_proposto_unit??i.lance_final_unit),incluir:true})));setPreview(null)}}>Carregar itens do processo</Button>}<Button tamanho="sm" variante="contorno" onClick={() => {setItens((l)=>[...l,vazio()]);setPreview(null)}}>Adicionar item</Button><Button tamanho="sm" variante="fantasma" onClick={()=>{setItens(l=>l.map(i=>({...i,incluir:true})));setPreview(null)}}>Selecionar todos</Button><Button tamanho="sm" variante="fantasma" onClick={()=>{setItens(l=>l.map(i=>({...i,incluir:false})));setPreview(null)}}>Desmarcar todos</Button></div>
+      {itens.map((i,n) => <div key={n} className={`space-y-3 rounded-xl border p-4 ${i.incluir===false?'bg-muted/40 opacity-60':''}`}><div className="flex flex-wrap items-center gap-3 text-sm"><label className="mr-auto flex items-center gap-2 font-semibold"><input type="checkbox" checked={i.incluir!==false} onChange={(e)=>{setItens(l=>l.map((v,j)=>j===n?{...v,incluir:e.target.checked}:v));setPreview(null)}} />Incluir item {n+1}</label><button type="button" disabled={n===0} className="text-xs disabled:opacity-30" onClick={()=>mover(n,-1)}>Subir</button><button type="button" disabled={n===itens.length-1} className="text-xs disabled:opacity-30" onClick={()=>mover(n,1)}>Descer</button><button type="button" className="text-xs text-primary" onClick={()=>{setItens(l=>[...l.slice(0,n+1),{...i,numero:''},...l.slice(n+1)]);setPreview(null)}}>Duplicar</button><button type="button" className="text-xs text-destructive" onClick={()=>{setItens(l=>l.filter((_,j)=>j!==n));setPreview(null)}}>Remover</button></div><div className="grid gap-3 sm:grid-cols-3">{(Object.keys(ROTULOS_ITEM) as (keyof typeof ROTULOS_ITEM)[]).map(k=><div key={k} className={k === 'descricao' ? 'sm:col-span-3' : undefined}><Campo rotulo={ROTULOS_ITEM[k]} htmlFor={`gd-i-${n}-${k}`}>{k === 'descricao' ? <Textarea id={`gd-i-${n}-${k}`} rows={3} value={i[k]} onChange={e=>alterarItem(n,k,e.target.value)} /> : <Input id={`gd-i-${n}-${k}`} inputMode={k==='quantidade'||k==='valor'?'decimal':undefined} value={i[k]} onChange={e=>alterarItem(n,k,e.target.value)} />}</Campo></div>)}</div></div>)}
       <div className="flex items-center justify-between rounded-xl bg-slate-900 px-5 py-4 text-white"><span className="text-sm">{selecionados} item(ns) selecionado(s)</span><strong className="text-xl">{total==null?'Complete os preços':total.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</strong></div>
     </div>}
-    {aba === 'previa' && (preview ? <div className="space-y-3"><iframe ref={quadro} title="Prévia do documento" sandbox="allow-same-origin allow-modals" srcDoc={preview} className="h-[38rem] w-full rounded-xl border bg-slate-100" /><p className="text-xs text-muted-foreground">O PDF mantém a identidade visual, repete os cabeçalhos e numera as páginas.</p></div> : <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Preencha os dados e clique em Visualizar para conferir a proposta.</div>)}
-    <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-card py-3"><Button variante="contorno" onClick={visualizar}>Visualizar</Button><Button variante="contorno" onClick={() => void baixarPdf()}>Baixar PDF</Button><Button variante="fantasma" onClick={baixar}>Baixar HTML</Button>{podeEditar && <Button className="sm:ml-auto" carregando={ocupado} onClick={() => void salvarDocumento()}>Salvar documento no cliente</Button>}</div>
+    {aba === 'coletanea' && <div className="space-y-4">
+      <div className="rounded-xl bg-muted/50 p-4 text-sm"><strong>Várias declarações, um PDF.</strong><p className="mt-1 text-muted-foreground">Escolha um modelo, revise o texto e use Adicionar à coletânea na aba Texto e modelo. Todas usam os dados e a identidade do cliente selecionado, com início em nova página.</p></div>
+      {coletanea.length ? <ol className="space-y-3">{coletanea.map((m,n) => <li key={m.id} className="flex flex-wrap items-center gap-3 rounded-xl border p-4"><span className="mr-auto text-sm font-semibold">{n+1}. {m.nome}</span><button type="button" className="text-xs text-primary" onClick={() => {setModelo({...m});setAba('texto');setPreview(null)}}>Editar texto</button><button type="button" className="text-xs disabled:opacity-30" disabled={n===0} onClick={() => {setColetanea(lista => {const proxima=[...lista];[proxima[n-1],proxima[n]]=[proxima[n],proxima[n-1]];return proxima});setPreview(null)}}>Subir</button><button type="button" className="text-xs text-destructive" onClick={() => {setColetanea(lista => lista.filter((_,j) => j!==n));setPreview(null)}}>Remover</button></li>)}</ol> : <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhuma declaração incluída. Comece pelo seletor de modelos acima.</p>}
+      <div className="flex flex-wrap gap-2"><Button variante="contorno" disabled={!coletanea.length} onClick={() => void visualizar(true)}>Visualizar coletânea</Button><Button variante="contorno" disabled={!coletanea.length} onClick={() => void baixarPdf(true)}>Baixar coletânea PDF</Button>{podeEditar && <Button disabled={!coletanea.length} onClick={() => void salvarDocumento(true)}>Salvar coletânea no cliente</Button>}</div>
+      <p className="text-xs text-muted-foreground">Ao editar uma declaração incluída, clique em Atualizar na coletânea para aplicar as alterações.</p>
+    </div>}
+    {aba === 'previa' && (preview ? <DocumentoPrevia bytes={preview} /> : <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Preencha os dados e clique em Visualizar para conferir o PDF final.</div>)}
+    <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-card py-3"><Button variante="contorno" onClick={() => void visualizar()}>Visualizar documento</Button><Button variante="contorno" onClick={() => void baixarPdf(aba === 'previa' && !!preview && previaColetanea)}>Baixar {aba === 'previa' && preview && previaColetanea ? 'coletânea PDF' : 'PDF'}</Button>{!(aba === 'previa' && preview && previaColetanea) && <Button variante="fantasma" onClick={baixar}>Baixar HTML</Button>}{podeEditar && <Button className="sm:ml-auto" carregando={ocupado} onClick={() => void salvarDocumento(aba === 'previa' && !!preview && previaColetanea)}>Salvar {aba === 'previa' && preview && previaColetanea ? 'coletânea' : 'documento'} no cliente</Button>}</div>
   </fieldset>
 }

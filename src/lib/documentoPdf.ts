@@ -6,7 +6,7 @@ export async function gerarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumen
   gerarDocumento(modelo, d, todos, parcial)
   const o = validarOpcoesDocumento(parcial), itens = todos.filter((i) => i.incluir !== false)
   const pdf = await PDFDocument.create()
-  pdf.setTitle(modelo.nome); pdf.setAuthor(d.razao_social)
+  pdf.setTitle(modelo.nome); pdf.setAuthor(d.razao_social); pdf.setSubject(`${d.processo} | ${d.orgao}`)
   const normal = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold), titulo = await pdf.embedFont(StandardFonts.TimesRomanBold)
   const cor = rgb(parseInt(o.cor.slice(1,3),16)/255,parseInt(o.cor.slice(3,5),16)/255,parseInt(o.cor.slice(5,7),16)/255)
   const tinta = rgb(.12,.18,.24), cinza = rgb(.39,.46,.53), claro = rgb(.95,.965,.977), branco = rgb(1,1,1), borda = rgb(.86,.90,.93)
@@ -46,16 +46,18 @@ export async function gerarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumen
       const executivo=o.estilo==='executivo'
       p.drawRectangle({x:0,y:baseFaixa,width:W,height:96,color:executivo?cor:claro})
       desenhar(modelo.categoria==='proposta'?'FORNECIMENTO & SOLUÇÕES':'DOCUMENTAÇÃO INSTITUCIONAL',M,topoFaixa-20,8,true,executivo?branco:cor)
-      const linhasTitulo=wrap(modelo.nome,CW,25,true)
+      let tamanhoTitulo=25,linhasTitulo=wrap(modelo.nome,CW,tamanhoTitulo,true)
+      while(linhasTitulo.length>2&&tamanhoTitulo>16){tamanhoTitulo--;linhasTitulo=wrap(modelo.nome,CW,tamanhoTitulo,true)}
       if(linhasTitulo.length>2)throw new Error('O título está muito longo. Reduza para caber em até duas linhas.')
       let ty=topoFaixa-46
-      for(const l of linhasTitulo.slice(0,2)){p.drawText(l,{x:M,y:ty,font:titulo,size:25,color:executivo?branco:cor});ty-=27}
+      for(const l of linhasTitulo.slice(0,2)){p.drawText(l,{x:M,y:ty,font:titulo,size:tamanhoTitulo,color:executivo?branco:cor});ty-=tamanhoTitulo+2}
       y=baseFaixa-24
     } else {
       desenhar(wrap(d.razao_social,CW,10,true)[0],M,797,10,true,cor)
-      desenhar(modelo.nome,M,780,8.5,false,cinza)
-      p.drawLine({start:{x:M,y:767},end:{x:W-M,y:767},color:borda,thickness:.7})
-      y=745
+      let topo=780
+      for(const l of wrap(modelo.nome,CW,8.5)){desenhar(l,M,topo,8.5,false,cinza);topo-=12}
+      p.drawLine({start:{x:M,y:topo-1},end:{x:W-M,y:topo-1},color:borda,thickness:.7})
+      y=topo-23
     }
   }
   function espaco(altura:number){if(y-altura<70)nova()}
@@ -75,8 +77,17 @@ export async function gerarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumen
   for(const l of wrap(d.local,105,8.5)){desenhar(l,W-M-105,ly,8.5,false,cinza);ly-=12}
   y=Math.min(y,ly)-15
   p.drawLine({start:{x:M,y:y+4},end:{x:W-M,y:y+4},color:borda,thickness:.7})
-  secao(modelo.categoria==='proposta'?'Apresentação da proposta':'Declaração')
-  texto(preencherModelo(modelo.texto,d),10)
+  if(d.objeto.trim()&&!/\{\{\s*objeto\s*\}\}/.test(modelo.texto)){secao('Objeto');texto(d.objeto,9,false,cinza)}
+  if(modelo.categoria==='proposta')secao('Apresentação da proposta')
+  else y-=15
+  // Parágrafos separados mantêm a leitura de declarações extensas e evitam
+  // deixar apenas a primeira linha de um parágrafo no fim da página.
+  for(const paragrafo of preencherModelo(modelo.texto,d).split(/\n\s*\n/)) {
+    const size=modelo.categoria==='declaracao'?11:10
+    espaco(Math.min(wrap(paragrafo,CW,size).length,2)*size*1.5+6)
+    texto(paragrafo,size)
+    if(modelo.categoria==='declaracao')y-=7
+  }
   const moeda=(v:number)=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4}).replace(/\u00a0/g,' ')
   if(modelo.categoria==='proposta') {
     const totais=totaisProposta(itens)
@@ -114,16 +125,47 @@ export async function gerarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumen
     const larguraCondicao=(CW-28)/3
     const valoresCondicao=condicoes.map(([,v])=>wrap(v||'Conforme edital',larguraCondicao,9))
     const alturaCondicao=Math.max(...valoresCondicao.map(v=>v.length))*13+25
-    espaco(alturaCondicao+40);secao('Condições comerciais')
-    const topo=y
-    condicoes.forEach(([k],n)=>{const x=M+n*(larguraCondicao+14);desenhar(k,x,topo,8,true,cinza);valoresCondicao[n].forEach((l,j)=>desenhar(l,x,topo-18-j*13,9))})
-    y=topo-alturaCondicao
+    if(alturaCondicao>135) {
+      secao('Condições comerciais')
+      for(const [k,v] of condicoes){espaco(45);texto(k,9,true,cor);texto(v||'Conforme edital',9)}
+    } else {
+      espaco(alturaCondicao+40);secao('Condições comerciais')
+      const topo=y
+      condicoes.forEach(([k],n)=>{const x=M+n*(larguraCondicao+14);desenhar(k,x,topo,8,true,cinza);valoresCondicao[n].forEach((l,j)=>desenhar(l,x,topo-18-j*13,9))})
+      y=topo-alturaCondicao
+    }
   }
   if(o.observacoes){secao('Condições adicionais');texto(o.observacoes)}
   if(o.dadosBancarios){secao('Dados bancários');texto(o.dadosBancarios)}
-  espaco(o.mostrarAssinatura?125:35);y-=12;texto(`${d.local}, ${d.data}.`,9,false,cinza)
+  const alturaAssinatura=90+wrap(d.representante,CW,10,true).length*15+wrap(d.razao_social,CW,9).length*13.5+wrap(`${d.local}, ${d.data}.`,CW,9).length*13.5
+  espaco(o.mostrarAssinatura?alturaAssinatura:35);y-=12;texto(`${d.local}, ${d.data}.`,9,false,cinza)
   if(o.mostrarAssinatura){y-=24;p.drawLine({start:{x:M,y},end:{x:M+300,y},color:cinza,thickness:.7});y-=18;texto(d.representante,10,true);texto('Representante / signatário',8,false,cinza);texto(d.razao_social,9)}
   const paginas=pdf.getPages()
   paginas.forEach((pagina,n)=>{p=pagina;p.drawLine({start:{x:M,y:48},end:{x:W-M,y:48},color:borda,thickness:.7});desenhar(`CNPJ ${d.cnpj}`,M,33,7.5,false,cinza);desenhar(`${n+1} / ${paginas.length}`,W-M-34,33,8,false,cinza)})
+  return pdf.save()
+}
+
+/** Cada declaração começa em uma nova página; a coletânea tem numeração única. */
+export async function gerarPdfColetanea(modelos: ModeloDocumento[], dados: DadosDocumento, opcoes: Partial<OpcoesDocumento> = {}): Promise<Uint8Array> {
+  if(!modelos.length)throw new Error('Adicione pelo menos uma declaração à coletânea.')
+  if(modelos.length>30)throw new Error('A coletânea pode ter até 30 declarações.')
+  if(modelos.some(m=>m.categoria!=='declaracao'))throw new Error('A coletânea aceita somente declarações.')
+  const pdf=await PDFDocument.create()
+  pdf.setTitle('Coletânea de declarações');pdf.setAuthor(dados.razao_social);pdf.setSubject(`${dados.processo} | ${dados.orgao}`)
+  const fontes=await pdf.embedFont(StandardFonts.Helvetica)
+  const documentos:number[]=[]
+  for(const [indice,modelo] of modelos.entries()) {
+    if(!modelo.nome.trim()||!modelo.texto.trim())throw new Error('Preencha o título e o texto de todas as declarações.')
+    const origem=await PDFDocument.load(await gerarPdfDocumento(modelo,dados,[],opcoes))
+    const paginas=await pdf.copyPages(origem,origem.getPageIndices())
+    for(const pagina of paginas){pdf.addPage(pagina);documentos.push(indice+1)}
+  }
+  const paginas=pdf.getPages()
+  paginas.forEach((p,n)=>{
+    p.drawRectangle({x:440,y:25,width:108,height:19,color:rgb(1,1,1)})
+    const numero=`Página ${n+1} de ${paginas.length}`
+    p.drawText(numero,{x:547.28-fontes.widthOfTextAtSize(numero,8),y:33,size:8,font:fontes,color:rgb(.39,.46,.53)})
+    p.drawText(`Documento ${documentos[n]} de ${modelos.length}`,{x:280,y:33,size:7.5,font:fontes,color:rgb(.39,.46,.53)})
+  })
   return pdf.save()
 }

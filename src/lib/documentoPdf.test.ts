@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { PDFDocument, PDFName } from 'pdf-lib'
-import { gerarPdfDocumento } from './documentoPdf'
+import { extractText, getDocumentProxy } from 'unpdf'
+import { gerarPdfColetanea, gerarPdfDocumento } from './documentoPdf'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, type DadosDocumento } from './documentosPadronizados'
 const dados = Object.fromEntries(CAMPOS_MODELO.map((k) => [k, `Informação: ${k}`])) as DadosDocumento
 it('exporta PDFs A4 legíveis com páginas adicionais para propostas longas', async () => {
@@ -21,4 +22,45 @@ it('incorpora a logo e ignora itens desmarcados sem preço', async () => {
   const pdf = await PDFDocument.load(await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dados, [item, { ...item, incluir: false, valor: '' }], { logo: png }))
   expect(pdf.getPageCount()).toBeGreaterThan(0)
   expect(pdf.getPages()[0].node.Resources()?.get(PDFName.of('XObject'))).toBeDefined()
+})
+it('reúne declarações na ordem escolhida, com dados substituídos e numeração global', async () => {
+  const modelos = [MODELOS_DOCUMENTO[3], MODELOS_DOCUMENTO[1], MODELOS_DOCUMENTO[2]]
+  const bytes = await gerarPdfColetanea(modelos, dados)
+  const { text, totalPages } = await extractText(bytes)
+  expect(totalPages).toBe(3)
+  for (let n = 0; n < text.length; n++) {
+    expect(text[n]).toContain(modelos[n].nome)
+    expect(text[n]).toContain(`Página ${n + 1} de 3`)
+    expect(text[n]).toContain(`Documento ${n + 1} de 3`)
+    expect(text[n]).toContain(dados.cnpj)
+    expect(text[n]).not.toContain('{{')
+  }
+})
+it('recusa coletâneas vazias, propostas e declarações incompletas', async () => {
+  await expect(gerarPdfColetanea([], dados)).rejects.toThrow('pelo menos')
+  await expect(gerarPdfColetanea([MODELOS_DOCUMENTO[0]], dados)).rejects.toThrow('somente declarações')
+  await expect(gerarPdfColetanea([{ ...MODELOS_DOCUMENTO[1], texto: '' }], dados)).rejects.toThrow('texto')
+  await expect(gerarPdfColetanea([MODELOS_DOCUMENTO[1]], { ...dados, representante: '' })).rejects.toThrow('representante')
+})
+it('pagina condições comerciais extensas sem perder texto ou ultrapassar as margens', async () => {
+  const entrega = ('Entrega em remessas identificadas conforme solicitação da unidade destinatária. ').repeat(100) + 'FIM DAS CONDIÇÕES'
+  const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], { ...dados, entrega }, [{ numero: '1', descricao: 'Material de escritório', marca: '', unidade: 'UN', quantidade: '1', valor: '15,50' }])
+  const pdf = await getDocumentProxy(bytes)
+  expect(pdf.numPages).toBeGreaterThan(2)
+  const textos: string[] = []
+  try {
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n)
+      for (const item of (await page.getTextContent()).items) {
+        if (!('str' in item) || !item.str.trim()) continue
+        textos.push(item.str)
+        expect(item.transform[4]).toBeGreaterThanOrEqual(47)
+        expect(item.transform[4] + item.width).toBeLessThanOrEqual(548)
+        expect(item.transform[5]).toBeGreaterThanOrEqual(25)
+        expect(item.transform[5]).toBeLessThanOrEqual(815)
+      }
+    }
+    expect(textos.join(' ')).toContain('FIM DAS CONDIÇÕES')
+    expect(textos.join(' ')).toContain(dados.representante)
+  } finally { await pdf.destroy() }
 })
