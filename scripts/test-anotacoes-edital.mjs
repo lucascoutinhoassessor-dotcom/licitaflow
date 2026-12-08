@@ -53,5 +53,19 @@ await como(U1, `insert into public.oportunidade_anotacoes(org_id,chave,conteudo,
 const [b] = await como(U1, `select * from public.oportunidade_anotacoes where org_id=$1 and chave=$2`, [org, chave])
 ok(b.texto === 'Novo' && b.updated_by === U1, 'quem salvou não pode ser forjado')
 ok((await como(U1, `insert into public.oportunidade_anotacoes(org_id,chave) values($1,'processo:33333333-3333-3333-3333-333333333333') returning chave`, [org])).length === 1, 'processo sem edital do PNCP também tem anotações')
+// Uma mesma oportunidade pode ter notas próprias em organizações diferentes.
+const orgB = (await como(U2, `select public.criar_organizacao('Org B','fornecedor') id`))[0].id
+await como(U2, `insert into public.oportunidade_anotacoes(org_id,chave,conteudo,texto) values($1,$2,'<p>Nota B</p>','Nota B')`, [orgB, chave])
+const lerNota = (uid, alvo) => como(uid, `select texto from public.oportunidade_anotacoes where org_id=$1 and chave=$2`, [alvo, chave])
+ok((await lerNota(U1, orgB)).length === 0 && (await lerNota(U2, org)).length === 0 && (await lerNota(U2, orgB))[0]?.texto === 'Nota B', 'a mesma oportunidade não mistura notas de empresas diferentes')
+
+// O vínculo de leitor libera apenas a leitura da nota da equipe.
+const [convite] = await como(U1, `insert into public.convites(org_id,email,papel,criado_por) values($1,'b@t.com','leitor',$2) returning token`, [org, U1])
+await como(U2, `select public.aceitar_convite($1)`, [convite.token])
+ok((await lerNota(U2, org))[0]?.texto === 'Novo', 'leitor da empresa vê a última versão da nota')
+ok((await como(U2, `update public.oportunidade_anotacoes set texto='Não deve salvar' where org_id=$1 and chave=$2 returning texto`, [org, chave])).length === 0, 'leitor da empresa não edita a nota')
+ok((await como(U2, `delete from public.oportunidade_anotacoes where org_id=$1 and chave=$2 returning chave`, [org, chave])).length === 0, 'leitor da empresa não apaga a nota')
+ok((await lerNota(U1, org))[0]?.texto === 'Novo', 'a nota original continua salva após as tentativas do leitor')
+
 console.log(`${n} verificações das anotações do edital concluídas`)
 await db.close()
