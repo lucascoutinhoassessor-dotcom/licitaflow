@@ -102,11 +102,11 @@ export default function MercadosMaster() {
       {vendidos.map((v) => {
         const s = situacao(dados.fontes.filter((x) => x.modulo === v.id)), clientes = dados.acessos.filter((a) => a.modulo === v.id && Date.parse(a.valido_ate) > Date.now()).length
         const escolhido = v.id === m?.id
-        return <div key={v.id} role="button" tabIndex={0} onClick={() => setSelecionado(v.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelecionado(v.id) } }}
-          className={cn('cursor-pointer rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', escolhido && 'border-primary ring-1 ring-primary')}>
+        return <div key={v.id}
+          className={cn('rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/50 hover:shadow-md', escolhido && 'border-primary ring-1 ring-primary')}>
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0"><p className="truncate font-semibold">{v.nome}</p><p className="line-clamp-1 text-xs text-muted-foreground">{v.descricao || 'Sem descrição'}</p></div>
-            <Badge cor={s.problemas ? 'amarelo' : s.pronto ? 'verde' : 'neutro'}>{s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.ativas ? 'Carregando' : 'Sem fonte'}</Badge>
+            <div className="min-w-0"><button type="button" aria-label={`Gerenciar ${v.nome}`} aria-pressed={escolhido} onClick={() => setSelecionado(v.id)} className="max-w-full rounded text-left font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{v.nome}<span className="ml-1.5 text-xs font-normal">Gerenciar</span></button><p className="line-clamp-1 text-xs text-muted-foreground">{v.descricao || 'Sem descrição'}</p></div>
+            <Badge cor={s.problemas ? 'amarelo' : s.pronto ? 'verde' : 'neutro'}>{s.pronto ? `${s.anuncios.toLocaleString('pt-BR')} anúncios` : s.problemas ? 'Falha na fonte' : s.ativas ? 'Aguardando coleta' : 'Sem fonte'}</Badge>
           </div>
           <div className="mt-3" onClick={(e) => e.stopPropagation()}>
             <SeletorEstado compacto item={{ id: `mercado-${v.id}`, rotulo: v.nome }} atual={estadoDe(v)} disabled={lib.ocupado === `mercado-${v.id}`} aoEscolher={(e) => lib.salvar({ id: `mercado-${v.id}`, rotulo: v.nome }, e)} />
