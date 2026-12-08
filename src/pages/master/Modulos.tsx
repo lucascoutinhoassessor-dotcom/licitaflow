@@ -5,6 +5,7 @@ import { supabase, mensagemErro } from '@/lib/supabase'
 import { AREA_MERCADOS, CATALOGO_MODULOS, type ModuloCatalogo } from '@/lib/modulos'
 import { CATALOGO_FILTROS, CATALOGO_MODALIDADES } from '@/lib/filtrosLiberacao'
 import { CATALOGO_RECURSOS } from '@/lib/recursos'
+import { RECURSOS_PREGAO_PORTAIS } from '@/lib/recursosPregaoPortais'
 import { cn } from '@/lib/utils'
 import { Abas, Aviso, Badge, Card, CabecalhoPagina, Carregando, Input, Select } from '@/components/ui'
 import { ESTADOS, SeletorEstado, estadoPadraoDoItem, liberadoPara, useLiberacao, type OrgLiberacao as Org, type Registro } from '@/components/master/Liberacao'
@@ -25,8 +26,12 @@ export default function Modulos() {
   const mercados = useQuery({ queryKey: ['admin-mercados'], queryFn: async () => {
     const { data, error } = await supabase.rpc('admin_mercados'); if (error) throw error; return data as { modulos: { id: string; nome: string; descricao: string }[] }
   }, retry: false })
-  const ITENS = useMemo<ModuloCatalogo[]>(() => [...ITENS_FIXOS, AREA_MERCADOS, ...(mercados.data?.modulos ?? []).map((m) => ({ id: `mercado-${m.id}`, rotulo: m.nome,
-    descricao: `${m.descricao ? m.descricao + ' ' : ''}Em "Plano/cliente", os demais clientes veem na vitrine e podem contratar.`, grupo: 'Mercados especializados', icone: MapPinned }))], [mercados.data])
+  const ITENS = useMemo<ModuloCatalogo[]>(() => [...ITENS_FIXOS,
+    // Não ofereça controles comerciais sem os registros da migração que também aplica as regras no servidor.
+    ...RECURSOS_PREGAO_PORTAIS.filter((r) => !!q.data?.[r.id]).map((r) => ({
+      id: r.id, rotulo: r.rotulo, descricao: r.descricao, grupo: 'Pregão ao Vivo · Portais', icone: MapPinned,
+    })), AREA_MERCADOS, ...(mercados.data?.modulos ?? []).map((m) => ({ id: `mercado-${m.id}`, rotulo: m.nome,
+    descricao: `${m.descricao ? m.descricao + ' ' : ''}Em "Plano/cliente", os demais clientes veem na vitrine e podem contratar.`, grupo: 'Mercados especializados', icone: MapPinned }))], [mercados.data, q.data])
   const lib = useLiberacao(q.data)
   const [visao, setVisao] = useState<'funcionalidades' | 'cliente'>('funcionalidades')
   const [filtro, setFiltro] = useState('')

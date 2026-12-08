@@ -31,10 +31,12 @@ function desenhar(s) {
   mostrarErro(s.status.erro)
 
   const portais = $('portais'); portais.replaceChildren()
+  if (s.portais.every(p => p.acesso === 'oculto')) portais.append(el('p', 'mudo', 'Nenhum portal está liberado para esta conta.'))
   for (const p of s.portais) {
+    if (p.acesso === 'oculto') continue
     const c = el('div', 'portal' + (p.disponivel ? '' : ' desligado'))
     c.append(el('strong', null, p.nome))
-    if (!p.disponivel) { c.append(el('span', 'selo', 'em breve')); portais.append(c); continue }
+    if (!p.disponivel) { c.append(el('span', 'selo', p.acesso === 'indisponivel' ? 'não verificado' : 'em breve')); portais.append(c); continue }
     c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? (p.oculto ? 'logado · escondido' : 'logado') : p.aberto ? 'aguardando login' : 'fechado'))
     const acoes = el('div', 'acoes')
     acoes.append(botao(p.aberto ? 'Mostrar janela' : 'Abrir portal', '', (e) => agir(() => window.pav.abrirPortal(p.id, 'producao'), e.target)))
@@ -54,7 +56,7 @@ function desenhar(s) {
     li.append(info, el('span', 'selo ' + (x.situacao === 'acompanhando' || x.situacao === 'vigia' ? 'ok' : ''), SITUACAO[x.situacao] ?? x.situacao))
     const acoes = el('div', 'acoes')
     if (x.situacao === 'acompanhando' || x.situacao === 'vigia') acoes.append(botao('Pausar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'pausada'), e.target)))
-    else acoes.append(botao('Retomar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'acompanhando'), e.target)))
+    else if (s.portais.some(p => p.id === x.portal && p.disponivel)) acoes.append(botao('Retomar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'acompanhando'), e.target)))
     acoes.append(botao('Encerrar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'encerrada'), e.target)))
     li.append(acoes)
     lista.append(li)

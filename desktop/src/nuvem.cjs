@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createClient } = require('@supabase/supabase-js')
 const { criarFilaRegistros } = require('./registros.cjs')
+const { criarLiberacaoPortais, CONFIRMACAO_PORTAIS } = require('./liberacaoPortais.cjs')
 
 function armazenamento(arquivo, safeStorage) {
   let cache = {}
@@ -29,6 +30,22 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     auth: { storage: armazenamento(arquivoSessao, safeStorage), persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   })
   let org = null
+  let titularPortais = null
+  const liberacaoPortais = criarLiberacaoPortais({
+    conta: () => titularPortais,
+    ler: async (orgId) => {
+      const { data, error } = await sb.rpc('modulos_da_org', { p_org: orgId }).abortSignal(AbortSignal.timeout(10_000))
+      if (error) throw error
+      return data
+    },
+  })
+  async function atualizarPortais(forcar = false) {
+    try { return await liberacaoPortais.atualizar({ forcar }) } catch { return false }
+  }
+  function checarPortal(portal) {
+    const estado = liberacaoPortais.estado(portal)
+    if (estado !== 'liberado') throw new Error(estado === 'indisponivel' ? CONFIRMACAO_PORTAIS : 'Este portal não está liberado para a sua conta.')
+  }
   let computadorId = null
   let usuarioId = null
   let empresas = []
@@ -65,6 +82,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   async function sair() {
     await sb.auth.signOut().catch(() => {})
+    titularPortais = null; liberacaoPortais.limpar()
     org = null; usuarioId = null; computadorId = null; sessoes.clear(); fila = []; empresas = []
   }
 
@@ -77,10 +95,14 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     const orgs = (data ?? []).map((m) => ({ id: m.org_id, nome: m.organizations?.nome ?? 'Organização', papel: m.papel }))
     if (!orgs.length) throw new Error('Sua conta ainda não tem organização. Termine o cadastro no site.')
     const proxima = orgs.find((o) => o.id === orgEscolhida) ?? orgs[0]
-    if (org?.id !== proxima.id || usuarioId !== u.id) { computadorId = null; sessoes.clear(); fila = [] }
+    if (org?.id !== proxima.id || usuarioId !== u.id) {
+      computadorId = null; sessoes.clear(); fila = []
+      titularPortais = { orgId: proxima.id, userId: u.id }; liberacaoPortais.limpar()
+    }
     org = proxima; usuarioId = u.id
     const emp = await sb.from('empresas').select('cnpj, razao_social, nome_fantasia').eq('org_id', org.id)
     empresas = emp.data ?? []
+    await atualizarPortais()
     await sinalDeVida()
     await carregarSessoes()
     return { email: u.email, org, orgs }
@@ -98,7 +120,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     computadorId = data.id
     // Sessões do vigia do chat contam como vivas só quando o chat delas foi lido desde o último sinal.
     const vigiadas = new Set(lidasVigia); lidasVigia.clear()
-    const ativas = [...sessoes.values()].filter((s) => s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id))).map((s) => s.id)
+    const ativas = [...sessoes.values()].filter((s) => liberacaoPortais.estado(s.portal) === 'liberado' && (s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id)))).map((s) => s.id)
     if (ativas.length) await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() }).in('id', ativas)
   }
 
@@ -113,6 +135,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   /** Começa (ou retoma) o acompanhamento de um pregão. Respeita o módulo e o limite do plano no banco. */
   async function garantirSessao(portal, chave, titulo) {
+    checarPortal(portal)
     const k = `${portal}:${chave}`
     const atual = sessoes.get(k)
     // Sessão só do vigia do chat vira acompanhamento de sala quando o usuário abre a sala.
@@ -132,6 +155,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   const contaVigia = () => org?.id && usuarioId ? `${org.id}:${usuarioId}` : null
 
   async function garantirVigia(portal, chave, titulo, conta) {
+    checarPortal(portal)
     if (!conta || conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
     const orgId = org.id
     const k = `${portal}:${chave}`
@@ -152,6 +176,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   /** Vigia só confirma a leitura depois do Supabase. Repetir o mesmo fingerprint não duplica avisos. */
   async function confirmarEventosVigia(conta, sessao, eventos) {
     if (!conta || conta !== contaVigia() || sessao.org_id !== org.id) throw new Error('Conta alterada durante a leitura.')
+    checarPortal(sessao.portal)
     const orgId = org.id
     if (eventos.length) {
       const u = await usuario()
@@ -159,6 +184,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     }
     for (let i = 0; i < eventos.length; i += 100) {
       if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+      checarPortal(sessao.portal)
       const lote = eventos.slice(i, i + 100).map(e => ({ ...e, sessao_id: sessao.id, org_id: orgId }))
       const { error } = await sb.from('pav_eventos').upsert(lote, { onConflict: 'sessao_id,impressao', ignoreDuplicates: true })
       if (error) throw new Error(erroAmigavel(error))
@@ -167,6 +193,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   }
 
   async function mudarSituacao(sessaoId, situacao) {
+    if (situacao === 'acompanhando') checarPortal([...sessoes.values()].find(s => s.id === sessaoId)?.portal)
     const { data, error } = await sb.from('pav_sessoes').update({ situacao }).eq('id', sessaoId).select('*, processos(objeto, numero)').single()
     if (error) throw new Error(erroAmigavel(error))
     sessoes.set(`${data.portal}:${data.chave}`, data)
@@ -181,12 +208,15 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   async function enviarFila() {
     if (enviando || !fila.length || !org) return 0
+    const permitidas = new Set([...sessoes.values()].filter(s => liberacaoPortais.estado(s.portal) === 'liberado').map(s => s.id))
+    const lote = fila.filter(e => permitidas.has(e.sessao_id)).slice(0, 100)
+    if (!lote.length) return 0
     enviando = true
-    const lote = fila.slice(0, 100)
     try {
       const { error } = await sb.from('pav_eventos').upsert(lote, { onConflict: 'sessao_id,impressao', ignoreDuplicates: true })
       if (error) throw error
-      fila = fila.slice(lote.length)
+      const confirmados = new Set(lote)
+      fila = fila.filter(e => !confirmados.has(e))
       return lote.length
     } finally { enviando = false }
   }
@@ -244,6 +274,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   return {
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
+    atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
     entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
     marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
