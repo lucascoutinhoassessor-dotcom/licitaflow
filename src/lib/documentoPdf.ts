@@ -2,7 +2,11 @@ import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib'
 import { gerarDocumento, preencherModelo, totaisProposta, numeroDocumento, validarOpcoesDocumento, type DadosDocumento, type ItemProposta, type ModeloDocumento, type OpcoesDocumento } from './documentosPadronizados'
 
 /** Proposta A4 com identidade do cliente, tabela paginada e totais calculados. */
-export async function gerarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento, todos: ItemProposta[], parcial: Partial<OpcoesDocumento> = {}): Promise<Uint8Array> {
+export function gerarPdfDocumento(modelo: ModeloDocumento, dados: DadosDocumento, itens: ItemProposta[], opcoes: Partial<OpcoesDocumento> = {}): Promise<Uint8Array> {
+  return renderizarPdfDocumento(modelo, dados, itens, opcoes, true)
+}
+
+async function renderizarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumento, todos: ItemProposta[], parcial: Partial<OpcoesDocumento>, numerar: boolean) {
   gerarDocumento(modelo, d, todos, parcial)
   const o = validarOpcoesDocumento(parcial), itens = todos.filter((i) => i.incluir !== false)
   const pdf = await PDFDocument.create()
@@ -141,31 +145,58 @@ export async function gerarPdfDocumento(modelo: ModeloDocumento, d: DadosDocumen
   espaco(o.mostrarAssinatura?alturaAssinatura:35);y-=12;texto(`${d.local}, ${d.data}.`,9,false,cinza)
   if(o.mostrarAssinatura){y-=24;p.drawLine({start:{x:M,y},end:{x:M+300,y},color:cinza,thickness:.7});y-=18;texto(d.representante,10,true);texto('Representante / signatário',8,false,cinza);texto(d.razao_social,9)}
   const paginas=pdf.getPages()
-  paginas.forEach((pagina,n)=>{p=pagina;p.drawLine({start:{x:M,y:48},end:{x:W-M,y:48},color:borda,thickness:.7});desenhar(`CNPJ ${d.cnpj}`,M,33,7.5,false,cinza);desenhar(`${n+1} / ${paginas.length}`,W-M-34,33,8,false,cinza)})
+  paginas.forEach((pagina,n)=>{p=pagina;p.drawLine({start:{x:M,y:48},end:{x:W-M,y:48},color:borda,thickness:.7});desenhar(`CNPJ ${d.cnpj}`,M,33,7.5,false,cinza);if(numerar)desenhar(`${n+1} / ${paginas.length}`,W-M-34,33,8,false,cinza)})
+  return pdf.save()
+}
+
+function validarDeclaracoes(modelos: ModeloDocumento[]) {
+  if (!modelos.length) throw new Error('Adicione pelo menos uma declaração à coletânea.')
+  if (modelos.length > 30) throw new Error('A coletânea pode ter até 30 declarações.')
+  if (modelos.some(m => m.categoria !== 'declaracao')) throw new Error('A coletânea aceita somente declarações.')
+}
+
+/** Cada documento começa em uma página nova e o rodapé numera o conjunto. */
+async function juntarDocumentos(
+  titulo: string,
+  partes: { modelo: ModeloDocumento; itens: ItemProposta[]; opcoes: Partial<OpcoesDocumento> }[],
+  dados: DadosDocumento,
+): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create()
+  pdf.setTitle(titulo); pdf.setAuthor(dados.razao_social); pdf.setSubject(`${dados.processo} | ${dados.orgao}`)
+  const fonte = await pdf.embedFont(StandardFonts.Helvetica)
+  const documentos: number[] = []
+  for (const [indice, { modelo, itens, opcoes }] of partes.entries()) {
+    if (!modelo.nome.trim() || !modelo.texto.trim()) throw new Error(`Preencha o título e o texto do documento ${indice + 1}.`)
+    try {
+      const origem = await PDFDocument.load(await renderizarPdfDocumento(modelo, dados, itens, opcoes, false))
+      const paginas = await pdf.copyPages(origem, origem.getPageIndices())
+      for (const pagina of paginas) { pdf.addPage(pagina); documentos.push(indice + 1) }
+    } catch (erro) {
+      const motivo = erro instanceof Error ? erro.message : 'Não foi possível gerar o PDF.'
+      throw new Error(`${modelo.nome}: ${motivo}`)
+    }
+  }
+  const paginas = pdf.getPages()
+  paginas.forEach((p, n) => {
+    const numero = `Página ${n + 1} de ${paginas.length}`
+    p.drawText(numero, { x: 547.28 - fonte.widthOfTextAtSize(numero, 8), y: 33, size: 8, font: fonte, color: rgb(.39, .46, .53) })
+    p.drawText(`Documento ${documentos[n]} de ${partes.length}`, { x: 280, y: 33, size: 7.5, font: fonte, color: rgb(.39, .46, .53) })
+  })
   return pdf.save()
 }
 
 /** Cada declaração começa em uma nova página; a coletânea tem numeração única. */
 export async function gerarPdfColetanea(modelos: ModeloDocumento[], dados: DadosDocumento, opcoes: Partial<OpcoesDocumento> = {}): Promise<Uint8Array> {
-  if(!modelos.length)throw new Error('Adicione pelo menos uma declaração à coletânea.')
-  if(modelos.length>30)throw new Error('A coletânea pode ter até 30 declarações.')
-  if(modelos.some(m=>m.categoria!=='declaracao'))throw new Error('A coletânea aceita somente declarações.')
-  const pdf=await PDFDocument.create()
-  pdf.setTitle('Coletânea de declarações');pdf.setAuthor(dados.razao_social);pdf.setSubject(`${dados.processo} | ${dados.orgao}`)
-  const fontes=await pdf.embedFont(StandardFonts.Helvetica)
-  const documentos:number[]=[]
-  for(const [indice,modelo] of modelos.entries()) {
-    if(!modelo.nome.trim()||!modelo.texto.trim())throw new Error('Preencha o título e o texto de todas as declarações.')
-    const origem=await PDFDocument.load(await gerarPdfDocumento(modelo,dados,[],opcoes))
-    const paginas=await pdf.copyPages(origem,origem.getPageIndices())
-    for(const pagina of paginas){pdf.addPage(pagina);documentos.push(indice+1)}
-  }
-  const paginas=pdf.getPages()
-  paginas.forEach((p,n)=>{
-    p.drawRectangle({x:440,y:25,width:108,height:19,color:rgb(1,1,1)})
-    const numero=`Página ${n+1} de ${paginas.length}`
-    p.drawText(numero,{x:547.28-fontes.widthOfTextAtSize(numero,8),y:33,size:8,font:fontes,color:rgb(.39,.46,.53)})
-    p.drawText(`Documento ${documentos[n]} de ${modelos.length}`,{x:280,y:33,size:7.5,font:fontes,color:rgb(.39,.46,.53)})
-  })
-  return pdf.save()
+  validarDeclaracoes(modelos)
+  return juntarDocumentos('Coletânea de declarações', modelos.map(modelo => ({ modelo, itens: [], opcoes })), dados)
+}
+
+/** A proposta abre o pacote; os anexos usam a mesma empresa, mas sem suas condições comerciais. */
+export async function gerarPdfPacote(proposta: ModeloDocumento, declaracoes: ModeloDocumento[], dados: DadosDocumento, itens: ItemProposta[], opcoes: Partial<OpcoesDocumento> = {}): Promise<Uint8Array> {
+  if (proposta.categoria !== 'proposta') throw new Error('Escolha um modelo de proposta para montar o pacote.')
+  validarDeclaracoes(declaracoes)
+  return juntarDocumentos('Proposta e declarações', [
+    { modelo: proposta, itens, opcoes },
+    ...declaracoes.map(modelo => ({ modelo, itens: [], opcoes: { ...opcoes, observacoes: '', dadosBancarios: '' } })),
+  ], dados)
 }

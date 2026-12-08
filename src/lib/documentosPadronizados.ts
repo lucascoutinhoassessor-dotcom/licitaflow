@@ -63,3 +63,10 @@ export function gerarDocumento(modelo: ModeloDocumento, dados: DadosDocumento, i
   const totais = modelo.categoria === 'proposta' ? totaisProposta(selecionados) : null
   return htmlDocumento(modelo, dados, selecionados, o, texto, totais)
 }
+
+/** O número do processo identifica a exportação, sem barras ou caracteres de caminho. */
+export function nomeArquivoDocumento(titulo: string, processo: string, extensao: 'pdf' | 'html'): string {
+  const parte = (texto: string, limite: number) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').slice(0, limite).replace(/^-+|-+$/g, '')
+  return [parte(titulo, 80) || 'documento', parte(processo, 40)].filter(Boolean).join('-') + '.' + extensao
+}
