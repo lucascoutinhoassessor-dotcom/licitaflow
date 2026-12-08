@@ -26,7 +26,7 @@ it('gera relatório de contrato válido mesmo com texto colado e seções sem da
     secoes: [{ titulo: 'Identificação', linhas: ['Texto colado de edital — entrega em São Gonçalo. 🚚' + 'X'.repeat(1200)] },
       { titulo: 'Entregas', linhas: [], vazio: 'Sem entregas cadastradas.' }],
   })
-  const { text } = await extractText(bytes)
+  const { text } = await extractText(bytes.slice())
   expect(text.join(' ')).toContain('São Gonçalo')
   expect(text.join(' ')).toContain('Sem entregas cadastradas.')
   const pdf = await getDocumentProxy(bytes)
