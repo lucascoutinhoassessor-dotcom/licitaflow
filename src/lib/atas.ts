@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { fetchComSessao, supabase } from './supabase'
 
 export type TipoOcorrencia = 'desclassificacao' | 'inabilitacao' | 'recusa' | 'sem_proposta'
 export interface OcorrenciaAta {
@@ -79,8 +79,12 @@ export interface PropostasColetadas { v: 1; idCompra: string; itens: { t: 'i' | 
 
 /** Grava na compra as propostas capturadas; o servidor junta com as que já estavam guardadas. */
 export async function enviarPropostas(dados: PropostasColetadas): Promise<AtaEnviada & { novos: number }> {
-  const r = await fetch(`/api/atas?acao=propostas&idCompra=${encodeURIComponent(dados.idCompra)}`, {
-    method: 'POST', headers: { ...(await comLogin()), 'Content-Type': 'application/json' }, body: JSON.stringify({ itens: dados.itens }),
+  const signal = AbortSignal.timeout(25_000)
+  const r = await fetchComSessao(`/api/atas?acao=propostas&idCompra=${encodeURIComponent(dados.idCompra)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itens: dados.itens }), signal,
+  }).catch(erro => {
+    if (signal.aborted) throw new Error('O LicitaForce demorou para salvar as propostas. Tente novamente.')
+    throw erro
   })
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível gravar as propostas.')

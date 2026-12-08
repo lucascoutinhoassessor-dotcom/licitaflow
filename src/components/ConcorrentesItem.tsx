@@ -13,7 +13,7 @@ import type { ColocacaoItem } from '@/lib/resultadosEdital'
 import type { AtasCompra } from '@/lib/atas'
 import { cn } from '@/lib/utils'
 import { identificacaoGrupo } from '@/lib/itensEdital'
-import { PACOTE_EXTENSAO, useBuscaPropostas } from '@/lib/extensao'
+import { PACOTE_EXTENSAO, VERSAO_EXTENSAO, useBuscaPropostas } from '@/lib/extensao'
 
 export const SELO: Record<SituacaoConcorrente, { texto: string; cor: 'verde' | 'azul' | 'vermelho' | 'amarelo' | 'neutro' }> = {
   vencedora: { texto: 'Vencedora', cor: 'verde' }, classificada: { texto: 'Classificada', cor: 'azul' },
@@ -140,7 +140,7 @@ export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, nume
   const completo = atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === (tipo === 'item' ? 'item' : 'grupo') && i.numero === numeroPortal)
   const ocupado = estado?.fase === 'buscando' || estado?.fase === 'gravando' || estado?.fase === 'fila' || estado?.fase === 'ajuda'
   useEffect(() => {
-    if (!contexto?.idCompra || !estado || estado.fase === 'sem-extensao' || ocupado || carregando || completo || contexto.alvos.has(numeroPortal)) return
+    if (!contexto?.idCompra || !estado || estado.fase === 'sem-extensao' || estado.fase === 'desatualizada' || ocupado || carregando || completo || contexto.alvos.has(numeroPortal)) return
     if (contexto.busca.buscar([numeroPortal])) contexto.alvos.add(numeroPortal)
   }, [carregando, completo, contexto, estado, numeroPortal, ocupado])
   return <section className="mt-4 text-sm">
@@ -149,19 +149,20 @@ export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, nume
     {carregando ? <p className="mt-2 text-muted-foreground" role="status">Consultando os dados e documentos da compra…</p> : !completo && (
       <p className="mt-2 text-muted-foreground">{lista.length ? 'Lista parcial com os dados publicados e importados até agora.' : 'Ainda não há propostas disponíveis no LicitaForce para este ' + tipo + '.'}</p>
     )}
-    {consultou && !completo && ocupado && <p role="status" className="mt-2 text-muted-foreground">{estado?.fase === 'ajuda' ? estado.mensagem : 'Sincronizando propostas com o Compras.gov.br…'}</p>}
+    {consultou && !completo && ocupado && <p role="status" className="mt-2 text-muted-foreground">{estado?.fase === 'ajuda' ? estado.mensagem : estado?.fase === 'gravando' ? 'Salvando as propostas no LicitaForce…' : estado?.fase === 'fila' ? 'Aguardando outra busca da extensão terminar…' : 'Carregando o item no Compras.gov.br…'}</p>}
     {!carregando && !completo && contexto?.idCompra && <div className="mt-2 text-xs text-muted-foreground">
-      {estado?.fase === 'sem-extensao' ? (
-        <details>
-          <summary className="cursor-pointer font-semibold">Como importar as propostas do Compras.gov.br</summary>
+      {(estado?.fase === 'sem-extensao' || estado?.fase === 'desatualizada') ? (
+        <details open={estado.fase === 'desatualizada' ? true : undefined}>
+          <summary className="cursor-pointer font-semibold">{estado.fase === 'desatualizada' ? `Atualize a extensão para ${VERSAO_EXTENSAO}` : 'Como importar as propostas do Compras.gov.br'}</summary>
           <p className="mt-1">Envie o termo de julgamento em PDF na seção de itens ou sincronize pelo Chrome ou Edge no computador.</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li><a href={PACOTE_EXTENSAO} download className="font-semibold underline">Baixe a extensão atualizada</a> e descompacte o arquivo.</li>
-            <li>Abra <code>chrome://extensions</code> ou <code>edge://extensions</code>, ligue o modo do desenvolvedor e selecione a pasta em “Carregar sem compactação”.</li>
+            <li><a href={PACOTE_EXTENSAO} download className="font-semibold underline">Baixe a extensão {VERSAO_EXTENSAO}</a> e descompacte o arquivo.</li>
+            <li>Em <code>chrome://extensions</code> ou <code>edge://extensions</code>, remova a versão anterior. Ligue o modo do desenvolvedor e selecione a nova pasta em “Carregar sem compactação”.</li>
             <li>Recarregue a compra e abra o item no LicitaForce para sincronizar.</li>
           </ol>
         </details>
-      ) : !ocupado && <button type="button" className="font-semibold text-primary underline" onClick={() => contexto.busca.buscar([numeroPortal])}>Sincronizar propostas</button>}
+      ) : !ocupado && <button type="button" className="font-semibold text-primary underline" onClick={() => contexto.busca.buscar([numeroPortal], true)}>{consultou && estado?.fase === 'erro' ? 'Tentar novamente' : 'Sincronizar propostas'}</button>}
+      {consultou && estado?.fase === 'ajuda' && <button type="button" className="font-semibold text-primary underline" onClick={contexto.busca.mostrarPortal}>Mostrar aba do Compras.gov.br</button>}
       {consultou && estado?.fase === 'erro' && <p role="status" className="mt-1">{estado.mensagem}</p>}
     </div>}
   </section>

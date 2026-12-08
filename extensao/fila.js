@@ -3,8 +3,8 @@
 
 export const PORTAL = 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra'
 export const INTERVALO_MS = 2500 // entre um item e o próximo
-export const ESPERA_MS = 30000 // sem resposta do item: pede ajuda à pessoa (pode ser uma verificação visível)
-export const ESPERA_AJUDA_MS = 90000 // depois disso, pula o item
+export const ESPERA_MS = 12000 // sem resposta do item: deixa a página oficial visível
+export const ESPERA_AJUDA_MS = 180000 // tempo para concluir a verificação apresentada pelo portal
 export const MAX_ITENS = 80
 export const MAX_FILA = 5
 
@@ -18,14 +18,15 @@ export function criarFila(efeitos) {
   let atual = null
   const espera = []
 
-  const avisar = (job, dados) => efeitos.avisar(job.origem, { idCompra: job.idCompra, ...dados })
+  const avisar = (job, dados) => efeitos.avisar(job.origem, { idCompra: job.idCompra, pedido: job.pedido, ...dados })
   const progresso = (job) => avisar(job, { tipo: 'progresso', feitos: job.pos, total: job.itens.length, guardados: Object.keys(job.dados).length })
+  const localizar = (origem, pedido) => [atual, ...espera].find((job) => job && job.origem === origem && job.pedido === pedido)
 
   function vigiar(job) {
     efeitos.cancelar(job.relogio)
     job.relogio = efeitos.agendar(ESPERA_MS, () => {
       efeitos.mostrarAba(job.aba)
-      avisar(job, { tipo: 'ajuda', mensagem: 'O Compras.gov.br não respondeu. Se a aba dele pedir uma verificação, resolva por lá; a busca continua sozinha.' })
+      avisar(job, { tipo: 'ajuda', mensagem: 'Aguardando as propostas na aba do Compras.gov.br. Se aparecer uma verificação, conclua-a na própria página.' })
       job.relogio = efeitos.agendar(ESPERA_AJUDA_MS, () => { job.falhas++; avancar(job) })
     })
   }
@@ -42,9 +43,9 @@ export function criarFila(efeitos) {
   function terminar(job, erro = null) {
     efeitos.cancelar(job.relogio)
     if (job.aba != null) efeitos.fecharAba(job.aba)
-    const itens = Object.values(job.dados)
+    const itens = Object.values(job.dados).filter(i => i.p.length > 0)
     if (erro) avisar(job, { tipo: 'erro', mensagem: erro, itens })
-    else if (!itens.length) avisar(job, { tipo: 'erro', mensagem: 'O Compras.gov.br não entregou propostas para esta compra.', itens })
+    else if (!itens.length) avisar(job, { tipo: 'erro', mensagem: 'O Compras.gov.br não retornou propostas de empresas para esta busca. Você pode tentar novamente ou importar o termo de julgamento em PDF.' })
     else avisar(job, { tipo: 'concluido', itens, faltaram: job.itens.length - itens.length })
     atual = null
     const proximo = espera.shift()
@@ -55,35 +56,52 @@ export function criarFila(efeitos) {
     atual = job
     progresso(job)
     try {
-      job.aba = await efeitos.abrirAba(enderecoItem(job.idCompra, job.itens[0]))
+      const aba = await efeitos.abrirAba(enderecoItem(job.idCompra, job.itens[0]), job.visivel)
+      if (job !== atual) { efeitos.fecharAba(aba); return }
+      job.aba = aba
       vigiar(job)
     } catch {
-      terminar(job, 'Não foi possível abrir o Compras.gov.br.')
+      if (job === atual) terminar(job, 'Não foi possível abrir o Compras.gov.br.')
     }
   }
 
   return {
     /** Pedido da página do LicitaForce (aba de origem) para buscar as propostas de uma compra. */
-    buscar(idCompra, itens, origem) {
+    buscar(idCompra, itens, origem, { pedido = null, visivel = false } = {}) {
       const lista = [...new Set(itens)].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b).slice(0, MAX_ITENS)
-      if (!/^\d{15,20}$/.test(idCompra) || !lista.length) return
-      const igual = [atual, ...espera].find((j) => j && j.idCompra === idCompra && j.origem === origem && j.itens.join(',') === lista.join(','))
-      if (igual) return progresso(igual)
-      const job = { idCompra, itens: lista, pos: 0, origem, aba: null, dados: {}, falhas: 0, relogio: null }
+      if (!/^\d{15,20}$/.test(idCompra) || !lista.length) return false
+      const igual = [atual, ...espera].find((j) => j && j.idCompra === idCompra && j.origem === origem && j.pedido === pedido && j.itens.join(',') === lista.join(','))
+      if (igual) { progresso(igual); return true }
+      const job = { idCompra, itens: lista, pos: 0, origem, pedido, visivel, aba: null, dados: {}, falhas: 0, relogio: null }
       if (atual) {
-        if (espera.length >= MAX_FILA) return avisar(job, { tipo: 'erro', mensagem: 'Muitas compras na fila. Tente daqui a pouco.' })
+        if (espera.length >= MAX_FILA) { avisar(job, { tipo: 'erro', mensagem: 'Muitas compras na fila. Tente daqui a pouco.' }); return true }
         espera.push(job)
-        return avisar(job, { tipo: 'fila', posicao: espera.length })
+        avisar(job, { tipo: 'fila', posicao: espera.length })
+      } else {
+        iniciar(job)
       }
-      iniciar(job)
+      return true
+    },
+    emAndamento(origem, pedido) { return !!localizar(origem, pedido) },
+    cancelarBusca(origem, pedido) {
+      const job = localizar(origem, pedido)
+      if (!job) return false
+      if (job === atual) terminar(job, 'Busca encerrada.')
+      else espera.splice(espera.indexOf(job), 1)
+      return true
+    },
+    mostrarAba(origem, pedido) {
+      const job = localizar(origem, pedido)
+      if (!job || job.aba == null) return false
+      efeitos.mostrarAba(job.aba)
+      return true
     },
     /** Propostas de um item, vindas da aba do Compras.gov.br. */
     propostas(aba, idCompra, item) {
       const job = atual
-      if (!job || job.aba !== aba || job.idCompra !== idCompra || !item || !Number.isInteger(item.n)) return
+      if (!job || job.aba !== aba || job.idCompra !== idCompra || !item || item.n !== job.itens[job.pos] || !Array.isArray(item.p)) return
       job.dados[`${item.t}${item.n}`] = item
-      if (item.n === job.itens[job.pos]) avancar(job)
-      else progresso(job)
+      avancar(job)
     },
     /** A pessoa fechou a aba do Compras.gov.br ou a do LicitaForce. */
     abaFechada(aba) {
