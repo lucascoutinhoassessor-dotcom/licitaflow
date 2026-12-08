@@ -94,7 +94,7 @@ export default function AnaliseEmpresaDetalhe() {
           ) : cadastro.data ? <DadosCadastrais dados={cadastro.data} /> : <p className="text-sm text-muted-foreground">CNPJ não localizado no cadastro público.</p>}
           <a href="https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/Cnpjreva_Solicitacao.asp" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Consultar comprovante na Receita Federal <ExternalLink className="h-3.5 w-3.5" /></a>
         </Secao>
-        {(q.isSuccess || q.isError) && <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} compraPorControle={compraPorControle} />}
+        {(q.isSuccess || q.isError) && <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} compraPorControle={compraPorControle} periodo={periodo} />}
       </div>
 
       {q.isLoading ? <Carregando texto="Consultando resultados oficiais…" /> : q.isError ? (
@@ -206,9 +206,9 @@ function DadosCadastrais({ dados }: { dados: ContatoFornecedor }) {
   </dl>
 }
 
-function ParticipacaoEmpresa({ cnpj, nome, compras, compraPorControle }: { cnpj: string; nome: string; compras: string[]; compraPorControle: ReadonlyMap<string, string> }) {
+function ParticipacaoEmpresa({ cnpj, nome, compras, compraPorControle, periodo }: { cnpj: string; nome: string; compras: string[]; compraPorControle: ReadonlyMap<string, string>; periodo: { de: string; ate: string } }) {
   const lista = [...new Set(compras.filter((c) => /^\d{14}-1-\d+\/\d{4}$/.test(c)))].slice(0, 15)
-  const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista], staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
+  const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista, periodo], staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal, periodo) })
   const cobertura = 'Marcas indicam propostas registradas, não desclassificações. As importações podem incluir compras fora do período selecionado.'
   const reconsultar = <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button>
   if (q.isLoading) return <Carregando texto="Consultando marcas ofertadas e ocorrências…" />
@@ -236,7 +236,14 @@ const ROTULOS_ATA = {
 } as const
 
 export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: { dados: AtasEmpresa; reconsultar: ReactNode; compraPorControle?: ReadonlyMap<string, string> }) {
-  const { comprasConsultadas, comAta, ocorrencias, coberturaPncp = [], comprasComRegistros = [] } = dados
+  const { comprasConsultadas, comAta, ocorrencias, coberturaPncp = [], comprasComRegistros = [], indiceOficial } = dados
+  const oficial = indiceOficial?.ocorrencias ?? []
+  const normalizar = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const chaves = new Set(oficial.map(o => [o.idCompra, normalizar(o.itens ?? ''), o.tipo, normalizar(o.motivo)].join(':')))
+  const outras = ocorrencias.filter(o => {
+    const compra = o.idCompra ?? (o.controle ? compraPorControle?.get(o.controle) : null)
+    return !chaves.has([compra, normalizar(o.itens ?? ''), o.tipo, normalizar(o.motivo)].join(':'))
+  })
   const falhas = coberturaPncp.filter(c => c.estado === 'indisponivel').length
   return <>
     <p className="mb-2 text-sm">{comprasConsultadas > 0
@@ -244,8 +251,15 @@ export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: 
       : 'PNCP: sem compras homologadas selecionadas para consultar documentos.'}</p>
     <p className="mb-3 text-xs text-muted-foreground">A amostra automática cobre até 15 compras com resultado homologado para o CNPJ. Ela não enumera todas as disputas em que a empresa participou. Registros importados podem incluir compras fora do período selecionado.</p>
     {falhas > 0 && <p className="mb-3 text-sm">{falhas} {falhas === 1 ? 'consulta não respondeu' : 'consultas não responderam'}. {reconsultar}</p>}
-    {ocorrencias.length ? <ListaOcorrencias ocorrencias={ocorrencias} mostrarCompra />
-      : <p className="text-sm text-muted-foreground">{comAta
+    {indiceOficial?.estado === 'consultado' && <div className="mb-4 rounded-lg border p-3">
+      <h3 className="mb-1 text-sm font-semibold">Decisões em relatórios oficiais no período</h3>
+      <p className="mb-2 text-xs text-muted-foreground">A situação é a decisão registrada na ata; o motivo aparece quando o relatório o informa. A cobertura deste índice é parcial.</p>
+      {oficial.length ? <ListaOcorrencias ocorrencias={oficial} mostrarCompra />
+        : <p className="text-sm text-muted-foreground">Nenhuma decisão deste CNPJ foi encontrada nos relatórios oficiais indexados para o período.</p>}
+    </div>}
+    {indiceOficial?.estado === 'indisponivel' && <p className="mb-3 text-sm">A consulta ao índice de relatórios oficiais está indisponível.</p>}
+    {outras.length ? <ListaOcorrencias ocorrencias={outras} mostrarCompra />
+      : !oficial.length && <p className="text-sm text-muted-foreground">{comAta
         ? 'Nenhuma ocorrência atribuída a este CNPJ nos documentos lidos e registros disponíveis. A cobertura é parcial.'
         : 'Sem ata lida, faltam dados para saber se houve desclassificação ou inabilitação. Nenhuma ocorrência consta nos registros disponíveis para esta consulta.'}</p>}
     <p className="mt-3 text-sm text-muted-foreground">Para completar uma compra, obtenha a ata da sessão ou o termo de julgamento/habilitação no portal de origem. Em <strong>Ver compra</strong>, importe o PDF com texto em <strong>Importar ata ou termo de julgamento</strong>.</p>
