@@ -52,13 +52,41 @@ export default function Financeiro() {
     return {
       titulo: 'Relatório Financeiro',
       escopo: `Empresa: ${escopo} | Período: ${periodo} | Faturas: ${FILTROS_FATURAMENTO[filtro]} | Emissão: ${formatarData(hoje)}`,
+      metadados: [
+        { rotulo: 'Empresa', valor: escopo }, { rotulo: 'Período', valor: periodo },
+        { rotulo: 'Situação das faturas', valor: FILTROS_FATURAMENTO[filtro] }, { rotulo: 'Emissão', valor: formatarData(hoje) },
+      ],
+      indicadores: {
+        titulo: 'Indicadores do período (todos os status)',
+        grupos: [cards.slice(0, 4), cards.slice(4)].map(grupo => grupo.map(k => ({
+          rotulo: k.r, valor: formatarMoeda(k.v), detalhe: k.sub,
+          destaque: k.alerta ? 'alerta' as const : k.r === 'Recebido' ? 'recebido' as const : undefined,
+        }))),
+      },
+      notas: { titulo: 'Como interpretar os valores', linhas: [explicacao, datas] },
       secoes: [
-        { titulo: 'Indicadores do período (todos os status)', linhas: [...cards.map(k => `${k.r}: ${formatarMoeda(k.v)} · ${k.sub}`), explicacao, datas] },
-        { titulo: 'Faturas conforme o filtro', linhas: lista.map(({ fatura: f, contrato: c }) => {
-          const status = faturaAtrasada(f, hoje) ? 'Atrasada' : STATUS_FATURA[f.status]
-          return `NF ${f.numero_nf || 'sem número'} · Contrato ${c.numero || 'sem número'} · ${c.orgao_nome || 'Órgão não informado'} · ${status} · ${formatarMoeda(f.valor)}\nEmissão: ${formatarData(f.data_emissao)} | Vencimento: ${formatarData(f.vencimento)} | Pagamento: ${formatarData(f.data_pagamento)}`
-        }) },
-        { titulo: 'Prazo de pagamento por órgão', linhas: porOrgao.map(o => `${o.orgao} · ${o.media == null ? 'Sem pagamentos com data' : `Média de ${o.media} dia(s), ${o.n} NF`} · ${formatarMoeda(o.aberto)} em aberto`) },
+        { titulo: 'Faturas conforme o filtro', vazio: 'Nenhuma fatura corresponde aos filtros selecionados.', tabela: {
+          colunas: [
+            { rotulo: 'Fatura e contrato', peso: 21 }, { rotulo: 'Órgão', peso: 28 },
+            { rotulo: 'Situação e datas', peso: 31 }, { rotulo: 'Valor', peso: 20, alinhar: 'direita' as const },
+          ],
+          linhas: lista.map(({ fatura: f, contrato: c }) => {
+            const status = faturaAtrasada(f, hoje) ? 'Atrasada' : STATUS_FATURA[f.status]
+            return [
+              `NF ${f.numero_nf || 'sem número'}\nContrato ${c.numero || 'sem número'}`,
+              c.orgao_nome || 'Órgão não informado',
+              `${status}\nEmissão: ${formatarData(f.data_emissao)}\nVencimento: ${formatarData(f.vencimento)}\nPagamento: ${formatarData(f.data_pagamento)}`,
+              formatarMoeda(f.valor),
+            ]
+          }),
+        } },
+        { titulo: 'Prazo de pagamento por órgão', vazio: 'Sem dados de pagamento por órgão neste recorte.', tabela: {
+          colunas: [
+            { rotulo: 'Órgão', peso: 48 }, { rotulo: 'Prazo médio', peso: 32 },
+            { rotulo: 'Em aberto', peso: 20, alinhar: 'direita' as const },
+          ],
+          linhas: porOrgao.map(o => [o.orgao, o.media == null ? 'Sem pagamentos com data' : `${o.media} dia(s) · ${o.n} NF`, formatarMoeda(o.aberto)]),
+        } },
       ],
     }
   }

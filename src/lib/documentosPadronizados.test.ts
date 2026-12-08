@@ -50,3 +50,12 @@ it('identifica o PDF pelo título e processo sem introduzir delimitadores de arq
   expect(nomeArquivoDocumento(' ../ ', ' -- ', 'html')).toBe('documento.html')
   expect(nomeArquivoDocumento('a'.repeat(100), 'b'.repeat(100), 'pdf')).toHaveLength(125)
 })
+
+it('evita imprimir ponto seguido de vírgula ao encaixar um objeto no texto da proposta', () => {
+  const original = { ...dados, objeto: 'Material conforme instrumento.' }
+  expect(preencherModelo('Proposta para {{objeto}}, conforme edital.', original)).toBe('Proposta para Material conforme instrumento, conforme edital.')
+  expect(preencherModelo('Objeto: {{objeto}}.', original)).toBe('Objeto: Material conforme instrumento.')
+  expect(preencherModelo('Objeto: {{objeto}}', original)).toBe('Objeto: Material conforme instrumento.')
+  expect(preencherModelo('Contratação para {{objeto}}, conforme edital.', { ...dados, objeto: 'Fornecimento à Indústria S.A.' })).toContain('Indústria S.A.,')
+  expect(original.objeto).toBe('Material conforme instrumento.')
+})

@@ -99,3 +99,74 @@ it('evita pacote vazio ou classificação errada e identifica a declaração inc
   await expect(gerarPdfPacote(proposta, [proposta], dados, itens)).rejects.toThrow('somente declarações')
   await expect(gerarPdfPacote(proposta, [{ ...declaracao, texto: '{{email}}' }], { ...dados, email: '' }, itens)).rejects.toThrow(`${declaracao.nome}: Preencha o campo email.`)
 })
+
+const dadosComerciais = {
+  ...dados,
+  razao_social: 'Horizonte Suprimentos e Serviços Ltda.',
+  cnpj: '00.000.000/0000-00',
+  endereco: 'Rua Exemplo, 10, Centro, São Gonçalo / RJ',
+  email: 'propostas@horizonte.exemplo',
+  telefone: '(21) 0000-0000',
+  representante: 'Mariana Exemplo',
+  orgao: 'Secretaria Municipal de Administração e Planejamento',
+  processo: 'Pregão Eletrônico nº 027/2026',
+  objeto: 'Fornecimento de materiais de escritório conforme o instrumento.',
+  local: 'São Gonçalo / RJ',
+  data: '08/12/2026',
+  validade: '60 dias corridos',
+  entrega: 'Até 15 dias úteis',
+  pagamento: 'Até 30 dias após o recebimento',
+}
+const linhaProposta = {
+  numero: '1', descricao: 'Papel sulfite A4, branco, 75 g/m², resma de 500 folhas.',
+  unidade: 'Unidade', quantidade: '10', valor: '28,75', marca: 'Referência / Linha A',
+}
+
+it('mantém unidade por extenso e aproxima total e condições da tabela em uma proposta curta', async () => {
+  const bytes = await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosComerciais, [linhaProposta])
+  const pdf = await getDocumentProxy(bytes)
+  try {
+    expect(pdf.numPages).toBe(1)
+    const itensPagina = (await (await pdf.getPage(1)).getTextContent()).items
+      .filter(i => 'str' in i && i.str.trim())
+    const busca = (s: string) => itensPagina.find(i => 'str' in i && i.str === s)
+    const unidade = busca('Unidade'), total = busca('VALOR TOTAL DA PROPOSTA'), condicoes = busca('CONDIÇÕES COMERCIAIS')
+    expect(unidade).toBeDefined()
+    expect(busca('R$ 287,50')).toBeDefined()
+    expect(total).toBeDefined()
+    expect(condicoes).toBeDefined()
+    if (!unidade || !total || !condicoes || !('transform' in unidade) || !('transform' in total) || !('transform' in condicoes)) throw new Error('Seções ausentes')
+    expect(unidade.transform[5] - total.transform[5]).toBeGreaterThan(0)
+    expect(unidade.transform[5] - total.transform[5]).toBeLessThan(55)
+    expect(total.transform[5] - condicoes.transform[5]).toBeLessThan(35)
+    const texto = itensPagina.map(i => 'str' in i ? i.str : '').join(' ')
+    expect(texto).toContain('instrumento, em atendimento')
+    expect(texto).not.toContain('instrumento.,')
+  } finally { await pdf.destroy() }
+})
+
+it('conserva linhas extensas que cabem em uma página e repete o cabeçalho quando a tabela continua', async () => {
+  const itens = Array.from({ length: 27 }, (_, i) => ({
+    ...linhaProposta, numero: String(i + 1), unidade: i % 2 === 0 ? 'Unidade' : 'Embalagem', descricao: `Material de escritório e especificação ordinária ${i + 1}.`,
+  }))
+  itens[13].descricao = 'COMEÇO DA LINHA ESPECIAL ' + 'Material de papelaria com especificação complementar, sujeito à conferência de medidas. '.repeat(20) + 'FIM DA LINHA ESPECIAL'
+  const { text } = await extractText(await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosComerciais, itens))
+  expect(text.length).toBeGreaterThan(1)
+  const paginaDaLinha = text.findIndex(p => p.includes('COMEÇO DA LINHA ESPECIAL'))
+  expect(paginaDaLinha).toBeGreaterThan(0)
+  expect(text[paginaDaLinha].replace(/\s+/g, ' ')).toContain('FIM DA LINHA ESPECIAL')
+  expect(text[paginaDaLinha]).toContain('DESCRIÇÃO / ESPECIFICAÇÃO')
+  expect(text[paginaDaLinha]).toMatch(/ITENS E VALORES\s*\/\s*CONTINUAÇÃO/)
+  expect(text.join(' ')).toContain('VALOR TOTAL DA PROPOSTA')
+  expect(text.join(' ')).toContain('Embalagem')
+})
+
+it('divide uma descrição maior que uma página, sem perder o final ou os cabeçalhos', async () => {
+  const item = { ...linhaProposta, descricao: 'INÍCIO DO ITEM ' + 'Especificação técnica complementar conferida no termo de referência do edital. '.repeat(130) + 'FIM DO ITEM' }
+  const { text } = await extractText(await gerarPdfDocumento(MODELOS_DOCUMENTO[0], dadosComerciais, [item]))
+  const inicio = text.findIndex(p => p.includes('INÍCIO DO ITEM'))
+  const fim = text.findIndex(p => p.includes('FIM DO ITEM'))
+  expect(inicio).toBeGreaterThanOrEqual(0)
+  expect(fim).toBeGreaterThan(inicio)
+  for (const pagina of text.slice(inicio, fim + 1)) expect(pagina).toContain('DESCRIÇÃO / ESPECIFICAÇÃO')
+})

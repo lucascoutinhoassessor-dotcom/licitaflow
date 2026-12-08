@@ -20,10 +20,20 @@ export const MODELOS_DOCUMENTO: ModeloDocumento[] = [
 export const CAMPOS_MODELO = ['razao_social', 'cnpj', 'endereco', 'email', 'telefone', 'representante', 'orgao', 'processo', 'objeto', 'local', 'data', 'validade', 'entrega', 'pagamento'] as const
 export type DadosDocumento = Record<typeof CAMPOS_MODELO[number], string>
 export function preencherModelo(texto: string, dados: DadosDocumento): string {
-  return texto.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, chave: string) => {
+  return texto.replace(/\{\{\s*(\w+)\s*\}\}/g, (token: string, chave: string, inicio: number) => {
     if (!(CAMPOS_MODELO as readonly string[]).includes(chave)) throw new Error(`Campo desconhecido no modelo: ${chave}`)
     const valor = dados[chave as keyof DadosDocumento]?.trim()
     if (!valor) throw new Error(`Preencha o campo ${chave.replace(/_/g, ' ')}.`)
+    // O objeto do edital pode vir como frase completa, enquanto o modelo o usa no meio de uma frase.
+    // Não muda o dado salvo nem a pontuação de abreviações comuns, nomes ou campos restantes.
+    if (chave === 'objeto') {
+      const seguinte = texto[inicio + token.length]
+      if (seguinte === '.' && valor.endsWith('.')) return valor.slice(0, -1)
+      if (/^[,;:]$/.test(seguinte ?? '')) {
+        const fimDeFrase = /[\p{L}]{4,}\.$/u.test(valor) && !/\b(?:ltda|eireli)\.$/i.test(valor)
+        if (fimDeFrase || /[,;:]$/.test(valor)) return valor.slice(0, -1)
+      }
+    }
     return valor
   })
 }
