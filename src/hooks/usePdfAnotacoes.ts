@@ -9,7 +9,7 @@ const ID_PDF=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 function lerAnotacao(a:AnotacaoPdf,org:string,usuario:string,chave:string):AnotacaoPdf|null{
  if(!a||!ID_PDF.test(a.id)||typeof a.texto!=='string'||typeof a.nota!=='string'||a.texto.length>5000||a.nota.length>5000||
   !Number.isInteger(a.pagina)||a.pagina<1||a.pagina>50000||!Array.isArray(a.retangulos)||!validosRetangulos(a.retangulos)||
-  !CORES_PDF.includes(a.cor)||!['grifo','area','nota','texto','desenho','imagem'].includes(a.tipo)||
+  !CORES_PDF.some(cor=>cor===a.cor)||!['grifo','area','nota','texto','desenho','imagem'].includes(a.tipo)||
   (a.tracos!=null&&!validosTracos(a.tracos))||
   (a.imagem!=null&&(typeof a.imagem!=='string'||a.imagem.length>400000||!IMAGEM_PDF_OK.test(a.imagem))))return null
  return {...a,org_id:org,usuario_id:usuario,documento_chave:chave}
