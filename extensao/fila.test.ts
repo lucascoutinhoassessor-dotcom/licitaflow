@@ -63,6 +63,33 @@ describe('fila da extensão', () => {
     expect((avisos.at(-1) as { faltaram: number }).faltaram).toBe(1)
   })
 
+  it('retoma a busca assim que o portal entrega as propostas após a verificação', async () => {
+    const { fila, avisos, log, rodar } = montar()
+    fila.buscar(ID, [1], 7, { pedido: 'primeira' })
+    await espera()
+    rodar(ESPERA_MS)
+    expect(fila.emAndamento(7, 'primeira')).toBe(true)
+    expect(fila.mostrarAba(8, 'primeira')).toBe(false)
+    expect(fila.mostrarAba(7, 'primeira')).toBe(true)
+    expect(log.at(-1)).toBe('mostrar')
+    fila.propostas(99, ID, item(1))
+    expect(avisos.at(-1)).toMatchObject({ tipo: 'concluido', pedido: 'primeira', itens: [item(1)] })
+    expect(fila.emAndamento(7, 'primeira')).toBe(false)
+  })
+
+  it('permite cancelar uma busca sem afetar o próximo pedido da mesma compra', async () => {
+    const { fila, avisos } = montar()
+    fila.buscar(ID, [1], 7, { pedido: 'primeira' })
+    await espera()
+    expect(fila.cancelarBusca(7, 'primeira')).toBe(true)
+    fila.buscar(ID, [1], 7, { pedido: 'nova' })
+    await espera()
+    expect(fila.emAndamento(7, 'primeira')).toBe(false)
+    expect(fila.emAndamento(7, 'nova')).toBe(true)
+    fila.propostas(99, ID, item(1))
+    expect(avisos.at(-1)).toMatchObject({ tipo: 'concluido', pedido: 'nova' })
+  })
+
   it('uma compra por vez: a segunda espera na fila e pedido repetido não duplica', async () => {
     const { fila, avisos, log } = montar()
     fila.buscar(ID, [1], 7)
