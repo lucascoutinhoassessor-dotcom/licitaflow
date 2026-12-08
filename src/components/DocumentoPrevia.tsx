@@ -32,7 +32,7 @@ export function DocumentoPrevia({ bytes, salvo = false }: { bytes: Uint8Array; s
         const lib = await import('pdfjs-dist/legacy/build/pdf.mjs')
         if (fechado) return
         lib.GlobalWorkerOptions.workerSrc = workerUrl
-        tarefa = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' })
+        tarefa = lib.getDocument({ data: bytes.slice(), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' })
         const doc = await tarefa.promise
         if (!fechado) setPdf(doc)
       } catch (e) {
