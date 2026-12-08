@@ -242,7 +242,7 @@ export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: 
     <p className="mb-2 text-sm">{comprasConsultadas > 0
       ? <>PNCP: <strong>{comAta} de {comprasConsultadas}</strong> compras com ata ou relatório lido.</>
       : 'PNCP: sem compras homologadas selecionadas para consultar documentos.'}</p>
-    <p className="mb-3 text-xs text-muted-foreground">A amostra automática cobre até 15 compras com resultado homologado para o CNPJ. Ela não enumera todas as disputas em que a empresa participou.</p>
+    <p className="mb-3 text-xs text-muted-foreground">A amostra automática cobre até 15 compras com resultado homologado para o CNPJ. Ela não enumera todas as disputas em que a empresa participou. Registros importados podem incluir compras fora do período selecionado.</p>
     {falhas > 0 && <p className="mb-3 text-sm">{falhas} {falhas === 1 ? 'consulta não respondeu' : 'consultas não responderam'}. {reconsultar}</p>}
     {ocorrencias.length ? <ListaOcorrencias ocorrencias={ocorrencias} mostrarCompra />
       : <p className="text-sm text-muted-foreground">{comAta

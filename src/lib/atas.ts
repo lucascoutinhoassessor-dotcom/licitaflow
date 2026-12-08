@@ -32,7 +32,8 @@ export const NOME_TIPO: Record<TipoOcorrencia, string> = { desclassificacao: 'De
 async function chamar<T>(qs: URLSearchParams, signal?: AbortSignal): Promise<T> {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw new Error('Entre na sua conta para ler as atas.')
-  const r = await fetch(`/api/atas?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
+  // A ficha precisa refletir a ata recém-importada, mesmo quando o navegador já consultou este CNPJ.
+  const r = await fetch(`/api/atas?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal, ...(qs.has('cnpj') ? { cache: 'no-store' as const } : {}) })
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível ler as atas agora.')
   return corpo as T
