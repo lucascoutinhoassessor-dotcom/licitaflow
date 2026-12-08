@@ -14,19 +14,27 @@ function montar({ simulacao = true, resposta = { ok: true, status: 201, mensagem
   const estrategias = estr.criarEstrategias(pasta)
   estrategias.definirSimulacao(simulacao)
   const registros: Record<string, unknown>[] = []
+  const logs: Record<string, unknown>[] = []
   const avisos: string[] = []
   let relogio = 1_000_000
   const executar = vi.fn(async () => resposta)
   const m = maq.criarMaquina({
     estrategias, executar, registrar: (r: Record<string, unknown>) => registros.push(r), notificar: (t: string) => avisos.push(t),
-    validarSessao: async () => true, tituloDe: () => 'Pregão 90012/2026', agora: () => relogio,
+    validarSessao: async () => true, tituloDe: () => 'Pregão 90012/2026', agora: () => relogio, log: (r: Record<string, unknown>) => logs.push(r),
   })
   const ctx = { estado: new Map(), apis: new Map(), empresas: [], agora: new Date(relogio) }
   cg.lerResposta(`${API}/v1/compras/${CHAVE}/itens/em-disputa`, [{ numero: 1, faseItem: 'AB', situacao: 'Em disputa aberta', melhorValor: 10, valorMeuLance: 12, posicao: 3 }], ctx)
-  return { m, ctx, estrategias, registros, avisos, executar, passar: (ms: number) => { relogio += ms; for (const it of ctx.estado.values()) it.atualizadoEm = new Date(relogio).toISOString() } }
+  return { m, ctx, estrategias, registros, logs, avisos, executar, passar: (ms: number) => { relogio += ms; for (const it of ctx.estado.values()) it.atualizadoEm = new Date(relogio).toISOString() } }
 }
 
 describe('ciclo da máquina de lances', () => {
+  it('registra a duração da resposta, a reação e o nível de lentidão por item', async () => {
+    const t = montar({ simulacao: false })
+    t.estrategias.mudar('comprasgov', CHAVE, '1', { ligado: true, minimo: 8, desconto: 0.5 })
+    t.executar.mockImplementation(async () => { t.passar(3501); return { ok: true, status: 201, mensagem: '' } })
+    await Promise.all(t.m.avaliar('comprasgov', cg, t.ctx).envios)
+    expect(t.logs[0]).toMatchObject({ portal: 'comprasgov', chave: CHAVE, item: '1', tipo: 'lance_enviado', nivel: 'lento', duracaoMs: 3501, dados: { valor: 9.5, reacaoMs: 0, status: 201 } })
+  })
   it('item parado não faz nada', async () => {
     const t = montar()
     const r = t.m.avaliar('comprasgov', cg, t.ctx)

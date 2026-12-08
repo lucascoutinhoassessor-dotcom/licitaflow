@@ -3,6 +3,8 @@ import { AnotacoesOportunidade } from '@/components/AnotacoesOportunidade'
 import { chaveAnotacoes } from '@/lib/anotacoes'
 import AgendaSemana from '@/components/AgendaSemana'
 import ArquivosEdital from '@/components/ArquivosEdital'
+import { GerarDocumento } from '@/components/GerarDocumento'
+import { abrirArquivo } from '@/components/DocumentoForm'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
 import { AcompanharOportunidade } from '@/components/AcompanharOportunidade'
 import { SentinelaNoProcesso } from '@/components/AcompanhamentoSentinela'
@@ -23,7 +25,7 @@ import { ETAPAS, ETAPAS_FINAIS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferenci
 import { formatarData, formatarDataHora, formatarMoeda } from '@/lib/format'
 import { useLista, useNomeEmpresa, useRegistro, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
-import type { Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
+import type { Documento, Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { ProcessoForm } from './ProcessoForm'
 import { PuxarDadosEdital, SeletorEtapa } from './ProcessoExtras'
@@ -278,13 +280,19 @@ function Prazos({ processo, podeEditar }: { processo: Processo; podeEditar: bool
   )
 }
 
-function Documentos({ processo }: { processo: Processo; podeEditar: boolean }) {
+function Documentos({ processo, podeEditar }: { processo: Processo; podeEditar: boolean }) {
+  const [gerando, setGerando] = useState(false)
+  const gerados = useLista<Documento>('documentos', { porEmpresa: false, chave: ['gerados', processo.id], filtro: (q) => q.eq('processo_id', processo.id).eq('tipo', 'documento_padronizado'), ordem: ['created_at', false] })
   // Edital vindo do PNCP: arquivos publicados (edital, TR, ETP, anexos) abertos aqui dentro, junto dos anexos da equipe.
   const edital = partesControle(processo.pncp_controle)
   return (
     <>
       {edital && <ArquivosEdital cnpj={edital.cnpj} ano={edital.ano} seq={edital.seq} linkFonte={processo.link_edital ?? undefined} />}
       <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>
+      <Card className="mt-4 space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Propostas e declarações padronizadas</h2>{podeEditar && <Button tamanho="sm" onClick={() => setGerando(true)}>Gerar documento</Button>}</div>
+        {gerados.isError ? <p className="text-sm text-destructive">Não foi possível carregar os documentos gerados.</p> : gerados.data?.map((d) => <div key={d.id} className="flex items-center justify-between gap-2 text-sm"><span>{d.nome}</span>{d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!)}>Abrir</Button>}</div>)}
+      </Card>
+      <Modal aberto={gerando} aoFechar={() => setGerando(false)} titulo="Propostas e declarações padronizadas" largo><GerarDocumento key={processo.id} processo={processo} /></Modal>
     </>
   )
 }

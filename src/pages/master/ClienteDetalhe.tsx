@@ -7,6 +7,7 @@ import { formatarMoeda, formatarDataHora } from '@/lib/format'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
 import { AssinaturaPainel } from '@/components/AssinaturaPainel'
 import { LimitesIACliente } from '@/components/LimitesIACliente'
+import { MaquinaLancesCliente } from '@/components/MaquinaLancesMaster'
 import { EditarOrg } from './Organizacoes'
 import { AtivacoesCliente, WhatsApp, paraOrgAdmin, useClientes } from './Clientes'
 import { DadosOrgMaster, EditarMembroMaster } from '@/components/EdicaoClienteMaster'
@@ -62,6 +63,7 @@ export default function ClienteDetalhe() {
     {id && <div className="mb-6"><AssinaturaPainel org={id} master/></div>}
     {ficha && <Card className="mb-6 p-4"><AtivacoesCliente c={ficha}/></Card>}
     {id && <LimitesIACliente org={id}/>}
+    {id && <MaquinaLancesCliente org={id}/>}
     <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">{[
       ['Processos',c.processos],['Contratos',c.contratos],['Documentos',c.documentos],['Prazos pendentes',c.prazos_pendentes],['Recebido nos contratos',formatarMoeda(c.recebido)],['A receber nos contratos',formatarMoeda(c.a_receber)],
     ].map(([r,v])=><Card className="p-4" key={r}><p className="text-sm text-muted-foreground">{r}</p><p className="mt-1 text-2xl font-semibold">{v}</p></Card>)}</div>

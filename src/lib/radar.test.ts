@@ -15,6 +15,11 @@ describe('Radar', () => {
   it('lê valores em reais', () => {
     expect(lerValor('50.000,00')).toBe(50000)
     expect(lerValor('1500')).toBe(1500)
+    expect(lerValor('1500,50')).toBe(1500.5)
+    expect(lerValor('1500.50')).toBe(1500.5)
+    expect(lerValor('1.500')).toBe(1500)
+    expect(lerValor('1.2.3')).toBeUndefined()
+    expect(lerValor('1e3')).toBeUndefined()
     expect(lerValor('')).toBeNull()
     expect(lerValor('abc')).toBeUndefined()
   })

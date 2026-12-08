@@ -4,6 +4,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { createClient } = require('@supabase/supabase-js')
+const { criarFilaRegistros } = require('./registros.cjs')
 
 function armazenamento(arquivo, safeStorage) {
   let cache = {}
@@ -29,11 +30,19 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   })
   let org = null
   let computadorId = null
+  let usuarioId = null
   let empresas = []
   const sessoes = new Map() // `${portal}:${chave}` → linha de pav_sessoes
   let fila = []
   let enviando = false
   const lidasVigia = new Set() // sessões do vigia lidas desde o último sinal de vida
+  // Registro da conta (pav_registros): fica no disco até subir, para não perder nada num travamento ou sem internet.
+  const arqRegistros = path.join(path.dirname(arquivoSessao), 'registros-pendentes.json')
+  const registros = criarFilaRegistros(arqRegistros)
+  const identidade = () => ({ org_id: org?.id, user_id: usuarioId, computador_id: computadorId })
+  let enviandoRegistros = false
+  let erroRegistros = null
+  let seqRegistro = 0
 
   const erroAmigavel = (e) => {
     const m = e?.message ?? String(e)
@@ -56,7 +65,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   async function sair() {
     await sb.auth.signOut().catch(() => {})
-    org = null; computadorId = null; sessoes.clear(); fila = []
+    org = null; usuarioId = null; computadorId = null; sessoes.clear(); fila = []; empresas = []
   }
 
   /** Organizações do usuário; usa a escolhida antes ou a primeira. */
@@ -67,7 +76,9 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     if (error) throw new Error(erroAmigavel(error))
     const orgs = (data ?? []).map((m) => ({ id: m.org_id, nome: m.organizations?.nome ?? 'Organização', papel: m.papel }))
     if (!orgs.length) throw new Error('Sua conta ainda não tem organização. Termine o cadastro no site.')
-    org = orgs.find((o) => o.id === orgEscolhida) ?? orgs[0]
+    const proxima = orgs.find((o) => o.id === orgEscolhida) ?? orgs[0]
+    if (org?.id !== proxima.id || usuarioId !== u.id) { computadorId = null; sessoes.clear(); fila = [] }
+    org = proxima; usuarioId = u.id
     const emp = await sb.from('empresas').select('cnpj, razao_social, nome_fantasia').eq('org_id', org.id)
     empresas = emp.data ?? []
     await sinalDeVida()
@@ -157,7 +168,59 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     } finally { enviando = false }
   }
 
+  /**
+   * Guarda um registro para o master: { tipo, nivel: 'info'|'lento'|'erro', texto, portal?, chave?, item?, duracaoMs?, dados? }.
+   * Nunca lança erro: o registro não pode atrapalhar a disputa.
+   */
+  function registrarConta(r) {
+    try {
+      const quando = new Date().toISOString()
+      const linha = {
+        nivel: ['info', 'lento', 'erro'].includes(r.nivel) ? r.nivel : 'info',
+        tipo: String(r.tipo || 'aviso').toLowerCase().replace(/[^a-z_]/g, '_').slice(0, 30).padEnd(2, '_'),
+        texto: String(r.texto ?? '').slice(0, 1000) || '-',
+        portal: r.portal ? String(r.portal).slice(0, 20) : null,
+        chave: r.chave ? String(r.chave).slice(0, 60) : null,
+        item: r.item != null ? String(r.item).slice(0, 10) : null,
+        duracao_ms: Number.isFinite(r.duracaoMs) ? Math.max(0, Math.min(Math.round(r.duracaoMs), 86_400_000)) : null,
+        dados: r.dados && typeof r.dados === 'object' ? r.dados : {},
+        versao: String(versao ?? '').slice(0, 20) || null,
+        quando,
+        impressao: require('node:crypto').createHash('sha1').update(`${nomeComputador}|${quando}|${++seqRegistro}|${Math.random()}`).digest('hex'),
+      }
+      if (Buffer.byteLength(JSON.stringify(linha.dados), 'utf8') > 3000) linha.dados = { resumo: JSON.stringify(linha.dados).slice(0, 600) }
+      registros.adicionar(linha, identidade())
+    } catch (e) { erroRegistros = String(e?.message ?? e).slice(0, 300) }
+  }
+
+  /** Sobe os registros em lotes; o banco ignora os repetidos pela impressão. */
+  async function enviarRegistros() {
+    if (enviandoRegistros || !org) return 0
+    enviandoRegistros = true
+    try {
+      const conta = identidade(), u = await usuario()
+      if (!u || u.id !== conta.user_id || org?.id !== conta.org_id) return 0
+      const lote = registros.lote(conta)
+      if (!lote.length) return 0
+      const { error } = await sb.rpc('pav_registrar', { p_org: conta.org_id, p_registros: lote })
+      if (error) throw error
+      registros.confirmar(lote)
+      erroRegistros = null
+      return lote.length
+    } catch (e) { erroRegistros = erroAmigavel(e).slice(0, 300); throw e } finally { enviandoRegistros = false }
+  }
+
+  /** Ajuste fino (reação e intervalo entre lances) definido pelo master para esta conta. */
+  async function ajustes() {
+    if (!org) return null
+    const { data, error } = await sb.rpc('pav_meus_ajustes', { p_org: org.id })
+    if (error) throw new Error(erroAmigavel(error))
+    return data
+  }
+
   return {
+    registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
+    saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
     entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila,
     marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
