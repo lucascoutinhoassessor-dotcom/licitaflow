@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Building2, Gavel, LayoutGrid, MapPinned, MousePointerClick, Search, SlidersHorizontal } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
@@ -17,6 +17,27 @@ const ITENS_FIXOS: ModuloCatalogo[] = [
   ...CATALOGO_MODALIDADES.map((m) => ({ id: m.id, rotulo: m.rotulo, descricao: 'Editais desta modalidade em Oportunidades. "Plano/cliente" libera só para os planos e clientes escolhidos (pacotes).', grupo: 'Modalidades de licitação', icone: Gavel })),
 ]
 
+const normalizarBusca = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+
+function FiltrosFuncionalidades({ categorias, categoria, filtro, aoCategoria, aoFiltro }: {
+  categorias: string[]; categoria: string; filtro: string
+  aoCategoria: (valor: string) => void; aoFiltro: (valor: string) => void
+}) {
+  return <>
+    <label className="min-w-0 space-y-1 text-sm"><span className="font-medium">Categoria</span>
+      <Select value={categoria} onChange={(e) => aoCategoria(e.target.value)}>
+        <option value="">Todas as categorias</option>
+        {categorias.map((grupo) => <option key={grupo} value={grupo}>{grupo}</option>)}
+      </Select>
+    </label>
+    <label className="min-w-0 space-y-1 text-sm"><span className="font-medium">Procurar funcionalidade</span>
+      <span className="relative block"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input className="pl-9" placeholder="Ex.: Radar ou proposta" value={filtro} onChange={(e) => aoFiltro(e.target.value)} />
+      </span>
+    </label>
+  </>
+}
+
 export default function Modulos() {
   const q = useQuery({ queryKey: ['admin-modulos'], queryFn: async () => {
     const { data, error } = await supabase.rpc('admin_modulos'); if (error) throw error; return (data ?? {}) as Record<string, Registro>
@@ -30,13 +51,33 @@ export default function Modulos() {
   const lib = useLiberacao(q.data)
   const [visao, setVisao] = useState<'funcionalidades' | 'cliente'>('funcionalidades')
   const [filtro, setFiltro] = useState('')
+  const [categoria, setCategoria] = useState('')
 
   const grupos = useMemo(() => {
     const m = new Map<string, ModuloCatalogo[]>()
-    for (const mod of ITENS) m.set(mod.grupo, [...(m.get(mod.grupo) ?? []), mod])
+    for (const mod of ITENS) {
+      const grupo = m.get(mod.grupo)
+      if (grupo) grupo.push(mod)
+      else m.set(mod.grupo, [mod])
+    }
     return [...m.entries()]
   }, [ITENS])
+  const categorias = useMemo(() => grupos.map(([grupo]) => grupo).sort((a, b) => a.localeCompare(b, 'pt-BR')), [grupos])
+  const gruposVisiveis = useMemo(() => {
+    const busca = normalizarBusca(filtro)
+    return grupos
+      .filter(([grupo]) => !categoria || categoria === grupo)
+      .map(([grupo, mods]) => [grupo, busca
+        ? mods.filter((m) => normalizarBusca(`${m.rotulo} ${m.descricao ?? ''} ${grupo}`).includes(busca))
+        : mods] as const)
+      .filter(([, mods]) => mods.length > 0)
+  }, [grupos, categoria, filtro])
   const contagem = (e: string) => ITENS.filter((m) => lib.estado(m.id) === e).length
+  const filtros = <FiltrosFuncionalidades categorias={categorias} categoria={categoria} filtro={filtro} aoCategoria={setCategoria} aoFiltro={setFiltro} />
+  const semResultados = !gruposVisiveis.length && <Card className="p-4 text-sm text-muted-foreground">
+    <p role="status">Nenhuma funcionalidade encontrada com esses filtros.</p>
+    <button type="button" className="mt-2 min-h-10 rounded-lg font-medium text-primary underline underline-offset-4" onClick={() => { setCategoria(''); setFiltro('') }}>Limpar filtros</button>
+  </Card>
 
   return <>
     <CabecalhoPagina titulo="Funcionalidades" descricao="Controle módulos inteiros ou ajuste as funções de cada área uma por uma. Escolha se a liberação vale para todos, para planos ou para clientes específicos." />
@@ -44,11 +85,12 @@ export default function Modulos() {
     {q.isError && <Aviso>{mensagemErro(q.error)} — aplique a migração de funcionalidades.</Aviso>}
     {q.data && <>
       <Abas<'funcionalidades' | 'cliente'> atual={visao} aoTrocar={setVisao} abas={[{ id: 'funcionalidades', rotulo: 'Por funcionalidade' }, { id: 'cliente', rotulo: 'Por cliente' }]} />
-      {visao === 'cliente' ? <PorCliente itens={ITENS} registros={q.data} orgs={lib.orgs.data ?? []} carregandoOrgs={lib.orgs.isLoading} nomePlano={lib.nomePlano} ocupado={lib.ocupado} alternar={lib.porCliente} /> : <>
-      <div className="relative mb-4 max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" placeholder="Procurar funcionalidade" value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Procurar funcionalidade" /></div>
+      {visao === 'cliente' ? <PorCliente itens={ITENS} grupos={gruposVisiveis} filtros={filtros} semResultados={semResultados} registros={q.data} orgs={lib.orgs.data ?? []} carregandoOrgs={lib.orgs.isLoading} nomePlano={lib.nomePlano} ocupado={lib.ocupado} alternar={lib.porCliente} /> : <>
+      <div className="mb-4 grid max-w-3xl gap-3 sm:grid-cols-2">{filtros}</div>
       <p className="mb-4 text-sm text-muted-foreground">Ocultar uma função não muda as outras. Se o módulo inteiro estiver oculto, as funções dele ficam indisponíveis até reabrir o módulo.</p>
       <div className="mb-5 flex flex-wrap gap-2">{ESTADOS.map((e) => <Badge key={e.id} cor={e.id === 'liberado' ? 'verde' : e.id === 'teste' ? 'azul' : e.id === 'em_breve' ? 'amarelo' : 'neutro'}>{e.rotulo}: {contagem(e.id)}</Badge>)}</div>
-      <div className="space-y-6">{grupos.map(([grupo, todos]) => [grupo, todos.filter((m) => !filtro.trim() || `${m.rotulo} ${m.descricao ?? ''} ${grupo}`.toLowerCase().includes(filtro.trim().toLowerCase()))] as const).filter(([, mods]) => mods.length).map(([grupo, mods]) => <section key={grupo}>
+      {semResultados}
+      <div className="space-y-6">{gruposVisiveis.map(([grupo, mods]) => <section key={grupo}>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{grupo}</h2>
         <Card className="divide-y">{mods.map((mod) => {
           const atual = lib.estado(mod.id)
@@ -73,27 +115,23 @@ export default function Modulos() {
 }
 
 /** Visão por cliente: tudo o que um cliente pode usar, com liga/desliga em um clique. */
-function PorCliente({ itens, registros, orgs, carregandoOrgs, nomePlano, ocupado, alternar }: {
+function PorCliente({ itens, grupos, filtros, semResultados, registros, orgs, carregandoOrgs, nomePlano, ocupado, alternar }: {
+  grupos: ReadonlyArray<readonly [string, ModuloCatalogo[]]>; filtros: ReactNode; semResultados: ReactNode
   itens: ModuloCatalogo[]; registros: Record<string, Registro>; orgs: Org[]; carregandoOrgs: boolean; nomePlano: (id: string) => string
   ocupado: string; alternar: (m: ModuloCatalogo, org: Org, liberar: boolean) => void
 }) {
-  const [id, setId] = useState(''), [filtro, setFiltro] = useState('')
+  const [id, setId] = useState('')
   const org = orgs.find((o) => o.id === id)
   const ordenadas = [...orgs].sort((a, b) => a.nome.localeCompare(b.nome))
-  const grupos = useMemo(() => {
-    const m = new Map<string, ModuloCatalogo[]>()
-    for (const x of itens) if (!filtro.trim() || `${x.rotulo} ${x.grupo}`.toLowerCase().includes(filtro.trim().toLowerCase())) m.set(x.grupo, [...(m.get(x.grupo) ?? []), x])
-    return [...m.entries()]
-  }, [itens, filtro])
   const abertas = org ? itens.filter((m) => liberadoPara(registros[m.id], org, m.id)).length : 0
   return <div className="space-y-4">
-    <Card className="grid gap-3 p-4 sm:grid-cols-[1fr_1fr]">
-      <label className="space-y-1 text-sm"><span className="font-medium">Cliente</span>
+    <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+      <label className="min-w-0 space-y-1 text-sm sm:col-span-2 lg:col-span-1"><span className="font-medium">Cliente</span>
         <Select value={id} onChange={(e) => setId(e.target.value)} aria-label="Cliente" disabled={carregandoOrgs}>
           <option value="">{carregandoOrgs ? 'Carregando clientes…' : 'Escolha o cliente'}</option>
           {ordenadas.map((o) => <option key={o.id} value={o.id}>{o.nome}{o.dono_email ? ` · ${o.dono_email}` : ''}</option>)}
         </Select></label>
-      <label className="space-y-1 text-sm"><span className="font-medium">Procurar</span><Input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Funcionalidade" /></label>
+      {filtros}
     </Card>
     {!org ? <Card className="flex items-center gap-3 p-6 text-sm text-muted-foreground"><Building2 className="h-5 w-5" />Escolha um cliente para ver e mudar tudo o que ele pode usar.</Card> : <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -101,6 +139,7 @@ function PorCliente({ itens, registros, orgs, carregandoOrgs, nomePlano, ocupado
         <Badge cor="verde">{abertas} de {itens.length} liberadas</Badge>
         <span className="text-xs text-muted-foreground">Ligar aqui libera só para este cliente; desligar bloqueia só ele (os demais continuam como estão).</span>
       </div>
+      {semResultados}
       {grupos.map(([grupo, mods]) => <section key={grupo}>
         <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><LayoutGrid className="h-3.5 w-3.5" />{grupo}</h2>
         <Card className="divide-y">{mods.map((m) => {
