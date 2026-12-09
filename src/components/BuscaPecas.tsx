@@ -18,8 +18,8 @@ const COR: Record<TipoPeca, 'azul' | 'verde' | 'amarelo' | 'vermelho' | 'neutro'
 const rotuloTipo = (t: TipoPeca) => PECAS.find((p) => p.id === t)?.rotulo ?? t
 
 /** Busca nas peças publicadas no Portal de Compras Públicas, com leitura do texto e "usar como modelo". */
-export default function BuscaPecas({ tipoInicial, aoUsarModelo, aoMudarTipo }: {
-  tipoInicial: TipoPeca; aoUsarModelo: (p: PecaPublicada, texto: string) => void
+export default function BuscaPecas({ tipoInicial, aoUsarModelo, aoMudarTipo, tiposDisponiveis }: {
+  tipoInicial: TipoPeca; tiposDisponiveis?: TipoPeca[]; aoUsarModelo?: (p: PecaPublicada, texto: string) => void
   /** Quando sobra um tipo só marcado: a rota acompanha, para "Escrever minuta" abrir nesse tipo. */
   aoMudarTipo?: (t: TipoPeca) => void
 }) {
@@ -78,7 +78,7 @@ export default function BuscaPecas({ tipoInicial, aoUsarModelo, aoMudarTipo }: {
             </Select>
           </div>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Tipos de peça">
-            {PECAS.map((p) => {
+            {PECAS.filter((p) => !tiposDisponiveis || tiposDisponiveis.includes(p.id)).map((p) => {
               const ativo = f.tipos.includes(p.id)
               const n = q.data?.porTipo?.[p.id]
               return (
@@ -133,7 +133,7 @@ export default function BuscaPecas({ tipoInicial, aoUsarModelo, aoMudarTipo }: {
   )
 }
 
-function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: PecaPublicada, texto: string) => void }) {
+function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo?: (p: PecaPublicada, texto: string) => void }) {
   const [aberto, setAberto] = useState(false)
   const [aba, setAba] = useState<'documento' | 'texto'>('documento')
   const [preparando, setPreparando] = useState(false)
@@ -145,6 +145,7 @@ function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: P
   const texto = temArquivo ? leitura.data?.texto ?? null : p.trecho
 
   async function usarModelo() {
+    if (!aoUsarModelo) return
     if (!temArquivo) { if (p.trecho) aoUsarModelo(p, p.trecho); return }
     setPreparando(true)
     try {
@@ -202,7 +203,7 @@ function CartaoPeca({ p, aoUsarModelo }: { p: PecaPublicada; aoUsarModelo: (p: P
             {aberto ? <><ChevronUp className="h-4 w-4" /> Fechar</> : <><BookOpen className="h-4 w-4" /> Ler peça</>}
           </Button>
         )}
-        {(temArquivo || texto) && (
+        {aoUsarModelo && (temArquivo || texto) && (
           <Button tamanho="sm" carregando={preparando} onClick={usarModelo}>
             <FilePen className="h-4 w-4" /> Usar como modelo
           </Button>

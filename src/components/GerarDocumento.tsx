@@ -4,6 +4,8 @@ import { toast } from 'sonner'
 import { Download, Eye, FilePenLine, Save } from 'lucide-react'
 import { Abas, Button, Campo, Input, Select, Textarea } from '@/components/ui'
 import { useOrg } from '@/providers/OrgProvider'
+import { useRecursos } from '@/hooks/useModulos'
+import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, OPCOES_DOCUMENTO, gerarDocumento, nomeArquivoDocumento, totaisProposta, validarOpcoesDocumento, type DadosDocumento, type ItemProposta, type ModeloDocumento, type OpcoesDocumento } from '@/lib/documentosPadronizados'
@@ -22,7 +24,18 @@ const vazio = (): ItemProposta => ({ numero: '', descricao: '', unidade: 'UN', m
 const ROTULOS: Record<keyof DadosDocumento, string> = { razao_social: 'Razão social', cnpj: 'CNPJ', endereco: 'Endereço', email: 'E-mail', telefone: 'Telefone', representante: 'Representante / signatário', orgao: 'Órgão destinatário', processo: 'Número do processo / edital', objeto: 'Objeto', local: 'Cidade / UF', data: 'Data', validade: 'Validade da proposta', entrega: 'Condições de entrega', pagamento: 'Condições de pagamento' }
 const ROTULOS_ITEM = { numero: 'Número / lote', descricao: 'Descrição', unidade: 'Unidade', marca: 'Marca / modelo', quantidade: 'Quantidade', valor: 'Preço unitário (R$)' }
 
-export function GerarDocumento({ processo, oportunidade, atualizarItens, consultandoItens }: { processo?: Processo; oportunidade?: OportunidadeDocumento; atualizarItens?: () => void; consultandoItens?: boolean }) {
+type EditorProps = { processo?: Processo; oportunidade?: OportunidadeDocumento; atualizarItens?: () => void; consultandoItens?: boolean }
+
+export function GerarDocumento(props: EditorProps) {
+  const { estado } = useRecursos()
+  const { propostas, declaracoes, alguma } = categoriasGeracaoDocumento(estado)
+  if (estado('recurso-gerar-propostas-declaracoes') !== 'liberado' || !alguma) return null
+  // Uma versão só contém rascunhos da combinação de categorias para a qual foi montada.
+  return <EditorDocumento key={`${propostas}/${declaracoes}`} {...props} propostas={propostas} declaracoes={declaracoes} />
+}
+
+function EditorDocumento({ processo, oportunidade, atualizarItens, consultandoItens, propostas, declaracoes }: EditorProps & { propostas: boolean; declaracoes: boolean }) {
+  const permiteCategoria = (categoria: string) => categoria === 'proposta' ? propostas : categoria === 'declaracao' && declaracoes
   const { org, empresa, empresas, podeEditar } = useOrg()
   const qc = useQueryClient()
   const [aba, setAba] = useState(oportunidade ? 'dados' : 'identidade')
@@ -32,7 +45,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
   const [dados, setDados] = useState<DadosDocumento>(() => ({
     razao_social: inicial?.razao_social ?? '', cnpj: inicial?.cnpj ?? '', endereco: Object.values(inicial?.endereco ?? {}).filter(Boolean).join(', '), email: inicial?.email ?? '', telefone: inicial?.telefone ?? '', representante: '', orgao: oportunidade?.dados.orgao ?? processo?.orgao_nome ?? '', processo: oportunidade?.dados.processo ?? processo?.numero ?? '', objeto: oportunidade?.dados.objeto ?? processo?.objeto ?? '', local: [inicial?.municipio, inicial?.uf].filter(Boolean).join(' / '), data: new Date().toLocaleDateString('pt-BR'), validade: '', entrega: '', pagamento: '',
   }))
-  const [modelo, setModelo] = useState<ModeloDocumento>({ ...MODELOS_DOCUMENTO[0] })
+  const [modelo, setModelo] = useState<ModeloDocumento>(() => ({ ...MODELOS_DOCUMENTO.find(m => permiteCategoria(m.categoria))! }))
   const [rascunho, setRascunho] = useState<ItemEditavel[] | null>(null)
   const [buscaItem, setBuscaItem] = useState('')
   const [grupoItem, setGrupoItem] = useState('')
@@ -44,8 +57,12 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
   const textoRef = useRef<HTMLTextAreaElement>(null)
   const itensDaPrevia=useRef('')
   const modelosEditados = useRef<Record<string, ModeloDocumento>>({})
-  const modelos = useLista<Documento>('documentos', { porEmpresa: false, chave: ['modelos-padronizados'], filtro: (q) => q.eq('tipo', 'modelo_padronizado'), ordem: ['nome'] })
-  const itensProcesso = useQuery({queryKey:['processo_itens',org?.id,'proposta-todos',processo?.id],enabled:!!org&&!!processo,queryFn:async({signal})=>{
+  const modelos = useLista<Documento>('documentos', {
+    porEmpresa: false, chave: ['modelos-padronizados', propostas, declaracoes],
+    filtro: q => q.eq('tipo', 'modelo_padronizado').in('categoria', ['proposta', 'declaracao'].filter(permiteCategoria)), ordem: ['nome'],
+  })
+  const modelosDaOrganizacao = (modelos.data ?? []).filter(m => permiteCategoria(m.categoria))
+  const itensProcesso = useQuery({queryKey:['processo_itens',org?.id,'proposta-todos',processo?.id],enabled:propostas&&!!org&&!!processo,queryFn:async({signal})=>{
     const lista:ProcessoItem[]=[]
     for(let i=0;i<=100;i++){
       const {data,error}=await supabase.from('processo_itens').select('*').eq('org_id',org!.id).eq('processo_id',processo!.id)
@@ -58,7 +75,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     throw new Error('Limite de páginas dos itens do processo atingido.')
   }})
   const controle=partesControle(processo?.pncp_controle)
-  const editalProcesso=useQuery({queryKey:['itens-edital-proposta',processo?.pncp_controle],enabled:!!controle&&!oportunidade,queryFn:async({signal})=>{
+  const editalProcesso=useQuery({queryKey:['itens-edital-proposta',processo?.pncp_controle],enabled:propostas&&!!controle&&!oportunidade,queryFn:async({signal})=>{
     const c=await buscarCompra(controle!.cnpj,controle!.ano,controle!.seq,signal)
     const consulta=await consultarItensDoEdital(c,signal)
     return {itens:oportunidadeParaDocumento(c,consulta.itens).itens, parcial:consulta.parcial}
@@ -115,20 +132,20 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     const disponivel = modelosEditados.current[id] ?? MODELOS_DOCUMENTO.find(m => m.id === id)
     setPreview(null)
     setAba(revisar || disponivel?.condicional ? 'texto' : 'dados')
-    if (disponivel) { setModelo({ ...disponivel }); return }
-    const doc = modelos.data?.find((m) => m.id === id)
+    if (disponivel) { if (permiteCategoria(disponivel.categoria)) setModelo({ ...disponivel }); return }
+    const doc = modelosDaOrganizacao.find(m => m.id === id)
     if (!doc?.storage_path) return
     setOcupado(true)
     try {
       const { data, error } = await supabase.storage.from('arquivos').download(doc.storage_path)
       if (error) throw error
       const m = JSON.parse(await data.text())
-      if (!m || typeof m.nome !== 'string' || typeof m.texto !== 'string' || !['proposta', 'declaracao'].includes(m.categoria)) throw new Error('Modelo inválido.')
+      if (!m || typeof m.nome !== 'string' || typeof m.texto !== 'string' || !permiteCategoria(m.categoria) || m.categoria !== doc.categoria) throw new Error('Modelo inválido.')
       setModelo({ id, nome: m.nome, texto: m.texto, categoria: m.categoria })
     } catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
   async function guardar(blob: Blob, nome: string, comoModelo: boolean, tipo?: string, categoria = modelo.categoria) {
-    if (!podeEditar || !org) throw new Error('Sem permissão para salvar.')
+    if (!podeEditar || !org || !permiteCategoria(categoria)) throw new Error('Sem permissão para salvar.')
     const caminho = `${org.id}/documentos/${crypto.randomUUID()}.${comoModelo ? 'json' : 'pdf'}`
     const { error } = await supabase.storage.from('arquivos').upload(caminho, blob, { contentType: blob.type })
     if (error) throw error
@@ -153,6 +170,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     if (processo && empresaId !== processo.empresa_id) throw new Error('Use a empresa vinculada ao processo.')
   }
   function documentoAtual() {
+    if (!permiteCategoria(modelo.categoria)) throw new Error('Este tipo de documento não está liberado.')
     validarCliente()
     if (!modelo.nome.trim() || !modelo.texto.trim()) throw new Error('Preencha o nome e o texto do documento.')
     return gerarDocumento(modelo, dados, itens, opcoes)
@@ -161,6 +179,9 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     return tipo === 'pacote' ? TITULO_PACOTE : tipo === 'coletanea' ? TITULO_COLETANEA : modelo.nome
   }
   async function prepararPdf(tipo: TipoSaida) {
+    if ((tipo === 'pacote' && (!propostas || !declaracoes || modelo.categoria !== 'proposta'))
+      || (tipo === 'coletanea' && !declaracoes)
+      || (tipo === 'documento' && !permiteCategoria(modelo.categoria))) throw new Error('Este tipo de documento não está liberado.')
     validarCliente()
     const temProposta=tipo==='pacote'||tipo==='documento'&&modelo.categoria==='proposta'
     if(temProposta&&consultando)throw new Error('Aguarde a consulta aos itens antes de gerar a proposta.')
@@ -176,6 +197,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
     catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
   function adicionarDeclaracao(declaracao = modelo) {
+    if (!declaracoes) return
     if (declaracao.categoria !== 'declaracao' || !declaracao.nome.trim() || !declaracao.texto.trim()) return toast.error('Preencha o título e o texto da declaração.')
     if (coletanea.length >= 30 && !coletanea.some(m => m.id === declaracao.id)) return toast.error('Use até 30 declarações por coletânea.')
     setColetanea(lista => lista.some(m => m.id === declaracao.id) ? lista.map(m => m.id === declaracao.id ? { ...declaracao } : m) : [...lista, { ...declaracao }])
@@ -245,20 +267,20 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
   }
   const mover = (n: number, delta: number) => { setItens((lista) => { const proxima = [...lista]; [proxima[n], proxima[n + delta]] = [proxima[n + delta], proxima[n]]; return proxima }); setPreview(null) }
   return <fieldset disabled={ocupado} className="min-w-0 space-y-5">
-    <div className="flex items-start gap-3 rounded-xl border bg-card p-4 sm:p-5"><IconeFuncionalidade icone={FilePenLine} /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Estúdio de documentos</p><h3 className="mt-1 text-xl font-semibold">A sua empresa, bem apresentada.</h3><p className="mt-2 text-sm text-muted-foreground">Personalize a identidade, escolha os itens e confira a proposta antes de salvar ou exportar.</p></div></div>
+    <div className="flex items-start gap-3 rounded-xl border bg-card p-4 sm:p-5"><IconeFuncionalidade icone={FilePenLine} /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Estúdio de documentos</p><h3 className="mt-1 text-xl font-semibold">A sua empresa, bem apresentada.</h3><p className="mt-2 text-sm text-muted-foreground">{propostas ? 'Personalize a identidade, escolha os itens e confira a proposta antes de salvar ou exportar.' : 'Personalize a identidade e confira as declarações antes de salvar ou exportar.'}</p></div></div>
     {oportunidade && <div className="space-y-1 rounded-xl border bg-muted/40 p-4 text-sm">
       <p className="font-semibold">Dados da oportunidade · {oportunidade.controle}</p>
       <p className="text-muted-foreground">Revise os dados do edital e da sua empresa antes de exportar. Nenhum documento é enviado ao portal.</p>
-      <p className="text-muted-foreground">{oficiais.length} item(ns) trazido(s) do edital. Na aba Itens, escolha o que vai ofertar e informe seus próprios preços.</p>
+      {propostas && <p className="text-muted-foreground">{oficiais.length} item(ns) trazido(s) do edital. Na aba Itens, escolha o que vai ofertar e informe seus próprios preços.</p>}
     </div>}
     <div className="grid gap-3 sm:grid-cols-2">
       <Campo rotulo={oportunidade ? 'Empresa proponente' : 'Cliente'} htmlFor="gd-empresa"><Select id="gd-empresa" value={empresaId} disabled={!!processo || ocupado} onChange={(e) => mudarEmpresa(e.target.value)}><option value="">Selecione…</option>{empresas.map((e) => <option key={e.id} value={e.id}>{e.razao_social}</option>)}</Select></Campo>
-      <Campo rotulo="Modelo" htmlFor="gd-modelo" ajuda="As declarações do sistema estão agrupadas abaixo da proposta. Confira o texto e o edital antes de usar.">
+      <Campo rotulo="Modelo" htmlFor="gd-modelo" ajuda="Escolha entre os modelos liberados. Confira o texto e o edital antes de usar.">
         <Select id="gd-modelo" value={modelo.id} onChange={(e) => void escolher(e.target.value)}>
-          <optgroup label="Proposta do sistema">{MODELOS_DOCUMENTO.filter(m => m.categoria === 'proposta').map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>
-          <optgroup label="Declarações mais comuns">{gerais.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>
-          {condicionais.length > 0 && <optgroup label="Declarações conforme o edital ou a empresa">{condicionais.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
-          {!!modelos.data?.length && <optgroup label="Modelos da organização">{modelos.data.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
+          {propostas && <optgroup label="Proposta do sistema">{MODELOS_DOCUMENTO.filter(m => m.categoria === 'proposta').map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
+          {declaracoes && <optgroup label="Declarações mais comuns">{gerais.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
+          {declaracoes && condicionais.length > 0 && <optgroup label="Declarações conforme o edital ou a empresa">{condicionais.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
+          {modelosDaOrganizacao.length > 0 && <optgroup label="Modelos da organização">{modelosDaOrganizacao.map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}</optgroup>}
         </Select>
       </Campo>
     </div>
@@ -268,7 +290,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
       <p className="text-muted-foreground">O LicitaForce preenche os dados, mas não verifica as afirmações feitas pela empresa. Se o edital pedir texto próprio ou preenchimento no portal, siga a instrução do edital.</p>
     </div>}
     {(modelos.isError || identidade.isError) && <p role="alert" className="text-sm text-destructive">Não foi possível carregar um dos padrões salvos. Tente novamente antes de gerar o documento.</p>}
-    <Abas abas={[{ id: 'identidade', rotulo: 'Identidade visual' }, { id: 'dados', rotulo: 'Dados e condições' }, ...(modelo.categoria === 'proposta' ? [{ id: 'itens', rotulo: `Itens (${selecionados})` }] : []), { id: 'texto', rotulo: 'Texto e modelo' }, { id: 'coletanea', rotulo: `Coletânea (${coletanea.length})` }, { id: 'previa', rotulo: 'Prévia' }]} atual={aba} aoTrocar={setAba} />
+    <Abas abas={[{ id: 'identidade', rotulo: 'Identidade visual' }, { id: 'dados', rotulo: 'Dados e condições' }, ...(modelo.categoria === 'proposta' ? [{ id: 'itens', rotulo: `Itens (${selecionados})` }] : []), { id: 'texto', rotulo: 'Texto e modelo' }, ...(declaracoes ? [{ id: 'coletanea', rotulo: `Coletânea (${coletanea.length})` }] : []), { id: 'previa', rotulo: 'Prévia' }]} atual={aba} aoTrocar={setAba} />
     {aba === 'identidade' && <div className="space-y-4">
       <fieldset disabled={!empresaId || identidade.isLoading} className="space-y-4">
         {!empresaId && <p className="text-sm text-muted-foreground">Selecione o cliente para personalizar a identidade.</p>}
@@ -277,13 +299,13 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
           <div className="space-y-2"><Campo rotulo="Logo do cliente" htmlFor="gd-logo" ajuda="PNG ou JPG, até 2 MB. A proporção da imagem será preservada."><Input id="gd-logo" type="file" accept="image/png,image/jpeg" onChange={(e) => void carregarLogo(e.target.files?.[0])} /></Campo>{opcoes.logo && <button type="button" className="text-xs text-destructive" onClick={() => mudarOpcoes({ logo: '' })}>Remover logo</button>}</div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2"><Campo rotulo="Estilo de apresentação" htmlFor="gd-estilo"><Select id="gd-estilo" value={opcoes.estilo} onChange={(e) => mudarOpcoes({ estilo: e.target.value as OpcoesDocumento['estilo'] })}><option value="executivo">Executivo · destaque para sua marca</option><option value="classico">Clássico · elegante para impressão</option></Select></Campo><Campo rotulo="Cor da empresa" htmlFor="gd-cor"><div className="flex items-center gap-3"><input id="gd-cor" type="color" value={opcoes.cor} onChange={(e) => mudarOpcoes({ cor: e.target.value })} className="h-10 w-16 cursor-pointer rounded border" />{['#17334b','#175247','#523b68','#303b49'].map((cor) => <button key={cor} type="button" title={cor} aria-label={`Usar cor ${cor}`} aria-pressed={opcoes.cor === cor} className="h-7 w-7 rounded-full border-2 border-white shadow" style={{ background: cor }} onClick={() => mudarOpcoes({ cor })} />)}</div></Campo></div>
-        <div className="flex flex-wrap gap-5 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={opcoes.mostrarMarca} onChange={(e) => mudarOpcoes({ mostrarMarca: e.target.checked })} />Exibir marca e modelo dos itens</label><label className="flex items-center gap-2"><input type="checkbox" checked={opcoes.mostrarAssinatura} onChange={(e) => mudarOpcoes({ mostrarAssinatura: e.target.checked })} />Incluir bloco de assinatura</label></div>
+        <div className="flex flex-wrap gap-5 text-sm">{propostas && <label className="flex items-center gap-2"><input type="checkbox" checked={opcoes.mostrarMarca} onChange={(e) => mudarOpcoes({ mostrarMarca: e.target.checked })} />Exibir marca e modelo dos itens</label>}<label className="flex items-center gap-2"><input type="checkbox" checked={opcoes.mostrarAssinatura} onChange={(e) => mudarOpcoes({ mostrarAssinatura: e.target.checked })} />Incluir bloco de assinatura</label></div>
         {podeEditar && <Button variante="contorno" onClick={() => void salvarIdentidade()}>Salvar identidade e padrões deste cliente</Button>}
         <p className="text-xs text-muted-foreground">A logo e as cores ficam vinculadas a este cliente. Os modelos de texto podem ser reutilizados com outras empresas.</p>
       </fieldset>
     </div>}
-    {aba === 'dados' && <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2">{CAMPOS_MODELO.filter((k) => modelo.categoria === 'proposta' || !['validade','entrega','pagamento'].includes(k)).map((k) => <Campo key={k} rotulo={ROTULOS[k]} htmlFor={`gd-${k}`}>{['objeto', 'entrega', 'pagamento'].includes(k) ? <Textarea id={`gd-${k}`} rows={3} value={dados[k]} onChange={e => alterar(k,e.target.value)} /> : <Input id={`gd-${k}`} value={dados[k]} onChange={(e) => alterar(k,e.target.value)} />}</Campo>)}</div><Campo rotulo="Condições adicionais / garantia" htmlFor="gd-observacoes"><Textarea id="gd-observacoes" rows={3} value={opcoes.observacoes} onChange={(e) => mudarOpcoes({ observacoes: e.target.value })} placeholder="Informações complementares desta proposta" /></Campo><Campo rotulo="Dados bancários (opcional)" htmlFor="gd-banco"><Textarea id="gd-banco" rows={2} value={opcoes.dadosBancarios} onChange={(e) => mudarOpcoes({ dadosBancarios: e.target.value })} placeholder="Banco, agência, conta e titular" /></Campo></div>}
-    {aba === 'texto' && <div className="space-y-4"><Campo rotulo="Título do documento" htmlFor="gd-titulo"><Input id="gd-titulo" value={modelo.nome} onChange={(e) => { const nome = e.target.value; setModelo(m => ({ ...m, nome })); setPreview(null) }} /></Campo><Campo rotulo="Texto padronizado" htmlFor="gd-texto" ajuda="Os campos entre chaves duplas são preenchidos com os dados do cliente e da licitação."><Textarea ref={textoRef} id="gd-texto" rows={10} value={modelo.texto} onChange={(e) => { const texto = e.target.value; setModelo(m => ({ ...m, texto })); setPreview(null) }} /></Campo><div className="space-y-2"><p className="text-xs text-muted-foreground">Clique para inserir um campo no ponto do texto em que estiver o cursor.</p><div className="flex flex-wrap gap-2">{CAMPOS_MODELO.map(k => <button key={k} type="button" className="rounded-md border px-2 py-1 text-xs hover:bg-muted" onClick={() => inserirCampo(k)}>{ROTULOS[k]}</button>)}</div></div>{modelo.categoria === 'declaracao' && <Button variante="contorno" onClick={() => adicionarDeclaracao()}>{coletanea.some(m => m.id === modelo.id) ? 'Atualizar na coletânea' : 'Adicionar à coletânea'}</Button>}{podeEditar && <Button variante="contorno" onClick={() => void salvarModelo()}>Salvar como novo modelo de texto</Button>}<p className="text-xs text-muted-foreground">Confira as exigências do edital antes de assinar a proposta ou declaração.</p></div>}
+    {aba === 'dados' && <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2">{CAMPOS_MODELO.filter((k) => modelo.categoria === 'proposta' || !['validade','entrega','pagamento'].includes(k)).map((k) => <Campo key={k} rotulo={ROTULOS[k]} htmlFor={`gd-${k}`}>{['objeto', 'entrega', 'pagamento'].includes(k) ? <Textarea id={`gd-${k}`} rows={3} value={dados[k]} onChange={e => alterar(k,e.target.value)} /> : <Input id={`gd-${k}`} value={dados[k]} onChange={(e) => alterar(k,e.target.value)} />}</Campo>)}</div><Campo rotulo="Condições adicionais / garantia" htmlFor="gd-observacoes"><Textarea id="gd-observacoes" rows={3} value={opcoes.observacoes} onChange={(e) => mudarOpcoes({ observacoes: e.target.value })} placeholder={modelo.categoria === "proposta" ? "Informações complementares desta proposta" : "Informações complementares deste documento"} /></Campo><Campo rotulo="Dados bancários (opcional)" htmlFor="gd-banco"><Textarea id="gd-banco" rows={2} value={opcoes.dadosBancarios} onChange={(e) => mudarOpcoes({ dadosBancarios: e.target.value })} placeholder="Banco, agência, conta e titular" /></Campo></div>}
+    {aba === 'texto' && <div className="space-y-4"><Campo rotulo="Título do documento" htmlFor="gd-titulo"><Input id="gd-titulo" value={modelo.nome} onChange={(e) => { const nome = e.target.value; setModelo(m => ({ ...m, nome })); setPreview(null) }} /></Campo><Campo rotulo="Texto padronizado" htmlFor="gd-texto" ajuda="Os campos entre chaves duplas são preenchidos com os dados do cliente e da licitação."><Textarea ref={textoRef} id="gd-texto" rows={10} value={modelo.texto} onChange={(e) => { const texto = e.target.value; setModelo(m => ({ ...m, texto })); setPreview(null) }} /></Campo><div className="space-y-2"><p className="text-xs text-muted-foreground">Clique para inserir um campo no ponto do texto em que estiver o cursor.</p><div className="flex flex-wrap gap-2">{CAMPOS_MODELO.filter(k => propostas || !["validade","entrega","pagamento"].includes(k)).map(k => <button key={k} type="button" className="rounded-md border px-2 py-1 text-xs hover:bg-muted" onClick={() => inserirCampo(k)}>{ROTULOS[k]}</button>)}</div></div>{modelo.categoria === 'declaracao' && <Button variante="contorno" onClick={() => adicionarDeclaracao()}>{coletanea.some(m => m.id === modelo.id) ? 'Atualizar na coletânea' : 'Adicionar à coletânea'}</Button>}{podeEditar && <Button variante="contorno" onClick={() => void salvarModelo()}>Salvar como novo modelo de texto</Button>}<p className="text-xs text-muted-foreground">Confira as exigências do edital antes de assinar a proposta ou declaração.</p></div>}
     {aba === 'itens' && modelo.categoria === 'proposta' && <div className="space-y-4">
       {consultando && <p role="status" className="text-sm text-muted-foreground">Consultando os itens do edital e do processo…</p>}
       {(fonteIncompleta||falhaConsulta||(controle||oportunidade)&&!consultando&&!oficiais.length) && <div role="status" className="space-y-2 rounded-md border p-3 text-sm">
@@ -310,8 +332,8 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
       })}
       <div className="flex items-center justify-between rounded-xl bg-slate-900 px-5 py-4 text-white"><span className="text-sm">{selecionados} item(ns) selecionado(s)</span><strong className="text-xl">{total==null?'Complete os preços':total.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</strong></div>
     </div>}
-    {aba === 'coletanea' && <div className="space-y-4">
-      <div className="rounded-xl bg-muted/50 p-4 text-sm"><strong>Organize os anexos da licitação.</strong><p className="mt-1 text-muted-foreground">Gere só as declarações ou reúna a proposta e as declarações em um único PDF. Todas usam os dados do cliente selecionado.</p></div>
+    {declaracoes && aba === 'coletanea' && <div className="space-y-4">
+      <div className="rounded-xl bg-muted/50 p-4 text-sm"><strong>Organize os anexos da licitação.</strong><p className="mt-1 text-muted-foreground">{propostas ? 'Gere só as declarações ou reúna a proposta e as declarações em um único PDF.' : 'Reúna as declarações em um único PDF.'} Todas usam os dados do cliente selecionado.</p></div>
       {!!modelosRapidos.length && coletanea.length < 30 && <div className="space-y-2">
         <p className="text-sm font-semibold">Adicionar modelos do sistema</p>
         <div className="flex flex-wrap gap-2">{modelosRapidos.map(m => <Button key={m.id} tamanho="sm" variante="contorno" onClick={() => adicionarDeclaracao(modelosEditados.current[m.id] ?? (modelo.id === m.id ? modelo : m))}>{m.nome}</Button>)}</div>
@@ -334,7 +356,7 @@ export function GerarDocumento({ processo, oportunidade, atualizarItens, consult
       </li>)}</ol> : <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhuma declaração incluída. Para usar um modelo da organização, selecione-o e adicione-o na aba Texto e modelo.</p>}
       <div className="flex flex-wrap gap-2"><Button variante="contorno" disabled={!coletanea.length} onClick={() => void visualizar('coletanea')}>Visualizar coletânea</Button><Button variante="contorno" disabled={!coletanea.length} onClick={() => void baixarPdf('coletanea')}>Baixar coletânea PDF</Button>{podeEditar && <Button disabled={!coletanea.length} onClick={() => void salvarDocumento('coletanea')}>Salvar coletânea no cliente</Button>}</div>
       <p className="text-xs text-muted-foreground">Ao editar uma declaração incluída, clique em Atualizar na coletânea para aplicar o novo texto. As edições do modelo são preservadas enquanto esta janela estiver aberta.</p>
-      {!!coletanea.length && <div className="space-y-2 rounded-xl border p-4">
+      {propostas && !!coletanea.length && <div className="space-y-2 rounded-xl border p-4">
         <strong className="text-sm">Proposta e declarações em um único PDF</strong>
         {modelo.categoria === 'proposta' ? <>
           <p className="text-sm text-muted-foreground">A proposta fica na frente; as declarações seguem na ordem acima. Condições adicionais e dados bancários da proposta não são repetidos nos anexos.</p>

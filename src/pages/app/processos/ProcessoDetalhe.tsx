@@ -1,3 +1,4 @@
+import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
 import AnexosOportunidade from '@/components/AnexosOportunidade'
 import { AnotacoesOportunidade } from '@/components/AnotacoesOportunidade'
 import { chaveAnotacoes } from '@/lib/anotacoes'
@@ -11,7 +12,8 @@ import { SentinelaNoProcesso } from '@/components/AcompanhamentoSentinela'
 import { rotuloPortal } from '@/lib/portais'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useModulos } from '@/hooks/useModulos'
+import { useModulos, useRecursos } from '@/hooks/useModulos'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { rotaLeitor } from '@/lib/leitor'
 import { SeloTermometroAuto } from '@/components/Termometro'
 import { SessaoDoProcesso } from '@/components/PregaoAoVivo'
@@ -152,7 +154,8 @@ function Itens({ processoId, podeEditar, cotacao }: { processoId: string; podeEd
   const q = useLista<ProcessoItem>('processo_itens', { porEmpresa: false, chave: [processoId], filtro: (x) => x.eq('processo_id', processoId), ordem: ['numero_item', true] })
   const { excluir } = useSalvar('processo_itens')
   const { estado: estadoModulo } = useModulos()
-  const cotadorLiberado = estadoModulo('/app/agentes') === 'liberado'
+  const { estado: estadoRecurso } = useRecursos()
+  const cotadorLiberado = estadoModulo('/app/agentes') === 'liberado' && estadoRecurso('recurso-agente-cotador') === 'liberado'
   const [editando, setEditando] = useState<ProcessoItem | 'novo' | null>(null)
   const itens = q.data ?? []
 
@@ -282,17 +285,22 @@ function Prazos({ processo, podeEditar }: { processo: Processo; podeEditar: bool
 
 function Documentos({ processo, podeEditar }: { processo: Processo; podeEditar: boolean }) {
   const [gerando, setGerando] = useState(false)
+  const { estado } = useRecursos()
+  const gera = estado('recurso-gerar-propostas-declaracoes')
+  const categorias = categoriasGeracaoDocumento(estado)
+  const acaoDocumento = categorias.propostas && categorias.declaracoes ? 'Gerar documento' : categorias.propostas ? 'Gerar proposta' : 'Gerar declaração'
+  const abre = estado('recurso-abrir-documento') === 'liberado'
   const gerados = useLista<Documento>('documentos', { porEmpresa: false, chave: ['gerados', processo.id], filtro: (q) => q.eq('processo_id', processo.id).eq('tipo', 'documento_padronizado'), ordem: ['created_at', false] })
   // Edital vindo do PNCP: arquivos publicados (edital, TR, ETP, anexos) abertos aqui dentro, junto dos anexos da equipe.
   const edital = partesControle(processo.pncp_controle)
   return (
     <>
-      {edital && <ArquivosEdital cnpj={edital.cnpj} ano={edital.ano} seq={edital.seq} linkFonte={processo.link_edital ?? undefined} />}
-      <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>
-      <Card className="mt-4 space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Propostas e declarações padronizadas</h2>{podeEditar && <Button tamanho="sm" onClick={() => setGerando(true)}>Gerar documento</Button>}</div>
-        {gerados.isError ? <p className="text-sm text-destructive">Não foi possível carregar os documentos gerados.</p> : gerados.data?.map((d) => <div key={d.id} className="flex items-center justify-between gap-2 text-sm"><span>{d.nome}</span><BotaoAbrirDocumento documento={d} /></div>)}
+      {edital && estado('recurso-arquivos-edital') === 'liberado' && <ArquivosEdital cnpj={edital.cnpj} ano={edital.ano} seq={edital.seq} linkFonte={processo.link_edital ?? undefined} />}
+      {estado('recurso-anexos-processo') === 'liberado' && <AnexosOportunidade chave={processo.pncp_controle ? `pncp:${processo.pncp_controle}` : `processo:${processo.id}`} processoId={processo.id} empresaId={processo.empresa_id}/>}
+      <Card className="mt-4 space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Propostas e declarações padronizadas</h2>{podeEditar && categorias.alguma && <RecursoLiberado id="recurso-gerar-propostas-declaracoes"><Button tamanho="sm" onClick={() => setGerando(true)}>{acaoDocumento}</Button></RecursoLiberado>}</div>
+        {gerados.isError ? <p className="text-sm text-destructive">Não foi possível carregar os documentos gerados.</p> : gerados.data?.map((d) => <div key={d.id} className="flex items-center justify-between gap-2 text-sm"><span>{d.nome}</span>{abre && <BotaoAbrirDocumento documento={d} />}</div>)}
       </Card>
-      <Modal aberto={gerando} aoFechar={() => setGerando(false)} titulo="Propostas e declarações padronizadas" largo><GerarDocumento key={processo.id} processo={processo} /></Modal>
+      {podeEditar && categorias.alguma && gera === 'liberado' && gerando && <Modal aberto aoFechar={() => setGerando(false)} titulo={categorias.titulo} largo><GerarDocumento key={processo.id} processo={processo} /></Modal>}
     </>
   )
 }
@@ -351,10 +359,14 @@ export default function ProcessoDetalhe() {
   const navigate = useNavigate()
   const { podeEditar } = useOrg()
   const { estado: estadoModulo } = useModulos()
+  const { estado: estadoRecurso } = useRecursos()
+  const agentes = estadoModulo('/app/agentes') === 'liberado'
+  const sessaoLiberada = estadoModulo('/app/pregao-ao-vivo') === 'liberado'
   const nomeEmpresa = useNomeEmpresa()
   const q = useRegistro<Processo>('processos', id)
   const { salvar, excluir } = useSalvar('processos', ['processo_eventos'])
-  const [aba, setAba] = useState<Aba>('resumo')
+  const [abaEscolhida, setAba] = useState<Aba>('resumo')
+  const aba = abaEscolhida === 'sessao' && !sessaoLiberada ? 'resumo' : abaEscolhida
   const [params] = useSearchParams()
   const abaDoLink = params.get('aba')
   useEffect(() => { if (['resumo','itens','prazos','tarefas','documentos','historico','sessao'].includes(abaDoLink ?? '')) setAba(abaDoLink as Aba) }, [abaDoLink])
@@ -402,37 +414,37 @@ export default function ProcessoDetalhe() {
           <h1 className={`mt-2 break-words text-xl font-semibold leading-snug sm:text-2xl ${!objetoCompleto && p.objeto.length > 80 ? 'line-clamp-3' : ''}`}>{p.objeto}</h1>
           {p.objeto.length > 80 && <button type="button" aria-expanded={objetoCompleto} className="mt-1 text-xs font-medium text-primary hover:underline" onClick={() => setObjetoCompleto(!objetoCompleto)}>{objetoCompleto ? 'Recolher objeto' : 'Ver objeto completo'}</button>}
           {p.orgao_nome && <p className="mt-1 text-sm text-muted-foreground">{p.orgao_nome}</p>}
-          <SeloTermometroAuto className="mt-1.5" alvo={alvoPeloNome(p.orgao_nome, p.uf, p.municipio)} peloNome />
+          {estadoRecurso('recurso-agente-termometro') === 'liberado' && <SeloTermometroAuto className="mt-1.5" alvo={alvoPeloNome(p.orgao_nome, p.uf, p.municipio)} peloNome />}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {podeEditar && (
             <SeletorEtapa processo={p} aoMudar={mudarEtapa} />
           )}
-          {podeEditar && <PuxarDadosEdital processo={p} className="h-9" />}
-          {p.link_edital && (
+          {podeEditar && estadoRecurso('recurso-puxar-dados-edital') === 'liberado' && <PuxarDadosEdital processo={p} className="h-9" />}
+          {p.link_edital && estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && (
             <a href={p.link_edital} target="_blank" rel="noopener noreferrer">
               <Button variante="contorno" tamanho="sm" className="h-9"><ExternalLink className="h-4 w-4" /> Edital</Button>
             </a>
           )}
-          {p.pncp_controle && estadoModulo('/app/agentes') === 'liberado' && (
+          {p.pncp_controle && agentes && estadoRecurso('recurso-agente-leitor') === 'liberado' && (
             <Link to={rotaLeitor(p.pncp_controle)}><Button variante="contorno" tamanho="sm" className="h-9"><FileSearch className="h-4 w-4" /> Ler com IA</Button></Link>
           )}
           {podeEditar && <Button variante="contorno" tamanho="sm" className="h-9" onClick={() => setEditando(true)}><Pencil className="h-4 w-4" /> Editar</Button>}
         </div>
       </div>
 
-      {estadoModulo('/app/agentes') === 'liberado' && <SentinelaNoProcesso processo={p} />}
+      {agentes && estadoRecurso('recurso-agente-sentinela') === 'liberado' && <SentinelaNoProcesso processo={p} />}
 
 
       {p.etapa === 'homologado' && (
         <Card className="mb-6 flex flex-col gap-3 border-success/30 bg-success/5 p-4 sm:flex-row sm:items-center">
           <FileSignature className="h-5 w-5 text-success" />
           <div className="flex-1 text-sm"><strong>Processo ganho!</strong> Cadastre o contrato ou a ata para controlar empenhos, entregas e faturamento.</div>
-          <Link to={`/app/contratos?processo=${p.id}`}><Button tamanho="sm">Cadastrar contrato</Button></Link>
+          {estadoRecurso('recurso-criar-contrato') === 'liberado' && <Link to={`/app/contratos?processo=${p.id}`}><Button tamanho="sm">Cadastrar contrato</Button></Link>}
         </Card>
       )}
 
-      <AcompanharOportunidade key={p.id} processo={p} />
+      {estadoRecurso('recurso-acompanhar-preparacao') === 'liberado' && <AcompanharOportunidade key={p.id} processo={p} />}
       <button type="button" className="mb-3 w-full rounded-lg border bg-card px-4 text-left hover:border-primary" onClick={() => setAba('tarefas')} aria-label="Ver tarefas e progresso desta oportunidade"><ProgressoTarefas processoId={p.id} /></button>
       <Abas<Aba>
         atual={aba}
@@ -444,7 +456,7 @@ export default function ProcessoDetalhe() {
           { id: 'tarefas', rotulo: 'Tarefas' },
           { id: 'documentos', rotulo: 'Documentos' },
           { id: 'historico', rotulo: 'Histórico' },
-          ...(estadoModulo('/app/pregao-ao-vivo') === 'liberado' ? [{ id: 'sessao' as const, rotulo: 'Sessão ao vivo' }] : []),
+          ...(sessaoLiberada ? [{ id: 'sessao' as const, rotulo: 'Sessão ao vivo' }] : []),
         ]}
       />
 

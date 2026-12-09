@@ -13,6 +13,8 @@ import { useContratosDoFluxo, useEmpenhosDoFluxo } from '@/hooks/useFluxoContrat
 import { somarValores, hojeBrasilia } from '@/lib/fluxoContratual'
 import { BaixarRelatorioContratual } from '@/components/BaixarRelatorioContratual'
 import { useOrg } from '@/providers/OrgProvider'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
+import { useRecursos } from '@/hooks/useModulos'
 import type { Contrato, Empenho, Processo } from '@/types/db'
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
@@ -122,6 +124,8 @@ export default function Contratos() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { podeEditar, empresa, empresas } = useOrg()
+  const { estado, estados } = useRecursos()
+  const podeCriar = podeEditar && estado('recurso-criar-contrato') === 'liberado'
   const nomeEmpresa = useNomeEmpresa()
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('ativo')
@@ -130,19 +134,31 @@ export default function Contratos() {
   const q = useContratosDoFluxo()
   const empenhos = useEmpenhosDoFluxo(q.data ?? [])
   const mostrarEmpresa = !empresa && empresas.length > 1
+  useEffect(() => {
+    if (!podeCriar) { setNovo(false); setProcesso(null) }
+  }, [podeCriar])
 
   // Vindo de um processo ganho: abre o formulário já preenchido
   useEffect(() => {
     const pid = params.get('processo')
-    if (!pid) return
+    if (!pid || estados === null) return
+    const limparProcesso = () => {
+      const restantes = new URLSearchParams(params)
+      restantes.delete('processo')
+      setParams(restantes, { replace: true })
+    }
+    if (!podeCriar) { limparProcesso(); return }
+    let atual = true
     supabase.from('processos').select('*').eq('id', pid).maybeSingle().then(({ data }) => {
+      if (!atual) return
       if (data) {
         setProcesso(data as Processo)
         setNovo(true)
       }
-      setParams({}, { replace: true })
+      limparProcesso()
     })
-  }, [params, setParams])
+    return () => { atual = false }
+  }, [params, setParams, podeCriar, estados])
 
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase()
@@ -183,9 +199,9 @@ export default function Contratos() {
         titulo="Contratos e atas"
         descricao="Pós-pregão sob controle: vigências, saldos, empenhos, entregas e faturamento."
         acoes={<div className="flex flex-wrap gap-2">
-          <BaixarRelatorioContratual rotulo="Baixar relatório PDF" nome={`contratos-${empresaEscopo}-${statusEscopo}`} gerar={relatorio}
-            desabilitado={!lista.length || q.isError || empenhos.isError || q.isFetching || empenhos.isFetching} />
-          {podeEditar && <Button onClick={() => { setProcesso(null); setNovo(true) }}><Plus className="h-4 w-4" /> Novo contrato</Button>}
+          <RecursoLiberado id="recurso-exportar-contratos-pdf"><BaixarRelatorioContratual rotulo="Baixar relatório PDF" nome={`contratos-${empresaEscopo}-${statusEscopo}`} gerar={relatorio}
+            desabilitado={!lista.length || q.isError || empenhos.isError || q.isFetching || empenhos.isFetching} /></RecursoLiberado>
+          {podeEditar && <RecursoLiberado id="recurso-criar-contrato"><Button onClick={() => { setProcesso(null); setNovo(true) }}><Plus className="h-4 w-4" /> Novo contrato</Button></RecursoLiberado>}
         </div>}
       />
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
@@ -216,7 +232,7 @@ export default function Contratos() {
           icone={FileSignature}
           titulo="Nenhum contrato ainda"
           texto="Quando ganhar um processo, cadastre o contrato, a ata de registro de preço ou o empenho direto para acompanhar saldo, entregas e pagamentos."
-          acao={podeEditar && <Button onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Novo contrato</Button>}
+          acao={podeEditar && <RecursoLiberado id="recurso-criar-contrato"><Button onClick={() => { setProcesso(null); setNovo(true) }}><Plus className="h-4 w-4" /> Novo contrato</Button></RecursoLiberado>}
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -247,8 +263,8 @@ export default function Contratos() {
         </div>
       )}
 
-      <Modal aberto={novo} aoFechar={() => setNovo(false)} titulo="Novo contrato">
-        {novo && <ContratoForm processo={processo} aoSalvar={(c) => { setNovo(false); navigate(`/app/contratos/${c.id}`) }} />}
+      <Modal aberto={novo && podeCriar} aoFechar={() => setNovo(false)} titulo="Novo contrato">
+        {novo && podeCriar && <ContratoForm processo={processo} aoSalvar={(c) => { setNovo(false); navigate(`/app/contratos/${c.id}`) }} />}
       </Modal>
     </>
   )

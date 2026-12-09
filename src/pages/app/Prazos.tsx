@@ -8,6 +8,8 @@ import { PrazoForm } from '@/components/PrazoForm'
 import { TIPOS_PRAZO, situacaoPrazo, type SituacaoPrazo } from '@/lib/dominio'
 import { useLista, useNomeEmpresa, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
+import { useRecursos } from '@/hooks/useModulos'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
 import type { Prazo, Processo } from '@/types/db'
 
 type Filtro = 'abertos' | 'concluidos' | 'todos'
@@ -22,9 +24,11 @@ const GRUPOS: { id: SituacaoPrazo; titulo: string; cor: string }[] = [
 
 export default function Prazos() {
   const { podeEditar, empresa, empresas } = useOrg()
+  const { estado } = useRecursos()
   const nomeEmpresa = useNomeEmpresa()
   const [filtro, setFiltro] = useState<Filtro>('abertos')
   const [editando, setEditando] = useState<Prazo | 'novo' | null>(null)
+  const edicaoLiberada = !!editando && podeEditar && estado(editando === 'novo' ? 'recurso-prazo-novo' : 'recurso-prazo-editar') === 'liberado'
   const q = useLista<Prazo>('prazos', { ordem: ['data_hora', true] })
   const procs = useLista<Processo>('processos')
   const { salvar, excluir } = useSalvar('prazos')
@@ -48,9 +52,9 @@ export default function Prazos() {
       <CabecalhoPagina
         titulo="Prazos"
         descricao="Sessões, impugnações, esclarecimentos, recursos, entregas e vigências."
-        acoes={podeEditar && <Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo prazo</Button>}
+        acoes={podeEditar && <RecursoLiberado id="recurso-prazo-novo"><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo prazo</Button></RecursoLiberado>}
       />
-      <AgendaSemana className="mb-6" prazos={q.data ?? []} processos={procs.data ?? []} carregando={q.isLoading || procs.isLoading} />
+      {estado('recurso-agenda-semanal') === 'liberado' && <AgendaSemana className="mb-6" prazos={q.data ?? []} processos={procs.data ?? []} carregando={q.isLoading || procs.isLoading} />}
       <Abas<Filtro>
         atual={filtro}
         aoTrocar={setFiltro}
@@ -67,7 +71,7 @@ export default function Prazos() {
           icone={CalendarClock}
           titulo={filtro === 'abertos' ? 'Nenhum prazo em aberto' : 'Nada por aqui'}
           texto="Cadastre prazos avulsos aqui ou dentro de cada processo. Os lembretes chegam pelas notificações do app (ou por e-mail/WhatsApp, se as notificações estiverem desligadas); ajuste em Configurações."
-          acao={podeEditar && filtro === 'abertos' && <Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo prazo</Button>}
+          acao={podeEditar && filtro === 'abertos' && <RecursoLiberado id="recurso-prazo-novo"><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo prazo</Button></RecursoLiberado>}
         />
       ) : (
         <div className="space-y-6">
@@ -80,14 +84,14 @@ export default function Prazos() {
                   const proc = nomeProcesso(p.processo_id)
                   return (
                     <div key={p.id} className="flex items-center gap-3 p-4">
-                      <button
+                      <RecursoLiberado id="recurso-prazo-concluir"><button
                         disabled={!podeEditar}
                         onClick={() => salvar.mutate({ id: p.id, dados: { concluido: !p.concluido, concluido_em: p.concluido ? null : new Date().toISOString() } })}
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${p.concluido ? 'border-success bg-success text-white' : 'border-input hover:border-primary'}`}
                         aria-label={p.concluido ? 'Reabrir' : 'Concluir'}
                       >
                         {p.concluido && <Check className="h-3.5 w-3.5" />}
-                      </button>
+                      </button></RecursoLiberado>
                       <div className="w-14 shrink-0 text-center">
                         <div className="text-lg font-semibold leading-none tabular-nums">{d.getDate().toString().padStart(2, '0')}</div>
                         <div className="text-[10px] uppercase text-muted-foreground">{d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')} · {d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
@@ -103,8 +107,8 @@ export default function Prazos() {
                       <div className="hidden sm:block"><BadgePrazo dataHora={p.data_hora} concluido={p.concluido} /></div>
                       {podeEditar && (
                         <div className="flex">
-                          <button onClick={() => setEditando(p)} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
-                          <button onClick={() => confirm('Excluir este prazo?') && excluir.mutate(p.id)} className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button>
+                          <RecursoLiberado id="recurso-prazo-editar"><button onClick={() => setEditando(p)} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar"><Pencil className="h-4 w-4" /></button></RecursoLiberado>
+                          <RecursoLiberado id="recurso-prazo-excluir"><button onClick={() => confirm('Excluir este prazo?') && excluir.mutate(p.id)} className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>
                         </div>
                       )}
                     </div>
@@ -115,8 +119,8 @@ export default function Prazos() {
           ))}
         </div>
       )}
-      <Modal aberto={!!editando} aoFechar={() => setEditando(null)} titulo={editando === 'novo' ? 'Novo prazo' : 'Editar prazo'}>
-        {editando && <PrazoForm prazo={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
+      <Modal aberto={edicaoLiberada} aoFechar={() => setEditando(null)} titulo={editando === 'novo' ? 'Novo prazo' : 'Editar prazo'}>
+        {edicaoLiberada && <PrazoForm prazo={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
       </Modal>
     </>
   )

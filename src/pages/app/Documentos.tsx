@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CalendarClock, FileCheck2, FilePenLine, FileText, FolderOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
 import { toast } from 'sonner'
@@ -12,10 +12,16 @@ import { formatarData } from '@/lib/format'
 import { supabase } from '@/lib/supabase'
 import { useLista, useNomeEmpresa, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
+import { useRecursos } from '@/hooks/useModulos'
+import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
 import type { Documento } from '@/types/db'
 
 export default function Documentos() {
   const { org, podeEditar, empresa, empresas } = useOrg()
+  const { estado } = useRecursos()
+  const categoriasGeracao = categoriasGeracaoDocumento(estado)
+  const podeGerar = podeEditar && categoriasGeracao.alguma && estado('recurso-gerar-propostas-declaracoes') === 'liberado'
   const [gerando, setGerando] = useState(false)
   const nomeEmpresa = useNomeEmpresa()
   const [busca, setBusca] = useState('')
@@ -24,6 +30,12 @@ export default function Documentos() {
   const [editando, setEditando] = useState<Documento | 'novo' | null>(null)
   // Documentos da empresa (os anexos de processo ficam dentro de cada processo)
   const q = useLista<Documento>('documentos', { filtro: (x) => x.is('processo_id', null).or('tipo.is.null,and(tipo.neq.modelo_padronizado,tipo.neq.identidade_proposta)'), chave: ['empresa'], ordem: ['validade', true] })
+  const recursoEdicao = editando === 'novo' ? 'recurso-cadastrar-documento' : 'recurso-editar-documento'
+  const podeAbrirFormulario = podeEditar && estado(recursoEdicao) === 'liberado'
+  useEffect(() => {
+    if (!podeGerar) setGerando(false)
+    if (!podeAbrirFormulario) setEditando(null)
+  }, [podeGerar, podeAbrirFormulario])
   const { excluir } = useSalvar('documentos')
   const mostrarEmpresa = !empresa && empresas.length > 1
 
@@ -53,7 +65,7 @@ export default function Documentos() {
       <CabecalhoPagina
         titulo="Documentos e certidões"
         descricao="Habilitação sempre em dia: cadastre a validade e o LicitaForce avisa antes de vencer."
-        acoes={podeEditar && <div className="flex flex-wrap gap-2"><Button variante="contorno" data-realca-icone onClick={() => setGerando(true)}><IconeFuncionalidade icone={FilePenLine} compacto />Propostas e declarações</Button><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button></div>}
+        acoes={podeEditar && <div className="flex flex-wrap gap-2">{categoriasGeracao.alguma && <RecursoLiberado id="recurso-gerar-propostas-declaracoes"><Button variante="contorno" data-realca-icone onClick={() => setGerando(true)}><IconeFuncionalidade icone={FilePenLine} compacto />{categoriasGeracao.titulo}</Button></RecursoLiberado>}<RecursoLiberado id="recurso-cadastrar-documento"><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button></RecursoLiberado></div>}
       />
 
       {(vencidos > 0 || vencendo > 0) && (
@@ -96,7 +108,7 @@ export default function Documentos() {
           icone={FileCheck2}
           titulo="Nenhum documento cadastrado"
           texto="Comece pelas certidões mais exigidas: CND Federal, FGTS, CNDT, estadual, municipal e falência."
-          acao={podeEditar && <Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Cadastrar certidão</Button>}
+          acao={podeEditar && <RecursoLiberado id="recurso-cadastrar-documento"><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Cadastrar certidão</Button></RecursoLiberado>}
         />
       ) : (
         <Card className="divide-y">
@@ -116,11 +128,11 @@ export default function Documentos() {
               </div>
               <div className="flex items-center gap-2 pl-8 sm:pl-0">
                 <BadgeValidade validade={d.validade} />
-                {d.storage_path && <Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!, d.nome)}>Abrir</Button>}
+                {d.storage_path && <RecursoLiberado id="recurso-abrir-documento"><Button tamanho="sm" variante="contorno" onClick={() => abrirArquivo(d.storage_path!, d.nome)}>Abrir</Button></RecursoLiberado>}
                 {podeEditar && (
                   <>
-                    <button onClick={() => setEditando(d)} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
-                    <button onClick={() => remover(d)} className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button>
+                    <RecursoLiberado id="recurso-editar-documento"><button onClick={() => setEditando(d)} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar"><Pencil className="h-4 w-4" /></button></RecursoLiberado>
+                    <RecursoLiberado id="recurso-excluir-documento"><button onClick={() => remover(d)} className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>
                   </>
                 )}
               </div>
@@ -130,9 +142,9 @@ export default function Documentos() {
         </Card>
       )}
 
-      <Modal aberto={gerando} aoFechar={() => setGerando(false)} titulo="Propostas e declarações padronizadas" largo><GerarDocumento key={org?.id} /></Modal>
-      <Modal aberto={!!editando} aoFechar={() => setEditando(null)} titulo={editando === 'novo' ? 'Novo documento' : 'Editar documento'}>
-        {editando && <DocumentoForm documento={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
+      <Modal aberto={gerando && podeGerar} aoFechar={() => setGerando(false)} titulo={categoriasGeracao.titulo} largo>{gerando && podeGerar && <GerarDocumento key={org?.id} />}</Modal>
+      <Modal aberto={!!editando && podeAbrirFormulario} aoFechar={() => setEditando(null)} titulo={editando === 'novo' ? 'Novo documento' : 'Editar documento'}>
+        {editando && podeAbrirFormulario && <DocumentoForm documento={editando === 'novo' ? undefined : editando} aoSalvar={() => setEditando(null)} />}
       </Modal>
     </>
   )

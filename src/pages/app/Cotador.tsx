@@ -15,7 +15,7 @@ import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, nomeCotacao, p
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
-import { RecursoLiberado } from '@/components/RecursoLiberado'
+import { useRecursos } from '@/hooks/useModulos'
 import { Aviso, Badge, Button, Card, Carregando, Input, Modal, Vazio } from '@/components/ui'
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -231,6 +231,7 @@ function Composicao({ processo, itens, aoSalvar }: { processo: Processo; itens: 
 export default function Cotador() {
   const { processoId } = useParams()
   const { org, empresas, podeEditar } = useOrg()
+  const fornecedoresIA = useRecursos().estado('recurso-fornecedores-ia')
   const qc = useQueryClient()
   const proc = useRegistro<Processo>('processos', processoId)
   const itens = useLista<ProcessoItem>('processo_itens', { porEmpresa: false, chave: [processoId], filtro: (x) => x.eq('processo_id', processoId!), ordem: ['numero_item', true], habilitado: !!processoId })
@@ -401,7 +402,8 @@ export default function Cotador() {
             {lista.length > 0 && <Button disabled={!!progresso} onClick={() => pesquisar()}><Search className="h-4 w-4" />Gerar estudo de preços</Button>}
             {lista.length > 0 && <Button variante="contorno" disabled={!!progresso} onClick={aplicarSugestoes}><Sparkles className="h-4 w-4" />Preencher a proposta inicial</Button>}
             {lista.length > 0 && <Button variante="contorno" onClick={baixar}><Download className="h-4 w-4" />Baixar planilha da proposta</Button>}
-            <RecursoLiberado id="recurso-fornecedores-ia"><Link to={`/app/agentes/fornecedores?processo=${p.id}`}><Button variante="contorno"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link></RecursoLiberado>
+            {fornecedoresIA === 'liberado' && <Link to={`/app/agentes/fornecedores?processo=${p.id}`}><Button variante="contorno"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
+            {fornecedoresIA === 'em_breve' && <Button variante="contorno" disabled><Users className="h-4 w-4" />Encontrar fornecedores · Em breve</Button>}
           </div>
         )}
         {progresso && (

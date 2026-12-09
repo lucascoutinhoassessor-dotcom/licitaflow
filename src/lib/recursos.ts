@@ -1,4 +1,7 @@
 import type { EstadoModulo, Estados } from './modulos'
+import { RECURSOS_INDIVIDUAIS } from './recursosIndividuais'
+import { RECURSOS_DOCUMENTAIS } from './recursosDocumentais'
+import { RECURSOS_OPORTUNIDADES_PROCESSOS } from './recursosOportunidadesProcessos'
 
 /** Um botão ou ação dentro de uma tela que o master pode liberar, testar, deixar em breve ou ocultar. */
 export interface RecursoCatalogo {
@@ -16,6 +19,9 @@ export interface RecursoCatalogo {
  * até o master liberar (igual aos módulos e filtros). Para controlar um botão: <RecursoLiberado id="recurso-...">.
  */
 export const CATALOGO_RECURSOS: RecursoCatalogo[] = [
+  ...RECURSOS_DOCUMENTAIS,
+  ...RECURSOS_OPORTUNIDADES_PROCESSOS,
+  ...RECURSOS_INDIVIDUAIS.map((r): RecursoCatalogo => ({ ...r, padrao: 'liberado' })),
   { id: 'recurso-localizar-edital', tela: 'Oportunidades', rotulo: 'Localizar edital', descricao: 'Atalho que acha um edital pelo número da compra, processo, UASG, código do Compras.gov, CNPJ do órgão ou link do PNCP.' },
   { id: 'recurso-sem-vencedor', tela: 'Oportunidades', rotulo: 'Itens sem vencedor', descricao: 'Editais com itens desertos (ninguém propôs) ou fracassados (nenhuma proposta aceita) nas sessões recentes.' },
   { id: 'recurso-sem-vencedor-portal', tela: 'Oportunidades', rotulo: 'Itens sem vencedor por portal', descricao: 'Escolher o portal (Portal de Compras Públicas, Compras.gov, Compras MG...).' },
