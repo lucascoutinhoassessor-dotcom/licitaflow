@@ -42,3 +42,19 @@ describe('ocorrências por empresa', () => {
     expect(idCompraParaAta(`https://cnetmobile.estaleiro.serpro.gov.br/outra-rota?compra=${compra}`)).toBeNull()
   })
 })
+
+it('exibe dois blocos de motivos e não mistura CNPJs nem resultado sem relação', () => {
+  const base = { cnpj: dados.cnpj, empresa: 'Empresa Exemplo', itens: 'Item 4', data: null, documento: 'Termo', url: null }
+  const html = renderToStaticMarkup(<StaticRouter location="/">
+    <CoberturaOcorrencias dados={{ ...dados, ocorrencias: [
+      { ...base, tipo: 'desclassificacao', motivo: 'Marca divergente.' },
+      { ...base, tipo: 'inabilitacao', motivo: 'Atestado ausente.' },
+      { ...base, cnpj: '19131243000197', tipo: 'inabilitacao', motivo: 'Outra empresa.' },
+      { ...base, tipo: 'sem_proposta', motivo: 'Sem disputa.' },
+    ] }} reconsultar={null} />
+  </StaticRouter>)
+  expect(html.split('aria-label="Desclassificações"')[1].split('aria-label="Inabilitações"')[0]).toContain('Marca divergente.')
+  expect(html.split('aria-label="Inabilitações"')[1]).toContain('Atestado ausente.')
+  expect(html).not.toContain('Outra empresa.')
+  expect(html).not.toContain('Sem disputa.')
+})

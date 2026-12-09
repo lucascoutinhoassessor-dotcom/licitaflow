@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Award, Building2, CalendarRange, ExternalLink, FileText, MapPin, ShieldAlert, ShieldCheck, Tag, Target, Trophy, XCircle } from 'lucide-react'
 import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
 import { ListaOcorrencias } from '@/components/OcorrenciasAta'
-import { atasDaEmpresa, type AtasEmpresa } from '@/lib/atas'
+import { atasDaEmpresa, type AtasEmpresa, type OcorrenciaAta } from '@/lib/atas'
 import { Badge, Button, Card, Carregando, Input, Vazio } from '@/components/ui'
 import { analisarEmpresa, idCompraParaAta, rotaPorControle } from '@/lib/analiseEmpresa'
 import { linkContratosPNCP } from '@/lib/fornecedores'
@@ -235,6 +235,33 @@ const ROTULOS_ATA = {
   sem_documento: 'Nenhuma ata ou relatório de disputa identificado',
 } as const
 
+export function MotivosDaEmpresa({ cnpj, ocorrencias }: { cnpj: string; ocorrencias: OcorrenciaAta[] }) {
+  const [busca, setBusca] = useState('')
+  const normalizar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  const texto = normalizar(busca)
+  const daEmpresa = ocorrencias.filter(o => o.cnpj?.replace(/\D/g, '') === cnpj)
+  return <div className="space-y-3">
+    <label className="block text-sm">
+      <span className="mb-1 block font-medium">Buscar nas ocorrências</span>
+      <Input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Compra, item ou motivo" />
+    </label>
+    <div className="grid gap-3 xl:grid-cols-2">
+      {([
+        { tipo: 'desclassificacao', titulo: 'Desclassificações', cor: 'vermelho' },
+        { tipo: 'inabilitacao', titulo: 'Inabilitações', cor: 'amarelo' },
+      ] as const).map(({ tipo, titulo, cor }) => {
+        const todas = daEmpresa.filter(o => o.tipo === tipo)
+        const lista = todas.filter(o => !texto || normalizar([o.idCompra, o.controle, o.itens, o.motivo, o.documento, o.data].join(' ')).includes(texto))
+        return <section key={tipo} aria-label={titulo} className="min-w-0 rounded-xl border bg-muted/20 p-3 sm:p-4">
+          <h3 className="mb-1 flex flex-wrap items-center gap-2 text-sm font-bold"><span>{titulo}</span><Badge cor={cor}>{texto ? String(lista.length) + '/' + todas.length : todas.length}</Badge></h3>
+          {lista.length ? <ListaOcorrencias ocorrencias={lista} mostrarCompra filtrarTipos={false} />
+            : <p className="mt-2 text-sm text-muted-foreground">{texto ? 'Sem resultados para esta busca.' : 'Nenhum registro identificado nas fontes consultadas.'}</p>}
+        </section>
+      })}
+    </div>
+  </div>
+}
+
 export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: { dados: AtasEmpresa; reconsultar: ReactNode; compraPorControle?: ReadonlyMap<string, string> }) {
   const { comprasConsultadas, comAta, ocorrencias, coberturaPncp = [], comprasComRegistros = [] } = dados
   const falhas = coberturaPncp.filter(c => c.estado === 'indisponivel').length
@@ -244,8 +271,8 @@ export function CoberturaOcorrencias({ dados, reconsultar, compraPorControle }: 
       : 'PNCP: sem compras homologadas selecionadas para consultar documentos.'}</p>
     <p className="mb-3 text-xs text-muted-foreground">A amostra automática cobre até 15 compras com resultado homologado para o CNPJ. Ela não enumera todas as disputas em que a empresa participou. Registros importados podem incluir compras fora do período selecionado.</p>
     {falhas > 0 && <p className="mb-3 text-sm">{falhas} {falhas === 1 ? 'consulta não respondeu' : 'consultas não responderam'}. {reconsultar}</p>}
-    {ocorrencias.length ? <ListaOcorrencias ocorrencias={ocorrencias} mostrarCompra />
-      : <p className="text-sm text-muted-foreground">{comAta
+    <MotivosDaEmpresa cnpj={dados.cnpj} ocorrencias={ocorrencias} />
+    {!ocorrencias.some(o => o.cnpj?.replace(/\D/g, '') === dados.cnpj && ['desclassificacao', 'inabilitacao'].includes(o.tipo)) && <p className="text-sm text-muted-foreground">{comAta
         ? 'Nenhuma ocorrência atribuída a este CNPJ nos documentos lidos e registros disponíveis. A cobertura é parcial.'
         : 'Sem ata lida, faltam dados para saber se houve desclassificação ou inabilitação. Nenhuma ocorrência consta nos registros disponíveis para esta consulta.'}</p>}
     <p className="mt-3 text-sm text-muted-foreground">Para completar uma compra, obtenha a ata da sessão ou o termo de julgamento/habilitação no portal de origem. Em <strong>Ver compra</strong>, importe o PDF com texto em <strong>Importar ata ou termo de julgamento</strong>.</p>
