@@ -4,7 +4,8 @@ import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ExternalLink, FilePenLine, FileSearch, Plus, Users } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FilePenLine, FileSearch, Plus, Share2, Users } from 'lucide-react'
+import { linkPublicoOportunidade } from '@/lib/oportunidadePublica'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { rotaLeitor } from '@/lib/leitor'
 import { toast } from 'sonner'
@@ -115,6 +116,17 @@ export default function OportunidadeDetalhe() {
     if (!empresa) { toast.error('Selecione a empresa.'); return }
     try { const p = await importacao.adicionar(compra!, empresa); navigate(`/app/processos/${p.id}`) } catch { /* useSalvar mostra o erro */ }
   }
+  // Link público: quem recebe vê o resumo com valores e itens, sem login e sem os arquivos.
+  async function compartilhar() {
+    const url = linkPublicoOportunidade(cnpj, ano, seq)
+    const titulo = `${compra!.modalidadeNome} – ${compra!.orgaoEntidade.razaoSocial}`
+    const texto = compra!.valorTotalEstimado ? `${titulo} · ${formatarMoeda(compra!.valorTotalEstimado)}` : titulo
+    if (navigator.share) {
+      try { await navigator.share({ title: titulo, text: texto, url }); return } catch (e) { if ((e as Error).name === 'AbortError') return }
+    }
+    try { await navigator.clipboard.writeText(url); toast.success('Link copiado. Quem abrir vê a oportunidade sem precisar entrar.') }
+    catch { window.prompt('Copie o link da oportunidade:', url) }
+  }
 
   return (
     <>
@@ -140,6 +152,7 @@ export default function OportunidadeDetalhe() {
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {origem && estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
           <RecursoLiberado id="recurso-arquivos-edital"><BotaoArquivos /></RecursoLiberado>
+          <Button variante="contorno" tamanho="sm" onClick={compartilhar}><Share2 className="h-4 w-4" />Compartilhar</Button>
           {podeEditar && categorias.alguma && estadoModulo('/app/documentos') === 'liberado' && <RecursoLiberado id="recurso-gerar-propostas-declaracoes"><Button variante="contorno" tamanho="sm" data-realca-icone disabled={(categorias.propostas && itens.isLoading) || processos.isLoading} onClick={abrirDocumentos}><IconeFuncionalidade icone={FilePenLine} compacto />{acaoDocumento}</Button></RecursoLiberado>}
           {agentes && estadoRecurso('recurso-agente-leitor') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
           {agentes && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}

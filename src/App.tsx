@@ -31,6 +31,7 @@ const RecuperarSenha = lazy(() => import('@/pages/auth/RecuperarSenha'))
 const RedefinirSenha = lazy(() => import('@/pages/auth/RedefinirSenha'))
 const ConfirmarEmail = lazy(() => import('@/pages/auth/ConfirmarEmail'))
 const Convite = lazy(() => import('@/pages/Convite'))
+const OportunidadePublica = lazy(() => import('@/pages/OportunidadePublica'))
 const Onboarding = lazy(() => import('@/pages/Onboarding'))
 const Painel = lazy(() => import('@/pages/app/Painel'))
 const Empresas = lazy(() => import('@/pages/app/Empresas'))
@@ -104,6 +105,11 @@ function ExigeLogin({ children }: { children: ReactNode }) {
   const loc = useLocation()
   if (carregando) return <Carregando telaCheia />
   if (recuperandoSenha) return <Navigate to="/redefinir-senha" replace />
+  if (!user) {
+    // Link de oportunidade compartilhado: quem não tem conta vê a vitrine pública em vez do login.
+    const oportunidade = /^\/app\/oportunidades\/(\d{14})\/(\d{4})\/(\d+)\/?$/.exec(loc.pathname)
+    if (oportunidade) return <Navigate to={`/oportunidade/${oportunidade[1]}/${oportunidade[2]}/${oportunidade[3]}`} replace />
+  }
   if (!user) return <Navigate to={`/entrar?voltar=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   return <OrgProvider>{children}</OrgProvider>
 }
@@ -195,6 +201,7 @@ export default function App() {
           <Route path="/redefinir-senha" element={<RedefinirSenha />} />
           <Route path="/confirmar-email" element={<ConfirmarEmail />} />
           <Route path="/convite/:token" element={<Convite />} />
+          <Route path="/oportunidade/:cnpj/:ano/:seq" element={<OportunidadePublica />} />
           <Route path="/cobrancas" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Cobrancas /></div></ExigeLogin>} />
           <Route path="/suporte" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Suporte /></div></ExigeLogin>} />
           <Route path="/onboarding" element={<ExigeLogin><Onboarding /></ExigeLogin>} />
