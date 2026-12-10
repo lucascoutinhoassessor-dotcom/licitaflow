@@ -12,6 +12,7 @@ import type { AtasCompra } from '@/lib/atas'
 import { cn } from '@/lib/utils'
 import { identificacaoGrupo } from '@/lib/itensEdital'
 import { PACOTE_EXTENSAO, VERSAO_EXTENSAO, useBuscaPropostas } from '@/lib/extensao'
+import { textoPedido, usePedidoPropostasApp, type EstadoPedidoApp } from '@/lib/pedidoPropostas'
 
 export const SELO: Record<SituacaoConcorrente, { texto: string; cor: 'verde' | 'azul' | 'vermelho' | 'amarelo' | 'neutro' }> = {
   vencedora: { texto: 'Vencedora', cor: 'verde' }, homologada: { texto: 'Homologada', cor: 'azul' }, classificada: { texto: 'Classificada', cor: 'azul' },
@@ -92,12 +93,17 @@ export function ConcorrentesEdital({ item, todos, colocacoes, atas, carregando, 
   return <PainelConcorrentes tipo="item" numero={federal.numero} numeroPortal={federal.numeroPortal ?? federal.numero} lista={lista} atas={atas} carregando={carregando} tentarNovamente={tentarNovamente} />
 }
 
-const ContextoPropostas = createContext<(ReturnType<typeof useBuscaPropostas> & { preparar: () => void }) | null>(null)
+const ContextoPropostas = createContext<(ReturnType<typeof useBuscaPropostas> & { preparar: () => void; pedidoApp: EstadoPedidoApp | null }) | null>(null)
 
-export function PropostasDaCompra({ idCompra, children }: { idCompra: string | null; children: ReactNode }) {
+/**
+ * Propostas do Compras.gov.br da compra: pede ao app Pregão ao Vivo da empresa assim que a página abre
+ * (sem extensão) e mantém a extensão como alternativa manual.
+ */
+export function PropostasDaCompra({ idCompra, itens = [], temPropostas = false, children }: { idCompra: string | null; itens?: number[]; temPropostas?: boolean; children: ReactNode }) {
   const [habilitada, setHabilitada] = useState(false)
   const busca = useBuscaPropostas(habilitada ? idCompra : null)
-  return <ContextoPropostas.Provider value={idCompra ? { ...busca, preparar: () => setHabilitada(true) } : null}>{children}</ContextoPropostas.Provider>
+  const pedidoApp = usePedidoPropostasApp(idCompra, itens, temPropostas)
+  return <ContextoPropostas.Provider value={idCompra ? { ...busca, preparar: () => setHabilitada(true), pedidoApp } : null}>{children}</ContextoPropostas.Provider>
 }
 
 export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, tentarNovamente, avisoLista, numeroPortal = numero }: { tipo: 'item' | 'grupo' | 'lote'; numero: number; lista: Concorrente[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void; avisoLista?: string; numeroPortal?: number }) {
@@ -119,6 +125,7 @@ export function PainelConcorrentes({ tipo, numero, lista, atas, carregando, tent
     {carregando ? <p className="mt-2 text-muted-foreground" role="status">Consultando os dados e documentos da compra…</p>
       : tentarNovamente ? <p className="mt-2 text-muted-foreground" role="status">Não foi possível consultar todas as fontes agora. <button type="button" className="font-semibold text-primary underline" onClick={tentarNovamente}>Tentar novamente</button></p>
         : <p className="mt-2 text-muted-foreground">{cobertura}</p>}
+    {!doPortal && !carregando && tipo === 'item' && textoPedido(busca?.pedidoApp ?? null) && <p role="status" className="mt-2 text-muted-foreground">{textoPedido(busca?.pedidoApp ?? null)}</p>}
     {consultou && !doPortal && ocupado && <p role="status" className="mt-2 text-muted-foreground">{estado?.fase === 'ajuda' ? estado.mensagem : estado?.fase === 'gravando' ? 'Salvando as propostas no LicitaForce…' : estado?.fase === 'fila' ? 'Aguardando outra busca da extensão terminar…' : 'Carregando o item no Compras.gov.br…'}</p>}
     {!carregando && !doPortal && busca && tipo === 'item' && <details className="mt-2 text-xs text-muted-foreground" onToggle={event => { if (event.currentTarget.open) busca.preparar() }}>
       <summary className="cursor-pointer font-semibold">Complementar a lista (opcional)</summary>

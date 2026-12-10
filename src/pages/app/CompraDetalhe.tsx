@@ -121,7 +121,8 @@ export default function CompraDetalhe() {
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Tag className="h-5 w-5 text-sky-400" />Itens e concorrentes</h2>
         <p className="mb-3 text-sm text-muted-foreground">Resultados oficiais e propostas já identificadas aparecem nesta página, sem abrir o portal nem instalar extensão.</p>
         <EnviarAta idCompra={idCompra} controle={c.controle} enviadas={enviadas.data ?? []} />
-        <PropostasDaCompra key={idCompra} idCompra={idCompra}>
+        <PropostasDaCompra key={idCompra} idCompra={idCompra} itens={c.itens.map((i) => i.numeroPortal ?? i.numero)}
+          temPropostas={Boolean(atasJuntas?.itens?.some((sec) => sec.fonte === 'portal' && sec.empresas.length > 0))}>
           {[...grupos].sort(([a], [b]) => a - b).map(([numero, membros]) => <ConcorrentesGrupo key={numero} tipo="grupo" numero={numero} membros={membros} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} />)}
           <div className="space-y-2">{c.itens.map((i) => <Item key={i.numero} item={i} todos={c.itens} atas={atasJuntas} atasCarregando={carregandoPropostas} selecionado={i.numero === itemAlvo} tentarNovamente={tentarNovamente} />)}</div>
         </PropostasDaCompra>

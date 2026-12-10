@@ -197,7 +197,8 @@ export default function OportunidadeDetalhe() {
         {mostrarConcorrentes && idCompra && <EnviarAta idCompra={idCompra} controle={compra.numeroControlePNCP} enviadas={enviadas.data ?? []} />}
         {itens.isLoading ? <Carregando texto="Carregando itens…" /> : itens.isError ? (
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
-        ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={mostrarConcorrentes ? idCompra : null}>
+        ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={mostrarConcorrentes ? idCompra : null} itens={(itens.data ?? []).map((i) => i.numeroPortal ?? i.numeroItem)}
+          temPropostas={Boolean(atasJuntas?.itens?.some((sec) => sec.fonte === 'portal' && sec.empresas.length > 0))}>
           <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => mostrarConcorrentes && ((itens.data?.length ?? 0) === 1 || temHomologados.has(i.numeroItem) || Boolean(atasJuntas?.itens?.some(sec =>
             sec.tipo === 'item' && sec.numero === (sec.fonte === 'portal' ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
           )))} extra={(i) => <>

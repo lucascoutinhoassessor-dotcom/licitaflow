@@ -18,6 +18,7 @@ const { criarReinicio } = require('./reinicio.cjs')
 const { abrirInstalador, linkInstalador } = require('./instalador.cjs')
 const { criarSom } = require('./som.cjs')
 const vigiaChat = require('./vigiaChat.cjs')
+const coletaPropostas = require('./coletaPropostas.cjs')
 let som = null
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
@@ -397,7 +398,7 @@ function estadoMaquina() {
       if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
     }
   }
-  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id) }
+  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true }
 }
 
 /** Registro de cada mudança feita pelo cliente num item: liga, desliga, mínimo, desconto, quando dar lances. */
@@ -454,6 +455,49 @@ async function ciclo() {
     status.erro = nuvem.erroAmigavel(e)
   }
   atualizarUi()
+}
+
+// ---------- concorrentes por item (pedidos do site, página pública da compra) ----------
+let coletando = false
+/** Atende um pedido de concorrentes por vez: abre a página pública da compra escondida e guarda as propostas. */
+async function coletarConcorrentes() {
+  if (coletando || !nuvem?.org) return
+  coletando = true
+  let pedido = null
+  try {
+    pedido = await nuvem.proximoPedidoPropostas()
+    if (!pedido) return
+    const criarJanela = () => {
+      const w = new BrowserWindow({
+        show: false, width: 1280, height: 860, title: 'Compras.gov.br — concorrentes da compra', icon: icone, autoHideMenuBar: true,
+        // Partição própria e sem login: a sessão do fornecedor (janela do portal) não é usada nem alterada.
+        webPreferences: { partition: 'persist:publico-comprasgov', contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
+      })
+      w.webContents.setUserAgent(w.webContents.getUserAgent().replace(/\s(Electron|licitaforce[^/]*)\/\S+/gi, ''))
+      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      return w
+    }
+    const mostrar = (w, mensagem) => {
+      if (w.isDestroyed()) return
+      w.setTitle(mensagem.slice(0, 120)); w.show(); w.focus()
+      try { new Notification({ title: 'LicitaForce · concorrentes', body: mensagem }).show() } catch { /* sem notificação */ }
+    }
+    const r = await coletaPropostas.coletarCompra({ idCompra: pedido.id_compra, itens: pedido.itens, criarJanela, mostrar })
+    if (!r.itens.length) {
+      await nuvem.concluirPedidoPropostas(pedido.id, { itensColetados: 0, erro: r.verificacao ? 'O Compras.gov.br pediu a confirmação de que é uma pessoa e ela não foi concluída.' : 'O Compras.gov.br ainda não mostra propostas para esta compra.' })
+      return
+    }
+    const token = await nuvem.tokenAcesso()
+    if (!token) throw new Error('Entre de novo no LicitaForce pelo programa.')
+    await coletaPropostas.enviar({ siteUrl: config.siteUrl, token, idCompra: pedido.id_compra, itens: r.itens })
+    await nuvem.concluirPedidoPropostas(pedido.id, { itensColetados: r.itens.length })
+    registrar('concorrentes', `compra ${pedido.id_compra}: ${r.itens.length} item(ns), ${r.faltaram} sem resposta`)
+  } catch (e) {
+    registrar('concorrentes', e?.message ?? String(e))
+    if (pedido) await nuvem.concluirPedidoPropostas(pedido.id, { erro: e?.message ?? String(e) }).catch(() => {})
+  } finally {
+    coletando = false
+  }
 }
 
 // ---------- vigia do chat (todas as participações, sem a sala aberta) ----------
@@ -914,6 +958,7 @@ app.whenReady().then(async () => {
   }
   setInterval(ciclo, 60_000)
   setInterval(() => void vigiar(), 20_000)
+  setInterval(() => void coletarConcorrentes(), 15_000)
   setInterval(enviarEventos, 3_000)
   // Motor de lances: além de reagir a cada novidade da sala, confere os itens ligados a cada 50 ms
   // (os tempos de reação e de "faltando X ms" são configurados em milissegundos).

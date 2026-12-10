@@ -241,7 +241,42 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     return data
   }
 
+  /**
+   * Próximo pedido de concorrentes da empresa (propostas_pedidos). Também retoma pedidos presos em
+   * "coletando" há mais de 10 minutos (programa fechado no meio da coleta).
+   */
+  async function proximoPedidoPropostas() {
+    if (!org) return null
+    const preso = new Date(Date.now() - 10 * 60_000).toISOString()
+    const { data, error } = await sb.from('propostas_pedidos').select('id, id_compra, itens, situacao, atualizado_em')
+      .eq('org_id', org.id).or(`situacao.eq.pendente,and(situacao.eq.coletando,atualizado_em.lt.${preso})`)
+      .order('atualizado_em', { ascending: true }).limit(1)
+    if (error) throw new Error(erroAmigavel(error))
+    const pedido = data?.[0]
+    if (!pedido) return null
+    // Reserva o pedido: só segue se ninguém mudou a linha desde a leitura (outro computador da empresa).
+    const { data: reservado, error: e2 } = await sb.from('propostas_pedidos')
+      .update({ situacao: 'coletando', computador_id: computadorId, erro: null, atualizado_em: new Date().toISOString() })
+      .eq('id', pedido.id).eq('atualizado_em', pedido.atualizado_em).select('id').maybeSingle()
+    if (e2) throw new Error(erroAmigavel(e2))
+    return reservado ? pedido : null
+  }
+
+  async function concluirPedidoPropostas(id, { itensColetados = null, erro = null }) {
+    const { error } = await sb.from('propostas_pedidos')
+      .update({ situacao: erro ? 'erro' : 'concluido', itens_coletados: itensColetados, erro: erro ? String(erro).slice(0, 400) : null, atualizado_em: new Date().toISOString() })
+      .eq('id', id)
+    if (error) throw new Error(erroAmigavel(error))
+  }
+
+  /** Token do LicitaForce para as rotas do site (/api), renovado pelo próprio cliente do Supabase. */
+  async function tokenAcesso() {
+    const { data } = await sb.auth.getSession()
+    return data.session?.access_token ?? null
+  }
+
   return {
+    proximoPedidoPropostas, concluirPedidoPropostas, tokenAcesso,
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
     entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
