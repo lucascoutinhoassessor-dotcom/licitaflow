@@ -75,6 +75,8 @@ let vigia = null // estado do vigia do chat (criado no início, guardado em user
 let vigiando = false
 const vigiaStatus = { lidas: 0, ultimaLeitura: null, erro: '', mensagens: 0 }
 
+const portalLiberado = (id) => id === 'demo' || nuvem?.estadoPortal(id) === 'liberado'
+
 let telaCongelada = false // autoteste: a tela de exemplo não é trocada pelo estado real
 function enviarUi(canal, dados) { if (telaCongelada && canal === 'estado') return; if (principal && !principal.isDestroyed()) principal.webContents.send(canal, dados) }
 
@@ -84,7 +86,7 @@ function estadoUi() {
     conta: nuvem?.org ? { org: nuvem.org } : null,
     status, sessoes: nuvem?.sessoes ?? [], recentes: recentes.slice(0, 80),
     portais: [
-      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: true, aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
+      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: portalLiberado(c.id), acesso: nuvem?.estadoPortal(c.id) ?? 'indisponivel', aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
@@ -103,7 +105,7 @@ function estadoUi() {
 /** Situação do vigia do chat para a tela: quantas compras estão sendo lidas e quando foi a última leitura. */
 function vigiaUi() {
   const reg = portais.get('comprasgov')
-  if (!vigia || !reg) return null
+  if (!vigia || !reg || !portalLiberado('comprasgov')) return null
   const agora = new Date()
   const parts = comprasgov.participacoesDe(reg.ctx)
   const vigiadas = parts.filter((p) => vigiaChat.intervaloDe(p, agora) != null)
@@ -118,7 +120,7 @@ function vigiaUi() {
 /** Espelho das propostas do fornecedor no Compras.gov.br (a lista que a página do portal recebeu). */
 function propostasUi() {
   const reg = portais.get('comprasgov')
-  if (!reg) return null
+  if (!reg || !portalLiberado('comprasgov')) return null
   const ctx = reg.ctx
   return {
     logado: reg.logado, oculto: !!reg.oculto, ambiente: reg.ambiente,
@@ -134,7 +136,7 @@ function propostasUi() {
 
 /** Em que passo o usuário está (para o passo a passo do topo da tela). */
 function guiaUi() {
-  const regs = [...portais.values()]
+  const regs = [...portais].filter(([id]) => portalLiberado(id)).map(([, reg]) => reg)
   const itens = regs.flatMap((r) => [...r.ctx.estado.values()])
   return {
     conta: !!nuvem?.org,
@@ -149,6 +151,7 @@ function guiaUi() {
 function disputaUi() {
   const lista = []
   for (const [idConector, reg] of [...portais, ...(demo ? [['demo', { ctx: demo.ctx }]] : [])]) {
+    if (!portalLiberado(idConector)) continue
     const conector = CONECTORES[idConector]
     const chaves = [...new Set([...reg.ctx.estado.values()].map((x) => x.chave).filter(Boolean))]
     for (const chave of chaves) {
@@ -214,6 +217,7 @@ function avisar(sessao, e) {
 
 // ---------- portais ----------
 function abrirPortal(idConector, ambiente = 'producao') {
+  nuvem.checarPortal(idConector)
   const conector = CONECTORES[idConector]
   if (!conector) throw new Error('Portal ainda não disponível.')
   const aberto = portais.get(idConector)
@@ -244,6 +248,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
   })
 
   reg.parar = acompanharJanelas(janela, conector, monitorar, {
+    habilitado: () => portalLiberado(idConector),
     contexto: () => { ctx.empresas = nuvem?.empresas ?? []; ctx.agora = new Date(); return ctx },
     amostrar: config.descoberta ? amostrar : null,
     aoLido: () => {
@@ -264,7 +269,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
       if (primeira && conector.disputas) {
         clearTimeout(reg.timerLista)
         reg.timerLista = setTimeout(() => {
-          if (janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
+          if (!portalLiberado(idConector) || janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
           carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
         }, 8_000)
       }
@@ -318,6 +323,7 @@ function mostrarPortal(idConector, pedido, aviso) {
 
 /** Abre a sala de disputa de uma compra da lista, com a janela do portal escondida. */
 function abrirSala(idConector, chave) {
+  nuvem.checarPortal(idConector)
   const reg = portais.get(idConector)
   const conector = CONECTORES[idConector]
   if (!reg || reg.janela.isDestroyed() || !reg.logado) throw new Error('Entre no portal primeiro.')
@@ -363,17 +369,17 @@ Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).s
 }
 
 async function comecar(conector, chave) {
-  if (!nuvem?.org) return
+  if (!nuvem?.org || !portalLiberado(conector.id)) return
   const s = await nuvem.garantirSessao(conector.id, chave, conector.tituloDaChave(chave))
   atualizarUi()
   return s
 }
 
 async function receber(conector, chave, eventos) {
-  if (!nuvem?.org) return
+  if (!nuvem?.org || !portalLiberado(conector.id)) return
   let s = nuvem.sessaoPorChave(conector.id, chave)
   if (!s) s = await comecar(conector, chave)
-  if (!s || s.situacao !== 'acompanhando') return
+  if (!s || s.situacao !== 'acompanhando' || !portalLiberado(conector.id)) return
   nuvem.enfileirar(s.id, eventos)
   for (const e of eventos) {
     recentes.unshift({ ...e, sessao: s.titulo ?? s.chave })
@@ -442,6 +448,21 @@ async function ciclo() {
   if (!nuvem) return
   try {
     if (nuvem.org) {
+      // Renovação independente de eventos e do motor; sem aumentar a frequência de consulta ao portal.
+      const confirmado = await nuvem.atualizarPortais()
+      for (const [id, reg] of portais) {
+        if (portalLiberado(id)) { reg.semLiberacao = false; continue }
+        if (reg.semLiberacao) continue
+        reg.semLiberacao = true
+        for (const k of estrategias.ligados()) {
+          const [portal, chave, item] = k.split(':')
+          if (portal === id) estrategias.mudar(portal, chave, item, { ligado: false })
+        }
+        // Não fecha a janela oficial durante uma disputa: a pessoa ainda pode operá-la manualmente.
+        mostrarPortal(id, true, confirmado
+          ? 'Este portal já não está liberado no LicitaForce. O acompanhamento e a máquina foram parados; use a janela oficial se precisar.'
+          : 'Não foi possível confirmar o acesso. O acompanhamento e a máquina foram parados; use a janela oficial se precisar.')
+      }
       await nuvem.sinalDeVida(estadoMaquina())
       await atualizarAjuste()
       const n = await nuvem.enviarFila()
@@ -504,7 +525,7 @@ async function coletarConcorrentes() {
 /** Lê o chat de algumas participações vencidas por vez (até 3 a cada 20 s), com a sessão da janela do portal. */
 async function vigiar() {
   const reg = portais.get('comprasgov')
-  if (vigiando || !vigia || !nuvem?.org || !reg || reg.janela.isDestroyed() || !reg.logado) return
+  if (!portalLiberado('comprasgov') || vigiando || !vigia || !nuvem?.org || !reg || reg.janela.isDestroyed() || !reg.logado) return
   const wc = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
   if (!comprasgov.paginaDoPortal(wc.getURL())) return
   const agora = new Date()
@@ -518,7 +539,7 @@ async function vigiar() {
   let falhaDeEnvio = false
   try {
     for (const p of lista) {
-      if (reg.janela.isDestroyed() || !reg.logado || conta !== nuvem.contaVigia()) break
+      if (!portalLiberado('comprasgov') || reg.janela.isDestroyed() || !reg.logado || conta !== nuvem.contaVigia()) break
       const chaveCursor = conta + ':' + p.chave
       const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
       let lidas = null, modeloUsado = null
@@ -617,6 +638,7 @@ function registrarLance({ titulo, item, chave, valor, enviado, texto }) {
 }
 
 function avaliar(idConector) {
+  if (!portalLiberado(idConector)) return
   const ctx = idConector === 'demo' ? demo?.ctx : portais.get(idConector)?.ctx
   if (!ctx || !maquina) return
   const { mudou } = maquina.avaliar(idConector, CONECTORES[idConector], ctx)
@@ -684,7 +706,12 @@ function registrarIpc() {
     await atualizarAjuste(); atualizarUi(); return c
   })
   ipcMain.handle('contas', async () => nuvem.prepararConta(nuvem.org?.id))
-  ipcMain.handle('abrirPortal', (_e, { id, ambiente }) => { abrirPortal(String(id), ambiente === 'treinamento' ? 'treinamento' : 'producao') })
+  ipcMain.handle('abrirPortal', async (_e, { id, ambiente }) => {
+    // Uma abertura explícita revalida a seleção; não depende só do estado desenhado na tela.
+    if (!await nuvem.atualizarPortais(true)) throw new Error('Não foi possível confirmar a liberação do portal. Confira a conexão e tente de novo.')
+    atualizarUi()
+    abrirPortal(String(id), ambiente === 'treinamento' ? 'treinamento' : 'producao')
+  })
   ipcMain.handle('situacao', async (_e, { sessaoId, situacao }) => {
     if (!['acompanhando', 'pausada', 'encerrada'].includes(situacao)) throw new Error('Situação inválida')
     await nuvem.mudarSituacao(String(sessaoId), situacao)
@@ -692,6 +719,7 @@ function registrarIpc() {
   })
   ipcMain.handle('estrategia', (_e, { portal, chave, item, parcial }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
+    if (portal !== 'demo' && parcial?.ligado) nuvem.checarPortal(portal)
     if (parcial?.ligado && CONECTORES[portal].lances === false) throw new Error(`Lances automáticos no ${CONECTORES[portal].nome} ainda não estão disponíveis. Por enquanto o programa acompanha a sala, mostra a classificação e avisa você.`)
     const antes = estrategias.de(portal, String(chave), String(item))
     const r = estrategias.mudar(portal, String(chave), String(item), parcial ?? {})
@@ -701,10 +729,12 @@ function registrarIpc() {
   })
   ipcMain.handle('classificacao', (_e, { portal, chave, item }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
+    if (portal !== 'demo') nuvem.checarPortal(portal)
     const ctx = portal === 'demo' ? demo?.ctx : portais.get(portal)?.ctx
     return ctx ? classificacao(ctx, String(chave), String(item)) : { fonte: 'vazio', linhas: [] }
   })
   ipcMain.handle('irParaDisputas', (_e, id) => {
+    nuvem.checarPortal(String(id))
     const reg = portais.get(String(id))
     const conector = CONECTORES[String(id)]
     if (!reg || reg.janela.isDestroyed() || !conector?.disputas) throw new Error('Abra o portal primeiro.')
@@ -727,6 +757,7 @@ function registrarIpc() {
     abrirSala(String(portal), String(chave))
   })
   ipcMain.handle('atualizarPropostas', (_e, id) => {
+    nuvem.checarPortal(String(id))
     const reg = portais.get(String(id))
     const conector = CONECTORES[String(id)]
     if (!reg || reg.janela.isDestroyed() || !conector?.disputas) throw new Error('Abra o portal primeiro.')
@@ -865,12 +896,15 @@ app.whenReady().then(async () => {
   maquina = criarMaquina({
     estrategias,
     executar: (idPortal, codigo) => {
+      // Segunda barreira, imediatamente antes de qualquer envio já agendado pelo motor.
+      if (!portalLiberado(idPortal)) return Promise.resolve({ ok: false, status: 0, mensagem: 'O portal não está liberado para esta conta.' })
       const reg = portais.get(idPortal)
       if (!reg || reg.janela.isDestroyed()) return Promise.resolve({ ok: false, status: 0, mensagem: 'A janela do portal está fechada.' })
       const alvo = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
       return alvo.executeJavaScript(codigo, true)
     },
     validarSessao: async (idPortal, chave) => {
+      if (!portalLiberado(idPortal)) return false
       if (!nuvem.org || estrategias.conta !== nuvem.org.id || !estrategias.temAjuste) return false
       const reg = portais.get(idPortal), sessao = nuvem?.sessaoPorChave(idPortal, chave)
       if (!reg?.logado || !sessao || sessao.situacao !== 'acompanhando') return false
@@ -882,7 +916,7 @@ app.whenReady().then(async () => {
         if (reg.oculto) mostrarPortal(idPortal, false, 'A sessão do portal terminou. Entre de novo na janela do portal para a máquina continuar.')
         atualizarUi()
       }
-      return presente === true
+      return presente === true && portalLiberado(idPortal)
     },
     registrar: registrarLance,
     log: anotarConta,
@@ -927,7 +961,7 @@ app.whenReady().then(async () => {
           ],
           simulacao: true,
           guia: { conta: true, portalAberto: true, portalLogado: true, salaAberta: false, maquinaLigada: false },
-          portais: estadoUi().portais.map((p) => (p.id === 'comprasgov' ? { ...p, aberto: true, logado: true, oculto: true } : p)),
+          portais: estadoUi().portais.map((p) => ({ ...p, acesso: 'liberado', disponivel: true, ...(p.id === 'comprasgov' ? { aberto: true, logado: true, oculto: true } : {}) })),
           ocultarPortal: true,
           propostas: { logado: true, oculto: true, ambiente: 'producao', empresa: { nome: 'EXEMPLO COMERCIO LTDA', cnpj: '12345678000190' }, vistoEm: agora, salaAbrindo: null, lista: [
             { chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', orgao: 'INSTITUTO FEDERAL DE EXEMPLO', situacao: 'Publicada', abertura: '2026-12-05T10:00:00', objeto: 'Aquisição de papel A4 e material de expediente para as unidades.', sala: true },
