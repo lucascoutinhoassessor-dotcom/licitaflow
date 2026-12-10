@@ -180,7 +180,7 @@ export default function Oportunidades() {
               className={`h-9 rounded-full border px-4 text-sm font-semibold transition-colors ${f.diasUteis?'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300':'bg-card text-muted-foreground hover:text-foreground'}`}>Só dias úteis</button></FiltroLiberado>
           </div>
           <div className="grid gap-3 sm:grid-cols-2"><Campo rotulo="Abertura a partir de" htmlFor="busca-abertura-de"><Input id="busca-abertura-de" type="date" value={f.aberturaDe} max={f.aberturaAte||undefined} onChange={set('aberturaDe')} /></Campo><Campo rotulo="Abertura até" htmlFor="busca-abertura-ate"><Input id="busca-abertura-ate" type="date" min={f.aberturaDe||undefined} value={f.aberturaAte} onChange={set('aberturaAte')} /></Campo></div>
-          <p className="text-xs text-muted-foreground">Para ver editais já encerrados, escolha uma data passada. O histórico cobre os últimos 12 meses, sem dispensa e inexigibilidade.</p>
+          <p className="text-xs text-muted-foreground">Para ver editais já encerrados, escolha uma data passada. O histórico cobre os últimos 3 anos, sem dispensa e inexigibilidade.</p>
         </>}
         {fv.situacao==='publicacoes'&&<div className="flex flex-wrap items-center gap-2" role="group" aria-label="Período de publicação">
           <span className="text-sm text-muted-foreground">Publicados nos últimos</span>
@@ -202,7 +202,7 @@ export default function Oportunidades() {
         {catalogo?.ultima_coleta_em&&<p className="text-xs text-muted-foreground">Base atualizada em {new Date(catalogo.ultima_coleta_em).toLocaleString('pt-BR')}.</p>}
         {catalogo&&!catalogo.carga_inicial_concluida&&<p className="text-sm text-muted-foreground">A base está recebendo a carga inicial. {catalogo.editais_indexados.toLocaleString('pt-BR')} editais já estão disponíveis; a cobertura ainda é parcial.</p>}
         {q.data?.totalLimitado&&<p className="text-xs text-muted-foreground">Para ver todas, reduza o período ou use palavra-chave, UF ou órgão.</p>}
-        {(q.data?.historico||(consulta&&buscaHistorica(consulta)))&&catalogo?.fonte==='turso'&&<p className="text-xs text-muted-foreground">Inclui editais encerrados (últimos 12 meses, sem dispensa e inexigibilidade; os itens só aparecem na página do edital).{catalogo.historico_ate==='pendente'?' O histórico começa a ser carregado hoje; por enquanto há só os encerrados dos últimos dias.':catalogo.historico_ate?` O histórico ainda está sendo carregado e vai, por enquanto, até editais publicados em ${new Date(`${catalogo.historico_ate}T12:00:00`).toLocaleDateString('pt-BR')}.`:''}</p>}
+        {(q.data?.historico||(consulta&&buscaHistorica(consulta)))&&catalogo?.fonte==='turso'&&<p className="text-xs text-muted-foreground">Inclui editais encerrados (últimos 3 anos, sem dispensa e inexigibilidade; os itens só aparecem na página do edital).{catalogo.historico_ate==='pendente'?' O histórico começa a ser carregado hoje; por enquanto há só os encerrados dos últimos dias.':catalogo.historico_ate?` O histórico ainda está sendo carregado e vai, por enquanto, até editais publicados em ${new Date(`${catalogo.historico_ate}T12:00:00`).toLocaleDateString('pt-BR')}.`:''}</p>}
         {catalogo?.aviso&&<p className="text-xs text-muted-foreground">{catalogo.aviso}</p>}
         {(q.data?.detalhesPendentes??0)>0&&<p className="text-sm text-muted-foreground">Os filtros por item consideram os detalhes já coletados. Há {q.data?.detalhesPendentes} editais com detalhes em atualização.</p>}
       </div>

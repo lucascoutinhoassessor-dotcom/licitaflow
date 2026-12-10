@@ -35,11 +35,11 @@ describe('filtros de oportunidades',()=>{
    expect(periodoEntre(0,7,hoje).aberturaAte).toBe('2026-12-07')
  })
 
- it('publicação: últimos N dias contando hoje; 12 meses no "todo o período"',()=>{
+ it('publicação: últimos N dias contando hoje; 3 anos no "todo o período"',()=>{
    const hoje=new Date('2026-11-27T10:00:00-03:00')
    expect(periodoPublicacao(7,hoje)).toEqual({inicio:'2026-11-21',fim:'2026-11-27'})
    expect(periodoPublicacao(30,hoje)).toEqual({inicio:'2026-10-29',fim:'2026-11-27'})
-   expect(periodoPublicacao(null,hoje).inicio).toBe('2025-11-27')
+   expect(periodoPublicacao(null,hoje).inicio).toBe('2023-11-27')
  })
 
  it('o botão aceso casa exatamente com as datas pesquisadas',()=>{
