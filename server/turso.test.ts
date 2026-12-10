@@ -107,7 +107,7 @@ describe('coleta e busca no Turso', () => {
       edital(3, { objetoCompra: 'Registro de preços para futura aquisição de material de consumo', srp: true }),
       edital(4, { objetoCompra: 'Aquisição de cadeiras', dataEncerramentoProposta: pncpData(dias(-5)), situacaoCompraId: 4 }), // encerrado: vai para o histórico
       edital(5, { objetoCompra: 'Dispensa para compra de água', modalidadeId: 8, dataEncerramentoProposta: pncpData(dias(-5)) }), // dispensa encerrada: fora do histórico
-      edital(6, { objetoCompra: 'Aquisição de mesas', dataEncerramentoProposta: pncpData(dias(-400)) }), // fora dos 12 meses
+      edital(6, { objetoCompra: 'Aquisição de mesas', dataEncerramentoProposta: pncpData(dias(-1200)) }), // fora dos 3 anos
     ]
     const fetcher = vi.fn(async (url: string) => {
       if (url.includes('/contratacoes/proposta') && url.includes('codigoModalidadeContratacao=6&pagina=1')) return new Response(JSON.stringify({ data: editais, totalPaginas: 1 }))
@@ -311,12 +311,44 @@ describe('coleta e busca no Turso', () => {
       return new Response(null, { status: 204 })
     })
     const feitos = await coletarRodada(turso as never, { fetcher: fetcher as never, prazo: Date.now() + 40_000, maxConsultas: 60, intervaloMs: 0 })
-    const hist = feitos.filter((f: { etapa: string }) => f.etapa === 'historico')
-    expect(hist).toHaveLength(3)
-    expect(hist[0]).toMatchObject({ modalidade: 6, gravados: 1 })
+    const hist = feitos.filter((f: { etapa: string; modalidade?: number; dia?: string }) => f.etapa === 'historico')
+    // Todas as modalidades do histórico andam ao mesmo tempo, cada uma com o seu cursor; nunca dispensa e inexigibilidade.
+    expect(hist.length).toBeGreaterThan(11)
+    expect(new Set(hist.map((h) => h.modalidade)).size).toBe(11)
     expect(hist.every((h) => ![8, 9].includes(Number(h.modalidade)))).toBe(true)
-    expect((await turso.consultar("select valor from coleta_estado where chave = 'historico'"))[0].valor).toMatch(/^\d{8}:3:1$/)
+    expect(hist.find((h) => h.modalidade === 6)).toMatchObject({ gravados: 1 })
+    // Cada modalidade anda do dia mais recente para o mais antigo.
+    const dias6 = hist.filter((h) => h.modalidade === 6).map((h) => h.dia)
+    expect([...dias6].sort().reverse()).toEqual(dias6)
+    const cursor6 = (await turso.consultar("select valor from coleta_estado where chave = 'historico-6'"))[0].valor
+    expect(cursor6).toMatch(/^\d{8}:1:0$/)
+    // Resumo para a tela: o dia da modalidade mais atrasada, histórico ainda incompleto.
+    const resumo = Object.fromEntries((await turso.consultar("select chave, valor from coleta_estado where chave in ('historico', 'historico_completo_em')")).map((l: { chave: string; valor: string }) => [l.chave, l.valor]))
+    expect(resumo.historico).toMatch(/^\d{8}:0:1$/)
+    expect(resumo.historico_completo_em).toBe('')
     expect(await turso.consultar('select count(*) n from editais where sequencial = 7')).toEqual([{ n: 1 }])
+  })
+})
+
+describe('histórico de 3 anos', () => {
+  it('retoma do dia em que a carga de 12 meses parou, em todas as modalidades, e deixa de estar completo', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const hoje = new Date('2026-12-10T15:00:00Z') // meio-dia em Brasília: só roda com a varredura parada
+    const est = (c: string, v: string) => ["insert or replace into coleta_estado(chave,valor,atualizado_em) values(?,?,datetime('now'))", [c, v]]
+    await t.pipeline([
+      est('carga', '20261210:13:1'), est('carga_limite', '20991231'), est('carga_completa_em', new Date(hoje.getTime() - 10 * 60_000).toISOString()),
+      est('historico', '20251209:4:2'), est('historico_completo_em', '2026-12-09T03:00:00.000Z'),
+    ] as never)
+    const urls: string[] = []
+    const fetcher = vi.fn(async (url: string) => { urls.push(url); return new Response(null, { status: 204 }) })
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, hoje, prazo: Date.now() + 40_000, maxConsultas: 45, intervaloMs: 0 })
+    const hist = feitos.filter((f: { etapa: string; dia?: string }) => f.etapa === 'historico') as { dia: string; modalidade: number }[]
+    expect(hist.length).toBeGreaterThan(0)
+    expect(hist.every((h) => h.dia <= '20251209')).toBe(true)
+    expect(hist.filter((h) => h.dia === '20251209').map((h) => h.modalidade).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13])
+    const e = Object.fromEntries((await t.consultar('select chave, valor from coleta_estado')).map((l: { chave: string; valor: string }) => [l.chave, l.valor]))
+    expect(e.historico_completo_em).toBe('')
+    expect(e.historico < '20251209').toBe(true)
   })
 })
 

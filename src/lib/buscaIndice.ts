@@ -11,7 +11,7 @@ export interface StatusCatalogo {
 export interface ResultadoIndice {
  data:CompraPNCP[];totalRegistros:number;totalPaginas:number
  orgaos:{cnpj:string;razaoSocial:string}[];catalogo:StatusCatalogo;detalhesPendentes:number
- /** Inclui editais encerrados (histórico de 12 meses no Turso). */
+ /** Inclui editais encerrados (histórico de 3 anos no Turso). */
  historico?:boolean
  /** O total passou do limite de contagem (mostra "mais de"). */
  totalLimitado?:boolean

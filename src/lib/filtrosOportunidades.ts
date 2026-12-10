@@ -55,8 +55,8 @@ export interface ItemCompra {
 }
 /** Períodos rápidos: quantidade de dias corridos contando hoje (null = todo o período). */
 export const PERIODOS_ABERTURA = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'Todo o período']] as const
-/** Na busca por publicação, "todo o período" é o que o histórico guarda: 12 meses. */
-export const PERIODOS_PUBLICACAO = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'12 meses']] as const
+/** Na busca por publicação, "todo o período" é o que o histórico guarda: 3 anos (como na Análise de mercado). */
+export const PERIODOS_PUBLICACAO = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'3 anos']] as const
 /** Data de Brasília (AAAA-MM-DD) de hoje + n dias. */
 function diaSP(n: number, hoje: Date) { const d = new Date(hoje); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) }
 /** Abertura nos próximos N dias, contando hoje: 7 dias = hoje e os 6 seguintes. */
@@ -64,9 +64,9 @@ export function periodoAbertura(dias: number | null, hoje = new Date()) {
   if (dias === null) return { aberturaDe: '', aberturaAte: '' }
   return { aberturaDe: diaSP(0, hoje), aberturaAte: diaSP(dias - 1, hoje) }
 }
-/** Publicação nos últimos N dias, contando hoje (null = 12 meses). */
+/** Publicação nos últimos N dias, contando hoje (null = 3 anos). */
 export function periodoPublicacao(dias: number | null, hoje = new Date()) {
-  return { inicio: dias === null ? diaSP(-365, hoje) : diaSP(1 - dias, hoje), fim: diaSP(0, hoje) }
+  return { inicio: dias === null ? diaSP(-(3 * 365 + 1), hoje) : diaSP(1 - dias, hoje), fim: diaSP(0, hoje) }
 }
 type CamposPeriodo = Pick<FiltrosOportunidades, 'situacao' | 'aberturaDe' | 'aberturaAte' | 'inicio' | 'fim'>
 /** Período rápido que bate exatamente com as datas pesquisadas (undefined = datas escolhidas à mão). */
@@ -156,7 +156,7 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
   const rapido = periodoRapidoDe(f, hoje)
   if (f.situacao === 'publicacoes') {
     const datas = `${f.inicio ? data(f.inicio) : '…'} a ${f.fim ? data(f.fim) : '…'}`
-    if (f.inicio || f.fim) add(typeof rapido === 'number' ? `Publicação: últimos ${rapido} dias (${datas})` : rapido === null ? `Publicação: últimos 12 meses` : `Publicação: ${datas}`)
+    if (f.inicio || f.fim) add(typeof rapido === 'number' ? `Publicação: últimos ${rapido} dias (${datas})` : rapido === null ? `Publicação: últimos 3 anos` : `Publicação: ${datas}`)
   } else if (f.aberturaDe || f.aberturaAte) {
     const datas = `${f.aberturaDe ? data(f.aberturaDe) : '…'} a ${f.aberturaAte ? data(f.aberturaAte) : '…'}`
     add(f.aberturaDe === f.aberturaAte ? `Abertura em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Abertura: próximos ${rapido} dias (${datas})` : `Abertura: ${datas}`, { aberturaDe: '', aberturaAte: '' })
