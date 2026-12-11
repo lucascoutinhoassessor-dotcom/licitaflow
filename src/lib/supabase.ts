@@ -22,6 +22,11 @@ function fetchPeloDominio(entrada: RequestInfo | URL, init?: RequestInit): Promi
   return fetch(local, init).then(r => (r.status === 413 ? fetch(alvo, init) : r))
 }
 
+/** Endereço público do Storage (imagem, som) pelo próprio domínio: /sb/storage/... em vez do endereço do Supabase. */
+export function enderecoPeloDominio(endereco: string): string {
+  return repassar && endereco.startsWith(`${origemSupabase}/`) ? `/sb${endereco.slice(origemSupabase!.length)}` : endereco
+}
+
 export const supabase = createClient(url ?? 'http://localhost:54321', anonKey ?? 'sem-chave', {
   global: {
     // Uma renovação pendurada bloqueia também as demais consultas que aguardam o token.

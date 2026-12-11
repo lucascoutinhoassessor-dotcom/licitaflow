@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ImageUp, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { supabase, mensagemErro } from '@/lib/supabase'
+import { enderecoPeloDominio, supabase, mensagemErro } from '@/lib/supabase'
 import { Button, Campo, Input, Select, Textarea } from '@/components/ui'
 import { CORES_ITEM, CORES_SELO, corEtiquetaItem, editarEtiquetaItem, type CorSelo, type ItemSite, type LinkSite } from '@/lib/conteudoSite'
 import { icone, NOMES_ICONES } from '@/pages/landing/icones'
@@ -85,7 +85,7 @@ export function Imagem({ rotulo, valor, mudar, ajuda }: { rotulo: string; valor:
       const caminho = `landing/${Date.now()}-${nome}`
       const { error } = await supabase.storage.from('site').upload(caminho, f, { contentType: f.type, cacheControl: '31536000' })
       if (error) throw error
-      mudar(supabase.storage.from('site').getPublicUrl(caminho).data.publicUrl)
+      mudar(enderecoPeloDominio(supabase.storage.from('site').getPublicUrl(caminho).data.publicUrl))
       toast.success('Imagem enviada')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setEnviando(false) }
   }
