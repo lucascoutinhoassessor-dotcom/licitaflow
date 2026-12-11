@@ -112,5 +112,16 @@ const tq=(await como(U1,`select titulo,dados from public.processo_eventos where 
 ok(tq.length===1&&tq[0].titulo==='Resposta publicada no quadro informativo'&&tq[0].dados.categoria==='esclarecimento','quadro entra na linha do tempo do processo com o título certo')
 await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'aviso','Máquina de lances','Lance simulado.','aviso-maquina-1')`,[org,vig2.id])
 ok(await contar()===antesQ+1,'aviso que não é do quadro continua sem alerta')
+
+// Itens monitorados: escolha guardada na sessão e mudança lida pelo vigia avisa com título do item.
+await como(U1,`update public.pav_sessoes set itens_monitorados='{1,3}' where id=$1`,[vig2.id])
+ok(!!await falha(U1,`update public.pav_sessoes set itens_monitorados=array(select generate_series(1,21)) where id=$1`,[vig2.id]),'no máximo 20 itens monitorados')
+ok(!!await falha(U1,`update public.pav_sessoes set itens_monitorados='{0}' where id=$1`,[vig2.id]),'número de item inválido é recusado')
+ok(!!await falha(U2,`update public.pav_sessoes set itens_monitorados='{2}' where id=$1 returning id`,[vig2.id])||(await como(U1,`select itens_monitorados from public.pav_sessoes where id=$1`,[vig2.id]))[0].itens_monitorados.join()==='1,3','outra organização não altera os itens monitorados')
+const antesI=await contar()
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,item,autor,texto,impressao,dados) values($1,$2,'aviso','3','Itens monitorados','Item 3: a proposta da sua empresa foi desclassificada.','item-001','{"fonte":"item","evento":"desclassificada","nivel":"alto"}')`,[org,vig2.id])
+ok(await contar()===antesI+1,'mudança no item monitorado avisa')
+const ti=(await como(U1,`select titulo,dados from public.processo_eventos where processo_id=$1 and dados->>'tipo'='item_monitorado'`,[proc2]))
+ok(ti.length===1&&ti[0].titulo==='Proposta desclassificada no item 3'&&ti[0].dados.nivel==='alto'&&ti[0].dados.item==='3','item entra na linha do tempo com título e nível')
 console.log(`${n} verificações de chat e alertas concluídas`)
 await db.close()

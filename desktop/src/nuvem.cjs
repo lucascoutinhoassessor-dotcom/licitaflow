@@ -124,6 +124,24 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     if (ativas.length) await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() }).in('id', ativas)
   }
 
+  /**
+   * Itens que o cliente marcou no LicitaForce, por compra do Compras.gov.br ({ chave: [números] }).
+   * Renovado a cada 2 minutos: a escolha feita no site chega ao vigia sem reiniciar o programa.
+   */
+  let itensCache = { em: 0, org: null, mapa: {} }
+  async function itensMonitorados() {
+    if (!org) return {}
+    if (itensCache.org === org.id && Date.now() - itensCache.em < 120_000) return itensCache.mapa
+    const orgId = org.id
+    const { data, error } = await sb.from('pav_sessoes').select('chave, itens_monitorados')
+      .eq('org_id', orgId).eq('portal', 'comprasgov').in('situacao', ['acompanhando', 'vigia']).not('itens_monitorados', 'is', null)
+    if (error) return itensCache.org === orgId ? itensCache.mapa : {}
+    const mapa = {}
+    for (const s of data ?? []) if (Array.isArray(s.itens_monitorados) && s.itens_monitorados.length) mapa[s.chave] = s.itens_monitorados
+    itensCache = { em: Date.now(), org: orgId, mapa }
+    return mapa
+  }
+
   async function carregarSessoes() {
     if (!org) return []
     const { data } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', org.id)
@@ -310,7 +328,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
     atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
-    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
+    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, itensMonitorados, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
     marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,
