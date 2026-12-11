@@ -86,7 +86,7 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
   return <Card className="mb-5 p-4 sm:p-6">
     <details>
       <summary className="cursor-pointer text-lg font-semibold">Planilhas de serviços e engenharia</summary>
-      <p className="mt-2 text-sm text-muted-foreground">Piloto interno · Composição de custos, orçamento com ou sem BDI, Curva ABC e etapas de execução. Nenhum dado é salvo na plataforma. Baixe antes de sair ou trocar de empresa.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Composição de custos, orçamento com ou sem BDI, Curva ABC e etapas de execução. Nenhum dado é salvo na plataforma. Baixe antes de sair ou trocar de empresa.</p>
       <p className="mt-2 text-sm text-muted-foreground">Nesta etapa, informe custos manualmente. A base de referências ainda não é importada: consulte <a className="underline" target="_blank" rel="noreferrer" href="https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx">SINAPI (Caixa)</a> e <a className="underline" target="_blank" rel="noreferrer" href="https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais/sistemas-de-custos/sicro/relatorios/relatorios-sicro">SICRO (DNIT)</a> para UF, competência e regime pertinentes.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Título do orçamento <input className={input} value={titulo} maxLength={140} onChange={e=>setTitulo(e.target.value)} placeholder="Ex.: Manutenção predial" /></label>

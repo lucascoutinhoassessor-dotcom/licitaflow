@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, Calculator, Download, FileDown, Search, Sparkles, Users, Wand2 } from 'lucide-react'
+import { ArrowLeft, BarChart3, Calculator, Download, FileDown, Search, Sparkles, Users, Wand2 } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista, useRegistro } from '@/hooks/useDados'
@@ -11,12 +11,11 @@ import { formatarMoeda } from '@/lib/format'
 import { totalItens } from '@/lib/dominio'
 import { consultarItens } from '@/lib/filtrosOportunidades'
 import { buscarCatalogo, historicoPrecos, type HistoricoPrecos, type ItemCatalogo } from '@/lib/precos'
-import { CurvaABC } from '@/components/CurvaABC'
 import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, nomeCotacao, planilhaProposta, precoMinimo, termoDeBusca, type ParametrosCotacao } from '@/lib/cotador'
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
-import { useRecursos } from '@/hooks/useModulos'
+import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { Aviso, Badge, Button, Card, Carregando, Input, Modal, Vazio } from '@/components/ui'
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -233,6 +232,7 @@ export default function Cotador() {
   const { processoId } = useParams()
   const { org, empresas, podeEditar } = useOrg()
   const fornecedoresIA = useRecursos().estado('recurso-fornecedores-ia')
+  const { estado } = useModulos()
   const qc = useQueryClient()
   const proc = useRegistro<Processo>('processos', processoId)
   const itens = useLista<ProcessoItem>('processo_itens', { porEmpresa: false, chave: [processoId], filtro: (x) => x.eq('processo_id', processoId!), ordem: ['numero_item', true], habilitado: !!processoId })
@@ -403,6 +403,7 @@ export default function Cotador() {
             {lista.length > 0 && <Button disabled={!!progresso} onClick={() => pesquisar()}><Search className="h-4 w-4" />Gerar estudo de preços</Button>}
             {lista.length > 0 && <Button variante="contorno" disabled={!!progresso} onClick={aplicarSugestoes}><Sparkles className="h-4 w-4" />Preencher a proposta inicial</Button>}
             {lista.length > 0 && <Button variante="contorno" onClick={baixar}><Download className="h-4 w-4" />Baixar planilha da proposta</Button>}
+            {lista.length > 0 && estado('/app/planilhas') !== 'oculto' && <Link to={`/app/planilhas?processo=${p.id}`}><Button variante="contorno"><BarChart3 className="h-4 w-4" />Curva ABC</Button></Link>}
             {fornecedoresIA === 'liberado' && <Link to={`/app/agentes/fornecedores?processo=${p.id}`}><Button variante="contorno"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
             {fornecedoresIA === 'em_breve' && <Button variante="contorno" disabled><Users className="h-4 w-4" />Encontrar fornecedores · Em breve</Button>}
           </div>
@@ -417,7 +418,6 @@ export default function Cotador() {
         <p className="mt-3 text-xs text-muted-foreground">O estudo usa compras homologadas do catálogo na mesma unidade e embalagem (12 meses, ampliado para 24 quando há poucas). Compras com medida diferente da do item (gramatura, volume, potência...) ficam de fora; as de descrição mais parecida, quantidade parecida, mesma UF do órgão e mais recentes pesam mais na referência. A chance de vencer compara o seu preço com os preços que venceram compras comparáveis.</p>
       </Card>
 
-      <CurvaABC key={p.id} itens={lista} processo={[p.numero, p.objeto.slice(0, 120)].filter(Boolean).join(' · ')} orgao={p.orgao_nome} nomeArquivo={p.numero ?? p.id.slice(0, 8)} />
       {!lista.length ? (
         <Vazio icone={Calculator} titulo="Nenhum item ainda" texto={p.pncp_controle ? 'Toque em "Importar itens do edital" para trazer os itens do PNCP.' : 'Cadastre os itens na aba Itens do processo.'}
           acao={<Link to={`/app/processos/${p.id}`}><Button variante="contorno">Abrir processo</Button></Link>} />

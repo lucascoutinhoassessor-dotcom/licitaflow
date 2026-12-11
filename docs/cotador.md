@@ -81,7 +81,9 @@ Também é preciso ter o módulo **agentes** liberado. No Kanban, o processo gan
 
 ## Curva ABC (11/12/2026)
 
-No estudo de preços de cada processo há o painel **Curva ABC dos itens**: ordena os itens pelo valor total (quantidade × unitário) e separa a classe A (itens que somam os primeiros 80% do valor), B (os próximos 15%) e C (o restante). A base de valor é escolhida na tela: valor estimado do órgão, sua proposta ou mediana do mercado (começa pela que tem mais itens com valor). **Baixar planilha** gera um CSV para o Excel com o resumo por classe e todos os itens com % do total e % acumulado. Código em `src/lib/curvaAbc.ts` e `src/components/CurvaABC.tsx`.
+Fica na tela **Planilhas** (menu Negócios → Planilhas, rota `/app/planilhas`), não mais dentro do Cotador; o estudo de preços de cada processo tem o atalho **Curva ABC**, que abre a tela já no processo (`?processo=<id>`). O painel **Curva ABC dos itens** ordena os itens pelo valor total (quantidade × unitário) e separa a classe A (itens que somam os primeiros 80% do valor), B (os próximos 15%) e C (o restante). A base de valor é escolhida na tela: valor estimado do órgão, sua proposta ou mediana do mercado (começa pela que tem mais itens com valor). **Baixar planilha** gera um CSV para o Excel com o resumo por classe e todos os itens com % do total e % acumulado. Código em `src/lib/curvaAbc.ts`, `src/components/CurvaABC.tsx` e `src/pages/app/Planilhas.tsx`.
+
+A mesma tela traz as **planilhas de engenharia** (orçamento com e sem BDI, cronograma, Excel/PDF). As duas são funcionalidades do master, em **Master → Funcionalidades**: o módulo **Planilhas** (a tela) e o recurso **Planilhas de engenharia** (Oculto, Em breve, Plano/cliente ou Liberado). A migração `20261211122000_planilhas_funcionalidade.sql` cria as duas em Plano/cliente só com o Ambiente interno, que era o piloto; o id fixo no código saiu. Ocultar a tela esconde também as planilhas de engenharia.
 
 ## Próximo passo (com a chave da IA)
 

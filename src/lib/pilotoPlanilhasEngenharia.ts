@@ -1,29 +1,34 @@
 import { estadoDe, type Estados } from './modulos'
 import type { OrganizacaoComPapel } from '@/types/db'
 
-export const ORG_PILOTO_PLANILHAS = 'caec5ad6-4acf-4d9f-be48-54a394ae57b2'
+/** Funcionalidade do master (Funcionalidades → Planilhas) que libera as planilhas de engenharia. */
+export const RECURSO_PLANILHAS_ENGENHARIA = 'recurso-planilhas-engenharia'
 
-type PilotoOrg = Pick<OrganizacaoComPapel, 'id' | 'plano' | 'suspensa' | 'papel'>
+type OrgContexto = Pick<OrganizacaoComPapel, 'id' | 'plano' | 'suspensa' | 'papel'>
 type Contexto = {
   usuarioId?: string | null
   sessaoUsuarioId?: string | null
   carregando: boolean
-  org?: PilotoOrg | null
-  organizacoes: readonly PilotoOrg[]
+  org?: OrgContexto | null
+  organizacoes: readonly OrgContexto[]
   estados: Estados
 }
 
-/** Cerca temporária do piloto local. Uma liberação global ou de plano não remove esta restrição. */
-export function podeUsarPilotoPlanilhas(ctx: Contexto) {
+/**
+ * Estado das planilhas de engenharia para a organização atual: o master decide em Funcionalidades (oculto, em breve,
+ * plano/cliente ou liberado). Org e papel vêm do servidor, ligados à sessão; consulta indisponível não libera.
+ */
+export function estadoPlanilhasEngenharia(ctx: Contexto): 'liberado' | 'em_breve' | 'oculto' {
   const { org, organizacoes, usuarioId, sessaoUsuarioId, estados } = ctx
-  const membro = organizacoes.find((x) => x.id === ORG_PILOTO_PLANILHAS)
-  const autorizado = (o?: PilotoOrg | null) =>
-    o?.id === ORG_PILOTO_PLANILHAS && o.plano === 'interno_equipe' && o.suspensa === false &&
-    (o.papel === 'owner' || o.papel === 'admin' || o.papel === 'membro')
-
-  // Org e papel vêm da resposta do servidor vinculada à sessão, nunca da URL
-  // ou da seleção em localStorage. Consulta indisponível não habilita o piloto.
-  return !!usuarioId && sessaoUsuarioId === usuarioId && !ctx.carregando &&
-    autorizado(org) && autorizado(membro) && org?.papel === membro?.papel &&
-    !!estados && estadoDe(estados, '/app/agentes/cotador') === 'liberado'
+  const membro = organizacoes.find((x) => x.id === org?.id)
+  const sessaoOk = !!usuarioId && sessaoUsuarioId === usuarioId && !ctx.carregando
+  const orgOk = !!org && !!membro && org.suspensa === false && membro.suspensa === false && org.papel === membro.papel && org.papel !== 'leitor'
+  if (!sessaoOk || !orgOk || !estados) return 'oculto'
+  if (estadoDe(estados, '/app/planilhas') === 'oculto') return 'oculto'
+  const e = estados[RECURSO_PLANILHAS_ENGENHARIA]
+  if (e === 'liberado') return 'liberado'
+  if (e === 'em_breve') return 'em_breve'
+  return 'oculto'
 }
+
+export const podeUsarPlanilhasEngenharia = (ctx: Contexto) => estadoPlanilhasEngenharia(ctx) === 'liberado'

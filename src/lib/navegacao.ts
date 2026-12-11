@@ -1,4 +1,5 @@
 import {
+  FileSpreadsheet,
   Bot,
   Headphones,
   Bell,
@@ -103,6 +104,12 @@ export const GRUPOS_NAV: GrupoNav[] = [
         rotulo: 'Financeiro',
         icone: Wallet,
         descricao: 'Faturamento, notas fiscais, recebimentos e prazo médio de pagamento por órgão.',
+      },
+      {
+        rota: '/app/planilhas',
+        rotulo: 'Planilhas',
+        icone: FileSpreadsheet,
+        descricao: 'Curva ABC dos itens de cada processo e planilhas de orçamento de engenharia (com e sem BDI, cronograma), com exportação para Excel e PDF.',
       },
     ],
   },

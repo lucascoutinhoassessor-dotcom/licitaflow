@@ -37,6 +37,7 @@ export const CATALOGO_RECURSOS: RecursoCatalogo[] = [
   { id: 'recurso-monitorar-processo', tela: 'Processos', rotulo: 'Monitorar com IA', descricao: 'Opção no cartão do Kanban para ligar ou desligar a Sentinela naquele processo.' },
   { id: 'recurso-exportar-csv', tela: 'Relatórios', rotulo: 'Exportar CSV', descricao: 'Baixar o funil de processos em planilha CSV.' },
   { id: 'recurso-fornecedores-ia', tela: 'Agentes de IA', rotulo: 'Fornecedores com IA', descricao: 'Agente que encontra quem já vendeu os itens ao governo, com aderência, contatos e pedido de cotação. Inclui os botões "Encontrar fornecedores" do Cotador e da oportunidade. As buscas por mês ficam em Planos.', padrao: 'liberado' },
+  { id: 'recurso-planilhas-engenharia', tela: 'Planilhas', rotulo: 'Planilhas de engenharia', descricao: 'Orçamento de obras e serviços com e sem BDI, curva ABC, cronograma por etapas e exportação para Excel e PDF, dentro da tela Planilhas. Sem SINAPI/SICRO e sem salvar projetos por enquanto.', liberacaoExplicita: true },
   { id: 'recurso-anotacoes', tela: 'Oportunidades e processos', rotulo: 'Anotações da equipe', descricao: 'Caderno de anotações em cada oportunidade e processo (texto, listas, tabelas e imagens). A IA usa o texto no Planejar com IA, no Acompanhar e no chat.', padrao: 'liberado' },
 ]
 

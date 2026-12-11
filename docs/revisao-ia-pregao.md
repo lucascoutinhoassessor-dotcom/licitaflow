@@ -146,6 +146,6 @@ Continua pendente, por depender de algo fora do código ou de uma decisão do ti
 
 - **Lixeira de processos:** excluir guarda o processo e tudo que dependia dele por 30 dias (`processos_lixeira`, migração `20261211120000_lixeira_processos.sql`). Restaurar devolve itens, linha do tempo, prazos, tarefas, documentos e religa contratos, empenhos, salas do Pregão ao Vivo e sugestões do Radar. Exclusão em lote na visão Lista. Teste `scripts/test-lixeira.mjs`.
 - **E-mail da Sentinela:** ver [sentinela.md](sentinela.md#e-mail-da-sentinela-09122026).
-- **Curva ABC:** no Cotador, com planilha CSV. Ver [cotador.md](cotador.md#curva-abc-11122026).
+- **Curva ABC e planilhas de engenharia:** na tela Planilhas (Negócios → Planilhas), liberadas pelo master em Funcionalidades; o Cotador tem um atalho. Ver [cotador.md](cotador.md#curva-abc-11122026).
 - **Pedido de notificações:** "Agora não" ficava guardado só na sessão, que o Android apaga ao fechar o app em segundo plano, e a janela voltava toda hora. Agora vale 3 dias, depois 7 e depois 30, guardado no aparelho, e o pedido só aparece ao abrir o app (`src/lib/adiarPush.ts`).
 - **Valores em reais:** "1.234,56" deixava o valor do processo vazio; todos os formulários de valor usam `src/lib/numero.ts`.

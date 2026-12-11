@@ -45,6 +45,7 @@ const AnaliseMercado = lazy(() => import('@/pages/app/AnaliseMercado'))
 const AnaliseEmpresas = lazy(() => import('@/pages/app/AnaliseEmpresas'))
 const AnaliseEmpresaDetalhe = lazy(() => import('@/pages/app/AnaliseEmpresaDetalhe'))
 const HistoricoPrecos = lazy(() => import('@/pages/app/HistoricoPrecos'))
+const Planilhas = lazy(() => import('@/pages/app/Planilhas'))
 const CompraDetalhe = lazy(() => import('@/pages/app/CompraDetalhe'))
 const ImportarPropostas = lazy(() => import('@/pages/app/ImportarPropostas'))
 const EmBreve = lazy(() => import('@/pages/app/EmBreve'))
@@ -243,6 +244,7 @@ export default function App() {
             <Route path="contratos" element={<Contratos />} />
             <Route path="contratos/:id" element={<ContratoDetalhe />} />
             <Route path="financeiro" element={<Financeiro />} />
+            <Route path="planilhas" element={<Planilhas />} />
             <Route path="juridico" element={<Juridico />} />
             <Route path="juridico/:tipo" element={<Juridico />} />
             <Route path="agentes" element={<Agentes />} />
