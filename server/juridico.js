@@ -1,7 +1,7 @@
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
 import {arquivoFederal,coletarFederais,lerFederal,urlFederal,FONTES_FEDERAIS} from './juridicoFederal.js'
 import { clienteTurso } from './turso.js'
-import { contagensPecas, copiarDoPostgres, gravarPaginaPcp, gravarProcessosFederais, pecasNoTurso, pesquisarPecas } from './pecasTurso.js'
+import { buscarPecas, contagensPecas, gravarPaginaPcp, gravarProcessosFederais } from './pecasTurso.js'
 // Peças jurídicas publicadas no Portal de Compras Públicas (impugnações, esclarecimentos, intenções de recurso,
 // recursos e contrarrazões). Fonte, cobertura e limites: docs/pecas-juridicas.md.
 //
@@ -252,15 +252,6 @@ export function arrumarTexto(t) {
     .trim()
 }
 
-/** Um lote de processos do Postgres (com as peças), para a cópia única para o Turso. */
-async function lerLotePostgres(fetcher, base, servico, de, limite) {
-  const campos = 'codigo,portal,chave_federal,orgao,municipio,uf,modalidade,numero,objeto,lei14133,sessao,url,atualizado_em,pecas_juridicas(tipo,papel,titulo,empresa,item,arquivo_url,trecho,data)'
-  const r = await fetcher(`${base}/rest/v1/pecas_processos?select=${campos}&codigo=gt.${Number(de)}&order=codigo.asc&limit=${Number(limite)}`, { headers: { apikey: servico, Authorization: `Bearer ${servico}` }, signal: AbortSignal.timeout(20000) })
-  if (r.status === 404) return [] // a tabela já foi apagada: nada mais a copiar
-  if (!r.ok) throw new Error(`Postgres respondeu ${r.status}`)
-  return r.json()
-}
-
 export function criarHandler({ fetcher = fetch, turso: tursoFixo = null } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
@@ -294,10 +285,7 @@ export function criarHandler({ fetcher = fetch, turso: tursoFixo = null } = {}) 
             }
             return rpc(nome,{...corpo,p_token:token})
           }
-          const federal=await coletarFederais({fetcher,lerTexto,rpc:rpcFederal})
-          // Cópia única do que já estava no Postgres (some quando termina; ver docs/pecas-juridicas.md).
-          const copia=await copiarDoPostgres(turso,(de,limite)=>lerLotePostgres(fetcher,base,servico,de,limite),{prazo:Date.now()+12_000}).catch(e=>({erro:String(e?.message??e).slice(0,160)}))
-          return res.status(200).json({...federal,copia})
+          return res.status(200).json(await coletarFederais({fetcher,lerTexto,rpc:rpcFederal}))
         }
         const inicio = Date.now()
         const feitos = []
@@ -320,20 +308,18 @@ export function criarHandler({ fetcher = fetch, turso: tursoFixo = null } = {}) 
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         if (excedeuLimite(`juridico-${q.acao}`, usuario, 60)) return res.status(429).json({ error: 'Muitas pesquisas em pouco tempo. Aguarde um minuto e tente de novo.' })
         const turso = tursoFixo ?? clienteTurso(env, fetcher)
+        if (!turso) return res.status(503).json({ error: 'A busca de peças está indisponível agora.' })
         const comoUsuario = (nome, corpo = {}) => fetcher(`${base}/rest/v1/rpc/${nome}`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) })
           .then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error(j?.message ?? 'Falha no banco'), { status: 502 }); return j })
-        // Enquanto a cópia do Postgres não termina, a pesquisa segue no Postgres (que ainda tem tudo).
-        const noTurso = await pecasNoTurso(turso)
         if (q.acao === 'status') {
           const fila = await comoUsuario('pecas_fila_status').catch(() => null)
-          if (!noTurso) return res.status(200).json(await comoUsuario('pecas_status'))
           const c = await emCache('pecas-status', 'base', 5 * 60_000, () => contagensPecas(turso), 5)
           const ultima = [c.ultimaColeta, fila?.ultimaColeta].filter(Boolean).sort().at(-1) ?? null
           return res.status(200).json({ ...c, ultimaColeta: ultima, diasPendentes: fila?.diasPendentes ?? 0, diasConcluidos: fila?.diasConcluidos ?? 0 })
         }
         const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
         const pagina = Number(corpo.pagina ?? 1)
-        return res.status(200).json(await pesquisarPecas({ turso, filtros: corpo.filtros ?? {}, pagina, rpc: comoUsuario }))
+        return res.status(200).json(await buscarPecas(turso, corpo.filtros ?? {}, pagina))
       }
 
       if (q.acao === 'ler'||q.acao==='arquivo') {

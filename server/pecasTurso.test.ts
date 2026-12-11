@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { tursoLocal } from './turso-local.fixture'
-import { buscarPecas, contagensPecas, copiarDoPostgres, estadoCopia, filtrosPecas, gravarPaginaPcp, gravarProcessosFederais } from './pecasTurso.js'
+import { buscarPecas, contagensPecas, filtrosPecas, gravarPaginaPcp, gravarProcessosFederais } from './pecasTurso.js'
 
 const n = (t: ReturnType<typeof tursoLocal>, sql: string) => Number((t.db.prepare(sql).get() as { n: number }).n)
 const dia = (d: number) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10)
@@ -77,20 +77,9 @@ describe('peças jurídicas no Turso', () => {
     await expect(gravarProcessosFederais(t, 'pf', [{ url: 'https://exemplo.com/x', pecas: [] }])).rejects.toThrow('Processo federal inválido')
   })
 
-  it('copia do Postgres em lotes, sem sobrescrever o que a coleta nova já gravou', async () => {
+  it('totais da base para a tela', async () => {
     const t = tursoLocal()
-    await gravarPaginaPcp(t, [processo(2, { objeto: 'novo' })])
-    const pg = [1, 2, 3].map((c) => ({ ...processo(c, { objeto: 'antigo' }), pecas: undefined, atualizado_em: '2026-11-20T10:00:00+00:00',
-      pecas_juridicas: [{ tipo: 'recurso', papel: 'pedido', titulo: 'Recurso item 0001 - ACME', empresa: 'ACME', item: 'Item 1', arquivo_url: null, trecho: null, data: '2026-11-12T13:00:00+00:00' }] }))
-    const lerLote = async (de: number, limite: number) => pg.filter((p) => p.codigo > de).slice(0, limite)
-    expect(await copiarDoPostgres(t, lerLote, { limite: 2, lotes: 1 })).toMatchObject({ fim: false, copiados: 1 })
-    expect(await estadoCopia(t)).toBe('2')
-    expect(await copiarDoPostgres(t, lerLote, { limite: 2 })).toMatchObject({ fim: true, copiados: 1 })
-    expect(await estadoCopia(t)).toBe('fim')
-    expect(t.db.prepare('select codigo, objeto from pecas_processos order by codigo').all()).toEqual([{ codigo: 1, objeto: 'antigo' }, { codigo: 2, objeto: 'novo' }, { codigo: 3, objeto: 'antigo' }])
-    expect((await buscarPecas(t, { busca: 'acme', tipos: ['recurso'] })).total).toBe(2)
-    expect(await copiarDoPostgres(t, lerLote)).toEqual({ fim: true, copiados: 0 })
-    const st = await contagensPecas(t)
-    expect(st).toMatchObject({ pecas: 4, processos: 3, comTexto: 1, pecasFederais: 0 })
+    await gravarPaginaPcp(t, [processo(1), processo(2)])
+    expect(await contagensPecas(t)).toMatchObject({ pecas: 4, processos: 2, comTexto: 2, pecasFederais: 0, desde: dia(30), ate: dia(30) })
   })
 })

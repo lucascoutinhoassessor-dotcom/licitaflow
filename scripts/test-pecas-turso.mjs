@@ -33,4 +33,21 @@ ok((await db.query('select count(*)::int n from public.pecas_juridicas')).rows[0
 const st = (await como('authenticated', 'select public.pecas_fila_status() r')).rows[0].r
 ok(st.diasConcluidos === 1 && st.diasPendentes > 0 && st.janela === 90 && st.ultimaColeta, 'andamento da fila para a tela')
 ok((await como('anon', 'select public.pecas_fila_status() r').catch(() => ({ rows: [{ r: null }] }))).rows[0].r === null, 'anônimo não vê o andamento')
+
+// Fim da passagem (migration 20261211170000): sem tabelas no Postgres, janela de 1 ano, passada 1 relida.
+await db.exec(readFileSync('supabase/migrations/20261211170000_pecas_fora_do_postgres.sql', 'utf8'))
+ok((await db.query("select count(*)::int n from pg_class where relname in ('pecas_juridicas','pecas_processos','federal_codigo')")).rows[0].n === 0, 'tabelas antigas e sequência saem do Postgres')
+ok((await db.query("select count(*)::int n from pg_proc where proname in ('buscar_pecas','pecas_status','pecas_coleta_gravar')")).rows[0].n === 0, 'funções que liam as tabelas saem')
+ok((await db.query('select janela_dias from licitaflow_juridico.config')).rows[0].janela_dias === 365, 'janela de 1 ano')
+ok((await db.query('select count(*)::int n from licitaflow_juridico.dias where passada = 1 and concluido_em is not null')).rows[0].n === 0, 'a passada 1 é relida (texto dos PDFs)')
+const p2 = (await db.query("select count(*)::int n, count(*) filter (where concluido_em is null)::int pendentes from licitaflow_juridico.dias where passada = 2 and dia < current_date - 90")).rows[0]
+ok(p2.n === 275 && p2.pendentes === 0, 'dias antigos não têm passada 2')
+const p1 = (await como('service_role', 'select public.pecas_coleta_proximo($1) r', [token])).rows[0].r
+ok(p1.janela === 365 && p1.passada === 1, 'a fila segue pela passada 1 com a janela nova')
+ok((await db.query('select count(*)::int n from licitaflow_juridico.dias where passada = 1')).rows[0].n === 345, 'a fila cobre 345 dias de sessão (21 a 365 dias atrás)')
+await db.query("insert into licitaflow_juridico.federal_paginas(fonte,url,reserva) values('pf','https://www.gov.br/pf/pt-br/assuntos/licitacoes/2026/x','00000000-0000-0000-0000-000000000001')")
+const args = [token, 'pf', 'https://www.gov.br/pf/pt-br/assuntos/licitacoes/2026/x', '00000000-0000-0000-0000-000000000001']
+await falha(como('service_role', "select public.pecas_federais_gravar($1,$2,$3,$4::uuid,'[]','[{\"url\":\"x\"}]')", args), 'processos federais não vão mais para o Postgres')
+const g = (await como('service_role', "select public.pecas_federais_gravar($1,$2,$3,$4::uuid,'[{\"url\":\"https://www.gov.br/pf/pt-br/assuntos/licitacoes/2026/y\"}]','[]') r", args)).rows[0].r
+ok(g.paginas_descobertas === 1 && (await db.query("select count(*)::int n from licitaflow_juridico.federal_paginas where url like '%/2026/y'")).rows[0].n === 1, 'a coleta federal ainda guarda as páginas descobertas')
 console.log(`\n${asserts} verificações OK`)

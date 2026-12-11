@@ -4,7 +4,6 @@
 // Aqui ficam os processos, as peças e a busca por palavra (FTS5, com o começo do texto de cada PDF).
 // Passo a passo e operação: docs/pecas-juridicas.md.
 import { createHash } from 'node:crypto'
-import { emCache } from './protecao.js'
 import { CACHE_BUSCA } from './turso.js'
 import { consultaFts, normalizar } from './turso-regras.js'
 
@@ -261,59 +260,4 @@ export async function contagensPecas(turso) {
   await turso.pipeline([["insert into cache_busca(chave,valor,expira) values('pecas:status',?,?) on conflict(chave) do update set valor=excluded.valor, expira=excluded.expira",
     [JSON.stringify(r), new Date(Date.now() + STATUS_MS).toISOString()]]]).catch(() => {})
   return r
-}
-
-/** A cópia do Postgres já terminou? (guardado 1 min quando sim). Até lá a pesquisa segue no Postgres. */
-export async function pecasNoTurso(turso) {
-  if (!turso) return false
-  return (await emCache('pecas-copia', 'estado', 60_000, () => estadoCopia(turso), 5, (v) => v === 'fim')) === 'fim'
-}
-
-/** Pesquisa no Turso; antes de a cópia terminar, pela RPC antiga do Postgres (rpc(nome, corpo) com o login do cliente). */
-export async function pesquisarPecas({ turso, filtros = {}, pagina = 1, rpc }) {
-  if (await pecasNoTurso(turso)) return buscarPecas(turso, filtros, pagina)
-  return rpc('buscar_pecas', { p_filtros: filtros, p_pagina: pagina })
-}
-
-// ============================================================ cópia única do Postgres (11/12/2026)
-
-export const CHAVE_COPIA = 'pecas_copia'
-/** Estado da cópia: null (não começou), um código (cursor) ou 'fim'. */
-export async function estadoCopia(turso) {
-  await garantirEsquema(turso)
-  const [l] = await turso.consultar('select valor from coleta_estado where chave = ?', [CHAVE_COPIA])
-  return l?.valor ?? null
-}
-
-/**
- * Copia do Postgres o que já estava coletado, em lotes, a partir do cursor (código do processo).
- * lerLote(cursor, limite) devolve processos do Postgres com as peças em "pecas_juridicas". O texto dos PDFs não
- * existe lá (só o índice de busca do Postgres): a busca por palavra nesses volta a cobrir o PDF quando a fila os reler.
- * Processo que a coleta nova já gravou no Turso não é sobrescrito.
- */
-export async function copiarDoPostgres(turso, lerLote, { lotes = 4, limite = 150, prazo = Date.now() + 15_000 } = {}) {
-  let cursor = await estadoCopia(turso)
-  if (cursor === 'fim') return { fim: true, copiados: 0 }
-  let copiados = 0
-  for (let i = 0; i < lotes && Date.now() < prazo; i++) {
-    const de = cursor === null ? -2147483648 : Number(cursor)
-    const lote = await lerLote(de, limite)
-    if (!Array.isArray(lote)) throw new Error('Lote inválido do Postgres')
-    const codigos = lote.map((p) => Number(p.codigo))
-    const ja = new Set(codigos.length ? (await turso.consultar(`select codigo from pecas_processos where codigo in (${codigos.map(() => '?').join(',')})`, codigos)).map((l) => l.codigo) : [])
-    const comandos = []
-    for (const bruto of lote) {
-      if (ja.has(Number(bruto.codigo))) continue
-      const pr = processoLimpo(bruto)
-      comandos.push(inserirProcesso(pr, corta(bruto.portal, 20) ?? 'pcp', corta(bruto.chave_federal, 2100)))
-      comandos.push(...inserirPecas(pr, (bruto.pecas_juridicas ?? []).map((x) => ({ ...x, texto: '' })), 0))
-      copiados++
-    }
-    const fim = lote.length < limite
-    cursor = fim ? 'fim' : String(codigos.at(-1))
-    comandos.push(guardar(CHAVE_COPIA, cursor), ["delete from cache_busca where chave like 'pecas:%'"])
-    await turso.transacao(comandos)
-    if (fim) return { fim: true, copiados }
-  }
-  return { fim: false, copiados, cursor }
 }

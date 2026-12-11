@@ -7,7 +7,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema'
 import { excedeuLimite } from './protecao.js'
 import { clienteTurso } from './turso.js'
-import { pesquisarPecas } from './pecasTurso.js'
+import { buscarPecas } from './pecasTurso.js'
 
 export const AGENTE_JURIDICO = 'juridico'
 export const TIPOS = ['impugnacao', 'esclarecimento', 'intencao-recurso', 'recurso', 'contrarrazoes']
@@ -135,8 +135,8 @@ export async function atenderJuridico({ req, res, org, usuario, banco, comoUsuar
   let referencias = []
   const termo = termoReferencias(teses, dados)
   if (termo) {
-    const rpc = async (nome, corpo) => { const r = await comoUsuario(`rpc/${nome}`, { metodo: 'POST', corpo }); return r?.ok ? r.json() : null }
-    const j = await pesquisarPecas({ turso: clienteTurso(env), filtros: { busca: termo, tipos: [tipo], novaLei: true }, pagina: 1, rpc }).catch(() => null)
+    const turso = clienteTurso(env)
+    const j = turso ? await buscarPecas(turso, { busca: termo, tipos: [tipo], novaLei: true }, 1).catch(() => null) : null
     referencias = (j?.data ?? []).filter((x) => x.trecho).slice(0, 4)
   }
 
