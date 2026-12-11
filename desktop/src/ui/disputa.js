@@ -128,12 +128,8 @@
     const opcoes = novo('div', 'opcoes')
     const op = (input, texto) => { const l = novo('label'); l.append(input, document.createTextNode(' ' + texto)); return l }
     opcoes.append(op(casas4, 'Lances com 4 casas decimais'))
-    // Tempos em milissegundos (vazio ou 0 = desligado).
-    const ms = (titulo) => { const i = novo('input'); i.inputMode = 'numeric'; i.placeholder = '0'; i.title = titulo; return i }
-    const reacao = ms('Espera depois do lance do concorrente antes de cobrir (0 = na hora)')
-    const intervalo = ms('Tempo mínimo entre os seus lances. O portal tem o próprio mínimo, que sempre vale.')
-    const tempos = novo('div', 'tempos')
-    tempos.append(novo('span', 'titulo-tempos', 'Ajuste fino (ms):'), campo('Reação', reacao), campo('Intervalo entre lances', intervalo))
+    // Reação e intervalo entre lances são definidos pelo LicitaForce (master), não pelo cliente: só informamos.
+    const tempos = novo('p', 'tempos-master mudo')
     const motivo = novo('p', 'motivo mudo')
     const linha = novo('div', 'linha-controles'); linha.append(ctrl, botao)
     raiz.append(cab, valores, linha, blocoQuando, tempos, opcoes, motivo)
@@ -151,8 +147,6 @@
     }
     quando.addEventListener('change', () => { mostrarQuando(quando.value); aplicarQuando(quando.value) })
     segundos.addEventListener('change', () => aplicarQuando('segundos'))
-    reacao.addEventListener('change', () => mudar(atual.it, { reacaoMs: reacao.value }))
-    intervalo.addEventListener('change', () => mudar(atual.it, { intervaloMs: intervalo.value }))
     function mostrarQuando(modo) {
       blocoSeg.classList.toggle('oculto', modo !== 'segundos')
       explica.textContent = QUANDO[modo].explica
@@ -180,12 +174,15 @@
       contagem.dataset.relogio = String(Number(it.relogioMs) || 0)
       atualizarContagem(contagem)
       valorSemFoco(minimo, numeroBr(e.minimo)); valorSemFoco(desconto, numeroBr(e.desconto))
-      valorSemFoco(reacao, e.reacaoMs ? String(e.reacaoMs) : ''); valorSemFoco(intervalo, e.intervaloMs ? String(e.intervaloMs) : '')
+      const seg = (ms) => `${numeroBr(Math.round(ms / 100) / 10)} s`
+      const partes = [e.reacaoMs > 0 ? `cobre ${seg(e.reacaoMs)} depois do lance do concorrente` : '', e.intervaloMs > 0 ? `no mínimo ${seg(e.intervaloMs)} entre os seus lances` : ''].filter(Boolean)
+      tempos.textContent = partes.length ? `Tempos definidos pelo LicitaForce: ${partes.join('; ')}. O intervalo do portal sempre vale.` : ''
+      tempos.classList.toggle('oculto', !partes.length)
       valorSemFoco(segundos, Number(e.faltandoMs) > 0 ? numeroBr(Number(e.faltandoMs) / 1000) : '30')
       if (document.activeElement !== tipo) tipo.value = e.tipoDesconto
       if (document.activeElement !== quando) { quando.value = modoQuando(e); mostrarQuando(quando.value) }
       casas4.checked = !!e.casas4
-      for (const i of [minimo, desconto, tipo, reacao, intervalo]) i.disabled = !!e.ligado
+      for (const i of [minimo, desconto, tipo]) i.disabled = !!e.ligado
       botao.disabled = it.podeLances === false && !e.ligado
       botao.textContent = e.ligado ? '■ Parar' : '▶ Ligar'
       botao.className = e.ligado ? 'play ligado' : 'play'

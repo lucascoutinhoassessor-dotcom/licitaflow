@@ -97,4 +97,44 @@ ok(ampliado.agenda.find((a) => a.id === p1)?.portal === 'comprasgov', 'agenda do
 ok(ampliado.sessoes.find((s) => s.id === s1.id)?.usuario === 'a@t.com', 'sessão acompanhada identifica o usuário do computador')
 ok(!(await db.query("select has_function_privilege('anon','public.admin_pregao_ao_vivo()','execute') ok")).rows[0].ok, 'painel do master não pode ser chamado anonimamente')
 
+// Permissões reais da nova auditoria (o grant amplo do cenário acima não pode mascará-las).
+await db.exec('revoke all on public.pav_registros, public.pav_ajustes from authenticated; grant insert on public.pav_registros to authenticated; grant usage on sequence public.pav_registros_id_seq to authenticated;')
+const ajuste = async (uid, org) => (await como(uid, 'select public.pav_meus_ajustes($1) r', [org]))[0].r
+ok((await ajuste(U1, o1)).reacao_ms === 0, 'cliente lê o ajuste geral pelo RPC autorizado')
+ok(await falha(U2, 'select public.pav_meus_ajustes($1)', [o1]), 'ajuste de outra conta não é exposto')
+ok(await falha(U1, 'select public.pav_meus_ajustes_interno($1)', [o2]), 'helper interno não pode ser usado para contornar a autorização')
+ok(await falha(U1, 'select public.admin_pav_ajustes_salvar($1, 500, 5000)', [o1]), 'cliente não altera os tempos do master')
+await como(ADM, 'select public.admin_pav_ajustes_salvar(null, 350, 4000)')
+ok((await ajuste(U1, o1)).reacao_ms === 350, 'novo padrão geral chega ao cliente')
+await como(ADM, 'select public.admin_pav_ajustes_salvar($1, 700, 6000)', [o1])
+ok((await ajuste(U1, o1)).reacao_ms === 700 && (await ajuste(U2, o2)).reacao_ms === 350, 'exceção do master vale somente para a conta escolhida')
+await como(ADM, 'select public.admin_pav_ajustes_salvar($1, 0, 0, true)', [o1])
+ok((await ajuste(U1, o1)).intervalo_ms === 4000, 'remover exceção restaura o padrão geral')
+ok((await db.query("select count(*)::int n from public.admin_audit where alvo = 'pav_ajustes'")).rows[0].n >= 3, 'mudanças gerais e por conta ficam na auditoria com ator e antes/depois')
+ok(await falha(U1, 'select * from public.pav_ajustes'), 'cliente não acessa a tabela de ajustes diretamente')
+const gravarRegistro = (uid, org, user, computador, tipo = 'lance_enviado') => como(uid,
+  `select public.pav_registrar($1,$2::jsonb)`,
+  [org, JSON.stringify([{ org_id: org, user_id: user, computador_id: computador, tipo, texto: 'Evento de teste', impressao: 'evento-seguro-01' }])])
+await gravarRegistro(U1, o1, U1, pc.id)
+await gravarRegistro(U1, o1, U1, pc.id)
+ok((await db.query("select count(*)::int n from public.pav_registros where impressao='evento-seguro-01'")).rows[0].n === 1, 'cliente insere e reenvia lote sem SELECT ou duplicação')
+ok(await falha(U2, `insert into public.pav_registros (org_id,user_id,tipo,texto,impressao) values ($1,$2,'erro_programa','Intruso','intruso-001')`, [o1, U2]), 'registro não entra na conta de outro usuário')
+ok(await falha(U1, `insert into public.pav_registros (org_id,user_id,tipo,texto,impressao) values ($1,$2,'erro_programa','Outro ator','ator-falso-01')`, [o1, U2]), 'cliente não pode atribuir registro a outro usuário')
+ok(await falha(U1, `insert into public.pav_registros (org_id,tipo,texto,impressao) values ($1,'ajuste_master','Falso master','master-falso-01')`, [o1]), 'cliente não falsifica mudanças do master')
+ok(await falha(U1, 'select * from public.pav_registros'), 'cliente não lê registros privados do master')
+ok(await falha(U1, 'select public.admin_pav_registros($1)', [o1]), 'linha do tempo é exclusiva do master')
+await db.query(`insert into public.pav_registros (org_id,user_id,tipo,texto,impressao,quando)
+  select $1,$2,'lance_recusado','Lance recusado '||g,'mesmo-horario-'||g,date_trunc('second',now()) from generate_series(1,7) g`, [o1, U1])
+let cursor = null
+const ids = []
+for (let pagina = 0; pagina < 4; pagina++) {
+  const r = (await como(ADM, 'select public.admin_pav_registros($1,null,$2,3,$3,$4) r', [o1, cursor?.quando ?? null, cursor?.id ?? null, 'lances']))[0].r
+  ids.push(...r.registros.map((x) => x.id))
+  cursor = r.registros.at(-1)
+  if (r.registros.length < 3) break
+}
+ok(ids.length === 8 && new Set(ids).size === 8, 'paginação por horário e id não perde nem duplica lances com o mesmo horário')
+const timeline = (await como(ADM, 'select public.admin_pav_registros($1) r', [o1]))[0].r
+ok(timeline.registros.some((r) => r.tipo === 'ajuste_master' && r.dados.antes && r.dados.depois), 'master vê o histórico das alterações por conta')
+
 console.log(`\n${n} verificações do Pregão ao Vivo ok`)

@@ -91,3 +91,35 @@ describe('IAs da plataforma', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 })
+
+describe('Gemini do LicitaForce por organização', () => {
+  const ALFA = '6d75e68a-bd9f-4c88-8e38-50cac2321b65'
+  const BETA = '85ee3018-aad9-4945-ac78-7db408dbab28'
+  const google = {...config, provedor:'google', modelo:'gemini-2.5-flash',modelos:['gemini-2.5-flash']}
+  it('agentes negam por padrão, segregam organizações e respeitam a revogação sem cache', async () => {
+    const liberados = new Set<string>()
+    const banco = vi.fn(async (c: string, opts?: { corpo?: { p_org: string; p_destino: string } }) =>
+      c === 'rpc/ia_gemini_liberado' ? json(opts?.corpo?.p_destino === 'agentes' && liberados.has(opts.corpo.p_org)) : json([google]))
+    expect(await chaveDosAgentes({ banco, org:ALFA, segredo })).toBeNull()
+    liberados.add(ALFA)
+    expect(await chaveDosAgentes({ banco, org:ALFA, segredo })).toMatchObject({ provedor:'google', origem:'agentes' })
+    expect(await chaveDosAgentes({ banco, org:BETA, segredo })).toBeNull()
+    liberados.delete(ALFA)
+    expect(await chaveDosAgentes({ banco, org:ALFA, segredo })).toBeNull()
+    expect(await chaveDosAgentes({ banco, segredo })).toBeNull()
+  })
+  it('assistente consulta sua própria autorização antes de ler a conexão e falha fechado', async () => {
+    let permitido = false
+    const banco = vi.fn(async (c: string, opts?: { corpo?: {p_destino:string} }) => {
+      if (c.startsWith('ia_preferencia_org?')) return json([{ provedor:'google', modelo:google.modelo }])
+      if (c === 'rpc/ia_gemini_liberado') return permitido ? json(opts?.corpo?.p_destino === 'assistente') : new Response(null, {status:503})
+      return json([google])
+    })
+    await expect(chaveDaPlataforma({ banco, org:ALFA, segredo })).rejects.toMatchObject({status:403})
+    expect(banco.mock.calls.some(([c]) => c.startsWith('ia_chaves_plataforma?'))).toBe(false)
+    permitido = true
+    expect(await chaveDaPlataforma({ banco, org:ALFA, segredo })).toMatchObject({provedor:'google',origem:'plataforma'})
+    permitido = false
+    await expect(chaveDaPlataforma({ banco, org:ALFA, segredo })).rejects.toMatchObject({status:403})
+  })
+})

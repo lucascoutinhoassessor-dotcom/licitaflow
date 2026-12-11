@@ -1,9 +1,15 @@
+import { MapPinned } from 'lucide-react'
 import { GRUPOS_NAV, IA, NAV_CONTA, type GrupoNav, type ItemNav } from './navegacao'
+import { estadoRecurso } from './recursos'
+import { recursoDaRota } from './recursosIndividuais'
 
 export type EstadoModulo = 'liberado' | 'teste' | 'em_breve' | 'oculto'
 
-/** Telas essenciais da conta: sempre disponíveis, não entram no controle de liberação. */
-const ESSENCIAIS = new Set(['mercados','empresas', 'equipe', 'plano', 'cobrancas', 'avisos', 'quadro', 'mentoria', 'sugestoes', 'suporte', 'configuracoes'])
+/**
+ * Telas essenciais da conta: sempre disponíveis, não entram no controle de liberação.
+ * "Mercados especializados" (/mercados) NÃO é essencial: o master escolhe em Funcionalidades (ou na aba Mercados) se a área aparece.
+ */
+const ESSENCIAIS = new Set(['empresas', 'equipe', 'plano', 'cobrancas', 'avisos', 'quadro', 'mentoria', 'sugestoes', 'suporte', 'configuracoes'])
 
 /** Identificador do módulo a partir da rota: /app/processos → processos, /suporte → suporte. */
 export function idModulo(rota: string): string | null {
@@ -39,6 +45,14 @@ export const CATALOGO_MODULOS: ModuloCatalogo[] = [
     return lista
   }, [])
 
+/** A área inteira (entrada "Mercados especializados" no menu do usuário), antes de cada mercado. */
+export const AREA_MERCADOS: ModuloCatalogo = { id: 'mercados', rotulo: 'Área Mercados especializados (menu do usuário)', grupo: 'Mercados especializados', icone: MapPinned,
+  descricao: 'Entrada "Mercados especializados" no menu do usuário e a área licitaforce.com.br/mercados. Oculto: some do menu e a área não abre. Em breve: aparece com o selo, sem abrir. Plano/cliente: só os planos e clientes escolhidos. Cada mercado abaixo tem a sua própria liberação.' }
+
+/** Itens que já existiam sempre visíveis antes de serem controláveis: sem registro no banco, seguem abertos (como no servidor). */
+const SEM_CADASTRO: Record<string, EstadoModulo> = { mercados: 'liberado' }
+export const padraoSemCadastro = (id: string): EstadoModulo | undefined => SEM_CADASTRO[id]
+
 /** Estados recebidos do banco; null = ainda carregando (esconde o controlável); undefined = indisponível (mostra tudo). */
 export type Estados = Record<string, string> | null | undefined
 
@@ -51,8 +65,14 @@ export function estadoDe(estados: Estados, rota: string): EstadoModulo {
   if (!moduloControlavel(rota)) return 'liberado'
   if (estados === null) return 'oculto'
   if (estados === undefined) return 'liberado'
-  const e = estados[idModulo(rota)!]
-  return e === 'liberado' || e === 'em_breve' || e === 'teste' ? e : 'oculto'
+  const id = idModulo(rota)!
+  const e = estados[id] ?? SEM_CADASTRO[id]
+  if (e !== 'liberado' && e !== 'em_breve' && e !== 'teste') return 'oculto'
+  const recurso = recursoDaRota(rota)
+  if (!recurso) return e
+  const individual = estadoRecurso(estados, recurso)
+  if (individual === 'oculto') return 'oculto'
+  return e === 'em_breve' ? e : individual === 'em_breve' ? individual : e
 }
 
 /** Aplica os estados à navegação: oculto some, em breve ganha o selo "em breve". */

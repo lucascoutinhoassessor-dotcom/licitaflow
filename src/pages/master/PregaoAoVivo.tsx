@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, MonitorSmartphone, Radio } from 'lucide-re
 import { semDados, supabase } from '@/lib/supabase'
 import { formatarMoeda } from '@/lib/format'
 import { Badge, CabecalhoPagina, Card, Carregando } from '@/components/ui'
+import { AjusteFinoMaquina } from '@/components/MaquinaLancesMaster'
 
 interface ItemLigado { chave: string; item: string; minimo?: number | null; titulo?: string; descricao?: string }
 interface Computador {
@@ -59,6 +60,12 @@ export default function MasterPregaoAoVivo() {
         <Card className="p-4"><p className="text-xs text-muted-foreground">Dando lances de verdade</p><p className="text-2xl font-semibold">{dandoLances.length}</p></Card>
         <Card className="p-4"><p className="text-xs text-muted-foreground">Sessões acompanhadas agora</p><p className="text-2xl font-semibold">{ao_vivo.length}</p></Card>
       </div>
+
+      <Card className="mb-6 p-5">
+        <h2 className="mb-1 font-semibold">Máquina de lances · ajuste fino padrão</h2>
+        <p className="mb-3 text-xs text-muted-foreground">Vale para todas as contas sem ajuste próprio. O ajuste de uma conta e o registro do que o programa fez ficam na ficha do cliente (Clientes → cliente).</p>
+        <AjusteFinoMaquina org={null} />
+      </Card>
 
       <Card className="mb-6 p-5">
         <h2 className="mb-3 flex items-center gap-2 font-semibold"><MonitorSmartphone className="h-5 w-5 text-primary" />Computadores com o programa</h2>

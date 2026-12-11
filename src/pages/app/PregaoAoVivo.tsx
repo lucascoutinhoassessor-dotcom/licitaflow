@@ -9,8 +9,9 @@ const PASSOS = [
   'Baixe e instale o programa no computador que fica ligado durante a sessão.',
   'Entre com a mesma conta do LicitaForce.',
   'Clique em "Abrir portal" e faça o login no Compras.gov.br com as suas mãos (senha e captcha são sempre seus).',
-  'Entre na sala de disputa do pregão. O programa reconhece a compra e começa a acompanhar.',
-  'Acompanhe aqui, no processo ou no celular: mensagens do pregoeiro, convocações com prazo, fases dos itens, lances e a sua posição.',
+  'Para receber avisos do chat e de convocações, mantenha o programa rodando na bandeja e o login ativo. A sala do pregão não precisa estar aberta.',
+  'Abra a sala da disputa se quiser acompanhar os lances, as fases dos itens e a sua posição.',
+  'Abra Avisos no celular e ative as notificações. Se o PC desligar ou o portal pedir novo login, confira os avisos no portal oficial.',
 ]
 
 export default function PregaoAoVivo() {

@@ -1,16 +1,17 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowDownRight, Building2, Car, ExternalLink, Gavel, Home, LayoutGrid, List, MapPin, Package, Search, SlidersHorizontal, X } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { fetchComSessao, mensagemErro } from '@/lib/supabase'
+import { consultarComLimite } from '@/lib/conexao'
 import { formatarData, formatarMoeda } from '@/lib/format'
 import { FAIXAS_PRECO, ORDENS, provedor, seloDesconto, TIPOS_VENDA, type Anuncio, type Modulo } from '@/lib/mercados'
-import { Aviso, Button, Card, Input, Select } from '@/components/ui'
+import { Aviso, Button, Card, Input, Modal, Select } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
-interface Filtros { busca: string; uf: string; cidade: string; tipo: string; venda: string; precoMin: string; precoMax: string; descontoMin: string; financiamento: boolean; ordem: string }
-const VAZIO: Filtros = { busca: '', uf: '', cidade: '', tipo: '', venda: '', precoMin: '', precoMax: '', descontoMin: '', financiamento: false, ordem: 'recentes' }
+interface Filtros { busca: string; uf: string; cidade: string; tipo: string; fonte: string; venda: string; precoMin: string; precoMax: string; descontoMin: string; financiamento: boolean; ordem: string }
+const VAZIO: Filtros = { busca: '', uf: '', cidade: '', tipo: '', fonte: '', venda: '', precoMin: '', precoMax: '', descontoMin: '', financiamento: false, ordem: 'recentes' }
 interface Faceta { valor: string; total: number }
-interface Resposta { anuncios?: Anuncio[]; total?: number; totalRegistros?: number; facetas?: { ufs: Faceta[]; tipos: Faceta[] } }
+interface Resposta { anuncios?: Anuncio[]; total?: number; totalRegistros?: number; facetas?: { ufs: Faceta[]; tipos: Faceta[]; fontes?: Faceta[] } }
 const DESCONTOS = [['', 'Qualquer'], ['20', '20%+'], ['40', '40%+'], ['60', '60%+']] as const
 const POR_PAGINA = 20
 
@@ -27,22 +28,23 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
   const imoveis = ['imoveis', 'leiloes-extrajudiciais'].includes(modulo.id)
   const [f, setF] = useState<Filtros>(VAZIO), [texto, setTexto] = useState({ busca: '', cidade: '', precoMin: '', precoMax: '' })
   const [pagina, setPagina] = useState(1), [visao, setVisao] = useState(lerVisao), [filtrosAbertos, setFiltrosAbertos] = useState(false)
+  const [detalhe, setDetalhe] = useState<Anuncio | null>(null)
+  const [erroFiltro, setErroFiltro] = useState('')
   const [facetas, setFacetas] = useState<Resposta['facetas']>()
 
   const r = useQuery({
     queryKey: ['mercados-resultados', admin ? 'master' : org, modulo.id, f, pagina],
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }) => {
-      const { data } = await supabase.auth.getSession()
-      const res = await fetch(`/api/oportunidades?acao=${admin ? 'turso-mercado-admin' : 'turso-mercado'}`, {
-        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-        headers: { Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'application/json' },
+    placeholderData: keepPreviousData, enabled: !!admin || !!org, retry: 1,
+    queryFn: ({ signal }) => consultarComLimite(async (limite) => {
+      const res = await fetchComSessao(`/api/oportunidades?acao=${admin ? 'turso-mercado-admin' : 'turso-mercado'}`, {
+        method: 'POST', signal: limite,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ org, modulo: modulo.id, origem: 'anuncios', ...f, precoMin: Number(f.precoMin) || null, precoMax: Number(f.precoMax) || null, descontoMin: Number(f.descontoMin) || null, pagina, facetas: true }),
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(j.error ?? 'Falha na consulta')
       return j as Resposta
-    },
+    }, signal),
   })
   // As contagens só vêm na primeira página: guardam-se para as páginas seguintes.
   useEffect(() => { if (r.data?.facetas) setFacetas(r.data.facetas) }, [r.data?.facetas])
@@ -50,16 +52,17 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
 
   const total = r.data?.total ?? r.data?.totalRegistros ?? 0
   const paginas = Math.ceil(total / POR_PAGINA)
-  const aplicar = (p: Partial<Filtros>) => { setF((x) => ({ ...x, ...p })); setPagina(1) }
-  const alternar = (k: 'uf' | 'tipo' | 'venda' | 'descontoMin', v: string) => aplicar({ [k]: f[k] === v ? '' : v })
+  const aplicar = (p: Partial<Filtros>) => { const novo = { ...f, ...p }; if (novo.precoMax && Number(novo.precoMin) > Number(novo.precoMax)) { setErroFiltro('O preço mínimo não pode ser maior que o máximo.'); return } setErroFiltro(''); setF(novo); setPagina(1) }
+  const alternar = (k: 'uf' | 'tipo' | 'fonte' | 'venda' | 'descontoMin', v: string) => aplicar({ [k]: f[k] === v ? '' : v })
   const aplicarTexto = (e?: FormEvent) => { e?.preventDefault(); aplicar({ ...texto }) }
-  const limpar = () => { setTexto({ busca: '', cidade: '', precoMin: '', precoMax: '' }); setF((x) => ({ ...VAZIO, ordem: x.ordem })); setPagina(1) }
+  const limpar = () => { setErroFiltro(''); setTexto({ busca: '', cidade: '', precoMin: '', precoMax: '' }); setF((x) => ({ ...VAZIO, ordem: x.ordem })); setPagina(1) }
 
   const ativos: { rotulo: string; tirar: Partial<Filtros> }[] = [
     f.busca && { rotulo: `"${f.busca}"`, tirar: { busca: '' } },
     f.uf && { rotulo: f.uf, tirar: { uf: '' } },
     f.cidade && { rotulo: f.cidade, tirar: { cidade: '' } },
     f.tipo && { rotulo: f.tipo, tirar: { tipo: '' } },
+    f.fonte && { rotulo: provedor(f.fonte), tirar: { fonte: '' } },
     f.venda && { rotulo: TIPOS_VENDA.find(([v]) => v === f.venda)?.[1] ?? f.venda, tirar: { venda: '' } },
     (f.precoMin || f.precoMax) && { rotulo: rotuloPreco(f.precoMin, f.precoMax), tirar: { precoMin: '', precoMax: '' } },
     f.descontoMin && { rotulo: `${f.descontoMin}%+ de desconto`, tirar: { descontoMin: '' } },
@@ -93,6 +96,8 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
       <div className="flex flex-wrap gap-1.5">{DESCONTOS.map(([v, rotulo]) => <Ficha key={rotulo} ativo={f.descontoMin === v} onClick={() => aplicar({ descontoMin: v })}>{rotulo}</Ficha>)}</div>
     </Bloco>
 
+    {(facetas?.fontes?.length ?? 0) > 0 && <Bloco titulo="Fonte"><Fichas itens={facetas!.fontes!.map((x) => ({ valor: x.valor, rotulo: provedor(x.valor), total: x.total }))} atual={f.fonte} aoEscolher={(v) => alternar('fonte', v)} limite={6} /></Bloco>}
+
     <Bloco titulo="Forma de venda">
       <div className="flex flex-wrap gap-1.5">{TIPOS_VENDA.map(([v, rotulo]) => <Ficha key={rotulo} ativo={f.venda === v} onClick={() => aplicar({ venda: v })}>{v ? rotulo : 'Todas'}</Ficha>)}</div>
     </Bloco>
@@ -121,7 +126,7 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
               placeholder={imoveis ? 'Bairro, rua ou característica (ex.: 3 quartos, piscina)' : 'O que você procura? (ex.: notebook, caminhonete, celular)'} />
           </div>
           <Button type="submit" carregando={r.isFetching && !r.isLoading}>Buscar</Button>
-          <Button type="button" variante="contorno" className="lg:hidden" onClick={() => setFiltrosAbertos((v) => !v)} aria-expanded={filtrosAbertos}>
+          <Button type="button" variante="contorno" className="lg:hidden" onClick={() => setFiltrosAbertos((v) => !v)} aria-label={filtrosAbertos ? 'Fechar filtros' : 'Abrir filtros'} aria-expanded={filtrosAbertos}>
             <SlidersHorizontal className="h-4 w-4" />{ativos.length || ''}
           </Button>
         </form>
@@ -147,7 +152,8 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
             {a.rotulo}<X className="h-3 w-3" /></button>)}
         </div>}
 
-        {r.isError && <Aviso>{r.error.message}</Aviso>}
+        {erroFiltro && <Aviso>{erroFiltro}</Aviso>}
+        {r.isError && <div className="space-y-2"><Aviso>{mensagemErro(r.error)}</Aviso><Button variante="contorno" onClick={() => r.refetch()}>Tentar novamente</Button></div>}
         {r.isLoading && <div className={visao === 'grade' ? 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-2'}>{Array.from({ length: 6 }, (_, i) => <div key={i} className={cn('animate-pulse rounded-xl bg-muted', visao === 'grade' ? 'h-72' : 'h-24')} />)}</div>}
         {r.isSuccess && !total && <Card className="space-y-2 p-8 text-center">
           <p className="font-semibold">Nenhum anúncio com esses filtros</p>
@@ -156,11 +162,12 @@ export function BuscaMercado({ org, modulo, admin }: { org?: string; modulo: Mod
         </Card>}
 
         <div className={cn(visao === 'grade' ? 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-2', r.isPlaceholderData && 'opacity-60 transition-opacity')}>
-          {r.data?.anuncios?.map((a) => visao === 'grade' ? <CartaoAnuncio key={a.fonte + a.chave} a={a} /> : <LinhaAnuncio key={a.fonte + a.chave} a={a} />)}
+          {r.data?.anuncios?.map((a) => visao === 'grade' ? <CartaoAnuncio key={a.fonte + a.chave} a={a} abrir={() => setDetalhe(a)} /> : <LinhaAnuncio key={a.fonte + a.chave} a={a} abrir={() => setDetalhe(a)} />)}
         </div>
 
         {paginas > 1 && <Paginacao pagina={pagina} paginas={paginas} ir={(p) => { setPagina(p); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
       </div>
+      <Modal aberto={!!detalhe} aoFechar={() => setDetalhe(null)} titulo={detalhe?.titulo ?? 'Ficha do anúncio'} largo>{detalhe && <div className="space-y-4"><CartaoAnuncio a={detalhe} /><div className="whitespace-pre-wrap break-words text-sm">{detalhe.descricao || 'Descrição não informada pela fonte.'}</div><p className="text-xs text-muted-foreground">Confira disponibilidade, prazos e documentos na plataforma de origem. O lance é feito no site responsável pelo anúncio.</p></div>}</Modal>
     </section>
   )
 }
@@ -203,7 +210,7 @@ function Origem({ a }: { a: Anuncio }) {
   return <span className="truncate text-xs text-muted-foreground">{provedor(a.fonte.startsWith('caixa') ? 'CAIXA' : a.fonte)}{a.data_fonte ? ` · ${formatarData(a.data_fonte)}` : ''}</span>
 }
 
-function CartaoAnuncio({ a }: { a: Anuncio }) {
+function CartaoAnuncio({ a, abrir }: { a: Anuncio; abrir?: () => void }) {
   const Icone = iconeDo(a), selo = seloDesconto(a.desconto), leilao = /leil/i.test(a.modalidade ?? '')
   const economia = a.avaliacao != null && a.valor != null && a.avaliacao > a.valor ? a.avaliacao - a.valor : null
   return (
@@ -229,13 +236,13 @@ function CartaoAnuncio({ a }: { a: Anuncio }) {
       </div>
       <div className="flex items-center justify-between gap-2 border-t px-3.5 py-2.5">
         <Origem a={a} />
-        <a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline">Ver na plataforma<ExternalLink className="h-3 w-3" /></a>
+        {abrir && <button type="button" className="shrink-0 text-xs font-semibold text-primary hover:underline" onClick={abrir}>Ver ficha</button>}<a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline">Ver na plataforma<ExternalLink className="h-3 w-3" /></a>
       </div>
     </Card>
   )
 }
 
-function LinhaAnuncio({ a }: { a: Anuncio }) {
+function LinhaAnuncio({ a, abrir }: { a: Anuncio; abrir?: () => void }) {
   const Icone = iconeDo(a), selo = seloDesconto(a.desconto)
   return (
     <Card className="flex min-w-0 items-center gap-3 p-3 transition-shadow hover:shadow-md">
@@ -248,7 +255,7 @@ function LinhaAnuncio({ a }: { a: Anuncio }) {
       <div className="shrink-0 text-right">
         <p className="font-bold tabular-nums">{a.valor != null ? formatarMoeda(a.valor) : '—'}</p>
         {a.desconto != null && a.desconto > 0 && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">−{Math.round(a.desconto)}%</p>}
-        <a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">Abrir<ExternalLink className="h-3 w-3" /></a>
+        {abrir && <button type="button" className="shrink-0 text-xs font-semibold text-primary hover:underline" onClick={abrir}>Ver ficha</button>}<a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">Abrir<ExternalLink className="h-3 w-3" /></a>
       </div>
     </Card>
   )

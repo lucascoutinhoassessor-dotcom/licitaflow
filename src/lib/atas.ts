@@ -1,9 +1,10 @@
-import { supabase } from './supabase'
+import { fetchComSessao, supabase } from './supabase'
 
 export type TipoOcorrencia = 'desclassificacao' | 'inabilitacao' | 'recusa' | 'sem_proposta'
 export interface OcorrenciaAta {
   tipo: TipoOcorrencia; empresa: string | null; cnpj: string | null; itens: string | null
-  data: string | null; motivo: string; documento: string; url: string; controle?: string
+  data: string | null; motivo: string; documento: string; url: string | null; controle?: string | null
+  idCompra?: string | null; numeroItem?: number | null; numeroItemPortal?: boolean
 }
 export interface DocumentoAta { titulo: string; url: string; lido: boolean; paginas?: number; ocorrencias?: number; aviso?: string }
 export interface SituacaoAta { tipo: TipoOcorrencia; itens: string | null; motivo: string }
@@ -11,21 +12,34 @@ export interface ParticipanteAta { cnpj: string; nome: string | null; mencoes: n
 /** Empresa de um item: lida no termo de julgamento enviado ou capturada no Compras.gov.br (fonte 'portal', com mais campos). */
 export interface EmpresaItemAta {
   cnpj: string; nome: string | null; valor: number | null; situacao: 'classificada' | 'participou' | 'recusa' | 'desclassificacao' | 'inabilitacao'; motivo: string | null
-  colocacao?: number | null; valorTotal?: number | null; valorInicial?: number | null; marca?: string | null; modelo?: string | null; quantidade?: number | null
+  colocacao?: number | null; valorOfertado?: number | null; valorTotal?: number | null; valorInicial?: number | null; marca?: string | null; modelo?: string | null; quantidade?: number | null
   uf?: string | null; meEpp?: boolean; adjudicada?: boolean
 }
 /** Empresas de um item (ou grupo): do termo de julgamento enviado ou das propostas do Compras.gov.br (fonte 'portal'). */
-export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal'; empresas: EmpresaItemAta[] }
-export interface AtasCompra { controle: string; documentos: DocumentoAta[]; ocorrencias: OcorrenciaAta[]; participantes?: ParticipanteAta[]; itens?: ItemAta[] }
+export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal' | 'termo-comprasgov'; empresas: EmpresaItemAta[] }
+export interface DecisaoDoTermo {
+  tipo: 'item' | 'grupo'; numero: number; cnpj: string; nome: string
+  situacao: 'desclassificacao' | 'inabilitacao' | 'recusa'; data: string | null; motivo: string | null
+  documento: string; url: string | null
+}
+export interface AtasCompra { controle: string; documentos: DocumentoAta[]; ocorrencias: OcorrenciaAta[]; participantes?: ParticipanteAta[]; itens?: ItemAta[]; decisoes?: DecisaoDoTermo[] }
 export interface AtaEnviada { hash: string; arquivo: string; created_at: string; resultado: Omit<AtasCompra, 'controle'> }
-export interface AtasEmpresa { cnpj: string; comprasConsultadas: number; comAta: number; ocorrencias: OcorrenciaAta[] }
+export type OcorrenciaEmpresa = Pick<OcorrenciaAta, 'tipo' | 'cnpj' | 'itens' | 'data' | 'motivo' | 'controle' | 'idCompra' | 'numeroItem' | 'numeroItemPortal'>
+export interface AtasEmpresa {
+  cnpj: string; ocorrencias: OcorrenciaEmpresa[]
+  propostas?: number; marcas?: { marca: string; n: number }[]
+  consultaParcial?: boolean
+  cobertura?: { semAtaDeDecisao: boolean; arquivoNaoInterpretado: boolean; novaTentativaUtil: boolean }
+  importadasIndisponiveis?: boolean; importadasIncompletas?: boolean; importadasParciais?: boolean
+}
 
 export const NOME_TIPO: Record<TipoOcorrencia, string> = { desclassificacao: 'Desclassificação', inabilitacao: 'Inabilitação', recusa: 'Proposta recusada', sem_proposta: 'Não enviou proposta' }
 
 async function chamar<T>(qs: URLSearchParams, signal?: AbortSignal): Promise<T> {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw new Error('Entre na sua conta para ler as atas.')
-  const r = await fetch(`/api/atas?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
+  // A ficha precisa refletir a ata recém-importada, mesmo quando o navegador já consultou este CNPJ.
+  const r = await fetch(`/api/atas?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal, ...(qs.has('cnpj') ? { cache: 'no-store' as const } : {}) })
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível ler as atas agora.')
   return corpo as T
@@ -74,8 +88,12 @@ export interface PropostasColetadas { v: 1; idCompra: string; itens: { t: 'i' | 
 
 /** Grava na compra as propostas capturadas; o servidor junta com as que já estavam guardadas. */
 export async function enviarPropostas(dados: PropostasColetadas): Promise<AtaEnviada & { novos: number }> {
-  const r = await fetch(`/api/atas?acao=propostas&idCompra=${encodeURIComponent(dados.idCompra)}`, {
-    method: 'POST', headers: { ...(await comLogin()), 'Content-Type': 'application/json' }, body: JSON.stringify({ itens: dados.itens }),
+  const signal = AbortSignal.timeout(25_000)
+  const r = await fetchComSessao(`/api/atas?acao=propostas&idCompra=${encodeURIComponent(dados.idCompra)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itens: dados.itens }), signal,
+  }).catch(erro => {
+    if (signal.aborted) throw new Error('O LicitaForce demorou para salvar as propostas. Tente novamente.')
+    throw erro
   })
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível gravar as propostas.')
@@ -92,5 +110,6 @@ export function juntarAtas(pncp: AtasCompra | undefined, enviadas: AtaEnviada[] 
     ocorrencias: [...base.ocorrencias, ...enviadas.flatMap((e) => e.resultado.ocorrencias ?? [])],
     participantes: [...(base.participantes ?? []), ...enviadas.flatMap((e) => e.resultado.participantes ?? [])],
     itens: [...(base.itens ?? []), ...enviadas.flatMap((e) => e.resultado.itens ?? [])],
+    decisoes: [...(base.decisoes ?? []), ...enviadas.flatMap((e) => e.resultado.decisoes ?? [])],
   }
 }

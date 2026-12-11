@@ -11,7 +11,7 @@ export interface StatusCatalogo {
 export interface ResultadoIndice {
  data:CompraPNCP[];totalRegistros:number;totalPaginas:number
  orgaos:{cnpj:string;razaoSocial:string}[];catalogo:StatusCatalogo;detalhesPendentes:number
- /** Inclui editais encerrados (histórico de 12 meses no Turso). */
+ /** Inclui editais encerrados (histórico de 3 anos no Turso). */
  historico?:boolean
  /** O total passou do limite de contagem (mostra "mais de"). */
  totalLimitado?:boolean
@@ -19,10 +19,10 @@ export interface ResultadoIndice {
  orgaosSobDemanda?:boolean
 }
 /** Órgãos dos editais do filtro, na base rápida (só quando o usuário abre o seletor de órgão). */
-export async function pesquisarOrgaos(f:FiltrosOportunidades,signal?:AbortSignal):Promise<{cnpj:string;razaoSocial:string}[]>{
+export async function pesquisarOrgaos(f:FiltrosOportunidades,signal?:AbortSignal,org?:string):Promise<{cnpj:string;razaoSocial:string}[]>{
  const {data:s}=await supabase.auth.getSession()
  if(!s.session)return []
- const r=await fetch('/api/oportunidades?acao=turso-orgaos',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${s.session.access_token}`},body:JSON.stringify({filtros:f}),signal})
+ const r=await fetch('/api/oportunidades?acao=turso-orgaos',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${s.session.access_token}`},body:JSON.stringify({filtros:f,org}),signal})
  const corpo=await r.json().catch(()=>null)
  if(!r.ok||!Array.isArray(corpo?.orgaos))throw new Error(corpo?.error??'Não foi possível carregar os órgãos.')
  return corpo.orgaos
@@ -37,16 +37,16 @@ const valido=(d:unknown):d is ResultadoIndice=>!!d&&Array.isArray((d as Resultad
 // Quando a base rápida responde "ainda carregando", o app fica alguns minutos só no Postgres (sem pagar duas idas).
 let tursoPausadoAte=0
 /** Base rápida (Turso): "por data de abertura" e, com o histórico, "por data de publicação". null quando não pode responder e o Postgres assume. */
-async function pesquisarTurso(f:FiltrosOportunidades,pagina:number,token:string,signal?:AbortSignal):Promise<ResultadoIndice|null>{
+async function pesquisarTurso(f:FiltrosOportunidades,pagina:number,token:string,signal?:AbortSignal,org?:string):Promise<ResultadoIndice|null>{
  // Encerrados só existem no Turso: tenta sempre e, se falhar, avisa (o Postgres devolveria só os abertos).
  const historico=buscaHistorica(f)
  if(!historico&&(f.situacao!=='abertas'||Date.now()<tursoPausadoAte))return null
  try{
   const limite=AbortSignal.timeout(12_000)
-  const r=await fetch('/api/oportunidades?acao=turso-buscar',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({filtros:f,pagina}),signal:signal?AbortSignal.any([signal,limite]):limite})
+  const r=await fetch('/api/oportunidades?acao=turso-buscar',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({filtros:f,pagina,org}),signal:signal?AbortSignal.any([signal,limite]):limite})
   const corpo=await r.json().catch(()=>null)
   if(r.ok&&valido(corpo))return corpo
-  if(r.status===400&&corpo?.error)throw new Error(corpo.error)
+  if(([400,403].includes(r.status)||corpo?.codigo==='portais_indisponiveis')&&corpo?.error)throw new Error(corpo.error)
   if(historico)throw new Error(r.status===429&&corpo?.error?corpo.error:ERRO_HISTORICO)
   if(r.status===409&&corpo?.codigo!=='turso_itens')tursoPausadoAte=Date.now()+3*60_000
   // Turso fora (ex.: cota do plano estourada): 10 min só no Postgres, sem esperar a ida ao Turso em cada busca.
@@ -61,7 +61,7 @@ async function pesquisarTurso(f:FiltrosOportunidades,pagina:number,token:string,
  }
 }
 
-export async function pesquisarIndice(f: FiltrosOportunidades,pagina:number,signal?:AbortSignal):Promise<ResultadoIndice>{
+export async function pesquisarIndice(f: FiltrosOportunidades,pagina:number,signal?:AbortSignal,org?:string):Promise<ResultadoIndice>{
  const limite=AbortSignal.timeout(30_000)
  const combinado=signal?AbortSignal.any([signal,limite]):limite
  // Inclui a espera pela sessão e pelo Postgres: a tela sempre sai do carregamento.
@@ -70,12 +70,12 @@ export async function pesquisarIndice(f: FiltrosOportunidades,pagina:number,sign
   aoAbortar=()=>reject(signal?.aborted?signal.reason:new Error('A pesquisa demorou mais que o esperado. Tente novamente.'))
   if(combinado.aborted)aoAbortar();else combinado.addEventListener('abort',aoAbortar,{once:true})
  })
- try{return await Promise.race([consultarIndice(f,pagina,combinado),interrompida])}
+ try{return await Promise.race([consultarIndice(f,pagina,combinado,org),interrompida])}
  finally{combinado.removeEventListener('abort',aoAbortar)}
 }
-async function consultarIndice(f: FiltrosOportunidades,pagina:number,signal:AbortSignal):Promise<ResultadoIndice>{
+async function consultarIndice(f: FiltrosOportunidades,pagina:number,signal:AbortSignal,org?:string):Promise<ResultadoIndice>{
  const {data:s}=await supabase.auth.getSession()
- if(s.session){const rapido=await pesquisarTurso(f,pagina,s.session.access_token,signal);if(rapido)return rapido}
+ if(s.session){const rapido=await pesquisarTurso(f,pagina,s.session.access_token,signal,org);if(rapido)return rapido}
  const pedido=supabase.rpc('buscar_oportunidades',{p_filtros:f,p_pagina:pagina,p_tamanho:20})
  const {data,error}=await pedido.abortSignal(signal)
  if(error){

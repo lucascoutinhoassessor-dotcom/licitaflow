@@ -1,4 +1,5 @@
 import { filtrosExtras, MODALIDADES, type FiltrosOportunidades } from './filtrosOportunidades'
+import { portaisLiberados } from './portaisVisibilidade'
 import type { EstadoModulo, Estados } from './modulos'
 
 /** Um filtro que o master pode liberar, testar, deixar em breve ou ocultar para os clientes. */
@@ -74,6 +75,7 @@ export function aplicarLiberacao<T extends FiltrosOportunidades>(f: T, estados: 
   // Modalidade não liberada nunca entra na busca, nem quando o cliente não pode escolher modalidades.
   const liberadas = new Set(modalidadesLiberadas(estados))
   r.modalidades = r.modalidades.filter((m) => liberadas.has(m))
+  r.portais = r.portais.filter(p => portaisLiberados(estados).includes(p))
   return r
 }
 
@@ -81,5 +83,6 @@ export function aplicarLiberacao<T extends FiltrosOportunidades>(f: T, estados: 
 export function filtrosParaConsulta<T extends FiltrosOportunidades>(f: T, estados: Estados): T {
   const r = aplicarLiberacao(f, estados)
   const candidatas = r.modalidades.length ? r.modalidades : f.modalidades.length && estadoFiltro(estados, 'filtro-modalidades') === 'liberado' ? [] : modalidadesLiberadas(estados)
-  return { ...r, modalidades: candidatas.length ? candidatas : ['-1'] }
+  const portais = r.portais.length ? r.portais : f.portais.length && estadoFiltro(estados, 'filtro-portais') === 'liberado' ? [] : portaisLiberados(estados)
+  return { ...r, modalidades: candidatas.length ? candidatas : ['-1'], portais: portais.length ? portais : ['-1'] }
 }

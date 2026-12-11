@@ -1,20 +1,25 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Pencil, Plus, Trash2, Truck } from 'lucide-react'
 import { toast } from 'sonner'
-import { Abas, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
+import { Abas, Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { STATUS_EMPENHO, STATUS_FATURA, TIPOS_CONTRATO } from '@/lib/dominio'
 import { diasAte, formatarData, formatarMoeda } from '@/lib/format'
-import { useLista, useNomeEmpresa, useRegistro, useSalvar } from '@/hooks/useDados'
+import { useNomeEmpresa, useRegistro, useSalvar } from '@/hooks/useDados'
+import { useDadosDoFluxo } from '@/hooks/useFluxoContratual'
+import { STATUS_ENTREGA, faturaAtrasada, hojeBrasilia, resumoDoFluxo, vincularFluxo } from '@/lib/fluxoContratual'
+import { BaixarRelatorioContratual } from '@/components/BaixarRelatorioContratual'
 import { useOrg } from '@/providers/OrgProvider'
-import type { Contrato, Empenho, Entrega, Fatura } from '@/types/db'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
+import { useRecursos } from '@/hooks/useModulos'
+import type { Contrato, Empenho, Fatura } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { BadgeVigencia, ContratoForm } from './Contratos'
 import { lerNumeroBR } from '@/lib/numero'
 
 type Aba = 'empenhos' | 'faturas'
 const num = lerNumeroBR
-const hojeISO = () => new Date().toISOString().slice(0, 10)
+const hojeISO = hojeBrasilia
 
 function EmpenhoForm({ contrato, empenho, aoSalvar }: { contrato: Contrato; empenho?: Empenho; aoSalvar: () => void }) {
   const [f, setF] = useState({
@@ -127,7 +132,8 @@ export function FaturaForm({ contrato, empenhos, fatura, aoSalvar }: { contrato:
 export function BadgeFatura({ f }: { f: Fatura }) {
   if (f.status === 'paga') return <Badge cor="verde">Paga</Badge>
   if (f.status === 'cancelada') return <Badge>Cancelada</Badge>
-  if (f.vencimento && diasAte(f.vencimento) < 0) return <Badge cor="vermelho">Atrasada {Math.abs(diasAte(f.vencimento))}d</Badge>
+  const hoje = hojeBrasilia()
+  if (faturaAtrasada(f, hoje)) return <Badge cor="vermelho">Atrasada {(Date.parse(hoje) - Date.parse(f.vencimento!)) / 86_400_000}d</Badge>
   return <Badge cor="azul">{STATUS_FATURA[f.status]}</Badge>
 }
 
@@ -135,36 +141,72 @@ export default function ContratoDetalhe() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { podeEditar } = useOrg()
+  const { estado } = useRecursos()
   const nomeEmpresa = useNomeEmpresa()
   const q = useRegistro<Contrato>('contratos', id)
-  const emp = useLista<Empenho>('empenhos', { porEmpresa: false, chave: [id], filtro: (x) => x.eq('contrato_id', id), ordem: ['data_emissao', false] })
-  const fat = useLista<Fatura>('faturas', { porEmpresa: false, chave: [id], filtro: (x) => x.eq('contrato_id', id), ordem: ['data_emissao', false] })
-  const ids = (emp.data ?? []).map((e) => e.id)
-  const ent = useLista<Entrega>('entregas', { porEmpresa: false, chave: [id, ids.join()], habilitado: ids.length > 0, filtro: (x) => x.in('empenho_id', ids), ordem: ['data_entrega', false] })
+  const dados = useDadosDoFluxo(q.data ? [q.data] : [])
   const { excluir } = useSalvar('contratos')
   const exclEmp = useSalvar('empenhos').excluir
   const salvarFat = useSalvar('faturas').salvar
   const [aba, setAba] = useState<Aba>('empenhos')
   const [modal, setModal] = useState<null | { tipo: 'editar' } | { tipo: 'empenho'; e?: Empenho } | { tipo: 'entrega'; e: Empenho } | { tipo: 'fatura'; f?: Fatura }>(null)
 
-  if (q.isLoading) return <Carregando />
+  const recursoModal = modal?.tipo === 'editar' ? 'recurso-editar-contrato'
+    : modal?.tipo === 'entrega' ? 'recurso-registrar-entrega'
+    : modal?.tipo === 'empenho' ? modal.e ? 'recurso-editar-empenho' : 'recurso-registrar-empenho'
+    : modal?.tipo === 'fatura' ? modal.f ? 'recurso-editar-fatura' : 'recurso-registrar-fatura'
+    : null
+  const modalPermitido = podeEditar && recursoModal !== null && estado(recursoModal) === 'liberado'
+  useEffect(() => {
+    if (!modalPermitido) setModal(null)
+  }, [modalPermitido])
+
+  if (q.isLoading || dados.carregando) return <Carregando />
+  if (q.isError || dados.falhou) {
+    return <><Aviso>Não foi possível carregar os dados completos do contrato.</Aviso>
+      <Button className="mt-2" variante="contorno" onClick={() => void Promise.all([q.refetch(), dados.tentarNovamente()])}>Tentar novamente</Button></>
+  }
   const c = q.data
   if (!c) return <NaoEncontrada embutida />
 
-  const empenhos = emp.data ?? []
-  const faturas = fat.data ?? []
-  const empenhado = empenhos.filter((e) => e.status !== 'cancelado').reduce((a, e) => a + Number(e.valor), 0)
-  const faturado = faturas.filter((f) => f.status !== 'cancelada').reduce((a, f) => a + Number(f.valor), 0)
-  const recebido = faturas.filter((f) => f.status === 'paga').reduce((a, f) => a + Number(f.valor), 0)
-  const saldo = (c.valor_total ?? 0) - empenhado
-
+  const fluxos = vincularFluxo({
+    contratos: [c],
+    empenhos: dados.empenhos.data ?? [],
+    entregas: dados.entregas.data ?? [],
+    faturas: dados.faturas.data ?? [],
+  })
+  const { empenhos, entregas } = fluxos
+  const faturas = fluxos.faturas.map(({ fatura }) => fatura)
+  const resumo = resumoDoFluxo(fluxos)
+  const saldo = c.valor_total != null ? c.valor_total - (resumo.empenhado ?? 0) : null
   const cards = [
     { r: 'Valor total', v: c.valor_total },
-    { r: 'Empenhado', v: empenhado },
-    { r: 'Saldo a empenhar', v: saldo, alerta: saldo < 0 },
-    { r: 'Faturado', v: faturado },
-    { r: 'Recebido', v: recebido },
+    { r: 'Empenhado', v: resumo.empenhado },
+    { r: 'Saldo a empenhar', v: saldo, alerta: saldo != null && saldo < 0 },
+    { r: 'Entregue informado', v: resumo.entregue },
+    { r: 'Faturado', v: resumo.faturado },
+    { r: 'A receber', v: resumo.aberto },
+    { r: 'Recebido', v: resumo.recebido },
   ]
+  const contrato = c
+  function relatorio() {
+    const nomesEmpenhos = new Map(empenhos.map(e => [e.id, e.numero]))
+    return {
+      titulo: `Relatório do contrato ${contrato.numero ?? ''}`.trim(),
+      escopo: `Empresa: ${nomeEmpresa(contrato.empresa_id) || 'Não informada'} | Emissão: ${formatarData(hojeBrasilia())} | Todos os registros deste contrato`,
+      secoes: [
+        { titulo: 'Identificação', linhas: [
+          `${TIPOS_CONTRATO[contrato.tipo]} · ${contrato.orgao_nome || 'Órgão não informado'}`,
+          contrato.objeto || 'Objeto não informado',
+          `Vigência: ${formatarData(contrato.inicio_vigencia)} a ${formatarData(contrato.fim_vigencia)}`,
+        ] },
+        { titulo: 'Resumo financeiro', linhas: cards.map(k => `${k.r}: ${formatarMoeda(k.v)}`) },
+        { titulo: 'Empenhos', linhas: empenhos.map(e => `NE ${e.numero} · ${STATUS_EMPENHO[e.status]} · ${formatarMoeda(e.valor)} · Emissão: ${formatarData(e.data_emissao)} · Entrega prevista: ${formatarData(e.prazo_entrega)}`) },
+        { titulo: 'Entregas', linhas: entregas.map(e => `NE ${nomesEmpenhos.get(e.empenho_id ?? '') || '—'} · ${formatarData(e.data_entrega)} · ${e.descricao || 'Entrega'} · ${STATUS_ENTREGA[e.status]} · ${formatarMoeda(e.valor)}`) },
+        { titulo: 'Faturas', linhas: faturas.map(f => `NF ${f.numero_nf || 'sem número'} · ${STATUS_FATURA[f.status]} · ${formatarMoeda(f.valor)} · Emissão: ${formatarData(f.data_emissao)} | Vencimento: ${formatarData(f.vencimento)} | Pagamento: ${formatarData(f.data_pagamento)}`) },
+      ],
+    }
+  }
 
   return (
     <>
@@ -182,10 +224,11 @@ export default function ContratoDetalhe() {
           </p>
           {c.processo_id && <Link to={`/app/processos/${c.processo_id}`} className="mt-1 inline-block text-sm text-primary hover:underline">Ver processo de origem</Link>}
         </div>
-        {podeEditar && (
-          <div className="flex gap-2">
-            <Button variante="contorno" tamanho="sm" onClick={() => setModal({ tipo: 'editar' })}><Pencil className="h-4 w-4" /> Editar</Button>
-            <Button
+        <div className="flex flex-wrap gap-2">
+          <RecursoLiberado id="recurso-exportar-contrato-pdf"><BaixarRelatorioContratual nome={`contrato-${c.numero || c.id}`} gerar={relatorio} desabilitado={dados.atualizando || q.isFetching} rotulo="Baixar relatório PDF" /></RecursoLiberado>
+          {podeEditar && <>
+            <RecursoLiberado id="recurso-editar-contrato"><Button variante="contorno" tamanho="sm" onClick={() => setModal({ tipo: 'editar' })}><Pencil className="h-4 w-4" /> Editar</Button></RecursoLiberado>
+            <RecursoLiberado id="recurso-excluir-contrato"><Button
               variante="fantasma"
               tamanho="sm"
               aria-label="Excluir contrato"
@@ -199,12 +242,12 @@ export default function ContratoDetalhe() {
               }}
             >
               <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-        )}
+            </Button></RecursoLiberado>
+          </>}
+        </div>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {cards.map((k) => (
           <Card key={k.r} className="p-4">
             <div className="text-xs text-muted-foreground">{k.r}</div>
@@ -217,13 +260,13 @@ export default function ContratoDetalhe() {
 
       {aba === 'empenhos' && (
         <>
-          {podeEditar && <div className="mb-3 flex justify-end"><Button tamanho="sm" onClick={() => setModal({ tipo: 'empenho' })}><Plus className="h-4 w-4" /> Registrar empenho</Button></div>}
+          {podeEditar && <div className="mb-3 flex justify-end"><RecursoLiberado id="recurso-registrar-empenho"><Button tamanho="sm" onClick={() => setModal({ tipo: 'empenho' })}><Plus className="h-4 w-4" /> Registrar empenho</Button></RecursoLiberado></div>}
           {empenhos.length === 0 ? (
             <Vazio titulo="Nenhum empenho" texto="Registre cada nota de empenho recebida para controlar entregas e o saldo do contrato." />
           ) : (
             <div className="space-y-3">
               {empenhos.map((e) => {
-                const entregas = (ent.data ?? []).filter((x) => x.empenho_id === e.id)
+                const entregasDoEmpenho = entregas.filter((x) => x.empenho_id === e.id)
                 const atrasado = e.prazo_entrega && !['entregue', 'cancelado'].includes(e.status) && diasAte(e.prazo_entrega) < 0
                 return (
                   <Card key={e.id} className="p-4">
@@ -237,19 +280,19 @@ export default function ContratoDetalhe() {
                         <Badge cor={e.status === 'entregue' ? 'verde' : e.status === 'cancelado' ? 'neutro' : atrasado ? 'vermelho' : 'azul'}>{atrasado ? 'Entrega atrasada' : STATUS_EMPENHO[e.status]}</Badge>
                         {podeEditar && (
                           <>
-                            <Button tamanho="sm" variante="contorno" onClick={() => setModal({ tipo: 'entrega', e })}><Truck className="h-3.5 w-3.5" /> Entrega</Button>
-                            <button onClick={() => setModal({ tipo: 'empenho', e })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar empenho"><Pencil className="h-4 w-4" /></button>
-                            <button onClick={() => confirm('Excluir este empenho e suas entregas?') && exclEmp.mutate(e.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir empenho"><Trash2 className="h-4 w-4" /></button>
+                            <RecursoLiberado id="recurso-registrar-entrega"><Button tamanho="sm" variante="contorno" onClick={() => setModal({ tipo: 'entrega', e })}><Truck className="h-3.5 w-3.5" /> Entrega</Button></RecursoLiberado>
+                            <RecursoLiberado id="recurso-editar-empenho"><button onClick={() => setModal({ tipo: 'empenho', e })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar empenho"><Pencil className="h-4 w-4" /></button></RecursoLiberado>
+                            <RecursoLiberado id="recurso-excluir-empenho"><button onClick={() => confirm('Excluir este empenho e suas entregas?') && exclEmp.mutate(e.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir empenho"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>
                           </>
                         )}
                       </div>
                     </div>
-                    {entregas.length > 0 && (
+                    {entregasDoEmpenho.length > 0 && (
                       <ul className="mt-3 space-y-1 border-t pt-3 text-sm">
-                        {entregas.map((x) => (
+                        {entregasDoEmpenho.map((x) => (
                           <li key={x.id} className="flex items-center gap-2 text-muted-foreground">
                             <CheckCircle2 className={`h-4 w-4 ${x.status === 'recusada' ? 'text-destructive' : 'text-success'}`} />
-                            {formatarData(x.data_entrega)} · {x.descricao || 'Entrega'} {x.valor != null && `· ${formatarMoeda(x.valor)}`} · {x.status}
+                            {formatarData(x.data_entrega)} · {x.descricao || 'Entrega'} {x.valor != null && `· ${formatarMoeda(x.valor)}`} · {STATUS_ENTREGA[x.status]}
                           </li>
                         ))}
                       </ul>
@@ -264,7 +307,7 @@ export default function ContratoDetalhe() {
 
       {aba === 'faturas' && (
         <>
-          {podeEditar && <div className="mb-3 flex justify-end"><Button tamanho="sm" onClick={() => setModal({ tipo: 'fatura' })}><Plus className="h-4 w-4" /> Registrar fatura</Button></div>}
+          {podeEditar && <div className="mb-3 flex justify-end"><RecursoLiberado id="recurso-registrar-fatura"><Button tamanho="sm" onClick={() => setModal({ tipo: 'fatura' })}><Plus className="h-4 w-4" /> Registrar fatura</Button></RecursoLiberado></div>}
           {faturas.length === 0 ? (
             <Vazio titulo="Nenhuma fatura" texto="Registre as notas fiscais emitidas para acompanhar o que já foi pago e o que está atrasado." />
           ) : (
@@ -278,10 +321,10 @@ export default function ContratoDetalhe() {
                   <div className="flex items-center gap-2">
                     <span className="font-semibold tabular-nums">{formatarMoeda(f.valor)}</span>
                     <BadgeFatura f={f} />
-                    {podeEditar && f.status !== 'paga' && (
-                      <Button tamanho="sm" variante="contorno" onClick={() => salvarFat.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hojeISO() } })}>Marcar paga</Button>
+                    {podeEditar && f.status !== 'paga' && f.status !== 'cancelada' && (
+                      <RecursoLiberado id="recurso-marcar-fatura-paga"><Button tamanho="sm" variante="contorno" disabled={salvarFat.isPending} onClick={() => salvarFat.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hojeISO() } })}>Marcar paga</Button></RecursoLiberado>
                     )}
-                    {podeEditar && <button onClick={() => setModal({ tipo: 'fatura', f })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar fatura"><Pencil className="h-4 w-4" /></button>}
+                    {podeEditar && <RecursoLiberado id="recurso-editar-fatura"><button onClick={() => setModal({ tipo: 'fatura', f })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar fatura"><Pencil className="h-4 w-4" /></button></RecursoLiberado>}
                   </div>
                 </div>
               ))}
@@ -290,11 +333,11 @@ export default function ContratoDetalhe() {
         </>
       )}
 
-      <Modal aberto={!!modal} aoFechar={() => setModal(null)} titulo={modal?.tipo === 'editar' ? 'Editar contrato' : modal?.tipo === 'empenho' ? 'Empenho' : modal?.tipo === 'entrega' ? 'Registrar entrega' : 'Fatura'}>
-        {modal?.tipo === 'editar' && <ContratoForm contrato={c} aoSalvar={() => setModal(null)} />}
-        {modal?.tipo === 'empenho' && <EmpenhoForm contrato={c} empenho={modal.e} aoSalvar={() => setModal(null)} />}
-        {modal?.tipo === 'entrega' && <EntregaForm empenho={modal.e} aoSalvar={() => setModal(null)} />}
-        {modal?.tipo === 'fatura' && <FaturaForm contrato={c} empenhos={empenhos} fatura={modal.f} aoSalvar={() => setModal(null)} />}
+      <Modal aberto={!!modal && modalPermitido} aoFechar={() => setModal(null)} titulo={modal?.tipo === 'editar' ? 'Editar contrato' : modal?.tipo === 'empenho' ? 'Empenho' : modal?.tipo === 'entrega' ? 'Registrar entrega' : 'Fatura'}>
+        {modalPermitido && modal?.tipo === 'editar' && <ContratoForm contrato={c} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'empenho' && <EmpenhoForm contrato={c} empenho={modal.e} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'entrega' && <EntregaForm empenho={modal.e} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'fatura' && <FaturaForm contrato={c} empenhos={empenhos} fatura={modal.f} aoSalvar={() => setModal(null)} />}
       </Modal>
     </>
   )

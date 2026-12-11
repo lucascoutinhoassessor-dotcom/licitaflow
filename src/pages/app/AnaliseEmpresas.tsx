@@ -1,7 +1,12 @@
+import { modalidadesLiberadas } from '@/lib/filtrosLiberacao'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BarChart3, Building, ExternalLink, Search } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { RecursoLiberado } from '@/components/RecursoLiberado'
+import { useModulos, useRecursos } from '@/hooks/useModulos'
+import { useOrg } from '@/providers/OrgProvider'
+import ResumoBuscaEmpresa from '@/components/ResumoBuscaEmpresa'
 import { Button, CabecalhoPagina, Card, Input, Select, Vazio } from '@/components/ui'
 import { linkContratosPNCP, pesquisarFornecedores } from '@/lib/fornecedores'
 import { formatarCnpj, formatarData, formatarMoeda } from '@/lib/format'
@@ -9,9 +14,15 @@ import { formatarCnpj, formatarData, formatarMoeda } from '@/lib/format'
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
 
 export default function AnaliseEmpresas() {
+  const { estado } = useRecursos()
+  const {estados} = useModulos()
+  const escopo=estados ? modalidadesLiberadas(estados).map(Number).sort((a,b)=>a-b).join(',') : null
+  const { org } = useOrg()
+  const detalhesLiberados = estado('recurso-analise-detalhes-empresa') === 'liberado'
   const [sp,setSp]=useSearchParams()
   const qTermo=sp.get('q')?.trim()??'', qUf=UFS.includes(sp.get('uf')??'')?sp.get('uf')!:'',ordem=sp.get('ordem')==='valor_asc'?'valor_asc':'valor_desc'
   const consulta=qTermo.length>=3?{termo:qTermo,uf:qUf}:null
+  const cnpjExato = /^[0-9./-]{14,18}$/.test(qTermo) && qTermo.replace(/\D/g,'').length===14 ? qTermo.replace(/\D/g,'') : null
   const pagina=Math.max(1,Math.min(500,Math.trunc(Number(sp.get('pg')))||1))
   const [termo,setTermo]=useState(qTermo),[uf,setUf]=useState(qUf),restaurada=useRef('')
   const chaveEndereco=sp.toString(),chaveRolagem=`lf-empresas-rolagem:${chaveEndereco}`
@@ -47,30 +58,37 @@ export default function AnaliseEmpresas() {
       {aviso && <p id="aviso-empresa" role="alert" className="mt-2 text-sm font-medium text-destructive">{aviso}</p>}
     </Card>
     {!consulta ? <Vazio icone={Building} titulo="Conheça seus concorrentes" texto="Digite o nome ou o CNPJ da empresa para ver contratos, vitórias, marcas e penalidades." /> : <>
-      {consulta.termo.replace(/\D/g, '').length === 14 && <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><p className="text-sm">Ver vitórias, valores homologados e penalidades do CNPJ <strong>{consulta.termo}</strong> direto nas fontes oficiais.</p><Link onClick={guardarRolagem} to={`/app/analise-empresas/${consulta.termo.replace(/\D/g, '')}`} className="lf-degrade inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white hover:brightness-110"><BarChart3 className="h-4 w-4" />Analisar este CNPJ</Link></Card>}
+      {detalhesLiberados && cnpjExato && <Card className="mb-4 space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm">CNPJ <strong>{formatarCnpj(cnpjExato)}</strong></p>
+          <Link onClick={guardarRolagem} to={`/app/analise-empresas/${cnpjExato}`} className="lf-degrade inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white hover:brightness-110"><BarChart3 className="h-4 w-4" />Analisar este CNPJ</Link>
+        </div>
+        {org && escopo!==null && <ResumoBuscaEmpresa key={`${cnpjExato}:${qUf}`} org={org.id} escopo={escopo} cnpj={cnpjExato} uf={qUf} automatico/>}
+      </Card>}
       <div className="mb-3 flex flex-wrap items-center gap-2"><label htmlFor="ordem-empresas" className="text-sm">Ordenar pelo valor total dos contratos</label><Select id="ordem-empresas" className="w-full sm:w-auto" value={ordem} onChange={e=>mudar({ordem:e.target.value,pg:''})}><option value="valor_desc">Maior para menor valor</option><option value="valor_asc">Menor para maior valor</option></Select></div>
       <div role="status" aria-live="polite" className="mb-4 space-y-1">
         {q.isFetching ? <p className="text-sm text-muted-foreground">Pesquisando...</p>
           : q.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><p>{q.error.message}</p><Button tamanho="sm" variante="contorno" onClick={() => q.refetch()}>Tentar novamente</Button></div>
           : <p className="text-sm font-medium">{(q.data?.totalRegistros ?? 0).toLocaleString('pt-BR')} {q.data?.totalRegistros === 1 ? 'empresa encontrada' : 'empresas encontradas'}</p>}
         {status && <p className="text-xs text-muted-foreground">
-          Considera contratos publicados nos últimos {status.dias_planejados} dias. {status.dias_coletados < status.dias_planejados && `A base ainda está sendo montada: ${status.dias_coletados} de ${status.dias_planejados} dias já incluídos.`}
+          Contratos no índice: janela de coleta planejada de {status.dias_planejados} dias. {status.dias_coletados < status.dias_planejados && `A coleta registrou ${status.dias_coletados} de ${status.dias_planejados} dias processados, com cobertura parcial.`} Não é um período garantido para todos os contratos.
           {status.ultima_coleta_em && ` Atualizada em ${new Date(status.ultima_coleta_em).toLocaleString('pt-BR')}.`}
         </p>}
       </div>
-      {!q.isFetching && !q.isError && lista.length === 0 ? <Vazio titulo="Nenhuma empresa encontrada" texto="Confira o nome ou o CNPJ, ou tente sem filtro de UF." /> : <div className="space-y-3">{lista.map(f =>
+      {!q.isFetching && !q.isError && lista.length === 0 ? <Vazio titulo={cnpjExato ? "Nenhum contrato localizado no índice" : "Nenhuma empresa encontrada no índice"} texto="Confira o nome ou o CNPJ, ou tente sem filtro de UF." /> : <div className="space-y-3">{lista.map(f =>
         <Card key={f.cnpj} className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0"><h2 className="break-words text-sm font-semibold sm:text-base"><Link onClick={guardarRolagem} to={`/app/analise-empresas/${f.cnpj}`} className="text-sky-700 hover:underline dark:text-sky-300">{f.nome}</Link></h2><p className="text-xs text-muted-foreground">CNPJ {formatarCnpj(f.cnpj)}</p></div>
-            <div className="flex flex-wrap items-center gap-3"><Link onClick={guardarRolagem} to={`/app/analise-empresas/${f.cnpj}`} className="lf-degrade inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-white hover:brightness-110"><BarChart3 className="h-4 w-4" />Ver análise completa</Link><a className="inline-flex items-center gap-1 text-sm text-primary hover:underline" href={linkContratosPNCP(f.cnpj)} target="_blank" rel="noopener noreferrer">Ver contratos <ExternalLink className="h-3.5 w-3.5" /></a></div>
+            <div className="min-w-0"><h2 className="break-words text-sm font-semibold sm:text-base">{estado('recurso-analise-detalhes-empresa') === 'liberado' ? <Link onClick={guardarRolagem} to={`/app/analise-empresas/${f.cnpj}`} className="text-sky-700 hover:underline dark:text-sky-300">{f.nome}</Link> : f.nome}</h2><p className="text-xs text-muted-foreground">CNPJ {formatarCnpj(f.cnpj)}</p></div>
+            <div className="flex flex-wrap items-center gap-3"><RecursoLiberado id="recurso-analise-detalhes-empresa"><Link onClick={guardarRolagem} to={`/app/analise-empresas/${f.cnpj}`} className="lf-degrade inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-white hover:brightness-110"><BarChart3 className="h-4 w-4" />Ver análise completa</Link></RecursoLiberado><RecursoLiberado id="recurso-analise-contratos-pncp"><a className="inline-flex items-center gap-1 text-sm text-primary hover:underline" href={linkContratosPNCP(f.cnpj)} target="_blank" rel="noopener noreferrer">Ver contratos <ExternalLink className="h-3.5 w-3.5" /></a></RecursoLiberado></div>
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-            <div><dt className="text-xs text-muted-foreground">Contratos</dt><dd className="font-medium">{f.contratos.toLocaleString('pt-BR')}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Valor total</dt><dd className="font-medium">{formatarMoeda(f.valor_total)}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Maior contrato</dt><dd>{formatarMoeda(f.maior_valor)}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">Período</dt><dd>{formatarData(f.primeiro)} a {formatarData(f.ultimo)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Contratos no índice</dt><dd className="font-medium">{f.contratos.toLocaleString('pt-BR')}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Valor total no índice</dt><dd className="font-medium">{formatarMoeda(f.valor_total)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Maior contrato no índice</dt><dd>{formatarMoeda(f.maior_valor)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Datas no índice</dt><dd>{formatarData(f.primeiro)} a {formatarData(f.ultimo)}</dd></div>
           </dl>
           <p className="mt-2 text-xs text-muted-foreground">{f.ufs.length ? `Vendeu para órgãos de: ${f.ufs.join(', ')}` : 'UF dos órgãos não informada'}{f.orgao_ultimo && ` · Último órgão: ${f.orgao_ultimo}`}</p>
+          {org && escopo!==null && detalhesLiberados && f.cnpj!==cnpjExato && <div className="mt-3"><ResumoBuscaEmpresa key={`${f.cnpj}:${qUf}`} org={org.id} escopo={escopo} cnpj={f.cnpj} uf={qUf}/></div>}
         </Card>)}</div>}
       {totalPaginas > 1 && <div className="mt-5 flex items-center justify-between gap-2"><Button variante="contorno" disabled={pagina <= 1} onClick={() => mudar({pg:String(pagina-1)})}>Anterior</Button><span className="text-sm">{pagina} / {totalPaginas}</span><Button variante="contorno" disabled={pagina >= totalPaginas} onClick={() => mudar({pg:String(pagina+1)})}>Próxima</Button></div>}
     </>}

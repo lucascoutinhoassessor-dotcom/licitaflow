@@ -33,3 +33,7 @@ supabase/.branches
 # Certificados privados de assinatura nunca devem entrar no repositório.
 *.pfx
 *.p12
+
+# Prévia de documentos e arquivos temporários de verificação
+/tmp/
+/output/

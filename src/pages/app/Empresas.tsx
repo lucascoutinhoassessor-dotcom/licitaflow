@@ -85,6 +85,14 @@ export default function Empresas() {
         }
       />
 
+      {empresas.length === 0 && (
+        <Card className="p-5 text-sm">
+          <p className="font-semibold">Nenhuma empresa cadastrada</p>
+          <p className="mt-1 text-muted-foreground">{podeAdministrar
+            ? 'Use “Nova empresa” para adicionar a primeira empresa da organização.'
+            : 'Peça ao dono ou a um administrador da organização para cadastrar uma empresa.'}</p>
+        </Card>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         {empresas.map((e) => (
           <Card key={e.id} className="p-5">

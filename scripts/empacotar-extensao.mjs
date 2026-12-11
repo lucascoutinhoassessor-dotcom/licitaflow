@@ -1,12 +1,11 @@
-// Gera public/licitaforce-extensao.zip a partir de extensao/ (sem os testes), para baixar e instalar no Chrome/Edge.
-// Uso: node scripts/empacotar-extensao.mjs  (rode de novo sempre que mudar algo em extensao/).
+// Gera o ZIP no build. Chrome e Edge procuram o manifest.json na própria pasta selecionada ao instalar.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { zipSync } from 'fflate'
 
 const arquivos = {}
 for (const nome of readdirSync('extensao').sort()) {
   if (/\.test\.|\.md$/.test(nome)) continue
-  arquivos[`licitaforce-extensao/${nome}`] = [new Uint8Array(readFileSync(`extensao/${nome}`)), { mtime: new Date('2026-01-01') }]
+  arquivos[nome] = [new Uint8Array(readFileSync(`extensao/${nome}`)), { mtime: new Date(2026, 0, 1) }]
 }
 const zip = zipSync(arquivos, { level: 9 })
 writeFileSync('public/licitaforce-extensao.zip', zip)

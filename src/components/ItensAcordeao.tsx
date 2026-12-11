@@ -12,15 +12,16 @@ function quantidade(i: ItemCompra) {
   return typeof i.quantidade === 'number' ? i.quantidade.toLocaleString('pt-BR') : '—'
 }
 
-function Item({ item, tipoPadrao, extra }: { item: ItemCompra; tipoPadrao?: string; extra?: (item: ItemCompra) => ReactNode }) {
-  const [aberto, setAberto] = useState(false)
+function Item({ item, tipoPadrao, extra, abrir = false }: { item: ItemCompra; tipoPadrao?: string; extra?: (item: ItemCompra) => ReactNode; abrir?: boolean }) {
+  const [escolha, setEscolha] = useState<boolean | null>(null)
+  const aberto = escolha ?? abrir
   const [completo, setCompleto] = useState(false)
   const descricao = (item.descricao ?? '').trim()
   const longa = descricao.length > 260
   const tipo = item.materialOuServicoNome ?? (item.materialOuServico === 'M' ? 'Material' : item.materialOuServico === 'S' ? 'Serviço' : tipoPadrao ?? null)
   return (
     <article className={cn('lf-cartao overflow-hidden rounded-2xl border bg-card transition-colors', aberto && 'border-primary/40')}>
-      <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto}
+      <button type="button" onClick={() => setEscolha(!aberto)} aria-expanded={aberto}
         className="flex w-full items-center gap-3 px-4 py-3.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-sm font-semibold tabular-nums">{item.numeroItem}</span>
         <span className="min-w-0 flex-1">
@@ -64,7 +65,7 @@ function Item({ item, tipoPadrao, extra }: { item: ItemCompra; tipoPadrao?: stri
 /** Itens do edital em lista que abre e fecha, com busca e agrupamento por lote ou grupo. */
 /** tipoEdital: M ou S quando todos os itens do edital são do mesmo tipo. */
 /** extra: conteúdo a mais dentro do item aberto (ex.: concorrentes do item). */
-export default function ItensAcordeao({ itens, tipoEdital, extra }: { itens: ItemCompra[]; tipoEdital?: string; extra?: (item: ItemCompra) => ReactNode }) {
+export default function ItensAcordeao({ itens, tipoEdital, extra, extraGrupo, abrirItem }: { itens: ItemCompra[]; tipoEdital?: string; extra?: (item: ItemCompra) => ReactNode; extraGrupo?: (tipo: 'lote' | 'grupo', id: string) => ReactNode; abrirItem?: (item: ItemCompra) => boolean }) {
   const tipoPadrao = tipoEdital === 'M' ? 'Material' : tipoEdital === 'S' ? 'Serviço' : undefined
   const [busca, setBusca] = useState('')
   const temLote = itens.some((i) => identificacaoGrupo(i, 'lote'))
@@ -100,7 +101,8 @@ export default function ItensAcordeao({ itens, tipoEdital, extra }: { itens: Ite
                 <span className="text-muted-foreground">{lista.length} {lista.length === 1 ? 'item' : 'itens'}</span>
               </h3>
             )}
-            <div className="space-y-2">{lista.map((i) => <Item key={i.numeroItem} item={i} tipoPadrao={tipoPadrao} extra={extra} />)}</div>
+            {visao !== 'item' && nome.startsWith(visao === 'grupo' ? 'Grupo ' : 'Lote ') && extraGrupo?.(visao, nome.split(' ').slice(1).join(' '))}
+            <div className="space-y-2">{lista.map((i) => <Item key={i.numeroItem} item={i} tipoPadrao={tipoPadrao} extra={extra} abrir={abrirItem?.(i)} />)}</div>
           </section>
         ))}
       </div>

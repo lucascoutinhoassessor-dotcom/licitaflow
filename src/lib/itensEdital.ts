@@ -17,9 +17,9 @@ export function identificacaoGrupo(item: ItemCompra, por: 'grupo'|'lote') {
   return grupoNoTexto(item, por)
 }
 /** Junta o número do grupo do Compras.gov (por número do item) aos itens do PNCP. */
-export function comGrupos(itens: ItemCompra[], grupos: Record<string, number> | null | undefined) {
-  if (!grupos || !Object.keys(grupos).length) return itens
-  return itens.map((i) => (grupos[i.numeroItem] ? { ...i, numeroGrupo: grupos[i.numeroItem] } : i))
+export function comGrupos(itens: ItemCompra[], grupos: Record<string, number> | null | undefined, numerosPortal?: Record<string, number>) {
+  if (!Object.keys(grupos ?? {}).length && !Object.keys(numerosPortal ?? {}).length) return itens
+  return itens.map((i) => ({ ...i, numeroGrupo: grupos?.[i.numeroItem] ?? i.numeroGrupo, numeroPortal: numerosPortal?.[i.numeroItem] ?? i.numeroPortal }))
 }
 export function agruparItens(itens: ItemCompra[], por: 'grupo'|'lote') {
   const grupos=new Map<string,ItemCompra[]>()

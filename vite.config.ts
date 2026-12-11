@@ -13,6 +13,34 @@ function recursosPdf(): Plugin {
  return {name:'pdf-recursos',generateBundle(){for(const[nome,source]of arquivos)this.emitFile({type:'asset',fileName:`pdfjs/${nome}`,source})},configureServer(s){s.middlewares.use('/pdfjs/',(req,res,next)=>{const nome=(req.url??'').split('?')[0].replace(/^\//,''),dados=arquivos.get(nome);if(!dados)return next();res.setHeader('Content-Type',nome.endsWith('.wasm')?'application/wasm':nome.endsWith('.js')?'application/javascript':'application/octet-stream');res.end(dados)})}}
 }
 
+/** A variante LSTM é escolhida pelo próprio Tesseract de acordo com o aparelho. Sem CDN. */
+function recursosOcr(): Plugin {
+ const pasta='assets/ocr-por-7.0.0-1'
+ const arquivos=new Map<string,Buffer>()
+ const pares=[
+  ['worker.min.js','tesseract.js/dist/worker.min.js'],
+  ['worker.min.js.LICENSE.txt','tesseract.js/dist/worker.min.js.LICENSE.txt'],
+  ['LICENSE-tesseract-js','tesseract.js/LICENSE.md'],
+  ['LICENSE-tesseract-core','tesseract.js-core/LICENSE'],
+  ['por.traineddata.gz','@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz'],
+  ...['','-simd','-relaxedsimd'].map(s=>[`tesseract-core${s}-lstm.wasm.js`,`tesseract.js-core/tesseract-core${s}-lstm.wasm.js`]),
+ ]
+ for(const[nome,origem]of pares)arquivos.set(nome,fs.readFileSync(path.resolve('node_modules',origem)))
+ arquivos.set('NOTICE-OCR.txt',Buffer.from(
+  'Tesseract.js 7.0.0: https://github.com/naptha/tesseract.js (Apache-2.0).\n'+
+  'Tesseract.js-core 7.0.0: https://github.com/naptha/tesseract.js-core (Apache-2.0).\n'+
+  'Modelo por LSTM 4.0.0_best_int, Tessdata Best integerizado: https://github.com/naptha/tessdata (Apache-2.0).\n'+
+  'Pacote npm @tesseract.js-data/por 1.0.0 (metadados do pacote: MIT).\n'+
+  'Licenças Apache-2.0 fornecidas em LICENSE-tesseract-js e LICENSE-tesseract-core.\n'
+ ))
+ return {name:'pdf-ocr-recursos',generateBundle(){for(const[nome,source]of arquivos)this.emitFile({type:'asset',fileName:`${pasta}/${nome}`,source})},configureServer(s){
+  s.middlewares.use(`/${pasta}/`,(req,res,next)=>{
+   const nome=(req.url??'').split('?')[0].replace(/^\//,''),dados=arquivos.get(nome);if(!dados)return next()
+   res.setHeader('Content-Type',nome.endsWith('.js')?'application/javascript':'application/octet-stream');res.end(dados)
+  })
+ }}
+}
+
 /** Em desenvolvimento, atende /api/resultados, /api/precos, /api/compra, /api/atas, /api/mercado e /api/juridico com as mesmas funções usadas na Vercel. */
 function apiLocal(): Plugin {
   return {
@@ -45,14 +73,22 @@ function apiLocal(): Plugin {
           status(c: number) { res.statusCode = c; return resposta },
           json(o: unknown) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)) },
         }
-        await mod.default({ method: req.method, headers: req.headers, query: Object.fromEntries(url.searchParams) }, resposta)
+        let body: string | undefined
+        if (nome === 'atas' && req.method === 'POST') {
+          body = ''
+          for await (const parte of req) {
+            body += parte.toString()
+            if (Buffer.byteLength(body) > 4_500_000) return resposta.status(413).json({ error: 'Requisição grande demais' })
+          }
+        }
+        await mod.default({ method: req.method, headers: req.headers, query: Object.fromEntries(url.searchParams), body }, resposta)
       })
     },
   }
 }
 
 export default defineConfig({
-  plugins: [react(), recursosPdf(), apiLocal()],
+  plugins: [react(), recursosPdf(), recursosOcr(), apiLocal()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

@@ -10,6 +10,7 @@ import { supabase, mensagemErro } from '@/lib/supabase'
 import { carregarAssinatura, pagamentoAPI } from '@/lib/pagamentos'
 import { formatarData, formatarMoeda, apenasDigitos } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { CAMINHO_PAINEL_CLIENTE } from '@/lib/pwa'
 import { Logo } from '@/components/ui'
 import { textoEmpresas, textoProcessos, textoUsuarios } from '@/lib/planos'
 import {
@@ -125,7 +126,7 @@ export default function CheckoutPremium() {
     if (p.toString() !== params.toString()) setParams(p, { replace: true })
   }, [plano?.id, ciclo, org]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const assinaturaAtiva = conta.data?.assinatura && ['ativa', 'atrasada'].includes(conta.data.assinatura.status)
+  const assinaturaAtiva = !!user && conta.data?.assinatura && ['ativa', 'atrasada'].includes(conta.data.assinatura.status)
   const cupomMudou = !!pedido && pedido.cupom !== cupomNoPedido && !(previa.isFetching && !!cupomCodigo)
   const desatualizado = !!pedido && !!plano && (pedido.plano !== plano.id || pedido.ciclo !== ciclo || cupomMudou)
   const desconto = plano && preco ? descontoCupom(cupomInfo, preco.cobrado, plano.id) : 0
@@ -223,7 +224,7 @@ export default function CheckoutPremium() {
     <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
     <h1 className="text-2xl font-semibold">Seu plano já está ativo</h1>
     <p className="text-muted-foreground">Para trocar de plano ou ciclo, use “Meu plano” dentro do sistema.</p>
-    <Link to="/app" className="inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">Ir para o LicitaForce</Link>
+    <a href={CAMINHO_PAINEL_CLIENTE} className="inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">Ir para o LicitaForce</a>
   </div></Moldura>
 
   const marcarInvalido = (ok: boolean) => tentouEnviar && !ok

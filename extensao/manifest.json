@@ -2,14 +2,28 @@
   "manifest_version": 3,
   "name": "LicitaForce – Propostas do Compras.gov.br",
   "short_name": "LicitaForce",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "description": "Quando você abre uma compra no LicitaForce, busca no Compras.gov.br todas as propostas de cada item (colocação, preço, marca, modelo, quantidade e situação) e leva para o histórico de preços.",
+  "icons": {
+    "16": "icone-16.png",
+    "32": "icone-32.png",
+    "48": "icone-48.png",
+    "128": "icone-128.png"
+  },
+  "action": {
+    "default_title": "LicitaForce",
+    "default_icon": {
+      "16": "icone-16.png",
+      "24": "icone-24.png",
+      "32": "icone-32.png"
+    }
+  },
   "permissions": ["tabs"],
   "host_permissions": ["https://cnetmobile.estaleiro.serpro.gov.br/*"],
   "background": { "service_worker": "coordenador.js", "type": "module" },
   "content_scripts": [
     {
-      "matches": ["https://licitaforce-app.vercel.app/*", "https://licitaflow-prod.vercel.app/*", "http://localhost/*"],
+      "matches": ["https://licitaforce.com.br/*", "https://www.licitaforce.com.br/*", "https://licitaforce-app.vercel.app/*", "https://licitaflow-prod.vercel.app/*", "http://localhost/*"],
       "js": ["ponte.js"],
       "run_at": "document_start"
     },

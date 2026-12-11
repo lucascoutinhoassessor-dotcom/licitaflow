@@ -76,6 +76,9 @@ describe('envio do lance pela página', () => {
 })
 
 import estr from './estrategias.cjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 describe('estratégias da tela', () => {
   it('aceita só campos conhecidos e valores válidos', () => {
     expect(estr.limparEstrategia({ minimo: '3,99', desconto: '1,5', ligado: true, tipoDesconto: 'x', intervaloSeg: 1, outro: 'y' } as never))
@@ -110,8 +113,19 @@ describe('tempos em milissegundos', () => {
     expect(decidir(cfg, recente, { exigirRecencia: true }, agora).acao).toBe('enviar')
     expect(decidir(cfg, { ...recente, meu: undefined }, { exigirRecencia: true }, agora).acao).toBe('esperar')
   })
-  it('a tela guarda os tempos como inteiros de 0 a 10 minutos', () => {
-    expect(estr.limparEstrategia({ reacaoMs: '350', intervaloMs: '1.500', faltandoMs: '' } as never)).toEqual({ reacaoMs: 350, intervaloMs: 1500, faltandoMs: 0 })
-    expect(estr.limparEstrategia({ reacaoMs: -5, faltandoMs: 9e9 } as never)).toEqual({ reacaoMs: 0, faltandoMs: 600000 })
+  it('a tela guarda só o "faltando"; reação e intervalo vêm do master', () => {
+    expect(estr.limparEstrategia({ reacaoMs: '350', intervaloMs: '1.500', faltandoMs: '' } as never)).toEqual({ faltandoMs: 0 })
+    expect(estr.limparEstrategia({ reacaoMs: -5, faltandoMs: 9e9 } as never)).toEqual({ faltandoMs: 600000 })
+    expect(estr.limparAjuste({ reacao_ms: 350, intervalo_ms: '1.500' })).toEqual({ reacaoMs: 350, intervaloMs: 1500 })
+    expect(estr.limparAjuste({ reacao_ms: -5, intervalo_ms: 9e9 })).toEqual({ reacaoMs: 0, intervaloMs: 600000 })
+  })
+  it('o ajuste do master vale para todos os itens e ignora o que estava gravado no item', () => {
+    const e = estr.criarEstrategias(fs.mkdtempSync(path.join(os.tmpdir(), 'pav-aj-')))
+    e.mudar('comprasgov', 'X', '1', { minimo: 5, reacaoMs: 9999 } as never)
+    expect(e.de('comprasgov', 'X', '1')).toMatchObject({ minimo: 5, reacaoMs: 0, intervaloMs: 0 })
+    expect(e.definirAjuste({ reacao_ms: 300, intervalo_ms: 4000 })).toBe(true)
+    expect(e.definirAjuste({ reacao_ms: 300, intervalo_ms: 4000 })).toBe(false)
+    expect(e.de('comprasgov', 'X', '1')).toMatchObject({ minimo: 5, reacaoMs: 300, intervaloMs: 4000 })
+    expect(e.de('comprasgov', 'Y', '2')).toMatchObject({ reacaoMs: 300, intervaloMs: 4000 })
   })
 })

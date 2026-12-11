@@ -9,17 +9,18 @@ import { useSalvar } from '@/hooks/useDados'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { textoLimite } from '@/lib/agentesIA'
 import { haQuanto } from '@/lib/agentesProcesso'
-import { dadosProcesso, rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
+import { dadosProcesso, type CompraPNCP } from '@/lib/pncp'
 import { preencherProcesso, resumoPreenchimento } from '@/lib/importarOportunidade'
 import { MODALIDADES } from '@/lib/filtrosOportunidades'
 import { UFS } from '@/lib/pecasJuridicas'
-import { aderencia, faltam, lerPalavras, lerValor, type EmpresaRadar, type PerfilRadar, type ResumoRadar, type SugestaoRadar } from '@/lib/radar'
+import { aderencia, faltam, identificacaoRadar, lerPalavras, lerValor, type EmpresaRadar, type PerfilRadar, type ResumoRadar, type SugestaoRadar } from '@/lib/radar'
 import { cn } from '@/lib/utils'
 import { alvoPeloNome } from '@/lib/termometro'
 import { notaDe, useCapag, useTermometroLiberado } from '@/hooks/useTermometro'
 import { SeloTermometro } from '@/components/Termometro'
 import { Abas, Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Textarea, Vazio } from '@/components/ui'
 import Paginacao, { POR_PAGINA } from '@/components/Paginacao'
+import IdentificacaoRadar from '@/components/IdentificacaoRadar'
 
 const nomeModalidade = (id: number | null) => MODALIDADES.find(([m]) => Number(m) === id)?.[1] ?? 'Outra modalidade'
 
@@ -42,8 +43,8 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
   const [excluir, setExcluir] = useState((perfil?.excluir ?? []).join(', '))
   const [ufs, setUfs] = useState<string[]>(perfil?.ufs ?? [])
   const [mods, setMods] = useState<number[]>(perfil?.modalidades ?? [])
-  const [min, setMin] = useState(perfil?.valor_min != null ? String(perfil.valor_min) : '')
-  const [max, setMax] = useState(perfil?.valor_max != null ? String(perfil.valor_max) : '')
+  const [min, setMin] = useState(perfil?.valor_min != null ? String(perfil.valor_min).replace('.', ',') : '')
+  const [max, setMax] = useState(perfil?.valor_max != null ? String(perfil.valor_max).replace('.', ',') : '')
   const [horas, setHoras] = useState(String(perfil?.antecedencia_horas ?? 24))
   const [ativo, setAtivo] = useState(perfil?.ativo ?? true)
   const [salvando, setSalvando] = useState(false)
@@ -79,7 +80,8 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
         <Input id="rd-ex" value={excluir} onChange={(e) => setExcluir(e.target.value)} />
       </Campo>
       <div>
-        <p className="mb-1.5 text-sm font-medium">Estados <span className="font-normal text-muted-foreground">(nenhum marcado = todos)</span></p>
+        <p className="mb-1.5 text-sm font-medium">Estados de interesse <span className="font-normal text-muted-foreground">(nenhum marcado = todo o Brasil)</span></p>
+        <button type="button" className="mb-2 text-xs font-medium text-primary" onClick={() => setUfs([])}>Buscar nacionalmente</button>
         <div className="flex flex-wrap gap-1.5">{UFS.map((u) => (
           <button key={u} type="button" onClick={() => setUfs(alternar(ufs, u))} className={cn('rounded-md border px-2 py-1 text-xs font-medium', ufs.includes(u) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>{u}</button>
         ))}</div>
@@ -101,7 +103,7 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
 }
 
 export default function Radar() {
-  const { org, podeEditar, organizacoes, trocarOrg } = useOrg()
+  const { org, podeEditar, podeAdministrar, organizacoes, trocarOrg } = useOrg()
   const [params, setParams] = useSearchParams()
   const orgEmail = params.get('org')
   const empresaEmail = params.get('empresa') || ''
@@ -220,7 +222,7 @@ export default function Radar() {
 
       <h2 className="mb-3 text-lg font-semibold">Perfil de cada empresa</h2>
       {!r.empresas.length ? (
-        <Vazio icone={Building2} titulo="Nenhuma empresa cadastrada" texto="Cadastre a empresa e diga o que ela vende para o Radar começar." acao={<Link to="/app/empresas"><Button>Cadastrar empresa</Button></Link>} />
+        <Vazio icone={Building2} titulo="Nenhuma empresa cadastrada" texto={podeAdministrar ? "Cadastre a empresa e diga o que ela vende para o Radar começar." : "Peça ao responsável pela organização para cadastrar uma empresa e configurar o Radar."} acao={podeAdministrar ? <Link to="/app/empresas"><Button>Cadastrar empresa</Button></Link> : undefined} />
       ) : (
         <div className="mb-6 grid gap-3 lg:grid-cols-2">
           {r.empresas.map((e) => {
@@ -241,7 +243,7 @@ export default function Radar() {
                 </div>
                 {p && (p.ufs.length > 0 || p.modalidades.length > 0 || p.valor_min != null || p.valor_max != null || p.excluir.length > 0) && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    {[p.ufs.length ? p.ufs.join(', ') : null, p.modalidades.length ? p.modalidades.map(nomeModalidade).join(', ') : null,
+                    {[p.ufs.length ? p.ufs.join(', ') : 'Todo o Brasil', p.modalidades.length ? p.modalidades.map(nomeModalidade).join(', ') : null,
                       p.valor_min != null ? `a partir de ${formatarMoeda(p.valor_min)}` : null, p.valor_max != null ? `até ${formatarMoeda(p.valor_max)}` : null,
                       p.excluir.length ? `ignora: ${p.excluir.join(', ')}` : null].filter(Boolean).join(' · ')}
                   </p>
@@ -280,7 +282,7 @@ export default function Radar() {
         <div className="space-y-3">
           {lista.map((s) => {
             const a = aderencia(s.pontuacao)
-            const compraLink = s.compra?.orgaoEntidade ? rotaOportunidade(s.compra) : null
+            const identificacao = identificacaoRadar(s)
             return (
               <Card key={s.id} className="p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -291,6 +293,7 @@ export default function Radar() {
                 </div>
                 <p className="mt-1.5 font-medium leading-snug">{s.objeto}</p>
                 {s.orgao && <p className="mt-0.5 text-sm text-muted-foreground">{s.orgao}</p>}
+                <IdentificacaoRadar dados={identificacao} />
                 {termometroLiberado && capag.data && <SeloTermometro className="mt-1" alvo={alvoDe(s)} ente={notaDe(capag.data, alvoDe(s))} peloNome />}
                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                   <span className="font-medium">{s.valor ? formatarMoeda(s.valor) : 'Valor não divulgado'}</span>
@@ -302,7 +305,7 @@ export default function Radar() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   {s.status === 'nova' && podeEditar && <Button tamanho="sm" carregando={ocupado === `a-${s.id}`} onClick={() => adicionar(s)}><Plus className="h-4 w-4" />Adicionar ao funil</Button>}
                   {s.status === 'adicionada' && s.processo_id && <Link to={`/app/processos/${s.processo_id}`}><Button tamanho="sm">Abrir processo</Button></Link>}
-                  {compraLink && <Link to={compraLink}><Button tamanho="sm" variante="contorno"><ExternalLink className="h-4 w-4" />Ver edital</Button></Link>}
+                  {identificacao.rota && <Link to={identificacao.rota}><Button tamanho="sm" variante="contorno"><ExternalLink className="h-4 w-4" />Ver edital</Button></Link>}
                   {s.status === 'nova' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => decidir(s, 'descartada')}><X className="h-4 w-4" />Descartar</Button>}
                   {s.status === 'descartada' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => decidir(s, 'nova')}>Voltar para avaliar</Button>}
                 </div>

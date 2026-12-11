@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { concorrentesDoItem, numerosCitados, propostasDoHistorico } from './concorrentesItem'
+import { concorrentesDoItem, numerosCitados } from './concorrentesItem'
 import type { ItemCompraFederal, ResultadoItemFederal } from './compraFederal'
 import type { AtasCompra } from './atas'
 
@@ -67,6 +67,25 @@ describe('concorrentes do item', () => {
     expect(semItem).toEqual([])
   })
 
+  it('não cria colocação pelo valor ou pela ordem da resposta oficial', () => {
+    const i = item(1, null, [res('ALFA', '11222333000181', null, 50), res('BETA', '44555666000181', 0, 30)])
+    expect(concorrentesDoItem(i, [i]).lista).toMatchObject([
+      { nome: 'BETA', situacao: 'homologada', colocacao: null },
+      { nome: 'ALFA', situacao: 'homologada', colocacao: null },
+    ])
+    expect(concorrentesDoItem(item(1, null, [i.resultados[0]]), [i]).lista).toMatchObject([
+      { nome: 'ALFA', situacao: 'vencedora', colocacao: null },
+    ])
+  })
+
+  it('não atribui a mesma posição geral da ata aos itens de um grupo', () => {
+    const a = item(1, 1), b = item(2, 1)
+    const atas = ata({ participantes: [{ cnpj: '11222333000181', nome: 'ALFA', mencoes: 1, documento: 'Ata', url: '', colocacao: 3 }] })
+    expect(concorrentesDoItem(a, [a, b], atas, 'item')).toMatchObject({
+      lista: [], semItem: [{ nome: 'ALFA', colocacao: null }],
+    })
+  })
+
   it('não muda a situação oficial com o que a ata diz', () => {
     const i = item(1, null, [res('A LTDA', '11111111000111', 1, 10)])
     const atas = ata({ ocorrencias: [{ tipo: 'desclassificacao', empresa: 'A LTDA', cnpj: '11111111000111', itens: 'Item 1', data: null, motivo: 'Antes do recurso', documento: 'Ata', url: '' }] })
@@ -75,6 +94,16 @@ describe('concorrentes do item', () => {
 })
 
 describe('propostas do Compras.gov.br no item', () => {
+  it('distingue o número no portal do número no PNCP e preserva a disputa do grupo separadamente', () => {
+    const i1 = { ...item(1, 9, [res('ALFA', '49042895000116', 1, 0.49)]), numeroPortal: 3 }
+    const e = { cnpj: '49042895000116', nome: 'ALFA', situacao: 'classificada' as const, motivo: null, valor: 0.49 }
+    const atas = ata({ itens: [
+      { tipo: 'grupo', numero: 9, fonte: 'portal', empresas: [{ ...e, marca: 'Marca do grupo', valor: 100 }] },
+      { tipo: 'item', numero: 3, fonte: 'portal', empresas: [{ ...e, marca: 'Marca do item', modelo: 'Caneta T1', uf: 'SP' }] },
+    ] })
+    expect(concorrentesDoItem(i1, [i1], atas, 'item').lista).toMatchObject([{ marca: 'Marca do item', modelo: 'Caneta T1', uf: 'SP', valorUnitario: 0.49 }])
+    expect(concorrentesDoItem({ ...i1, resultados: [] }, [i1], atas, 'grupo').lista).toMatchObject([{ marca: 'Marca do grupo', valorUnitario: 100 }])
+  })
   it('traz todas as colocações com marca, mesmo quem não foi homologado', () => {
     const i1 = item(1, null, [res('LIBRASIL', '48943133000128', 1, 148)])
     const atas = ata({
@@ -98,20 +127,68 @@ describe('propostas do Compras.gov.br no item', () => {
   })
 })
 
+it('usa o número do Compras.gov e não empresta motivo ou preço de outro item ou situação', () => {
+  const alvo = { ...item(1, null), numeroPortal: 12 }
+  const cnpj = '48943133000128'
+  const dados = ata({ itens: [
+    { tipo: 'item', fonte: 'portal', numero: 1, empresas: [{ cnpj, nome: 'Empresa', valor: 10, situacao: 'desclassificacao', motivo: 'Outro item' }] },
+    { tipo: 'item', fonte: 'portal', numero: 12, empresas: [{ cnpj, nome: 'Empresa', valor: null, situacao: 'classificada', motivo: null }] },
+    { tipo: 'item', numero: 1, empresas: [{ cnpj, nome: 'Empresa', valor: 20, situacao: 'recusa', motivo: 'Outra situação' }] },
+  ] })
+  expect(concorrentesDoItem(alvo, [alvo], dados, 'item').lista).toMatchObject([
+    { cnpj, situacao: 'classificada', valorUnitario: null, motivo: null, fonte: 'portal' },
+  ])
+})
 
-describe('propostas no histórico de preços',()=>{
- it('mostra todas as colocações sem limitar aos primeiros concorrentes ou ordenar só pelo preço',()=>{
-  const empresas=Array.from({length:20},(_,i)=>({cnpj:String(i+1).padStart(14,'0'),nome:'Empresa '+(i+1),colocacao:i+1,valor:100-i,situacao:'classificada' as const,motivo:null,marca:'Marca '+(i+1)})).reverse()
-  const p=propostasDoHistorico([],[{itens:[{tipo:'item',numero:1,fonte:'portal',empresas}]}],1)
-  expect(p).toHaveLength(20);expect(p.map(x=>x.colocacao)).toEqual(Array.from({length:20},(_,i)=>i+1))
- })
- it('uma ata parcial não apaga a colocação, marca e preço já disponíveis',()=>{
-  const base=[{cnpj:'11111111000111',fornecedor:'Empresa A',colocacao:1,marca:'Marca A',modelo:'Modelo A',preco:100,precoInicial:120,situacao:'vencedora' as const,motivo:null}]
-  const p=propostasDoHistorico(base,[{itens:[{tipo:'item',numero:1,empresas:[{cnpj:base[0].cnpj,nome:'Empresa A',valor:null,colocacao:null,situacao:'recusa',motivo:'Antes do recurso'}]}]}],1)
-  expect(p[0]).toMatchObject({colocacao:1,marca:'Marca A',preco:100,situacao:'vencedora',motivo:null})
- })
- it('não mistura propostas de outro item ou de grupo sem vínculo confirmado',()=>{
-  const e={cnpj:'11111111000111',nome:'Empresa',valor:100,situacao:'classificada' as const,motivo:null}
-  expect(propostasDoHistorico([],[{itens:[{tipo:'item',numero:2,empresas:[e]},{tipo:'grupo',numero:1,empresas:[e]}]}],1)).toEqual([])
- })
+it('em duas atas conflitantes, a situação promovida não herda preço, colocação nem motivo da outra', () => {
+  const alvo = item(1, null)
+  const cnpj = '48943133000128'
+  const classificada = { tipo: 'item' as const, numero: 1, empresas: [
+    { cnpj, nome: 'Empresa', valor: 20, valorTotal: 200, valorInicial: 22, colocacao: 2, situacao: 'classificada' as const, motivo: 'Outro evento' },
+  ] }
+  const desclassificada = { tipo: 'item' as const, numero: 1, empresas: [
+    { cnpj, nome: 'Empresa', valor: null, valorTotal: 180, situacao: 'desclassificacao' as const, motivo: 'Motivo da decisão' },
+  ] }
+  for (const itens of [[classificada, desclassificada], [desclassificada, classificada]]) {
+    expect(concorrentesDoItem(alvo, [alvo], ata({ itens }), 'item').lista).toMatchObject([
+      { cnpj, situacao: 'desclassificacao', valorUnitario: null, valorTotal: 180, colocacao: null, motivo: 'Motivo da decisão', fonte: 'ata' },
+    ])
+  }
+})
+
+it('reaproveita propostas da compra confirmada só com o vínculo oficial do item ou grupo', async () => {
+  const { atasComItensDoPortalConfirmados } = await import('./concorrentesItem')
+  const a = ata({ itens: [
+    { tipo: 'item', numero: 11, fonte: 'portal', empresas: [] },
+    { tipo: 'item', numero: 12, fonte: 'portal', empresas: [] },
+    { tipo: 'grupo', numero: 1, fonte: 'portal', empresas: [] },
+    { tipo: 'grupo', numero: 2, fonte: 'portal', empresas: [] },
+    { tipo: 'item', numero: 90, empresas: [] },
+  ] })
+  expect(atasComItensDoPortalConfirmados(a,true,[11],[1])?.itens?.map(i => [i.tipo,i.numero])).toEqual([['item',11],['grupo',1],['item',90]])
+  expect(atasComItensDoPortalConfirmados(a,false,[11],[1])?.itens?.map(i => i.numero)).toEqual([90])
+  expect(atasComItensDoPortalConfirmados(a,true,[],[])?.itens?.map(i => i.numero)).toEqual([90])
+})
+
+it('vincula decisões do termo ao número do portal e nunca ao sequencial de outro item', async () => {
+  const { decisoesDoEscopo } = await import('./concorrentesItem')
+  const decisao = { tipo:'item' as const, numero:11, cnpj:'48943133000128', nome:'Empresa decidida', situacao:'inabilitacao' as const, data:'19/11/2026 12:05:00', motivo:'Sem documento exigido', documento:'Termo oficial', url:null }
+  const dados = ata({decisoes:[decisao,decisao,{...decisao,numero:12,nome:'Outra empresa'},{...decisao,tipo:'grupo',nome:'Não é do item'}]})
+  const alvo = {...item(12,null),numeroPortal:11}
+  const outro = {...item(11,null),numeroPortal:12}
+  expect(decisoesDoEscopo(dados,'item',11)).toEqual([decisao])
+  expect(concorrentesDoItem(alvo,[alvo,outro],dados,'item').lista).toMatchObject([{nome:'Empresa decidida',situacao:'inabilitacao'}])
+  expect(concorrentesDoItem(outro,[alvo,outro],dados,'item').lista).toMatchObject([{nome:'Outra empresa'}])
+  expect(concorrentesDoItem({...alvo,numeroPortal:null},[alvo,outro],dados,'item').lista).toEqual([])
+})
+
+it('na ficha associa termo oficial ao número do Compras.gov, sem misturar itens vizinhos', () => {
+  const i11 = { ...item(1, null), numeroPortal: 11 }
+  const i12 = { ...item(11, null), numeroPortal: 12 }
+  const fontes = ata({ itens: [
+    { tipo: 'item', numero: 11, fonte: 'termo-comprasgov', empresas: [{cnpj:'42923049000247', nome:'ALFA', valor:null, situacao:'desclassificacao', motivo:null}] },
+    { tipo: 'item', numero: 12, fonte: 'termo-comprasgov', empresas: [{cnpj:'33000167000101', nome:'BETA', valor:null, situacao:'participou', motivo:null}] },
+  ] })
+  expect(concorrentesDoItem(i11, [i11, i12], fontes, 'item').lista.map(p => p.nome)).toEqual(['ALFA'])
+  expect(concorrentesDoItem(i12, [i11, i12], fontes, 'item').lista.map(p => p.nome)).toEqual(['BETA'])
 })

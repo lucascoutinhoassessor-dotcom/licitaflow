@@ -1,120 +1,78 @@
-import {propostasDoHistorico} from '@/lib/concorrentesItem'
-import {useQuery} from '@tanstack/react-query'
-import {atasEnviadas} from '@/lib/atas'
-import {DisputaComprasGov} from '@/components/ConcorrentesItem'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronDown, ExternalLink, Loader2, Search } from 'lucide-react'
-import { toast } from 'sonner'
+import { useQueryClient } from '@tanstack/react-query'
+import { ArrowUpRight } from 'lucide-react'
+import { controleDaCompra, type CompraFederal } from '@/lib/compraFederal'
+import { consultarComLimite } from '@/lib/conexao'
+import { nomeCurtoPreco, rotaEditalHistorico } from '@/lib/apresentacaoHistoricoPreco'
 import { Badge } from '@/components/ui'
-import { controleDaCompra } from '@/lib/compraFederal'
-import { rotaPorControle } from '@/lib/analiseEmpresa'
-import { identificacaoCompra, linkPesquisaMarca, type CompraPreco, type PropostaPreco } from '@/lib/precos'
-import { SELO } from '@/components/ConcorrentesItem'
+import FichaItemPreco from '@/components/FichaItemPreco'
+import { identificacaoCompra, type CompraPreco } from '@/lib/precos'
 import { formatarData, formatarMoeda } from '@/lib/format'
+import { useAcessoFichaEmpresa } from '@/hooks/useAcessoFichaEmpresa'
 import { UF_NOME } from '@/lib/mercado'
-import { cn } from '@/lib/utils'
 
-/** Todas as propostas do item, em ordem de colocação, com marca e situação (vindas do Compras.gov.br). */
-function TodasPropostas({ propostas }: { propostas: PropostaPreco[] }) {
-  return (
-    <div>
-      <p className="mb-2 text-[11px] font-semibold uppercase text-muted-foreground">Todas as propostas do item · {propostas.length}</p>
-      <ol className="divide-y rounded-xl border">
-        {propostas.map((p) => (
-          <li key={p.cnpj} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-            <span className="w-8 shrink-0 text-xs font-bold tabular-nums text-muted-foreground">{p.colocacao ? `${p.colocacao}º` : '–'}</span>
-            <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-center gap-2">
-                <Link className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${p.cnpj}`}>{p.fornecedor ?? p.cnpj}</Link>
-                <Badge cor={SELO[p.situacao].cor}>{SELO[p.situacao].texto}</Badge>
-              </span>
-              <span className="block text-xs text-muted-foreground">Marca: {p.marca ?? 'não informada'}{p.modelo && p.modelo !== p.marca ? ` · ${p.modelo}` : ''}{p.quantidade ? ` · Qtd. ofertada ${p.quantidade.toLocaleString('pt-BR')}` : ''}</span>
-              {p.motivo && <span className="block text-xs text-muted-foreground">Motivo: {p.motivo.length > 200 ? `${p.motivo.slice(0, 197)}…` : p.motivo}</span>}
-            </span>
-            <span className="text-right">
-              <span className="block font-bold tabular-nums">{p.preco ? formatarMoeda(p.preco) : '—'}</span>
-              {p.precoInicial && p.preco && p.precoInicial !== p.preco && <span className="block text-[11px] text-muted-foreground">inicial {formatarMoeda(p.precoInicial)}</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {propostas.some(p=>p.colocacao==null)&&<p className="mt-2 text-xs text-muted-foreground">A fonte não informou a colocação de algumas propostas.</p>}
-    </div>
-  )
-}
-
-/** Uma compra do histórico de preços, no formato: órgão · modalidade, "Item N — descrição", objeto e dados do item. */
+/** Resultado compacto. O título abre a ficha deste item sem sair da pesquisa. */
 export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }) {
+  const [ficha, setFicha] = useState(false)
+  const podeAbrirEmpresa = useAcessoFichaEmpresa()
   const navigate = useNavigate()
-  const [aberto, setAberto] = useState(false)
-  const [abrindo, setAbrindo] = useState(false)
-  const idValido = /^\d{15,20}$/.test(c.idCompra)
-  const capturadas=useQuery({queryKey:['atas-enviadas',c.idCompra],enabled:aberto&&idValido,staleTime:300000,retry:1,queryFn:({signal})=>atasEnviadas(c.idCompra,signal)})
-  const propostas=propostasDoHistorico(c.propostas??[],(capturadas.data??[]).map(a=>a.resultado),c.numeroItem)
-
+  const cache = useQueryClient()
+  const [abertura, setAbertura] = useState<'buscando' | 'indisponivel' | null>(null)
+  const presente = useRef(false)
+  useEffect(() => { presente.current = true; return () => { presente.current = false } }, [])
+  const titulo = `${c.numeroItem == null ? 'Item' : `Item ${c.numeroItem}`} · ${nomeCurtoPreco(c)}`
+  const identificacao = `${c.orgao ?? 'Órgão não informado'} · ${identificacaoCompra(c.idCompra, c.modalidade)}`
   async function abrirEdital() {
-    if (!idValido || abrindo) return
-    setAbrindo(true)
+    setAbertura('buscando')
     try {
-      const rota = rotaPorControle(await controleDaCompra(c.idCompra))
-      if (rota) navigate(rota)
-      else navigate(`/app/compras/${c.idCompra}`)
+      const emCache = cache.getQueryData<CompraFederal>(['compra-federal', c.idCompra])
+      const direto = emCache?.idCompra === c.idCompra ? rotaEditalHistorico(emCache.controle) : null
+      const rota = direto ?? rotaEditalHistorico(await cache.fetchQuery({
+        queryKey: ['controle-pncp-compra', c.idCompra],
+        queryFn: ({ signal }) => consultarComLimite(abort => controleDaCompra(c.idCompra, abort), signal),
+        staleTime: 600_000, retry: false,
+      }))
+      if (!presente.current) return
+      if (!rota) throw new Error('Edital sem identificação oficial')
+      setAbertura(null)
+      navigate(rota)
     } catch {
-      toast.info('Edital não encontrado na fonte. Abrindo os itens, empresas e marcas desta compra.')
-      navigate(`/app/compras/${c.idCompra}`)
-    } finally { setAbrindo(false) }
+      if (presente.current) setAbertura('indisponivel')
+    }
   }
-
-  const titulo = `Item ${c.numeroItem ?? '—'} — ${c.descricao || 'Sem descrição'}`
   return (
-    <article className="lf-cartao rounded-2xl border bg-card p-4 sm:p-5">
+    <article className="lf-cartao min-w-0 rounded-2xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        <button type="button" onClick={abrirEdital} disabled={!idValido} className="inline-flex items-center gap-1 text-left uppercase hover:text-sky-600 hover:underline disabled:no-underline dark:hover:text-sky-300" title="Abrir o edital desta compra">
-          {abrindo && <Loader2 className="h-3 w-3 animate-spin" />}
-          {c.orgao ?? 'Órgão não informado'}
-        </button>
-        <span>·</span>
-        <span>{identificacaoCompra(c.idCompra, c.modalidade)}</span>
-        {c.uf && <span className="rounded-full bg-muted px-2 py-0.5 normal-case tracking-normal text-foreground">{UF_NOME[c.uf] ?? c.uf}</span>}
+        {/^\d{15,20}$/.test(c.idCompra)
+          ? <button type="button" aria-label={`Abrir edital: ${identificacao}`} disabled={abertura === 'buscando'} onClick={() => void abrirEdital()}
+            className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-1 rounded-lg border px-2 text-left text-primary focus-visible:outline focus-visible:outline-2 hover:bg-muted disabled:opacity-60">
+            <span className="min-w-0 break-words">{abertura === 'buscando' ? 'Identificando o edital…' : identificacao}</span><ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0" />
+          </button>
+          : <span>{identificacao}</span>}
+        {c.uf && <Badge>{UF_NOME[c.uf] ?? c.uf}</Badge>}
       </div>
-
-      <button type="button" onClick={() => setAberto((v) => !v)} aria-expanded={aberto} className="mt-2 flex w-full items-start justify-between gap-3 text-left">
-        <span className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300">{titulo}</span>
-        <ChevronDown className={cn('mt-0.5 h-5 w-5 shrink-0 text-muted-foreground transition-transform', aberto && 'rotate-180')} />
-      </button>
-      {c.objeto && <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{c.objeto}</p>}
-      {c.propostas?.length ? <button type="button" onClick={() => setAberto(true)} className="mt-2 inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300">{c.propostas.length} propostas com marca e colocação</button> : null}
-
-      <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-muted/60 p-3 text-sm sm:grid-cols-4">
-        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Data</dt><dd className="mt-0.5 font-semibold">{formatarData(c.data ?? c.dataCompra)}</dd></div>
+      <button type="button" onClick={() => setFicha(true)} aria-haspopup="dialog"
+        className="mt-2 block break-words text-left font-semibold text-sky-700 hover:underline dark:text-sky-300">{titulo}</button>
+      {abertura === 'indisponivel' && <p role="status" className="mt-1 text-sm text-muted-foreground">Não foi possível identificar este edital. Tente novamente ou abra a ficha do item.</p>}
+      <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-3 text-sm sm:grid-cols-4">
+        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Data do registro</dt><dd className="mt-0.5 font-semibold">{formatarData(c.data ?? c.dataCompra)}</dd></div>
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Quantidade</dt><dd className="mt-0.5 font-semibold">{c.quantidade?.toLocaleString('pt-BR') ?? '—'}</dd></div>
-        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Unidade</dt><dd className="mt-0.5 font-semibold">{c.unidade}</dd></div>
-        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Valor homologado (unit.)</dt><dd className="mt-0.5 font-bold text-emerald-600 dark:text-emerald-400">{formatarMoeda(c.preco)}</dd></div>
+        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Unidade</dt><dd className="mt-0.5 break-words font-semibold">{c.unidade || '—'}</dd></div>
+        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Homologado (unit.)</dt><dd className="mt-0.5 font-bold text-emerald-700 dark:text-emerald-300">{formatarMoeda(c.preco)}</dd></div>
       </dl>
-
-      {aberto && (
-        <div className="mt-3 space-y-3 border-t pt-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase text-muted-foreground">Marca</span>
-            {c.marca ? <>
-              <Badge cor="azul">{c.marca}</Badge>
-              <a href={linkPesquisaMarca(c.marca, c.descricao)} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold hover:bg-muted">
-                <Search className="h-3.5 w-3.5" />Pesquisar marca no Google
-              </a>
-            </> : <span className="text-muted-foreground">Não informada pelo órgão</span>}
-          </div>
-          <p><span className="text-[11px] font-semibold uppercase text-muted-foreground">Vencedor </span>
-            {c.fornecedor ? (c.cnpj && /^\d{14}$/.test(c.cnpj) ? <Link className="break-words font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>{c.fornecedor}</Link> : c.fornecedor) : 'Não informado'}</p>
-          {propostas.length?<TodasPropostas propostas={propostas}/>:<p className="text-xs text-muted-foreground">A fonte de preços informou o resultado homologado. As demais propostas aparecem quando a fonte ou o conector disponibiliza a classificação completa.</p>}{capturadas.isError&&<p className="text-xs text-amber-700">Não foi possível atualizar as propostas capturadas. Os registros disponíveis foram preservados.</p>}{idValido&&<DisputaComprasGov vincularEventos={false} idCompra={c.idCompra} itens={c.numeroItem?[c.numeroItem]:[]} guardados={capturadas.isSuccess?(capturadas.data??[]).flatMap(a=>a.resultado.itens??[]).length:null}/>}
-          {c.detalhe && <p className="whitespace-pre-wrap break-words text-muted-foreground">{c.detalhe}</p>}
-          <p className="text-xs text-muted-foreground">{c.unidadeCompradora ?? ''}{c.municipio ? ` · ${c.municipio}` : ''}{c.uf ? `/${c.uf}` : ''}</p>
-          {idValido && <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={abrirEdital} className="lf-degrade inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white hover:brightness-110"><ExternalLink className="h-4 w-4" />Acessar a oportunidade</button>
-            <Link to={`/app/compras/${c.idCompra}`} className="inline-flex h-9 items-center rounded-full border px-4 text-sm font-semibold hover:bg-muted">Ver todos os itens, empresas e marcas</Link>
-          </div>}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
+        <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+          {c.fornecedor && <p className="flex flex-wrap items-center gap-2"><Badge cor="verde">Vencedor</Badge>
+            {podeAbrirEmpresa && c.cnpj && /^\d{14}$/.test(c.cnpj)
+              ? <Link to={`/app/analise-empresas/${c.cnpj}`} className="font-semibold hover:underline">{c.fornecedor}</Link>
+              : <span className="font-semibold">{c.fornecedor}</span>}</p>}
+          {c.marca && <p className="text-xs text-muted-foreground">Marca: {c.marca}</p>}
         </div>
-      )}
+        <button type="button" onClick={() => setFicha(true)} aria-haspopup="dialog"
+          className="inline-flex min-h-9 shrink-0 items-center rounded-full border px-4 text-xs font-semibold hover:bg-muted">Ver ficha do item</button>
+      </div>
+      {ficha && <FichaItemPreco compra={c} aoFechar={() => setFicha(false)} />}
     </article>
   )
 }

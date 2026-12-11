@@ -35,11 +35,11 @@ describe('filtros de oportunidades',()=>{
    expect(periodoEntre(0,7,hoje).aberturaAte).toBe('2026-12-07')
  })
 
- it('publicação: últimos N dias contando hoje; 12 meses no "todo o período"',()=>{
+ it('publicação: últimos N dias contando hoje; 3 anos no "todo o período"',()=>{
    const hoje=new Date('2026-11-27T10:00:00-03:00')
    expect(periodoPublicacao(7,hoje)).toEqual({inicio:'2026-11-21',fim:'2026-11-27'})
    expect(periodoPublicacao(30,hoje)).toEqual({inicio:'2026-10-29',fim:'2026-11-27'})
-   expect(periodoPublicacao(null,hoje).inicio).toBe('2025-11-27')
+   expect(periodoPublicacao(null,hoje).inicio).toBe('2023-11-27')
  })
 
  it('o botão aceso casa exatamente com as datas pesquisadas',()=>{
@@ -89,6 +89,23 @@ describe('resumoFiltros', () => {
   const base: FiltrosOportunidades = { ...filtrosExtras, inicio: '', fim: '', situacao: 'abertas', modalidade: '6', uf: '', aberturaDe: '2026-11-22', aberturaAte: '2026-12-07', portais: ['pncp'], tipoItem: 'M', diasUteis: true }
   const r = resumoFiltros(base, MODALIDADES.length, PORTAIS.length)
   const achar = (rotulo: string) => r.find((x) => x.rotulo === rotulo)
+  it('mostra modalidade disponível se o acesso abrange apenas pregão, sem oferecer remover', () => {
+    const baseRestrita = { ...base, modalidades: ['6'] }
+    expect(resumoFiltros(baseRestrita, 1, PORTAIS.length)).toContainEqual({ rotulo: 'Modalidades disponíveis: Pregão eletrônico', remover: undefined })
+    expect(resumoFiltros(baseRestrita, MODALIDADES.length, PORTAIS.length)).toContainEqual({ rotulo: 'Pregão eletrônico', remover: { modalidades: [] } })
+  })
+
+  it('não exibe modalidade falsa para busca sem modalidade aplicável', () => {
+    const semModalidade = { ...base, modalidades: ['-1'] }
+    expect(resumoFiltros(semModalidade, 0, PORTAIS.length)).toContainEqual({ rotulo: 'Sem modalidade aplicável', remover: undefined })
+    expect(resumoFiltros(semModalidade, 2, PORTAIS.length)).toContainEqual({ rotulo: 'Sem modalidade aplicável', remover: { modalidades: [] } })
+  })
+
+  it('não adiciona rótulo redundante quando todas as modalidades entram na consulta', () => {
+    const todo = { ...base, modalidades: MODALIDADES.map(([codigo]) => codigo) }
+    expect(resumoFiltros(todo, MODALIDADES.length, PORTAIS.length)).toEqual(r)
+  })
+
   it('padrões não têm X; os demais voltam ao padrão ao serem tirados', () => {
     expect(r.map((x) => x.rotulo)).toEqual(['Brasil inteiro', 'Abertura: 22/11/2026 a 07/12/2026', 'Só dias úteis', '1 portal', 'Somente materiais'])
     expect(achar('Brasil inteiro')?.remover).toBeUndefined()
@@ -111,4 +128,20 @@ describe('vários estados', () => {
     expect(rotulos({ ufs: ['AC', 'AL', 'AP', 'AM', 'BA'] })).toContain('5 estados')
     expect(rotulos({ ufs: [] })).toContain('Brasil inteiro')
   })
+})
+
+it('confirma o fim mesmo quando o PNCP devolve páginas curtas',async()=>{
+ const fetch=vi.fn()
+  .mockResolvedValueOnce(Response.json(Array.from({length:45},(_,i)=>({numeroItem:i+1}))))
+  .mockResolvedValueOnce(Response.json(Array.from({length:45},(_,i)=>({numeroItem:i+46}))))
+  .mockResolvedValueOnce(Response.json([{numeroItem:91}]))
+  .mockResolvedValueOnce(Response.json([]))
+ vi.stubGlobal('fetch',fetch)
+ expect((await consultarItens(c,undefined,true)).map(i=>i.numeroItem)).toEqual(Array.from({length:91},(_,i)=>i+1))
+ expect(fetch).toHaveBeenCalledTimes(4)
+ expect(fetch.mock.calls[0][0]).toContain('tamanhoPagina=100')
+})
+it('preserva a parte oficial quando a segunda página falha',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json([{numeroItem:1}])).mockResolvedValueOnce(new Response(null,{status:503})))
+ await expect(consultarItens(c,undefined,true)).rejects.toMatchObject({itens:[{numeroItem:1}]})
 })

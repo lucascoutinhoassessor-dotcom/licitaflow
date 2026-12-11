@@ -18,6 +18,7 @@ const { criarReinicio } = require('./reinicio.cjs')
 const { abrirInstalador, linkInstalador } = require('./instalador.cjs')
 const { criarSom } = require('./som.cjs')
 const vigiaChat = require('./vigiaChat.cjs')
+const coletaPropostas = require('./coletaPropostas.cjs')
 let som = null
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
@@ -27,12 +28,29 @@ let demoTimer = null
 const PORTAIS_FUTUROS = []
 
 // Registro local de erros (userData/registro.log), para o suporte entender um problema no computador do cliente.
+const repetidas = new Map()
 function registrar(...partes) {
   try {
     const arq = path.join(app.getPath('userData'), 'registro.log')
     require('node:fs').appendFileSync(arq, `[${new Date().toISOString()}] ${partes.map((p) => (p instanceof Error ? p.stack : String(p))).join(' ')}\n`)
   } catch { /* sem registro */ }
+  // O mesmo vai para o registro da conta no master (a máquina de lances anota os lances por conta própria).
+  const [origem, ...resto] = partes
+  if (origem === 'maquina') return
+  const TIPOS = { erro: ['erro_programa', 'erro'], promessa: ['erro_programa', 'erro'], vigia: ['vigia_chat', 'erro'], atualizacao: ['atualizacao', 'erro'], atualizador: ['atualizacao', 'erro'],
+    'atualizando para': ['atualizacao', 'info'], instalador: ['atualizacao', 'info'], inicio: ['programa_aberto', 'info'], ajuste: ['ajuste_recebido', 'erro'] }
+  const [tipo, nivel] = TIPOS[origem] ?? ['programa', 'info']
+  const texto = `${origem}: ${resto.map((p) => (p instanceof Error ? p.message : String(p))).join(' ')}`
+  const pilha = resto.find((p) => p instanceof Error)?.stack
+  // A mesma mensagem (ex.: vigia do chat sem internet a cada 20 s) no máximo uma vez a cada 5 minutos.
+  const agora = Date.now(), repetida = repetidas.get(texto)
+  if (repetida && agora - repetida < 5 * 60_000) return
+  repetidas.set(texto, agora)
+  if (repetidas.size > 500) repetidas.clear()
+  anotarConta({ tipo, nivel: origem === 'vigia' && /aprendido/.test(texto) ? 'info' : nivel, texto, dados: pilha ? { pilha: String(pilha).slice(0, 1500) } : undefined })
 }
+/** Registro da conta que o master vê (pav_registros). Nunca lança erro. */
+function anotarConta(r) { try { nuvem?.registrarConta(r) } catch { /* sem registro */ } }
 process.on('uncaughtException', (e) => registrar('erro', e))
 process.on('unhandledRejection', (e) => registrar('promessa', e))
 
@@ -57,6 +75,8 @@ let vigia = null // estado do vigia do chat (criado no início, guardado em user
 let vigiando = false
 const vigiaStatus = { lidas: 0, ultimaLeitura: null, erro: '', mensagens: 0 }
 
+const portalLiberado = (id) => id === 'demo' || nuvem?.estadoPortal(id) === 'liberado'
+
 let telaCongelada = false // autoteste: a tela de exemplo não é trocada pelo estado real
 function enviarUi(canal, dados) { if (telaCongelada && canal === 'estado') return; if (principal && !principal.isDestroyed()) principal.webContents.send(canal, dados) }
 
@@ -66,7 +86,7 @@ function estadoUi() {
     conta: nuvem?.org ? { org: nuvem.org } : null,
     status, sessoes: nuvem?.sessoes ?? [], recentes: recentes.slice(0, 80),
     portais: [
-      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: true, aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
+      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: portalLiberado(c.id), acesso: nuvem?.estadoPortal(c.id) ?? 'indisponivel', aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
@@ -85,7 +105,7 @@ function estadoUi() {
 /** Situação do vigia do chat para a tela: quantas compras estão sendo lidas e quando foi a última leitura. */
 function vigiaUi() {
   const reg = portais.get('comprasgov')
-  if (!vigia || !reg) return null
+  if (!vigia || !reg || !portalLiberado('comprasgov')) return null
   const agora = new Date()
   const parts = comprasgov.participacoesDe(reg.ctx)
   const vigiadas = parts.filter((p) => vigiaChat.intervaloDe(p, agora) != null)
@@ -100,7 +120,7 @@ function vigiaUi() {
 /** Espelho das propostas do fornecedor no Compras.gov.br (a lista que a página do portal recebeu). */
 function propostasUi() {
   const reg = portais.get('comprasgov')
-  if (!reg) return null
+  if (!reg || !portalLiberado('comprasgov')) return null
   const ctx = reg.ctx
   return {
     logado: reg.logado, oculto: !!reg.oculto, ambiente: reg.ambiente,
@@ -116,7 +136,7 @@ function propostasUi() {
 
 /** Em que passo o usuário está (para o passo a passo do topo da tela). */
 function guiaUi() {
-  const regs = [...portais.values()]
+  const regs = [...portais].filter(([id]) => portalLiberado(id)).map(([, reg]) => reg)
   const itens = regs.flatMap((r) => [...r.ctx.estado.values()])
   return {
     conta: !!nuvem?.org,
@@ -131,6 +151,7 @@ function guiaUi() {
 function disputaUi() {
   const lista = []
   for (const [idConector, reg] of [...portais, ...(demo ? [['demo', { ctx: demo.ctx }]] : [])]) {
+    if (!portalLiberado(idConector)) continue
     const conector = CONECTORES[idConector]
     const chaves = [...new Set([...reg.ctx.estado.values()].map((x) => x.chave).filter(Boolean))]
     for (const chave of chaves) {
@@ -196,6 +217,7 @@ function avisar(sessao, e) {
 
 // ---------- portais ----------
 function abrirPortal(idConector, ambiente = 'producao') {
+  nuvem.checarPortal(idConector)
   const conector = CONECTORES[idConector]
   if (!conector) throw new Error('Portal ainda não disponível.')
   const aberto = portais.get(idConector)
@@ -217,12 +239,16 @@ function abrirPortal(idConector, ambiente = 'producao') {
   // Escondida, a janela volta sozinha quando o portal pede o usuário (login de novo, captcha, gov.br).
   janela.webContents.on('did-navigate', (_e, url) => {
     if (reg.oculto && /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i.test(url)) {
+      const ligados = [...ctx.estado.values()].filter((it) => it.chave && estrategias.de(idConector, it.chave, it.item).ligado).length
+      anotarConta({ tipo: 'portal_login', nivel: ligados ? 'erro' : 'info', portal: idConector,
+        texto: `O portal pediu o login de novo${ligados ? ` com ${ligados} item(ns) ligado(s): a máquina fica parada até o cliente entrar` : ''}.` })
       reg.logado = false
       mostrarPortal(idConector, false, 'O portal pediu o login de novo. Entre na janela do portal; depois ela some sozinha.')
     }
   })
 
   reg.parar = acompanharJanelas(janela, conector, monitorar, {
+    habilitado: () => portalLiberado(idConector),
     contexto: () => { ctx.empresas = nuvem?.empresas ?? []; ctx.agora = new Date(); return ctx },
     amostrar: config.descoberta ? amostrar : null,
     aoLido: () => {
@@ -236,13 +262,14 @@ function abrirPortal(idConector, ambiente = 'producao') {
     aoLogin: () => {
       const primeira = !reg.logado
       reg.logado = true
+      if (primeira) anotarConta({ tipo: 'portal_login', nivel: 'info', portal: idConector, texto: `Entrou no portal (${reg.ambiente === 'treinamento' ? 'treinamento' : 'produção'}).` })
       status.erro = '' // erro antigo do acompanhamento não fica na tela depois de um login que deu certo
       atualizarUi()
       // Logado e sem a lista de compras depois de alguns segundos: leva a janela para "minhas compras".
       if (primeira && conector.disputas) {
         clearTimeout(reg.timerLista)
         reg.timerLista = setTimeout(() => {
-          if (janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
+          if (!portalLiberado(idConector) || janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
           carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
         }, 8_000)
       }
@@ -296,6 +323,7 @@ function mostrarPortal(idConector, pedido, aviso) {
 
 /** Abre a sala de disputa de uma compra da lista, com a janela do portal escondida. */
 function abrirSala(idConector, chave) {
+  nuvem.checarPortal(idConector)
   const reg = portais.get(idConector)
   const conector = CONECTORES[idConector]
   if (!reg || reg.janela.isDestroyed() || !reg.logado) throw new Error('Entre no portal primeiro.')
@@ -341,17 +369,17 @@ Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).s
 }
 
 async function comecar(conector, chave) {
-  if (!nuvem?.org) return
+  if (!nuvem?.org || !portalLiberado(conector.id)) return
   const s = await nuvem.garantirSessao(conector.id, chave, conector.tituloDaChave(chave))
   atualizarUi()
   return s
 }
 
 async function receber(conector, chave, eventos) {
-  if (!nuvem?.org) return
+  if (!nuvem?.org || !portalLiberado(conector.id)) return
   let s = nuvem.sessaoPorChave(conector.id, chave)
   if (!s) s = await comecar(conector, chave)
-  if (!s || s.situacao !== 'acompanhando') return
+  if (!s || s.situacao !== 'acompanhando' || !portalLiberado(conector.id)) return
   nuvem.enfileirar(s.id, eventos)
   for (const e of eventos) {
     recentes.unshift({ ...e, sessao: s.titulo ?? s.chave })
@@ -376,7 +404,43 @@ function estadoMaquina() {
       if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
     }
   }
-  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id) }
+  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true }
+}
+
+/** Registro de cada mudança feita pelo cliente num item: liga, desliga, mínimo, desconto, quando dar lances. */
+function anotarEstrategia(portal, chave, item, antes, depois) {
+  const CAMPOS = { minimo: 'lance mínimo', desconto: 'desconto', tipoDesconto: 'tipo de desconto', casas4: '4 casas', soNoFim: 'só na fase final', faltandoMs: 'faltando (ms)' }
+  const mudou = Object.keys(CAMPOS).filter((c) => antes[c] !== depois[c])
+  const base = { portal, chave, item, dados: { antes: Object.fromEntries(Object.keys(CAMPOS).map((c) => [c, antes[c]])), depois: Object.fromEntries(Object.keys(CAMPOS).map((c) => [c, depois[c]])), simulacao: estrategias.simulacao } }
+  if (antes.ligado !== depois.ligado) {
+    anotarConta({ ...base, tipo: depois.ligado ? 'item_ligado' : 'item_desligado', nivel: 'info',
+      texto: depois.ligado
+        ? `Cliente ligou a máquina no item ${item}: mínimo ${moeda(depois.minimo ?? 0)}, desconto ${depois.desconto}${depois.tipoDesconto === 'percentual' ? '%' : ' R$'}${depois.faltandoMs ? `, só faltando ${depois.faltandoMs / 1000} s` : ''}${estrategias.simulacao ? ' (simulação)' : ''}.`
+        : `Cliente desligou a máquina no item ${item}.` })
+  }
+  if (mudou.length) {
+    anotarConta({ ...base, tipo: 'estrategia', nivel: 'info',
+      texto: `Cliente mudou no item ${item}: ${mudou.map((c) => `${CAMPOS[c]} ${antes[c] ?? '—'} → ${depois[c] ?? '—'}`).join('; ')}.` })
+  }
+}
+
+/** Ajuste fino (reação e intervalo) definido pelo master: buscado a cada minuto, guardado no disco. */
+async function atualizarAjuste() {
+  const conta = nuvem.org?.id
+  try {
+    const a = await nuvem.ajustes()
+    if (!a || nuvem.org?.id !== conta || estrategias.conta !== conta) return
+    const antes = estrategias.ajuste
+    if (estrategias.definirAjuste(a)) {
+      const depois = estrategias.ajuste
+      anotarConta({ tipo: 'ajuste_recebido', nivel: 'info', dados: { antes, depois, proprio: !!a.proprio },
+        texto: `Ajuste fino do master aplicado: reação ${depois.reacaoMs} ms, intervalo ${depois.intervaloMs} ms${a.proprio ? ' (desta conta)' : ' (padrão geral)'}.` })
+      for (const id of portais.keys()) avaliar(id)
+    }
+  } catch (e) {
+    // Sem o ajuste novo, a máquina segue com a última cópia guardada.
+    registrar('ajuste', e)
+  }
 }
 
 // ---------- ciclo ----------
@@ -384,8 +448,25 @@ async function ciclo() {
   if (!nuvem) return
   try {
     if (nuvem.org) {
+      // Renovação independente de eventos e do motor; sem aumentar a frequência de consulta ao portal.
+      const confirmado = await nuvem.atualizarPortais()
+      for (const [id, reg] of portais) {
+        if (portalLiberado(id)) { reg.semLiberacao = false; continue }
+        if (reg.semLiberacao) continue
+        reg.semLiberacao = true
+        for (const k of estrategias.ligados()) {
+          const [portal, chave, item] = k.split(':')
+          if (portal === id) estrategias.mudar(portal, chave, item, { ligado: false })
+        }
+        // Não fecha a janela oficial durante uma disputa: a pessoa ainda pode operá-la manualmente.
+        mostrarPortal(id, true, confirmado
+          ? 'Este portal já não está liberado no LicitaForce. O acompanhamento e a máquina foram parados; use a janela oficial se precisar.'
+          : 'Não foi possível confirmar o acesso. O acompanhamento e a máquina foram parados; use a janela oficial se precisar.')
+      }
       await nuvem.sinalDeVida(estadoMaquina())
+      await atualizarAjuste()
       const n = await nuvem.enviarFila()
+      await nuvem.enviarRegistros().catch(() => 0)
       status.conectado = true
       if (n) status.ultimoEnvio = new Date().toISOString()
       if (status.erro && /internet|conex/i.test(status.erro)) status.erro = ''
@@ -397,21 +478,69 @@ async function ciclo() {
   atualizarUi()
 }
 
+// ---------- concorrentes por item (pedidos do site, página pública da compra) ----------
+let coletando = false
+/** Atende um pedido de concorrentes por vez: abre a página pública da compra escondida e guarda as propostas. */
+async function coletarConcorrentes() {
+  if (coletando || !nuvem?.org) return
+  coletando = true
+  let pedido = null
+  try {
+    pedido = await nuvem.proximoPedidoPropostas()
+    if (!pedido) return
+    const criarJanela = () => {
+      const w = new BrowserWindow({
+        show: false, width: 1280, height: 860, title: 'Compras.gov.br — concorrentes da compra', icon: icone, autoHideMenuBar: true,
+        // Partição própria e sem login: a sessão do fornecedor (janela do portal) não é usada nem alterada.
+        webPreferences: { partition: 'persist:publico-comprasgov', contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
+      })
+      w.webContents.setUserAgent(w.webContents.getUserAgent().replace(/\s(Electron|licitaforce[^/]*)\/\S+/gi, ''))
+      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      return w
+    }
+    const mostrar = (w, mensagem) => {
+      if (w.isDestroyed()) return
+      w.setTitle(mensagem.slice(0, 120)); w.show(); w.focus()
+      try { new Notification({ title: 'LicitaForce · concorrentes', body: mensagem }).show() } catch { /* sem notificação */ }
+    }
+    const r = await coletaPropostas.coletarCompra({ idCompra: pedido.id_compra, itens: pedido.itens, criarJanela, mostrar })
+    if (!r.itens.length) {
+      await nuvem.concluirPedidoPropostas(pedido.id, { itensColetados: 0, erro: r.verificacao ? 'O Compras.gov.br pediu a confirmação de que é uma pessoa e ela não foi concluída.' : 'O Compras.gov.br ainda não mostra propostas para esta compra.' })
+      return
+    }
+    const token = await nuvem.tokenAcesso()
+    if (!token) throw new Error('Entre de novo no LicitaForce pelo programa.')
+    await coletaPropostas.enviar({ siteUrl: config.siteUrl, token, idCompra: pedido.id_compra, itens: r.itens })
+    await nuvem.concluirPedidoPropostas(pedido.id, { itensColetados: r.itens.length })
+    registrar('concorrentes', `compra ${pedido.id_compra}: ${r.itens.length} item(ns), ${r.faltaram} sem resposta`)
+  } catch (e) {
+    registrar('concorrentes', e?.message ?? String(e))
+    if (pedido) await nuvem.concluirPedidoPropostas(pedido.id, { erro: e?.message ?? String(e) }).catch(() => {})
+  } finally {
+    coletando = false
+  }
+}
+
 // ---------- vigia do chat (todas as participações, sem a sala aberta) ----------
 /** Lê o chat de algumas participações vencidas por vez (até 3 a cada 20 s), com a sessão da janela do portal. */
 async function vigiar() {
   const reg = portais.get('comprasgov')
-  if (vigiando || !vigia || !nuvem?.org || !reg || reg.janela.isDestroyed() || !reg.logado) return
+  if (!portalLiberado('comprasgov') || vigiando || !vigia || !nuvem?.org || !reg || reg.janela.isDestroyed() || !reg.logado) return
   const wc = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
   if (!comprasgov.paginaDoPortal(wc.getURL())) return
   const agora = new Date()
-  const lista = vigiaChat.devidas(comprasgov.participacoesDe(reg.ctx), vigia.compras, agora, 3)
+  const conta = nuvem.contaVigia()
+  if (!conta) return
+  const estado = vigia.comprasDaConta(conta)
+  const lista = vigiaChat.devidas(comprasgov.participacoesDe(reg.ctx), estado, agora, 3)
   if (!lista.length) return
   vigiando = true
   if (!reg.vigiaUrls) reg.vigiaUrls = new Set()
+  let falhaDeEnvio = false
   try {
     for (const p of lista) {
-      if (reg.janela.isDestroyed() || !reg.logado) break
+      if (!portalLiberado('comprasgov') || reg.janela.isDestroyed() || !reg.logado || conta !== nuvem.contaVigia()) break
+      const chaveCursor = conta + ':' + p.chave
       const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
       let lidas = null, modeloUsado = null
       for (const modelo of vigia.modelos()) {
@@ -420,14 +549,19 @@ async function vigiar() {
         for (const u of urls) reg.vigiaUrls.add(u)
         let r
         try { r = await wc.executeJavaScript(vigiaChat.codigoLerChat(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
-        if (r?.[0]?.sessao === false) { reg.logado = false; vigiaStatus.erro = 'A sessão do portal terminou. Entre de novo na janela do portal.'; if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro); return }
+        if (vigiaChat.sessaoRecusada(r)) {
+          reg.logado = false
+          vigiaStatus.erro = 'O Compras.gov.br recusou a sessão. Entre de novo na janela do portal para retomar o vigia.'
+          if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
+          return
+        }
         const boas = (r ?? []).filter((x) => x.ok && vigiaChat.pareceChat(x.corpo))
         if (boas.length) { lidas = boas; modeloUsado = modelo; break }
-        if ((r ?? []).some((x) => x.status === 401)) { vigiaStatus.erro = 'O portal recusou a leitura do chat (sessão expirada). Entre de novo na janela do portal.'; return }
       }
-      const anterior = vigia.compras[p.chave]
+      if (reg.janela.isDestroyed() || conta !== nuvem.contaVigia()) break
+      const anterior = estado[p.chave]
       if (!lidas) {
-        vigia.registrar(p.chave, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
+        vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
         if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) vigia.esquecerModelo()
         continue
       }
@@ -435,14 +569,34 @@ async function vigiar() {
       const ctx = { ...reg.ctx, empresas: nuvem?.empresas ?? [], agora }
       const eventos = lidas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
       const { novos, avisar: paraAvisar, vistos } = vigiaChat.separarNovos(eventos, anterior, agora)
-      vigia.registrar(p.chave, { lidoEm: agora.getTime(), falhas: 0, vistos })
-      vigiaStatus.ultimaLeitura = agora.toISOString(); vigiaStatus.erro = ''; vigiaStatus.lidas++
       const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
-      const s = await nuvem.garantirVigia('comprasgov', p.chave, titulo).catch((e) => { registrar('vigia', e.message); return null })
-      if (!s) continue
+      let s
+      try {
+        s = await nuvem.garantirVigia('comprasgov', p.chave, titulo, conta)
+        if (!s) {
+          if (conta === nuvem.contaVigia()) vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: 0 })
+          continue
+        }
+        await vigiaChat.confirmarLeitura({
+          novos,
+          confirmar: (eventos) => nuvem.confirmarEventosVigia(conta, s, eventos),
+          registrar: () => vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: 0, vistos }),
+        })
+      } catch (e) {
+        if (conta !== nuvem.contaVigia()) break
+        // Não avance os fingerprints: a próxima leitura pode recuperar a mensagem no próprio portal.
+        vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
+        falhaDeEnvio = true
+        vigiaStatus.erro = 'O chat foi lido, mas o LicitaForce não confirmou o recebimento. O vigia vai tentar de novo.'
+        registrar('vigia', e.message)
+        continue
+      }
+      if (conta !== nuvem.contaVigia()) break
+      vigiaStatus.ultimaLeitura = agora.toISOString()
+      if (!falhaDeEnvio) vigiaStatus.erro = ''
+      vigiaStatus.lidas++
       nuvem.marcarLidaVigia(s.id)
       if (!novos.length) continue
-      nuvem.enfileirar(s.id, novos)
       vigiaStatus.mensagens += novos.length
       const avisos = new Set(paraAvisar.map((e) => e.impressao))
       for (const e of novos) {
@@ -484,6 +638,7 @@ function registrarLance({ titulo, item, chave, valor, enviado, texto }) {
 }
 
 function avaliar(idConector) {
+  if (!portalLiberado(idConector)) return
   const ctx = idConector === 'demo' ? demo?.ctx : portais.get(idConector)?.ctx
   if (!ctx || !maquina) return
   const { mudou } = maquina.avaliar(idConector, CONECTORES[idConector], ctx)
@@ -514,7 +669,9 @@ function pararDemo() {
 
 // Eventos saem em poucos segundos; o sinal de vida fica no ciclo de 1 minuto.
 async function enviarEventos() {
-  if (!nuvem?.org || !nuvem.pendentes()) return
+  if (!nuvem?.org) return
+  if (nuvem.registrosPendentes()) void nuvem.enviarRegistros().catch(() => 0)
+  if (!nuvem.pendentes()) return
   try {
     if (await nuvem.enviarFila()) { status.ultimoEnvio = new Date().toISOString(); status.conectado = true; atualizarUi() }
   } catch (e) { status.conectado = false; status.erro = nuvem.erroAmigavel(e); atualizarUi() }
@@ -526,18 +683,35 @@ function registrarIpc() {
   ipcMain.handle('entrar', async (_e, { email, senha }) => {
     if (typeof email !== 'string' || typeof senha !== 'string') throw new Error('Dados inválidos')
     const conta = await nuvem.entrar(email.trim(), senha)
+    estrategias.definirConta(nuvem.org?.id)
+    await atualizarAjuste()
+    anotarConta({ tipo: 'programa_aberto', nivel: 'info', texto: `Programa conectado à conta (versão ${app.getVersion()}).` })
     status.conectado = true; status.erro = ''
     atualizarUi()
     return conta
   })
   ipcMain.handle('sair', async () => {
+    estrategias.pararTudo()
+    anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: 'Máquina parada ao sair da conta.' })
     for (const p of portais.values()) if (!p.janela.isDestroyed()) p.janela.close()
-    await nuvem.sair(); recentes.length = 0; status.conectado = false
+    await nuvem.sair(); estrategias.definirConta(null); recentes.length = 0; historico.length = 0; status.conectado = false
     atualizarUi()
   })
-  ipcMain.handle('trocarOrg', async (_e, orgId) => { const c = await nuvem.prepararConta(String(orgId)); atualizarUi(); return c })
+  ipcMain.handle('trocarOrg', async (_e, orgId) => {
+    estrategias.pararTudo()
+    anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: 'Máquina parada para trocar de conta.' })
+    for (const p of portais.values()) if (!p.janela.isDestroyed()) p.janela.close()
+    const c = await nuvem.prepararConta(String(orgId))
+    estrategias.definirConta(nuvem.org?.id); recentes.length = 0; historico.length = 0
+    await atualizarAjuste(); atualizarUi(); return c
+  })
   ipcMain.handle('contas', async () => nuvem.prepararConta(nuvem.org?.id))
-  ipcMain.handle('abrirPortal', (_e, { id, ambiente }) => { abrirPortal(String(id), ambiente === 'treinamento' ? 'treinamento' : 'producao') })
+  ipcMain.handle('abrirPortal', async (_e, { id, ambiente }) => {
+    // Uma abertura explícita revalida a seleção; não depende só do estado desenhado na tela.
+    if (!await nuvem.atualizarPortais(true)) throw new Error('Não foi possível confirmar a liberação do portal. Confira a conexão e tente de novo.')
+    atualizarUi()
+    abrirPortal(String(id), ambiente === 'treinamento' ? 'treinamento' : 'producao')
+  })
   ipcMain.handle('situacao', async (_e, { sessaoId, situacao }) => {
     if (!['acompanhando', 'pausada', 'encerrada'].includes(situacao)) throw new Error('Situação inválida')
     await nuvem.mudarSituacao(String(sessaoId), situacao)
@@ -545,17 +719,22 @@ function registrarIpc() {
   })
   ipcMain.handle('estrategia', (_e, { portal, chave, item, parcial }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
+    if (portal !== 'demo' && parcial?.ligado) nuvem.checarPortal(portal)
     if (parcial?.ligado && CONECTORES[portal].lances === false) throw new Error(`Lances automáticos no ${CONECTORES[portal].nome} ainda não estão disponíveis. Por enquanto o programa acompanha a sala, mostra a classificação e avisa você.`)
+    const antes = estrategias.de(portal, String(chave), String(item))
     const r = estrategias.mudar(portal, String(chave), String(item), parcial ?? {})
+    if (portal !== 'demo') anotarEstrategia(portal, String(chave), String(item), antes, r)
     avaliar(portal); atualizarUi(); void ciclo()
     return r
   })
   ipcMain.handle('classificacao', (_e, { portal, chave, item }) => {
     if (!CONECTORES[portal] || !/^[A-Za-z0-9._/-]{1,60}$/.test(String(chave)) || !/^\d{1,5}$/.test(String(item))) throw new Error('Item inválido')
+    if (portal !== 'demo') nuvem.checarPortal(portal)
     const ctx = portal === 'demo' ? demo?.ctx : portais.get(portal)?.ctx
     return ctx ? classificacao(ctx, String(chave), String(item)) : { fonte: 'vazio', linhas: [] }
   })
   ipcMain.handle('irParaDisputas', (_e, id) => {
+    nuvem.checarPortal(String(id))
     const reg = portais.get(String(id))
     const conector = CONECTORES[String(id)]
     if (!reg || reg.janela.isDestroyed() || !conector?.disputas) throw new Error('Abra o portal primeiro.')
@@ -578,6 +757,7 @@ function registrarIpc() {
     abrirSala(String(portal), String(chave))
   })
   ipcMain.handle('atualizarPropostas', (_e, id) => {
+    nuvem.checarPortal(String(id))
     const reg = portais.get(String(id))
     const conector = CONECTORES[String(id)]
     if (!reg || reg.janela.isDestroyed() || !conector?.disputas) throw new Error('Abra o portal primeiro.')
@@ -585,12 +765,20 @@ function registrarIpc() {
     if (ligada) throw new Error('A máquina de lances está ligada: a janela do portal fica na sala até você parar os itens.')
     carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
   })
-  ipcMain.handle('simulacao', (_e, ligada) => { estrategias.definirSimulacao(ligada !== false); atualizarUi(); void ciclo() })
+  ipcMain.handle('simulacao', (_e, ligada) => {
+    const antes = estrategias.simulacao
+    estrategias.definirSimulacao(ligada !== false)
+    if (antes !== estrategias.simulacao) anotarConta({ tipo: 'modo_simulacao', nivel: 'info', texto: estrategias.simulacao ? 'Cliente ligou o modo simulação (lances não são enviados).' : 'Cliente desligou o modo simulação: lances de verdade.' })
+    atualizarUi(); void ciclo()
+  })
   ipcMain.handle('demo', (_e, ligar) => { if (ligar) iniciarDemo(); else pararDemo(); atualizarUi() })
   ipcMain.handle('atualizarAgora', () => { if (!instalarAtualizacao(true)) throw new Error('Nenhuma atualização pronta.') })
   ipcMain.handle('adiarAtualizacao', () => reinicio.adiar())
   ipcMain.handle('baixarInstalador', () => shell.openExternal(atualizacao.link ?? linkInstalador(atualizacao.versao)))
-  ipcMain.handle('pararTudo', () => { estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
+  ipcMain.handle('pararTudo', () => {
+    const ligados = estrategias.ligados().filter((k) => !k.startsWith('demo:'))
+    if (ligados.length) anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: `Cliente clicou em "Parar tudo" (${ligados.length} item(ns) ligado(s)).`, dados: { itens: ligados.slice(0, 30) } })
+    estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
 }
 
@@ -708,12 +896,16 @@ app.whenReady().then(async () => {
   maquina = criarMaquina({
     estrategias,
     executar: (idPortal, codigo) => {
+      // Segunda barreira, imediatamente antes de qualquer envio já agendado pelo motor.
+      if (!portalLiberado(idPortal)) return Promise.resolve({ ok: false, status: 0, mensagem: 'O portal não está liberado para esta conta.' })
       const reg = portais.get(idPortal)
       if (!reg || reg.janela.isDestroyed()) return Promise.resolve({ ok: false, status: 0, mensagem: 'A janela do portal está fechada.' })
       const alvo = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
       return alvo.executeJavaScript(codigo, true)
     },
     validarSessao: async (idPortal, chave) => {
+      if (!portalLiberado(idPortal)) return false
+      if (!nuvem.org || estrategias.conta !== nuvem.org.id || !estrategias.temAjuste) return false
       const reg = portais.get(idPortal), sessao = nuvem?.sessaoPorChave(idPortal, chave)
       if (!reg?.logado || !sessao || sessao.situacao !== 'acompanhando') return false
       const wc = reg.ativo
@@ -724,9 +916,10 @@ app.whenReady().then(async () => {
         if (reg.oculto) mostrarPortal(idPortal, false, 'A sessão do portal terminou. Entre de novo na janela do portal para a máquina continuar.')
         atualizarUi()
       }
-      return presente === true
+      return presente === true && portalLiberado(idPortal)
     },
     registrar: registrarLance,
+    log: anotarConta,
     notificar: (titulo, corpo) => {
       if (Notification.isSupported()) new Notification({ silent: true, title: titulo, body: corpo, icon: icone }).show()
       enviarUi('tocar', { forte: true })
@@ -738,7 +931,8 @@ app.whenReady().then(async () => {
   criarPrincipal()
   criarBandeja()
   registrar('inicio', app.getVersion(), app.isPackaged ? 'instalado' : 'desenvolvimento')
-  try { if (await nuvem.usuario()) { await nuvem.prepararConta(); status.conectado = true } } catch (e) { status.erro = nuvem.erroAmigavel(e) }
+  estrategias.pararTudo()
+  try { if (await nuvem.usuario()) { await nuvem.prepararConta(); estrategias.definirConta(nuvem.org?.id); await atualizarAjuste(); anotarConta({ tipo: 'programa_aberto', nivel: 'info', texto: `Programa iniciado (versão ${app.getVersion()}).` }); status.conectado = true } } catch (e) { status.erro = nuvem.erroAmigavel(e) }
   atualizarUi()
   // Autoteste (LICITAFORCE_AUTOTESTE=arquivo.png): abre a tela, salva uma imagem dela e sai.
   if (process.env.LICITAFORCE_AUTOTESTE) {
@@ -767,7 +961,7 @@ app.whenReady().then(async () => {
           ],
           simulacao: true,
           guia: { conta: true, portalAberto: true, portalLogado: true, salaAberta: false, maquinaLigada: false },
-          portais: estadoUi().portais.map((p) => (p.id === 'comprasgov' ? { ...p, aberto: true, logado: true, oculto: true } : p)),
+          portais: estadoUi().portais.map((p) => ({ ...p, acesso: 'liberado', disponivel: true, ...(p.id === 'comprasgov' ? { aberto: true, logado: true, oculto: true } : {}) })),
           ocultarPortal: true,
           propostas: { logado: true, oculto: true, ambiente: 'producao', empresa: { nome: 'EXEMPLO COMERCIO LTDA', cnpj: '12345678000190' }, vistoEm: agora, salaAbrindo: null, lista: [
             { chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', orgao: 'INSTITUTO FEDERAL DE EXEMPLO', situacao: 'Publicada', abertura: '2026-12-05T10:00:00', objeto: 'Aquisição de papel A4 e material de expediente para as unidades.', sala: true },
@@ -798,6 +992,7 @@ app.whenReady().then(async () => {
   }
   setInterval(ciclo, 60_000)
   setInterval(() => void vigiar(), 20_000)
+  setInterval(() => void coletarConcorrentes(), 15_000)
   setInterval(enviarEventos, 3_000)
   // Motor de lances: além de reagir a cada novidade da sala, confere os itens ligados a cada 50 ms
   // (os tempos de reação e de "faltando X ms" são configurados em milissegundos).

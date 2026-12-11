@@ -1,5 +1,11 @@
-import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
+import { emCache, excedeuLimite, usuarioLogado } from './protecao.js'
 import { cnpjBloqueado } from './bloqueio.js'
+import { controleCanonico, filtrarResultadosPorModalidade, modalidadesDaPagina } from './modalidades-homologacoes.js'
+import { homologacoesNoPeriodo } from './homologacoes-confirmadas.js'
+import { participacoesIdentificadas, RECURSO_PARTICIPACOES } from './participacoes-empresa.js'
+import { estadosEmpresa, modalidadesEmpresaLiberadas, recursoEmpresaNosEstados } from './recursos-empresa.js'
+import { resumoHomologacoesCnpj, validarIntervaloResumo, UF_ORGAO_RESUMO, RESUMO_EMPRESA_RECURSO } from './resumo-homologacoes-cnpj.js'
+import { consultarHistoricoEmpresa } from './participacoes-historico.js'
 // Análise de empresa sob demanda: itens vencidos (resultados homologados) por CNPJ, direto da fonte oficial
 // de dados abertos do Compras.gov.br (Lei 14.133, publicados no PNCP). Nada é guardado no banco.
 // Opcional: sanções no Portal da Transparência (CEIS e CNEP), quando PORTAL_TRANSPARENCIA_CHAVE existir.
@@ -20,15 +26,28 @@ export function janelasPeriodo(de, ate) {
   return janelas
 }
 
+/** O ID federal vem dos campos estruturados da fonte, nunca do controle ou nome. */
+export function idCompraFederalResultado(r) {
+  const direta = typeof r.idCompra === 'string' && /^\d{17}$/.test(r.idCompra) ? r.idCompra : null
+  const peloItem = typeof r.idCompraItem === 'string' && /^\d{22}$/.test(r.idCompraItem) ? r.idCompraItem.slice(0, 17) : null
+  if (direta && peloItem && direta !== peloItem) return null
+  return direta ?? peloItem
+}
+
+export function beneficioAplicado(row) {
+  const sinais = [row.aplicacaoBeneficioMeepp, row.aplicacaoBeneficioMeEpp].filter(v => typeof v === 'boolean')
+  return sinais.length && sinais.every(v => v === sinais[0]) ? sinais[0] : null
+}
+
 /** Resume os resultados de itens de um fornecedor. */
 export function resumirResultados(resultados) {
-  const validos = resultados.filter((r) => !r.dataCancelamentoPncp && r.situacaoCompraItemResultadoId !== 2)
+  const validos = resultados.filter((r) => !r.dataCancelamentoPncp && Number(r.situacaoCompraItemResultadoId) !== 2 && !(Number(r.ordemClassificacaoSrp) > 1))
   const valor = (r) => {
     const v = Number(r.valorTotalHomologado)
     return Number.isFinite(v) && v > 0 && v < 1e11 ? v : 0
   }
   const porUf = {}, porOrgao = {}, editais = new Set()
-  let total = 0, meEpp = 0
+  let total = 0, meEpp = 0, beneficioConhecido = 0
   for (const r of validos) {
     const v = valor(r)
     total += v
@@ -38,7 +57,9 @@ export function resumirResultados(resultados) {
       o.itens += 1; o.valor += v
     }
     if (r.idContratacaoPNCP) editais.add(r.idContratacaoPNCP)
-    if (r.aplicacaoBeneficioMeepp) meEpp += 1
+    const beneficio = beneficioAplicado(r)
+    if (beneficio != null) beneficioConhecido += 1
+    if (beneficio === true) meEpp += 1
   }
   // Sazonalidade: valor e itens vencidos por mês (AAAA-MM).
   const porMes = {}
@@ -55,24 +76,28 @@ export function resumirResultados(resultados) {
     itensVencidos: validos.length,
     editaisVencidos: editais.size,
     valorHomologado: Math.round(total * 100) / 100,
-    itensComBeneficioMeEpp: meEpp,
+    itensComBeneficioMeEpp: beneficioConhecido || !validos.length ? meEpp : null,
+    coberturaBeneficioMeEpp: { conhecidos: beneficioConhecido, total: validos.length },
     porUf: Object.entries(porUf).map(([uf, v]) => ({ uf, valor: Math.round(v * 100) / 100 })).sort((a, b) => b.valor - a.valor),
     principaisOrgaos: Object.values(porOrgao).sort((a, b) => b.valor - a.valor).slice(0, 10),
     porMes: Object.values(porMes).map((m) => ({ ...m, valor: Math.round(m.valor * 100) / 100 })).sort((a, b) => a.mes.localeCompare(b.mes)),
     // Compras (edital no PNCP) em que venceu algo, das mais recentes: usadas para ler as atas.
     compras: [...new Set(ordenados.map((r) => r.idContratacaoPNCP ?? r.numeroControlePNCPCompra).filter(Boolean))].slice(0, 40),
     ultimos: ordenados.slice(0, 50).map((r) => ({
-      idCompra: String(r.idCompraItem ?? '').slice(0, 17) || null,
+      idCompra: idCompraFederalResultado(r),
       controle: r.idContratacaoPNCP ?? r.numeroControlePNCPCompra, item: r.numeroItemPncp, data: r.dataResultadoPncp,
       uf: r.unidadeOrgaoUfSigla, orgaoCnpj: r.orgaoEntidadeCnpj, quantidade: Number(r.quantidadeHomologada) || null,
-      valorUnitario: Number(r.valorUnitarioHomologado) || null, valorTotal: valor(r) || null, meEpp: !!r.aplicacaoBeneficioMeepp,
+      valorUnitario: Number(r.valorUnitarioHomologado) || null, valorTotal: valor(r) || null, meEpp: beneficioAplicado(r),
     })),
   }
 }
 
-async function paginaResultados(cnpj, janela, pagina) {
+async function paginaResultados(cnpj, janela, pagina, limite = Infinity) {
+  const ms = Math.min(25000, limite - Date.now())
+  if (ms <= 0) throw Object.assign(new Error('A fonte não terminou no tempo disponível. Tente um período menor.'), { status: 504 })
   const u = `${FONTE}?pagina=${pagina}&tamanhoPagina=500&niFornecedor=${cnpj}&dataResultadoPncpInicial=${janela.de}&dataResultadoPncpFinal=${janela.ate}`
-  const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-analise' }, signal: AbortSignal.timeout(25000) })
+  const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-analise' }, signal: AbortSignal.timeout(ms) })
+  if (r.status === 204) return { resultado: [], totalPaginas: 1 }
   if (!r.ok) throw Object.assign(new Error('A consulta de resultados não respondeu. Tente novamente em instantes.'), { status: 502 })
   const j = await r.json()
   if (!Array.isArray(j.resultado)) throw Object.assign(new Error('A fonte de resultados respondeu em formato inesperado.'), { status: 502 })
@@ -85,14 +110,14 @@ async function emLotes(tarefas, n) {
   return saida
 }
 
-async function buscarResultados(cnpj, de, ate) {
+async function buscarResultados(cnpj, de, ate, limite = Infinity) {
   const janelas = janelasPeriodo(de, ate)
   // Primeira página de cada janela; depois as demais, das janelas mais recentes primeiro, até o limite.
-  const primeiras = await emLotes(janelas.map((j) => () => paginaResultados(cnpj, j, 1)), PARALELO)
+  const primeiras = await emLotes(janelas.map((j) => () => paginaResultados(cnpj, j, 1, limite)), PARALELO)
   const resto = []
   janelas.forEach((j, k) => { for (let p = 2; p <= primeiras[k].totalPaginas; p++) resto.push([j, p]) })
   const cabem = resto.slice(0, Math.max(0, MAX_PAGINAS - janelas.length))
-  const demais = await emLotes(cabem.map(([j, p]) => () => paginaResultados(cnpj, j, p)), PARALELO)
+  const demais = await emLotes(cabem.map(([j, p]) => () => paginaResultados(cnpj, j, p, limite)), PARALELO)
   return { todos: [...primeiras, ...demais].flatMap((x) => x.resultado), incompleto: cabem.length < resto.length }
 }
 
@@ -216,15 +241,75 @@ export default async function handler(req, res) {
   try {
     const usuario = await usuarioLogado(base, anon, token)
     if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
+    const estados = await estadosEmpresa({base,anon,token,org:req.query?.org})
+    if (!estados) return res.status(403).json({ error:'A análise de empresas não está liberada para esta organização.' })
+    const liberadas = modalidadesEmpresaLiberadas(estados)
+    const escopo = liberadas.join(',')
+    const restrito = liberadas.length !== 13
+    const chaveHomologacoes = `${cnpj}|${de}|${ate}`
+    const chaveEscopo = `${req.query.org}|${chaveHomologacoes}|${escopo}`
+    const obterEscopo = async () => {
+      if(!liberadas.length) return {linhas:[],incompleto:false,parcial:false,porControle:new Map()}
+      const prazo=Date.now()+26_000
+      const {todos,incompleto}=await buscarResultados(cnpj,de,ate,prazo-5000)
+      const dados=await filtrarResultadosPorModalidade(todos.filter(r=>String(r.niFornecedor??'').replace(/\D/g,'')===cnpj),liberadas,{prazo})
+      return {...dados,incompleto}
+    }
+    if (req.query?.perfil === 'participacoes-historico-v1') {
+      if (restrito || !recursoEmpresaNosEstados(estados, RECURSO_PARTICIPACOES)) {
+        return res.status(403).json({ error: 'A consulta de participações não está liberada para esta organização.' })
+      }
+      if (excedeuLimite('participacoes-historico', usuario, 12)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
+      return res.json(await consultarHistoricoEmpresa(cnpj,de,ate))
+    }
+    if (req.query?.perfil === 'busca-homologacoes-v1') {
+      const uf = req.query.uf ?? ''
+      if ((uf !== '' && !UF_ORGAO_RESUMO.has(uf)) || !validarIntervaloResumo(de,ate)) {
+        return res.status(400).json({error:'Informe datas válidas de até 12 meses e uma UF válida.'})
+      }
+      if (!recursoEmpresaNosEstados(estados,RESUMO_EMPRESA_RECURSO)) {
+        return res.status(403).json({error:'O resumo da ficha não está liberado para esta organização.'})
+      }
+      if (excedeuLimite('busca-homologacoes',usuario,8)) return res.status(429).json({error:'Aguarde um minuto para consultar novamente.'})
+      const { linhas, incompleto, parcial } = await emCache('busca-homologacoes-cnpj',chaveEscopo,5*60_000,obterEscopo,30,r=>!r.incompleto&&!r.parcial)
+      return res.json({cnpj,de,ate,uf,incompleto:incompleto||parcial,escopoModalidades:{liberadas,restrito,parcial},...resumoHomologacoesCnpj(linhas,cnpj,de,ate,uf)})
+    }
+    if (req.query?.perfil === 'participacoes-v1') {
+      if (restrito || !recursoEmpresaNosEstados(estados, RECURSO_PARTICIPACOES)) {
+        return res.status(403).json({ error: 'A consulta de participações não está liberada para esta organização.' })
+      }
+      if (excedeuLimite('participacoes-empresa', usuario, 4)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
+      const limite = Date.now() + 24_000
+      const { homologacoes, incompleto } = await emCache('homologacoes-base-modalidades', chaveHomologacoes, 10 * 60_000, async () => {
+        const { todos, incompleto } = await buscarResultados(cnpj, de, ate, limite - 7000)
+        return { homologacoes: homologacoesNoPeriodo(todos, cnpj, de, ate), incompleto }
+      }, 12)
+      const participacoes = await participacoesIdentificadas(homologacoes, { resultadosParciais: incompleto, prazo: Math.min(limite, Date.now() + 18_000) })
+      return res.json({ cnpj, de, ate, ...participacoes })
+    }
+    if (req.query?.perfil === 'modalidades-v1') {
+      if (restrito) return res.status(403).json({ error: 'As modalidades liberadas já estão identificadas na ficha desta organização.' })
+      const pagina = Number(req.query.pagina ?? 1)
+      if (!Number.isInteger(pagina) || pagina < 1 || pagina > 750) return res.status(400).json({ error: 'Página inválida.' })
+      if (excedeuLimite('modalidades-empresa', usuario, 6)) return res.status(429).json({ error: 'Aguarde um minuto para consultar mais modalidades.' })
+      const { homologacoes, incompleto } = await emCache('homologacoes-base-modalidades', chaveHomologacoes, 10 * 60_000, async () => {
+        const { todos, incompleto } = await buscarResultados(cnpj, de, ate, Date.now() + 27_000)
+        return { homologacoes: homologacoesNoPeriodo(todos, cnpj, de, ate), incompleto }
+      }, 12)
+      const r = await modalidadesDaPagina(homologacoes, pagina)
+      return res.json({ ...r, incompleto })
+    }
     if (excedeuLimite('resultados', usuario)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
-    const corpo = await emCache('resultados', `itens-v2|${cnpj}|${de}|${ate}`, 10 * 60_000, async () => {
-      const [{ todos, incompleto }, sancoes] = await Promise.all([buscarResultados(cnpj, de, ate), buscarSancoes(cnpj, env.PORTAL_TRANSPARENCIA_CHAVE).catch(() => null)])
+    const corpo = await emCache('resultados', `itens-v3-homologacoes|${chaveEscopo}`, 10 * 60_000, async () => {
+      const [{ linhas: todos, incompleto, parcial, porControle }, sancoes] = await Promise.all([obterEscopo(), buscarSancoes(cnpj, env.PORTAL_TRANSPARENCIA_CHAVE).catch(() => null)])
       const resumo = resumirResultados(todos)
+      const homologacoes = homologacoesNoPeriodo(todos, cnpj, de, ate).map(h => ({ ...h, modalidade: porControle.get(controleCanonico(h.controle)) ?? null }))
+      if (!restrito) await emCache('homologacoes-base-modalidades', chaveHomologacoes, 10 * 60_000,
+        () => ({ homologacoes, incompleto }), 12)
       const perfil = await perfilEmpresa(cnpj, todos).catch(() => ({ fortes: [], marcas: [], servicos: [], marcaPorItem: {}, detalhesPorItem: {}, coberturaPerfil: { itensVencidos: resumo.itensVencidos, comprasConsultadas: 0, itensDetalhados: 0, itensComMarca: 0, itensServico: 0, incompleto: true } }))
       const ultimos = resumo.ultimos.map((u) => ({ ...u, marca: perfil.marcaPorItem[`${u.idCompra}-${u.item}`] ?? null, ...perfil.detalhesPorItem[`${u.idCompra}-${u.item}`] }))
-      return { cnpj, de, ate, incompleto, ...resumo, ultimos, fortes: perfil.fortes, marcas: perfil.marcas, servicos: perfil.servicos, coberturaPerfil: perfil.coberturaPerfil, sancoes, sancoesDisponiveis: !!env.PORTAL_TRANSPARENCIA_CHAVE }
-    })
-    guardarNoNavegador(res, 600)
+      return { cnpj, de, ate, incompleto, escopoModalidades: { liberadas, restrito, parcial }, ...resumo, homologacoes, ultimos, fortes: perfil.fortes, marcas: perfil.marcas, servicos: perfil.servicos, coberturaPerfil: perfil.coberturaPerfil, sancoes, sancoesDisponiveis: !!env.PORTAL_TRANSPARENCIA_CHAVE }
+    }, 30, r => !r.escopoModalidades.parcial)
     return res.json(corpo)
   } catch (e) {
     return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível montar a análise agora.' })

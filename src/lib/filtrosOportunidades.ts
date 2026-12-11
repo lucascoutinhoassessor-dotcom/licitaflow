@@ -45,6 +45,7 @@ export function normalizarSelecoes<T extends Pick<FiltrosOportunidades, 'modalid
 }
 export interface ItemCompra {
   numeroItem: number; descricao?: string; quantidade?: number; unidadeMedida?: string
+  numeroPortal?: number
   valorUnitarioEstimado: number | null; valorTotal?: number | null; orcamentoSigiloso?: boolean
   tipoBeneficio?: number; tipoBeneficioNome?: string; criterioJulgamentoNome?: string; situacaoCompraItemNome?: string
   numeroGrupo?: string | number; numeroLote?: string | number; grupo?: string | number; lote?: string | number
@@ -54,8 +55,8 @@ export interface ItemCompra {
 }
 /** Períodos rápidos: quantidade de dias corridos contando hoje (null = todo o período). */
 export const PERIODOS_ABERTURA = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'Todo o período']] as const
-/** Na busca por publicação, "todo o período" é o que o histórico guarda: 12 meses. */
-export const PERIODOS_PUBLICACAO = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'12 meses']] as const
+/** Na busca por publicação, "todo o período" é o que o histórico guarda: 3 anos (como na Análise de mercado). */
+export const PERIODOS_PUBLICACAO = [[7,'7 dias'],[15,'15 dias'],[30,'30 dias'],[null,'3 anos']] as const
 /** Data de Brasília (AAAA-MM-DD) de hoje + n dias. */
 function diaSP(n: number, hoje: Date) { const d = new Date(hoje); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) }
 /** Abertura nos próximos N dias, contando hoje: 7 dias = hoje e os 6 seguintes. */
@@ -63,9 +64,9 @@ export function periodoAbertura(dias: number | null, hoje = new Date()) {
   if (dias === null) return { aberturaDe: '', aberturaAte: '' }
   return { aberturaDe: diaSP(0, hoje), aberturaAte: diaSP(dias - 1, hoje) }
 }
-/** Publicação nos últimos N dias, contando hoje (null = 12 meses). */
+/** Publicação nos últimos N dias, contando hoje (null = 3 anos). */
 export function periodoPublicacao(dias: number | null, hoje = new Date()) {
-  return { inicio: dias === null ? diaSP(-365, hoje) : diaSP(1 - dias, hoje), fim: diaSP(0, hoje) }
+  return { inicio: dias === null ? diaSP(-(3 * 365 + 1), hoje) : diaSP(1 - dias, hoje), fim: diaSP(0, hoje) }
 }
 type CamposPeriodo = Pick<FiltrosOportunidades, 'situacao' | 'aberturaDe' | 'aberturaAte' | 'inicio' | 'fim'>
 /** Período rápido que bate exatamente com as datas pesquisadas (undefined = datas escolhidas à mão). */
@@ -104,20 +105,34 @@ export function validarFiltros(f: FiltrosOportunidades) {
   if (f.busca.length > 300 || f.excluir.length > 300) throw new Error('Use no máximo 300 caracteres nos termos da pesquisa.')
   if (f.maxItens !== '' && (!Number.isInteger(Number(f.maxItens)) || Number(f.maxItens)<1)) throw new Error('A quantidade máxima de itens deve ser um inteiro positivo.')
 }
-export async function consultarItens(c: CompraPNCP, signal?: AbortSignal): Promise<ItemCompra[]> {
-  const itens: ItemCompra[] = []
-  for (let pagina=1; pagina<=20; pagina++) {
-    const u=`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(c.orgaoEntidade.cnpj)}/compras/${c.anoCompra}/${c.sequencialCompra}/itens?pagina=${pagina}&tamanhoPagina=500`
-    const r=await fetch(u,{signal})
-    if (r.status===204) return itens
-    if (!r.ok) throw new Error('Não foi possível verificar os itens de todos os editais. Tente novamente ou remova os filtros por item.')
-    const dados=await r.json()
-    if (!Array.isArray(dados) || dados.some(i => !Number.isInteger(i.numeroItem))) throw new Error('A fonte retornou itens em formato inesperado.')
-    if (dados.some(i => itens.some(a => a.numeroItem===i.numeroItem))) throw new Error('A fonte não confirmou a paginação dos itens. Refine a consulta.')
-    itens.push(...dados)
-    if (dados.length<500) return itens
+export class ConsultaItensIncompleta extends Error {
+  constructor(message: string, readonly itens: ItemCompra[]) { super(message) }
+}
+/** No leitor do edital, uma página curta não é prova de fim: o PNCP pode reduzir a página solicitada. */
+export async function consultarItens(c: CompraPNCP, signal?: AbortSignal, confirmarFim=false): Promise<ItemCompra[]> {
+  const itens: ItemCompra[] = [], vistos=new Set<number>()
+  const tamanho=confirmarFim?100:500, limite=confirmarFim?100:20
+  for (let pagina=1; pagina<=limite+1; pagina++) {
+    try {
+      const u=`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(c.orgaoEntidade.cnpj)}/compras/${c.anoCompra}/${c.sequencialCompra}/itens?pagina=${pagina}&tamanhoPagina=${tamanho}`
+      const r=await fetch(u,{signal})
+      if (r.status===204) return itens
+      if (!r.ok) throw new Error('Não foi possível verificar os itens de todos os editais. Tente novamente ou remova os filtros por item.')
+      const dados=await r.json()
+      if (!Array.isArray(dados) || dados.some(i => !i || !Number.isSafeInteger(i.numeroItem) || i.numeroItem<1)) throw new Error('A fonte retornou itens em formato inesperado.')
+      if (!dados.length) return itens
+      const ids=new Set<number>(dados.map(i=>i.numeroItem))
+      if (ids.size!==dados.length || [...ids].some(id=>vistos.has(id))) throw new Error('A fonte não confirmou a paginação dos itens.')
+      if (pagina>limite) break
+      itens.push(...dados)
+      for(const id of ids)vistos.add(id)
+      if (!confirmarFim && dados.length<tamanho) return itens
+    }catch(e){
+      if(signal?.aborted)throw e
+      throw new ConsultaItensIncompleta(e instanceof Error?e.message:'Não foi possível verificar todos os itens.',itens)
+    }
   }
-  throw new Error('O edital excede o limite de verificação de itens. Consulte seu detalhamento original.')
+  throw new ConsultaItensIncompleta('O edital excede o limite de verificação de itens. Consulte seu detalhamento original.',itens)
 }
 
 /** Um filtro aplicado: o rótulo curto e, quando pode ser tirado, os campos que voltam ao padrão. */
@@ -125,7 +140,7 @@ export interface FiltroAplicado { rotulo: string; remover?: Partial<FiltrosOport
 
 /**
  * Filtros aplicados numa busca, em rótulos curtos para mostrar acima da contagem de resultados.
- * `modalidadesPossiveis` é quantas modalidades o cliente pode usar (todas marcadas = não mostra).
+ * `modalidadesPossiveis` é quantas modalidades o cliente pode usar; se for um subconjunto do catálogo, o recorte é visível sem X.
  * Rótulos sem `remover` já são o padrão (Brasil inteiro, todo o período) ou são obrigatórios (publicação).
  */
 export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: number, portaisPossiveis: number, hoje = new Date()): FiltroAplicado[] {
@@ -141,15 +156,20 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
   const rapido = periodoRapidoDe(f, hoje)
   if (f.situacao === 'publicacoes') {
     const datas = `${f.inicio ? data(f.inicio) : '…'} a ${f.fim ? data(f.fim) : '…'}`
-    if (f.inicio || f.fim) add(typeof rapido === 'number' ? `Publicação: últimos ${rapido} dias (${datas})` : rapido === null ? `Publicação: últimos 12 meses` : `Publicação: ${datas}`)
+    if (f.inicio || f.fim) add(typeof rapido === 'number' ? `Publicação: últimos ${rapido} dias (${datas})` : rapido === null ? `Publicação: últimos 3 anos` : `Publicação: ${datas}`)
   } else if (f.aberturaDe || f.aberturaAte) {
     const datas = `${f.aberturaDe ? data(f.aberturaDe) : '…'} a ${f.aberturaAte ? data(f.aberturaAte) : '…'}`
     add(f.aberturaDe === f.aberturaAte ? `Abertura em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Abertura: próximos ${rapido} dias (${datas})` : `Abertura: ${datas}`, { aberturaDe: '', aberturaAte: '' })
   } else add('Abertura: todo o período')
   if (f.diasUteis) add('Só dias úteis', { diasUteis: false })
-  if (f.modalidades.length && f.modalidades.length < modalidadesPossiveis) {
+  if (f.modalidades.includes('-1')) {
+    add('Sem modalidade aplicável', modalidadesPossiveis > 0 ? { modalidades: filtrosExtras.modalidades } : undefined)
+  } else if (f.modalidades.length && f.modalidades.length < MODALIDADES.length) {
     const nomes = f.modalidades.map((m) => MODALIDADES.find((x) => x[0] === m)?.[1] ?? m)
-    add(nomes.length <= 2 ? nomes.join(' e ') : `${nomes.length} modalidades`, { modalidades: filtrosExtras.modalidades })
+    const podeAmpliar = f.modalidades.length < modalidadesPossiveis
+    const rotulo = nomes.length <= 2 ? nomes.join(' e ') : `${nomes.length} modalidades`
+    if (podeAmpliar) add(rotulo, { modalidades: filtrosExtras.modalidades })
+    else add(nomes.length <= 2 ? `Modalidades disponíveis: ${rotulo}` : `${rotulo} disponíveis`)
   }
   if (f.portais.length && f.portais.length < portaisPossiveis) add(f.portais.length === 1 ? '1 portal' : `${f.portais.length} portais`, { portais: filtrosExtras.portais })
   if (f.orgao) add(`Órgão: ${f.orgao}`, { orgao: '' })

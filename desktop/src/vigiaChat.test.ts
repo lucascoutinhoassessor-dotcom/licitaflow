@@ -105,3 +105,40 @@ describe('vigia do chat', () => {
     } finally { rmSync(pasta, { recursive: true, force: true }) }
   })
 })
+
+it('marca sessão recusada por token ausente ou 401 geral, mas não por rede, 403 ou resposta parcial', () => {
+  expect(v.sessaoRecusada([{ sessao: false, status: 0 }])).toBe(true)
+  expect(v.sessaoRecusada([{ status: 401 }, { status: 401 }])).toBe(true)
+  expect(v.sessaoRecusada([{ status: 401 }, { status: 200, ok: true }])).toBe(false)
+  expect(v.sessaoRecusada([{ status: 403 }, { status: 0 }])).toBe(false)
+  expect(v.sessaoRecusada([{ status: 401 }, { status: 0 }])).toBe(false)
+  expect(v.sessaoRecusada([])).toBe(false)
+})
+
+it('só grava o cursor ao confirmar; após falha ou reabertura o portal pode fornecer os mesmos eventos', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lf-vigia-teste-'))
+  try {
+    const arq = join(dir, 'vigia.json')
+    const conta = 'org-a:usuario-a'
+    const parcial = { lidoEm: Date.now(), vistos: ['impressao-confirmada'] }
+    const primeiro = v.criarVigia(arq)
+    await expect(v.confirmarLeitura({
+      novos: [{ impressao: 'impressao-confirmada' }],
+      confirmar: async () => { throw new Error('rede caiu') },
+      registrar: () => primeiro.registrar(conta + ':' + chave, parcial),
+    })).rejects.toThrow('rede caiu')
+    primeiro.salvar()
+    const reaberto = v.criarVigia(arq)
+    expect(reaberto.comprasDaConta(conta)[chave]).toBeUndefined()
+    await v.confirmarLeitura({
+      novos: [{ impressao: 'impressao-confirmada' }],
+      confirmar: async (eventos) => { expect(eventos[0].impressao).toBe('impressao-confirmada') },
+      registrar: () => reaberto.registrar(conta + ':' + chave, parcial),
+    })
+    reaberto.salvar()
+    const depois = v.criarVigia(arq)
+    expect(depois.comprasDaConta(conta)[chave]).toEqual(parcial)
+    expect(depois.comprasDaConta('org-b:usuario-a')).toEqual({})
+    expect(depois.comprasDaConta('org-a:usuario-b')).toEqual({})
+  } finally { rmSync(dir, { force: true, recursive: true }) }
+})

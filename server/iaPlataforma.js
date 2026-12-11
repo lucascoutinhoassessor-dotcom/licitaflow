@@ -56,16 +56,28 @@ export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segred
   return res.status(200).json({ ok: true, conexao: publico(dados) })
 }
 
+// Consulta a autorização de testagem a cada solicitação; falha fechada se a regra não puder ser lida.
+export async function geminiPermitido({ banco, org, destino }) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(org ?? '') || !['agentes','assistente'].includes(destino)) return false
+  try {
+    return await json(await banco('rpc/ia_gemini_liberado', {
+      metodo:'POST', corpo:{ p_org:org, p_destino:destino },
+    })) === true
+  } catch { return false }
+}
+
 export async function chaveDaPlataforma({ banco, org, segredo }) {
   const [p] = await json(await banco(`ia_preferencia_org?org_id=eq.${org}&select=provedor,modelo`))
   if (!p) return null
+  if (p.provedor === 'google' && !(await geminiPermitido({ banco, org, destino:'assistente' }))) throw erro(403, 'O Gemini da plataforma não está liberado para esta organização.')
   const [c] = await json(await banco(`ia_chaves_plataforma?provedor=eq.${p.provedor}&ativa=is.true&select=*`))
   if (!c) throw erro(409, 'Esta IA do LicitaForce foi desativada. Escolha outra conexão no robô.')
   return { provedor: c.provedor, modelo: c.modelos.includes(p.modelo) ? p.modelo : c.modelo, chave: decifrar(c.cifrada, segredo), origem: 'plataforma', modelosPermitidos: c.modelos }
 }
 
-export async function chaveDosAgentes({ banco, segredo }) {
+export async function chaveDosAgentes({ banco, org, segredo }) {
   const [c] = await json(await banco('ia_chaves_agentes?ativa=is.true&select=*&limit=1'))
+  if (c?.provedor === 'google' && !(await geminiPermitido({ banco, org, destino:'agentes' }))) return null
   return c ? { provedor: c.provedor, modelo: c.modelo, chave: decifrar(c.cifrada, segredo), origem: 'agentes', modelosPermitidos: c.modelos } : null
 }
 

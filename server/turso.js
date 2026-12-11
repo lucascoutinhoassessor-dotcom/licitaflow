@@ -7,9 +7,10 @@
 import { createHash } from 'node:crypto'
 import { Agent, fetch as fetchUndici } from 'undici'
 import { gzipSync, gunzipSync } from 'node:zlib'
-import { PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminencia.js'
+import { limparObjetoPCP, PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminencia.js'
 import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
 import { chavesConsumo, cicloAtual, comandoSomar, configCota, nivelCota, peloMenos } from './turso-cota.js'
+import { CHAVE_RODADAS, registrarRodadaProgramada, situacaoRodadasProgramadas } from './turso-rodadas.js'
 
 const PNCP = 'https://pncp.gov.br/api/consulta/v1'
 const PNCP_ITENS = 'https://pncp.gov.br/api/pncp/v1/orgaos'
@@ -20,9 +21,9 @@ const LIMITE_CARGA = '20991231'
 /** Sobe a cada regra nova de portal (turso-regras.js): a coleta reclassifica os editais que estão em "outros". */
 const REVISAO_PORTAIS = '3'
 const UA = { Accept: 'application/json', 'User-Agent': 'licitaforce-turso' }
-// Histórico de encerrados: 12 meses, sem dispensa (8) e inexigibilidade (9), que são ~65% do volume e não caberiam
-// nos 5 GB do plano grátis. Os itens dos encerrados não ficam (só os dos abertos).
-export const HISTORICO_DIAS = 365
+// Histórico de encerrados: 3 anos (o mesmo período da Análise de mercado; até 10/12/2026 eram 12 meses), sem dispensa
+// (8) e inexigibilidade (9), que são ~65% do volume. Os itens dos encerrados não ficam (só os dos abertos).
+export const HISTORICO_DIAS = 3 * 365 + 1
 export const SEM_HISTORICO = [8, 9]
 export const MODALIDADES_HISTORICO = MODALIDADES.filter((m) => !SEM_HISTORICO.includes(m))
 // Índices da busca no histórico (a base passa de ~36 mil para ~600 mil editais). Criados uma vez (marca em coleta_estado).
@@ -303,7 +304,7 @@ const hashEdital = (n) => resumo([n.modalidade, n.portal, n.uf, n.situacao, n.sr
  * regravados se a lista mudou (itens_completos = 2 enquanto isso; a busca segue usando os guardados).
  */
 export async function gravarEditais(turso, lista, agora = agoraIso()) {
-  // Encerrados há mais de 2 dias só entram no histórico (12 meses, sem dispensa/inexigibilidade); os demais a limpeza
+  // Encerrados há mais de 2 dias só entram no histórico (3 anos, sem dispensa/inexigibilidade); os demais a limpeza
   // apagaria logo depois.
   const corte = new Date(Date.now() - 2 * 86400_000).toISOString(), corteHistorico = new Date(Date.now() - HISTORICO_DIAS * 86400_000).toISOString()
   const novos = lista.map(linhaEdital).filter((n) => n && (!n.encerramento || n.encerramento >= corte || (!SEM_HISTORICO.includes(n.modalidade) && n.encerramento >= corteHistorico)))
@@ -354,11 +355,17 @@ export function caiuAConexao(e) {
 
 async function lerPaginaUmaVez(fetcher, url, ms) {
   const r = await fetcher(url, { headers: UA, signal: AbortSignal.timeout(Math.max(5_000, ms)) })
-  if (r.status === 204) return { lista: [], paginas: 0 }
+  if (r.status === 204) return { lista: [], paginas: 0, respostaValida: true }
   if (r.status === 429) throw Object.assign(new Error('PNCP pediu para esperar'), { pausa: true })
   if (!r.ok) throw Object.assign(new Error(`PNCP ${r.status}`), { status: r.status })
   const j = await r.json()
-  return { lista: Array.isArray(j.data) ? j.data : [], paginas: Number(j.totalPaginas) || 0 }
+  // Formato inválido não prova que a página está vazia. Nunca avance nem marque um recorte
+  // como concluído em uma resposta incompleta, mesmo se o status foi HTTP 200.
+  if (!Array.isArray(j?.data) || !Number.isSafeInteger(j.totalPaginas) || j.totalPaginas < 0 ||
+      (j.data.length > 0 && j.totalPaginas === 0)) {
+    throw new Error('PNCP retornou paginação inválida')
+  }
+  return { lista: j.data, paginas: j.totalPaginas, respostaValida: true }
 }
 
 /**
@@ -440,7 +447,7 @@ export const fetchPncp = (url, opcoes = {}) => fetchUndici(url, { ...opcoes, dis
 
 export const INTERVALO_VARREDURA_MS = 60 * 60_000
 export const MODALIDADES_SEMPRE = [6, 8]
-export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetcher = fetchPncp, hoje = new Date(), maxConsultas = 45, intervaloMs = 300 } = {}) {
+export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetcher = fetchPncp, hoje = new Date(), maxConsultas = 45, intervaloMs = 300, somenteIncremental = false } = {}) {
   let estadoLinhas
   try { estadoLinhas = await turso.consultar('select chave, valor from coleta_estado') } catch { estadoLinhas = [] }
   let estado = Object.fromEntries(estadoLinhas.map((l) => [l.chave, l.valor]))
@@ -458,7 +465,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   }
   // Reindexação gradual (órgão, CNPJ e número de volta à busca por palavra), só com escrita folgada.
   // Lê documentos compactados sem JSON no banco; o cache de buscas só é limpo no fim, para não multiplicar leituras.
-  if (estado.fts_orgao !== '1' && !peloMenos(cota.escritasNivel, 'economia')) {
+  if (!somenteIncremental && estado.fts_orgao !== '1' && !peloMenos(cota.escritasNivel, 'economia')) {
     const lote = await turso.consultar('select rowid as id, controle, compra, hash from editais where rowid > ? order by rowid limit 250', [Number(estado.fts_orgao_cursor) || 0])
     await turso.transacao([
       ...lote.flatMap(l => [
@@ -473,7 +480,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   // Regras de portal novas: reclassifica aos poucos todos os editais (um edital pode ter caído em "outros" ou num portal
   // errado), primeiro os abertos (o que o cliente procura), depois o histórico. Só grava o que muda.
   // Cursor "revisão:fase:rowid"; cada regra nova de portal = nova REVISAO_PORTAIS.
-  if (estado.portal_rev !== REVISAO_PORTAIS && !peloMenos(cota.escritasNivel, 'economia')) {
+  if (!somenteIncremental && estado.portal_rev !== REVISAO_PORTAIS && !peloMenos(cota.escritasNivel, 'economia')) {
     let [rev, fase, depois] = String(estado.portal_rev_cursor ?? '').split(':')
     if (rev !== REVISAO_PORTAIS) { fase = 'abertos'; depois = '0' }
     const soAbertos = fase === 'abertos'
@@ -516,21 +523,30 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     const vez = Number(estado.publicacoes_recentes_vez) || 0
     const m = MODALIDADES[vez % MODALIDADES.length], chave = `publicacoes-recentes-${m}`
     let [fim, pagina, concluida, janela] = String(estado[chave] ?? '').split(':')
-    if (concluida === 'ok' && fim === data && Date.parse(estado[`${chave}-concluida_em`] ?? '') > hoje.getTime() - 15 * 60_000) { await turso.pipeline([guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)]); return }
+    const avancarVez = () => guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length)
+    if (concluida === 'ok' && fim === data && Date.parse(estado[`${chave}-concluida_em`] ?? '') > hoje.getTime() - 15 * 60_000) {
+      await turso.pipeline([avancarVez()])
+      return
+    }
     if (!/^\d{8}$/.test(fim) || concluida === 'ok') { janela=fim===data?'dia':'semana'; fim = data; pagina = '1' }
     const fimData = new Date(Date.UTC(+fim.slice(0, 4), +fim.slice(4, 6) - 1, +fim.slice(6, 8), 12))
     const inicio = janela==='dia'?fim:dia(new Date(fimData.getTime() - 7 * 86400000))
     const pg = Math.max(1, Number(pagina) || 1)
-    const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${inicio}&dataFinal=${fim}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`, espera())
+    const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${inicio}&dataFinal=${fim}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`, espera()).catch(async (e) => {
+      // Seleção da próxima modalidade é independente do cursor da página com falha.
+      // Não altera a pausa de 429 nem contabiliza pedidos que nem chegaram à fonte.
+      if (!e?.pausa && !e?.fim && !e?.bloqueado) await turso.pipeline([avancarVez()])
+      throw e
+    })
     const gravados = await gravarEditais(turso, lista)
-    const acabou = !lista.length || pg >= paginas
-    await turso.pipeline([guardar(chave, `${fim}:${acabou ? pg : pg + 1}:${acabou ? 'ok' : ''}:${janela??'semana'}`), guardar('publicacoes_recentes_vez', (vez + 1) % MODALIDADES.length), ...(acabou ? [guardar(`${chave}-concluida_em`, agoraIso())] : [])])
+    const acabou = pg >= paginas
+    await turso.pipeline([guardar(chave, `${fim}:${acabou ? pg : pg + 1}:${acabou ? 'ok' : ''}:${janela??'semana'}`), avancarVez(), ...(acabou ? [guardar(`${chave}-concluida_em`, agoraIso())] : [])])
     feitos.push({ etapa: 'publicacoes-recentes', modalidade: m, pagina: pg, de: paginas, editais: lista.length, gravados })
   })
   // 2. Varredura completa (/proposta), 3 páginas ao mesmo tempo. Cursor "marca:índice da modalidade:página:total de páginas".
   //    Recomeça 1 h depois de terminar: o que as atualizações deixaram passar entra em poucas horas, não no dia seguinte.
   let varreduraParada = true
-  const cargaP = enxuta ? Promise.resolve() : etapa('carga', async () => {
+  const cargaP = enxuta || somenteIncremental ? Promise.resolve() : etapa('carga', async () => {
     let [marca, im, pg, total] = String(estado.carga ?? '').split(':')
     im = Number(im) || 0; pg = Number(pg) || 1
     const comandosInicio = []
@@ -562,14 +578,26 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
         const gravados = await gravarEditais(turso, lista)
         feitos.push({ etapa: 'carga', modalidade: m, pagina: pedidas[k], de: paginas, gravados })
         paginasModalidade = paginas
-        if (!lista.length || pedidas[k] >= paginas) acabou = true
+        if (pedidas[k] >= paginas) acabou = true
         else pg = pedidas[k] + 1
       }
       if (acabou) { im++; pg = 1; paginasModalidade = 0 }
       const comandos = [guardar('carga', `${marca}:${im}:${pg}:${paginasModalidade}`)]
       if (im >= MODALIDADES.length) comandos.push(guardar('carga_completa_em', agoraIso()))
       await turso.pipeline(comandos)
-      if (falha) throw falha
+      const pedidoPausa = res.find(x => x.status === 'rejected' && x.reason?.pausa)
+      if (pedidoPausa) throw pedidoPausa.reason
+      if (falha) {
+        // As outras páginas desse lote já foram solicitadas. Aproveita as verificadas,
+        // mantendo o cursor na primeira lacuna. Não faz outra requisição neste lote.
+        for (let k = 0; k < res.length && daTempo(1_000); k++) {
+          if (pedidas[k] <= pg || res[k].status !== 'fulfilled' || !res[k].value.lista.length) continue
+          const { lista, paginas } = res[k].value
+          const gravados = await gravarEditais(turso, lista)
+          feitos.push({ etapa: 'carga', modalidade: m, pagina: pedidas[k], de: paginas, gravados, lacunaPendente: pg })
+        }
+        throw falha
+      }
     }
   })
   // 3. Atualizações do dia (Brasília), que trazem também os publicados: o PNCP ordena pela hora da atualização, então
@@ -588,13 +616,14 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
       let diaLer = diaVisto === ontem ? ontem : data
       pagina = diaVisto === diaLer ? Math.max(1, Number(pagina) || 1) : 1
       for (let k = 0; k < 3 && daTempo(k ? 25_000 : 10_000); k++) {
-        const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/atualizacao?dataInicial=${diaLer}&dataFinal=${diaLer}&codigoModalidadeContratacao=${m}&pagina=${pagina}&tamanhoPagina=50`, espera())
+        const { lista, paginas, respostaValida } = await lerPagina(pncp, `${PNCP}/contratacoes/atualizacao?dataInicial=${diaLer}&dataFinal=${diaLer}&codigoModalidadeContratacao=${m}&pagina=${pagina}&tamanhoPagina=50`, espera())
         const gravados = await gravarEditais(turso, lista)
-        feitos.push({ etapa: 'atualizacao', modalidade: m, dia: diaLer, pagina, de: paginas, editais: lista.length, gravados })
+        const resultado = { etapa: 'atualizacao', modalidade: m, dia: diaLer, pagina, de: paginas, editais: lista.length, gravados, fimDaLista: respostaValida && pagina >= paginas }
         let seguir = false
-        if (lista.length === 50 && pagina < paginas) { pagina++; seguir = true }
+        if (pagina < paginas) { pagina++; seguir = true }
         else if (diaLer !== data) { diaLer = data; pagina = 1; seguir = true }
         await turso.pipeline([guardar(chave, `${diaLer}:${pagina}`)])
+        feitos.push(resultado)
         if (!seguir) break
       }
     }))
@@ -605,7 +634,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   //    consultas (as atualizações e a varredura vêm primeiro). Fila vazia no começo? Espera a carga desta rodada.
   //    A fila usa o índice parcial editais_fila_itens: lê só os que faltam (nunca coletados ou para conferir).
   const primeiras = Promise.allSettled([recentesP, cargaP, atualizacaoP])
-  const itensP = enxuta ? Promise.resolve() : etapa('itens', async () => {
+  const itensP = enxuta || somenteIncremental ? Promise.resolve() : etapa('itens', async () => {
     const ate30 = new Date(Date.now() + 30 * 86400_000).toISOString()
     let total = 0, falhas = 0, esperou = false, usadas = 0
     const teto = Math.ceil(maxConsultas / 2)
@@ -625,31 +654,71 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     if (total) feitos.push({ etapa: 'itens', editais: total, falhas })
   })
   await primeiras
-  // 3. Histórico: editais publicados nos últimos 12 meses, do dia mais recente para o mais antigo (o que mais se
-  // procura fica pronto primeiro). Só com a varredura em dia e parada (esperando a próxima), no máximo 3 páginas por
-  // rodada. Cursor "dia de publicação:índice da modalidade:página".
+  if (somenteIncremental) {
+    // O pedido avulso só atualiza as publicações recentes e os editais que mudaram.
+    // Mantém a pausa, a cota e os cursores incrementais compartilhados com o cron.
+    const fim = [guardar('ultima_coleta_em', agoraIso()), guardar('cota_nivel', cota.nivel)]
+    if (pausar) fim.push(guardar('pausado_ate', new Date(Date.now() + 3 * 60_000).toISOString()))
+    await turso.pipeline(fim, { descarregar: true })
+    if (cota.nivel !== 'normal') feitos.push({ cota: cota.nivel })
+    return feitos
+  }
+  // 3. Histórico: editais publicados nos últimos 3 anos (o mesmo período da Análise de mercado), do dia mais recente
+  //    para o mais antigo (o que mais se procura fica pronto primeiro). Cada modalidade tem o seu cursor
+  //    ("historico-<m>" = "dia de publicação:página:total de páginas") e todas andam ao mesmo tempo, até 3 páginas
+  //    por vez. Roda com a varredura em dia e parada (esperando a próxima) e também de madrugada (0h-6h em Brasília,
+  //    quando o PNCP responde melhor) mesmo com a varredura andando, aí com no máximo 1/3 das consultas.
   //    É a etapa que mais escreve: fica de fora já na economia de escrita (e no nível crítico).
-  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && varreduraEmDia && varreduraParada) await etapa('historico', async () => {
+  const horaSP = (hoje.getUTCHours() + 21) % 24
+  const madrugada = horaSP < 6
+  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && varreduraEmDia && (varreduraParada || madrugada)) await etapa('historico', async () => {
     const limite = dia(new Date(hoje.getTime() - HISTORICO_DIAS * 86400_000))
-    let [diaHist, im, pg] = String(estado.historico ?? '').split(':')
-    if (!/^\d{8}$/.test(diaHist ?? '')) { diaHist = dia(new Date(hoje.getTime() - 86400_000)); im = 0; pg = 1 }
-    im = Number(im) || 0; pg = Number(pg) || 1
-    for (let k = 0; k < 3 && diaHist >= limite && daTempo(25_000) && pncp.restantes() > 3; k++) {
-      const m = MODALIDADES_HISTORICO[im]
-      const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${diaHist}&dataFinal=${diaHist}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`, espera())
-      const gravados = await gravarEditais(turso, lista)
-      feitos.push({ etapa: 'historico', dia: diaHist, modalidade: m, pagina: pg, de: paginas, gravados })
-      if (!lista.length || pg >= paginas) { im++; pg = 1 } else pg++
-      if (im >= MODALIDADES_HISTORICO.length) { im = 0; diaHist = dia(new Date(Date.UTC(+diaHist.slice(0, 4), +diaHist.slice(4, 6) - 1, +diaHist.slice(6, 8)) - 86400_000)) }
-      const comandos = [guardar('historico', `${diaHist}:${im}:${pg}`)]
-      if (diaHist < limite) comandos.push(guardar('historico_completo_em', agoraIso()))
-      await turso.pipeline(comandos)
-    }
+    const anterior = (d) => dia(new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) - 86400_000))
+    // Cursor antigo (único, "dia:modalidade:página"): todas as modalidades retomam do dia em que ele parou.
+    const [diaAntigo] = String(estado.historico ?? '').split(':')
+    const inicio = /^\d{8}$/.test(diaAntigo ?? '') ? diaAntigo : anterior(dia(hoje))
+    let resta = varreduraParada ? Math.max(0, pncp.restantes() - 2) : Math.floor(maxConsultas / 3)
+    const reservar = () => (resta > 0 && pncp.restantes() > 1 ? (resta--, true) : false)
+    const cursores = {}
+    const res = await Promise.allSettled(MODALIDADES_HISTORICO.map(async (m) => {
+      const chave = `historico-${m}`
+      let [d, pg, total] = String(estado[chave] ?? '').split(':')
+      if (!/^\d{8}$/.test(d ?? '')) { d = inicio; pg = 1; total = 0 }
+      pg = Number(pg) || 1; total = Number(total) || 0
+      cursores[m] = d
+      while (d >= limite && daTempo(25_000)) {
+        const quantas = total ? Math.min(3, total - pg + 1) : 1
+        const pedidas = []
+        for (let k = 0; k < Math.max(1, quantas) && reservar(); k++) pedidas.push(pg + k)
+        if (!pedidas.length) break
+        const lidas = await Promise.allSettled(pedidas.map((p) => lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${d}&dataFinal=${d}&codigoModalidadeContratacao=${m}&pagina=${p}&tamanhoPagina=50`, espera())))
+        let falha = null, acabou = false
+        for (let k = 0; k < lidas.length; k++) {
+          if (lidas[k].status === 'rejected') { falha = lidas[k].reason; break }
+          const { lista, paginas } = lidas[k].value
+          const gravados = await gravarEditais(turso, lista)
+          feitos.push({ etapa: 'historico', dia: d, modalidade: m, pagina: pedidas[k], de: paginas, gravados })
+          total = paginas
+          if (!lista.length || pedidas[k] >= paginas) { acabou = true; break }
+          pg = pedidas[k] + 1
+        }
+        if (acabou) { d = anterior(d); pg = 1; total = 0 }
+        cursores[m] = d
+        await turso.pipeline([guardar(chave, `${d}:${pg}:${total}`)])
+        if (falha) throw falha
+      }
+    }))
+    // Resumo para a tela: "carregado até" = o dia da modalidade mais atrasada; completo quando todas passaram do limite.
+    const maisAtrasado = Object.values(cursores).sort().at(-1) ?? inicio
+    const completo = Object.values(cursores).every((d) => d < limite)
+    await turso.pipeline([guardar('historico', `${maisAtrasado}:0:1`), guardar('historico_completo_em', completo ? (estado.historico_completo_em || agoraIso()) : '')])
+    const erro = res.find((r) => r.status === 'rejected')
+    if (erro) throw erro.reason
   })
   await itensP
   // 5. Limpeza, no máximo 300 por rodada (cada consulta usa um índice e lê só o que vai apagar):
   //    apaga os encerrados há mais de 2 dias que não entram no histórico (dispensa/inexigibilidade) e os que saíram
-  //    dos 12 meses; dos que ficam no histórico, apaga só os itens.
+  //    dos 3 anos; dos que ficam no histórico, apaga só os itens.
   await etapa('limpeza', async () => {
     const corte = new Date(Date.now() - 2 * 86400_000).toISOString(), corteHistorico = new Date(Date.now() - HISTORICO_DIAS * 86400_000).toISOString()
     const [foraHistorico, antigos, comItens] = await turso.lote([
@@ -706,6 +775,8 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   const fim = [guardar('ultima_coleta_em', agoraIso()), guardar('cota_nivel', cota.nivel),
     ['delete from cache_busca where expira < ?', [agoraIso()]]]
   if (pausar) fim.push(guardar('pausado_ate', new Date(Date.now() + 3 * 60_000).toISOString()))
+  const rodada = registrarRodadaProgramada(estado[CHAVE_RODADAS], hoje, feitos, MODALIDADES)
+  if (rodada) fim.push(guardar(CHAVE_RODADAS, rodada))
   await turso.pipeline(fim, { descarregar: true })
   if (cota.nivel !== 'normal') feitos.push({ cota: cota.nivel, leituras: Math.round(cota.usoLeituras * 1000) / 10, escritas: Math.round(cota.usoEscritas * 1000) / 10 })
   return feitos
@@ -722,6 +793,7 @@ export async function iminenciaPCPTurso(turso, agora = new Date()) {
     ])
   } catch (e) { if (!/no such table/i.test(String(e?.message))) throw e }
   const processos = linhas.map((l) => JSON.parse(l.dados)).filter((p) => !/cancelad|suspens|revogad|anulad/i.test(p.situacao ?? ''))
+    .map((p) => ({ ...p, objeto: limparObjetoPCP(p.objeto) }))
   return { processos, lidoEm: estado[0]?.valor ?? null }
 }
 
@@ -799,6 +871,7 @@ export function montarFiltros(f, agora = agoraIso()) {
   if (ufs.length > 27) throw new FiltroInvalido('Filtros inválidos')
   if (ufs.length === 1) { onde.push('e.uf = ?'); args.push(ufs[0]) }
   else if (ufs.length > 1) { onde.push(`e.uf in (${ufs.map(() => '?').join(',')})`); args.push(...ufs) }
+  if (f.excluirOrgaoCaixa === true) onde.push("e.orgao_cnpj not like '00360305%'")
   if (/^\d{14}$/.test(f.orgao ?? '')) { onde.push('e.orgao_cnpj = ?'); args.push(f.orgao) }
   // Período: "por data de publicação" (qualquer situação) ou "por data de abertura". Na abertura, um início antes de
   // hoje (Brasília) traz também os encerrados guardados no histórico; sem início, ou a partir de hoje, só os abertos.
@@ -901,6 +974,7 @@ export async function situacaoTurso(turso, { recontar = false } = {}) {
     ultimaColeta: e.ultima_coleta_em ?? null, cargaCompletaEm: e.carga_completa_em ?? null, pausadoAte: e.pausado_ate ?? null, carga: e.carga ?? null,
     historicoAte: /^\d{8}$/.test(diaHist ?? '') ? `${diaHist.slice(0, 4)}-${diaHist.slice(4, 6)}-${diaHist.slice(6, 8)}` : null, historicoCompletoEm: e.historico_completo_em ?? null,
     cota: cotaTurso(turso, e),
+    rodadasProgramadas: situacaoRodadasProgramadas(e[CHAVE_RODADAS], new Date(), MODALIDADES),
   }
 }
 

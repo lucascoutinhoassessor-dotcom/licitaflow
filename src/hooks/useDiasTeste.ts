@@ -1,3 +1,4 @@
+import { ATUALIZACAO_SITE } from '@/lib/configuracoesSite'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { DIAS_TESTE } from '@/lib/planos'
@@ -6,7 +7,7 @@ import { DIAS_TESTE } from '@/lib/planos'
 export function useDiasTeste() {
   const q = useQuery({
     queryKey: ['dias-teste-gratis'],
-    staleTime: 60_000,
+    ...ATUALIZACAO_SITE,
     retry: 1,
     queryFn: async () => {
       const { data, error } = await supabase.rpc('dias_teste_gratis')

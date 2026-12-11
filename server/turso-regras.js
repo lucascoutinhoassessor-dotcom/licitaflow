@@ -8,7 +8,7 @@ export const PORTAIS = [
   ['comprasnet', ['compras.gov.br', 'comprasnet.gov.br', 'serpro.gov.br'], ['compras.gov.br', 'comprasnet']],
   ['pcp', ['portaldecompraspublicas.com.br'], ['portal de compras publicas']],
   ['licitacoes-e', ['licitacoes-e.com.br'], ['licitacoes-e']],
-  ['caixa', ['licitacoes.caixa.gov.br'], ['licitacoes caixa', 'caixa economica federal']],
+  ['caixa', ['licitacoes.caixa.gov.br', 'licitacoes1.caixa.gov.br'], ['licitacoes caixa', 'caixa economica federal']],
   ['banrisul', ['banrisul.com.br', 'pregaobanrisul.com.br'], ['banrisul']],
   ['rs', ['compras.rs.gov.br'], ['compras rs']],
   ['bahia', ['comprasnet.ba.gov.br'], ['compras bahia', 'bahia secretaria da administracao']],

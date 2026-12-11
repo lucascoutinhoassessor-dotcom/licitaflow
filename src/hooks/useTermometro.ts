@@ -9,7 +9,7 @@ import type { AlvoCapag, CapagEnte, UgFederal } from '@/lib/termometro'
 export function useTermometroLiberado() {
   const { org } = useOrg()
   const { estado } = useModulos()
-  const liberado = estado('/app/agentes') === 'liberado'
+  const liberado = estado('/app/agentes/termometro') === 'liberado'
   const uso = useQuery({ queryKey: ['ia-uso-resumo', org?.id], enabled: !!org && liberado, staleTime: 300_000, queryFn: async () => {
     const { data, error } = await supabase.rpc('ia_uso_resumo', { p_org: org!.id }); if (error) throw error; return data as Record<string, LimiteIA>
   } })

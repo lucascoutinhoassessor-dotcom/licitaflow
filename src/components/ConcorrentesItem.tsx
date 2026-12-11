@@ -1,108 +1,101 @@
-import * as Dialog from '@radix-ui/react-dialog'
-import { StatusExtensao } from '@/components/StatusExtensao'
-import { useEffect, useState } from 'react'
+import { ordenarPorPrecoOfertado, precoOfertado } from '@/lib/ordemPropostas'
+import { useAcessoFichaEmpresa } from '@/hooks/useAcessoFichaEmpresa'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ExternalLink, ListChecks, Trophy, X } from 'lucide-react'
-import { Badge, Card } from '@/components/ui'
-import { formatarCnpj, formatarMoeda } from '@/lib/format'
-import type { ItemCompraFederal } from '@/lib/compraFederal'
-import { concorrentesDoItem, type Concorrente, type SituacaoConcorrente } from '@/lib/concorrentesItem'
+import { ChevronDown, Trophy } from 'lucide-react'
+import { Badge, Select } from '@/components/ui'
+import { cnpjValido, formatarCnpj } from '@/lib/format'
+import { consultarContatoFornecedor, type ItemCompraFederal } from '@/lib/compraFederal'
+import { concorrentesDoItem, decisoesDoEscopo, type Concorrente, type SituacaoConcorrente } from '@/lib/concorrentesItem'
 import type { ItemCompra } from '@/lib/filtrosOportunidades'
 import type { ColocacaoItem } from '@/lib/resultadosEdital'
-import type { AtasCompra } from '@/lib/atas'
+import { NOME_TIPO, type AtasCompra, type DecisaoDoTermo } from '@/lib/atas'
 import { cn } from '@/lib/utils'
+import { identificacaoGrupo } from '@/lib/itensEdital'
 
 export const SELO: Record<SituacaoConcorrente, { texto: string; cor: 'verde' | 'azul' | 'vermelho' | 'amarelo' | 'neutro' }> = {
-  vencedora: { texto: 'Vencedora', cor: 'verde' }, classificada: { texto: 'Classificada', cor: 'azul' },
+  vencedora: { texto: 'Vencedora', cor: 'verde' }, homologada: { texto: 'Homologada', cor: 'azul' }, classificada: { texto: 'Classificada', cor: 'azul' },
   desclassificacao: { texto: 'Desclassificada', cor: 'vermelho' }, inabilitacao: { texto: 'Inabilitada', cor: 'amarelo' },
   recusa: { texto: 'Proposta recusada', cor: 'vermelho' }, cancelado: { texto: 'Resultado cancelado', cor: 'neutro' },
   sem_proposta: { texto: 'Não enviou proposta', cor: 'neutro' }, participou: { texto: 'Participou', cor: 'neutro' },
 }
 
-const ORIGEM_FONTE: Record<Concorrente['fonte'], string> = { oficial: '', ata: ' · lido na ata', portal: ' · proposta no Compras.gov.br' }
+const ORIGEM_FONTE: Record<Concorrente['fonte'], string> = { oficial: '', ata: ' · lido na ata', portal: ' · proposta no Compras.gov.br', historico: ' · proposta registrada no histórico' }
+const moedaProposta = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 4 })
 
-export function LinhaConcorrente({ c }: { c: Concorrente }) {
+function ContatoConcorrente({ cnpj }: { cnpj: string }) {
+  const [aberto, setAberto] = useState(false)
+  const consulta = useQuery({
+    queryKey: ['contato-fornecedor', cnpj], enabled: aberto, retry: false, staleTime: 3_600_000,
+    queryFn: ({ signal }) => consultarContatoFornecedor(cnpj, signal),
+  })
+  const dados = consulta.data
+  return <details className="mt-2 text-xs" onToggle={(e) => setAberto(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold text-sky-700 dark:text-sky-300">Endereço e telefone</summary>
+    <div className="mt-2 space-y-1 text-muted-foreground" aria-live="polite">
+      {consulta.isFetching ? <p>Consultando o cadastro público…</p> : consulta.isError ? (
+        <p>O cadastro público está indisponível. <button type="button" className="font-semibold underline" onClick={() => consulta.refetch()}>Tentar novamente</button></p>
+      ) : dados ? <>
+        <p><strong>Endereço</strong> · {dados.endereco ?? 'Não informado'}</p>
+        <p><strong>Telefone</strong> · {dados.telefones.length ? dados.telefones.map((n) => (
+          <a className="mr-3 whitespace-nowrap underline" key={n} href={`tel:+55${n}`}>({n.slice(0, 2)}) {n.slice(2, -4)}-{n.slice(-4)}</a>
+        )) : 'Não informado'}</p>
+        {dados.email && <p className="break-words"><strong>E-mail</strong> · <a className="underline" href={`mailto:${dados.email}`}>{dados.email}</a></p>}
+      </> : consulta.isSuccess && <p>O CNPJ não foi localizado no cadastro público.</p>}
+    </div>
+  </details>
+}
+
+export function LinhaConcorrente({ c, grupo = false, podeAbrirFicha = false }: { c: Concorrente; grupo?: boolean; podeAbrirFicha?: boolean }) {
   const selo = SELO[c.situacao]
+  const nome = c.nome ?? (c.cnpj ? `CNPJ ${formatarCnpj(c.cnpj)}` : 'Empresa não identificada')
+  const origem = c.origemColocacao === 'portal' ? 'Compras.gov.br' : c.origemColocacao === 'ata' ? 'ata' : null
+  const homologado = c.fonte === 'oficial' && c.situacao !== 'cancelado'
+  const exibido = c.situacao === 'desclassificacao' ? c.valorOfertado ?? c.valorUnitario : c.valorUnitario
+  const ofertado = precoOfertado(c)
+  const seloTexto = homologado && c.situacao === 'classificada' ? 'Resultado publicado' : selo.texto
   return (
-    <li className={cn('flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border p-3', ['desclassificacao', 'inabilitacao', 'recusa', 'cancelado', 'sem_proposta'].includes(c.situacao) && 'border-dashed')}>
-      <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold', c.situacao === 'vencedora' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-muted text-muted-foreground')} title={c.colocacao ? `${c.colocacao}º colocado` : 'Colocação não publicada'}>{c.colocacao ? `${c.colocacao}º` : '–'}</span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2">
-          {c.cnpj && /^\d{14}$/.test(c.cnpj) ? <Link className="font-semibold text-sky-700 hover:underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>{c.nome ?? `CNPJ ${formatarCnpj(c.cnpj)}`}</Link> : <span className="font-semibold">{c.nome}</span>}
-          <Badge cor={selo.cor}>{selo.texto}</Badge>
-        </span>
-        <span className="block text-xs text-muted-foreground">{c.cnpj ? `CNPJ ${formatarCnpj(c.cnpj)}` : 'CNPJ não informado na ata'}{c.porte ? ` · ${c.porte}` : ''}{c.meEpp ? ' · benefício ME/EPP' : ''}{c.marca ? ` · Marca: ${c.marca}` : ''}{c.quantidade ? ` · Qtd. ofertada ${c.quantidade.toLocaleString('pt-BR')}` : ''}{ORIGEM_FONTE[c.fonte]}</span>
-        {c.motivo && <span className="mt-1 block text-xs text-muted-foreground">{c.situacao === 'cancelado' ? 'Motivo do cancelamento: ' : 'Motivo: '}{c.motivo.length > 220 ? `${c.motivo.slice(0, 217)}…` : c.motivo}</span>}
-      </span>
-      {(c.valorUnitario || c.valorTotal) && (
-        <span className="text-right">
-          <span className="block font-bold tabular-nums">{c.valorUnitario ? formatarMoeda(c.valorUnitario) : '—'}</span>
-          <span className="block text-xs text-muted-foreground">total {c.valorTotal ? formatarMoeda(c.valorTotal) : '—'}</span>
-          {c.valorInicial && c.valorUnitario && c.valorInicial !== c.valorUnitario && <span className="block text-[11px] text-muted-foreground">proposta inicial {formatarMoeda(c.valorInicial)}</span>}
-        </span>
-      )}
+    <li className={cn('overflow-hidden rounded-xl border', c.situacao === 'vencedora' && 'border-emerald-500/40')}>
+      <details className="group">
+        <summary className="flex min-w-0 cursor-pointer list-none items-start gap-2 rounded-xl px-3 py-3 hover:bg-muted/50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden sm:items-center sm:gap-3">
+          {c.colocacao != null && <span className={cn('flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg px-1 text-xs font-bold', c.situacao === 'vencedora' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-muted text-muted-foreground')} title={`${c.colocacao}º colocado na disputa${origem ? ` · ${origem}` : ''}`}>{c.colocacao}º</span>}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+            <span className="font-semibold">{nome}</span>
+            <Badge cor={selo.cor}>{seloTexto}</Badge>
+          </span>
+          <ChevronDown aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 sm:mt-0" />
+        </summary>
+        <div className="grid min-w-0 gap-3 border-t px-3 py-3 text-xs text-muted-foreground sm:grid-cols-2">
+          <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <p>{c.cnpj ? `CNPJ ${formatarCnpj(c.cnpj)}` : 'CNPJ não informado'}{c.uf ? ` · ${c.uf}` : ''}{c.porte ? ` · ${c.porte}` : ''}{c.meEpp ? ' · benefício ME/EPP' : ''}{ORIGEM_FONTE[c.fonte]}</p>
+            {c.colocacao && c.origemColocacao && <p>Posição publicada: {origem}</p>}
+            {c.fonte === 'oficial' && <p>Fonte do resultado: PNCP{c.ordemHomologacao ? ` · Ordem no resultado: ${c.ordemHomologacao}` : ''}</p>}
+            <p>Marca · {c.marca ?? 'Não informada'}{c.modelo && ` · Modelo ${c.modelo}`}{c.quantidade != null && ` · Qtd. ofertada ${c.quantidade.toLocaleString('pt-BR')}`}</p>
+            {c.motivo && <p>{c.situacao === 'cancelado' ? 'Motivo do cancelamento: ' : 'Motivo: '}{c.motivo}</p>}
+            {podeAbrirFicha && c.cnpj && /^\d{14}$/.test(c.cnpj) && <Link className="inline-block font-semibold text-sky-700 underline dark:text-sky-300" to={`/app/analise-empresas/${c.cnpj}`}>Ver ficha da empresa</Link>}
+            {c.cnpj && cnpjValido(c.cnpj) && <ContatoConcorrente cnpj={c.cnpj.replace(/\D/g, '')} />}
+          </div>
+          <div className="min-w-0 space-y-1 break-words sm:text-right">
+            {c.valorUnitario == null && c.valorTotal == null && (grupo || c.valorInicial == null) && <p>Preço não informado</p>}
+            {grupo ? (c.valorTotal ?? c.valorUnitario) != null && <p>Total do grupo ou lote <strong className="text-foreground">{moedaProposta.format((c.valorTotal ?? c.valorUnitario)!)}</strong></p> : <>
+              {exibido != null && <p>{homologado ? 'Unitário homologado' : c.situacao === 'desclassificacao' ? 'Preço ofertado (unit.)' : 'Unitário divulgado'} <strong className="text-foreground">{moedaProposta.format(exibido)}</strong></p>}
+              {ofertado != null && (c.situacao !== 'desclassificacao' || ofertado !== exibido) && (ofertado !== exibido || homologado) && <p>Preço ofertado (unit.) <strong className="text-foreground">{moedaProposta.format(ofertado)}</strong></p>}
+              {c.valorTotal != null && <p>{homologado ? 'Total homologado' : 'Total divulgado'} {moedaProposta.format(c.valorTotal)}</p>}
+              {c.valorInicial != null && c.valorInicial !== c.valorUnitario && <p>Proposta inicial {moedaProposta.format(c.valorInicial)}</p>}
+            </>}
+          </div>
+        </div>
+      </details>
     </li>
-  )
-}
-
-const PORTAL = 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra'
-const EVENTO_ITEM = 'lf-disputa-item'
-
-/** Leva a seção "Disputa completa" até o item pedido (os botões ficam dentro de cada item da lista). */
-export function verDisputaDoItem(numero: number) {
-  window.dispatchEvent(new CustomEvent(EVENTO_ITEM, { detail: numero }))
-  document.getElementById('disputa-completa')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-export function BotaoDisputaItem({ numero }: { numero: number }) {
-  return (
-    <button type="button" onClick={() => verDisputaDoItem(numero)} className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/50 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300">
-      <ListChecks className="h-3.5 w-3.5" />Ver todas as propostas deste item (marcas, colocações e situação)
-    </button>
-  )
-}
-
-/**
- * A própria página de acompanhamento do Compras.gov.br, embutida: todas as propostas de cada item
- * (colocação, valores, marca, modelo, quantidade, desclassificadas e inabilitadas com motivo).
- * Carrega no navegador do usuário, com a verificação invisível do portal; o LicitaForce não lê o conteúdo.
- */
-export function DisputaComprasGov({ idCompra, itens = [], guardados = null, className, vincularEventos=true }: { idCompra: string; itens?: number[]; guardados?: number | null; className?: string; vincularEventos?:boolean }) {
-  const [item, setItem] = useState<number | null>(()=>itens.length===1?itens[0]:null)
-  const[aberto,setAberto]=useState(false)
-  useEffect(() => {
-    if(!vincularEventos)return
-    const ouvir = (e: Event) => {setItem(Number((e as CustomEvent<number>).detail)||null);setAberto(true)}
-    window.addEventListener(EVENTO_ITEM, ouvir)
-    return () => window.removeEventListener(EVENTO_ITEM, ouvir)
-  }, [vincularEventos])
-  const endereco = `${PORTAL}${item ? `/item/${item}` : ''}?compra=${encodeURIComponent(idCompra)}`
-  return (
-    <Card id={vincularEventos?'disputa-completa':undefined} className={cn('scroll-mt-20 overflow-hidden', className)}>
-      <div className="flex min-w-0 flex-col items-stretch gap-3 border-b p-4 lg:flex-row lg:flex-wrap lg:items-center">
-        <span className="min-w-0 lg:min-w-[18rem] lg:flex-1">
-          <span className="flex items-start gap-2 font-semibold"><ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />Acompanhar contratação</span>
-          <span className="mt-0.5 block text-xs text-muted-foreground">Veja as empresas, colocações, valores e a situação de cada item no acompanhamento oficial.</span>
-        </span>
-        {itens.length > 0 && (
-          <select aria-label="Item da disputa" value={item ?? ''} onChange={(e) => setItem(Number(e.target.value) || null)} className="h-10 w-full min-w-0 rounded-full border bg-card px-3 text-sm lg:w-auto">
-            <option value="">Todos os itens</option>
-            {itens.map((n) => <option key={n} value={n}>Item {n}</option>)}
-          </select>
-        )}
-        <a href={endereco} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-sm font-semibold hover:bg-muted"><ExternalLink className="h-4 w-4" />Abrir no portal</a>
-      </div>
-      <div className="px-4 pb-4"><button type="button" onClick={()=>setAberto(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border bg-primary px-4 text-sm font-semibold text-primary-foreground"><ListChecks className="h-4 w-4"/>Abrir acompanhamento na tela</button></div>
-      <Dialog.Root open={aberto} onOpenChange={setAberto}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-50 bg-black/70"/><Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:inset-4 md:rounded-2xl"><header className="flex shrink-0 items-center gap-3 border-b p-3"><Dialog.Title className="min-w-0 flex-1 text-sm font-semibold">Acompanhar contratação{item?` · Item ${item}`:''}</Dialog.Title><Dialog.Close aria-label="Fechar acompanhamento" className="rounded-lg p-2"><X className="h-5 w-5"/></Dialog.Close></header><div className="min-h-0 flex-1 overflow-y-auto">{aberto&&<><StatusExtensao idCompra={idCompra} itens={itens} guardados={guardados}/><iframe key={endereco} src={endereco} title="Disputa completa no Compras.gov.br" referrerPolicy="no-referrer" className="block h-full min-h-[520px] w-full bg-white"/></>}</div></Dialog.Content></Dialog.Portal></Dialog.Root>
-    </Card>
   )
 }
 
 /** Item do edital (PNCP) no formato que concorrentesDoItem usa, com as colocações homologadas dele. */
 export function itemParaConcorrentes(item: ItemCompra, colocacoes: ColocacaoItem[] = []): ItemCompraFederal {
-  const grupo = Number(item.numeroGrupo ?? item.grupo)
+  const grupo = Number(identificacaoGrupo(item, 'grupo') ?? identificacaoGrupo(item, 'lote'))
   return {
-    numero: item.numeroItem, descricao: item.descricao ?? '', resumo: null, tipo: null, quantidade: null, unidade: null, valorEstimado: null,
+    numero: item.numeroItem, numeroPortal: item.numeroPortal, descricao: item.descricao ?? '', resumo: null, tipo: null, quantidade: null, unidade: null, valorEstimado: null,
     sigiloso: false, situacao: null, criterio: null, beneficio: null, grupo: Number.isInteger(grupo) && grupo > 0 ? grupo : null, marca: null,
     resultados: colocacoes.filter((c) => c.item === item.numeroItem).sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99)).map((c) => ({
       fornecedor: c.nome, cnpj: c.cnpj, porte: null, quantidade: null, valorUnitario: c.valorUnitario, valorTotal: c.valorTotal, ordem: c.ordem, meEpp: false, desconto: null, situacao: null,
@@ -111,14 +104,88 @@ export function itemParaConcorrentes(item: ItemCompra, colocacoes: ColocacaoItem
 }
 
 /** Concorrentes de um item da página do edital: homologadas, propostas do Compras.gov.br e leitura das atas. */
-export function ConcorrentesEdital({ item, todos, colocacoes, atas, comDisputa = false }: { item: ItemCompra; todos: ItemCompra[]; colocacoes?: ColocacaoItem[]; atas?: AtasCompra; comDisputa?: boolean }) {
-  const { lista } = concorrentesDoItem(itemParaConcorrentes(item, colocacoes), todos.map((i) => itemParaConcorrentes(i)), atas)
-  if (!lista.length && !comDisputa) return null
-  return (
-    <div className="mt-4 text-sm">
-      <h4 className="mb-2 flex items-center gap-2 font-semibold"><Trophy className="h-4 w-4 text-amber-400" />Concorrentes do item<span className="text-sm font-normal text-muted-foreground">· {lista.length}</span></h4>
-      {lista.length > 0 && <ol className="space-y-2">{lista.map((c) => <LinhaConcorrente key={c.chave} c={c} />)}</ol>}
-      {comDisputa && <BotaoDisputaItem numero={item.numeroItem} />}
-    </div>
-  )
+export function ConcorrentesEdital({ item, todos, colocacoes, atas, carregando, tentarNovamente }: { item: ItemCompra; todos: ItemCompra[]; colocacoes?: ColocacaoItem[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void }) {
+  const federal = itemParaConcorrentes(item, colocacoes)
+  const { lista } = concorrentesDoItem(federal, todos.map((i) => itemParaConcorrentes(i)), atas, 'item')
+  return <>
+    <PainelConcorrentes titulo="Licitantes do item" tipo="item" numero={federal.numero} lista={lista} carregando={carregando} tentarNovamente={tentarNovamente} />
+    <DecisoesDoItem registros={decisoesDoEscopo(atas, 'item', federal.numeroPortal)} />
+  </>
+}
+
+export function DecisoesDoItem({ registros }: { registros: DecisaoDoTermo[] }) {
+  if (!registros.length) return null
+  return <details className="mt-3 rounded-xl border p-3 text-sm">
+    <summary className="cursor-pointer font-semibold">Decisões registradas no termo · {registros.length}</summary>
+    <ol className="mt-3 space-y-2">
+      {registros.map((e,i)=><li key={i} className="break-words border-l-2 pl-3">
+        <p className="text-xs text-muted-foreground">{[e.data,e.documento].filter(Boolean).join(' · ')}</p>
+        <p className="font-medium">{NOME_TIPO[e.situacao]} · {e.nome}</p>
+        {e.motivo && <p className="text-muted-foreground">{e.motivo}</p>}
+      </li>)}
+    </ol>
+  </details>
+}
+
+export function PainelConcorrentes({ tipo, numero, lista, carregando, tentarNovamente, avisoLista, titulo }: { titulo?: string; tipo: 'item' | 'grupo' | 'lote'; numero: number; lista: Concorrente[]; carregando: boolean; tentarNovamente?: () => void; avisoLista?: string }) {
+  const podeAbrirFicha = useAcessoFichaEmpresa()
+  const [ordenarPreco, setOrdenarPreco] = useState(false)
+  const podeOrdenar = tipo === 'item' && lista.length > 1 && lista.some(c => precoOfertado(c) !== null)
+  const porPreco = ordenarPreco && podeOrdenar
+  const visiveis = porPreco ? ordenarPorPrecoOfertado(lista) : lista
+  const numerados = lista.filter(c => c.colocacao != null)
+  const tituloPadrao = `${numerados.length ? 'Classificação dos concorrentes' : 'Licitantes identificados'} · ${tipo} ${numero}`
+  const temDesclassificadas = lista.some(c => c.situacao === 'desclassificacao' && c.colocacao == null && (c.valorOfertado ?? c.valorUnitario) != null)
+  const cobertura = avisoLista ?? (lista.some(c => c.fonte === 'portal' || c.origemColocacao === 'portal')
+    ? 'Propostas registradas do Compras.gov.br; a fonte pode não informar todas as posições.'
+    : lista.length
+      ? lista.every(c => c.fonte === 'oficial' && c.origemColocacao == null)
+        ? 'Resultados oficiais do PNCP. A ordem do resultado não é a posição na disputa.'
+        : 'Lista parcial com os resultados e atas disponíveis. A posição aparece quando informada pela fonte.'
+      : `Ainda não há classificação disponível para este ${tipo}. Isso não significa que não houve concorrentes.`)
+  return <section className="mt-4 text-sm">
+    <h4 className="mb-2 flex items-center gap-2 font-semibold"><Trophy className="h-4 w-4 shrink-0 text-amber-400" />{titulo ?? tituloPadrao}{lista.length > 0 && <span className="font-normal text-muted-foreground">· {lista.length} identificados</span>}</h4>
+    {lista.length > numerados.length && <p className="mb-2 text-xs text-muted-foreground">{numerados.length ? 'Algumas colocações não foram confirmadas na fonte.' : 'Colocações não confirmadas na fonte. A ordem abaixo não é a classificação oficial.'}</p>}
+    {temDesclassificadas && <p className="mb-2 text-xs text-muted-foreground">Desclassificadas sem colocação: menor preço ofertado primeiro. Não é classificação oficial.</p>}
+    {podeOrdenar && <div className="mb-2 flex flex-wrap items-center gap-2">
+      <Select aria-label={`Ordem das propostas do item ${numero}`} className="w-full sm:w-auto" value={porPreco ? 'preco' : 'classificacao'} onChange={e => setOrdenarPreco(e.currentTarget.value === 'preco')}>
+        <option value="classificacao">Ordem padrão</option>
+        <option value="preco">Menor preço ofertado</option>
+      </Select>
+      {porPreco && <p className="text-xs text-muted-foreground" role="status">Ordenação por preço unitário ofertado, não pela classificação oficial. Propostas sem preço informado aparecem no fim.</p>}
+    </div>}
+    {lista.length > 0 && <ol className="space-y-2">{visiveis.map((c) => <LinhaConcorrente key={c.chave} c={c} grupo={tipo !== 'item'} podeAbrirFicha={podeAbrirFicha} />)}</ol>}
+    {carregando ? <p className="mt-2 text-muted-foreground" role="status">Consultando os dados e documentos da compra…</p>
+      : tentarNovamente ? <p className="mt-2 text-muted-foreground" role="status">Não foi possível consultar todas as fontes agora. <button type="button" className="font-semibold text-primary underline" onClick={tentarNovamente}>Tentar novamente</button></p>
+        : <p className="mt-2 text-muted-foreground">{cobertura}</p>}
+
+  </section>
+}
+
+export function ConcorrentesGrupo({ tipo, numero, membros, atas, carregando, tentarNovamente }: { tipo: 'grupo' | 'lote'; numero: number; membros: ItemCompraFederal[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void }) {
+  const [escolha, setEscolha] = useState<boolean | null>(null)
+  const temPropostasDoGrupo = Boolean(atas?.itens?.some(i => i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0))
+  const temPropostasDosItens = membros.some(m => m.resultados.length > 0 || (m.cancelados?.length ?? 0) > 0
+    || atas?.itens?.some(i => i.tipo === 'item' && i.numero === (i.fonte === 'portal' ? m.numeroPortal ?? m.numero : m.numero) && i.empresas.length > 0))
+  const temPropostas = temPropostasDoGrupo || temPropostasDosItens
+  const aberto = escolha ?? temPropostas
+  if (!membros.length) return null
+  const grupo = { ...membros[0], numero, grupo: numero, marca: null, resultados: [], cancelados: [] }
+  const { lista } = aberto ? concorrentesDoItem(grupo, membros, atas, 'grupo') : { lista: [] }
+  let participantesDosItens = false
+  if (aberto && !atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0)) {
+    const vistos = new Set(lista.map((c) => c.cnpj ?? c.nome))
+    for (const membro of membros) for (const c of concorrentesDoItem(membro, membros, atas, 'item').lista) {
+      const chave = c.cnpj ?? c.nome
+      if (!chave || vistos.has(chave)) continue
+      vistos.add(chave)
+      participantesDosItens = true
+      lista.push({ ...c, chave, situacao: 'participou', colocacao: null, ordemHomologacao: null, origemColocacao: undefined, marca: null, modelo: null, quantidade: null, motivo: null, valorUnitario: null, valorTotal: null, valorInicial: null })
+    }
+  }
+  return <details open={aberto} onToggle={(e) => { if (e.currentTarget.open !== aberto) setEscolha(e.currentTarget.open) }} className="mb-2 rounded-xl border px-4 py-2.5">
+    <summary className="cursor-pointer font-semibold">Classificação dos concorrentes · {tipo} {numero}</summary>
+    {aberto && <PainelConcorrentes tipo={tipo} numero={numero} lista={lista} carregando={carregando} tentarNovamente={tentarNovamente}
+      avisoLista={participantesDosItens ? `Lista parcial: inclui empresas identificadas nos itens, sem atribuir a elas uma posição no ${tipo}.` : undefined} />}
+  </details>
 }

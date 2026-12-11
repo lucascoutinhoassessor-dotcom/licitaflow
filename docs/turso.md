@@ -211,3 +211,13 @@ incluída no plano, para não gerar cobrança extra sem aviso. Para usar o exced
 
 Com o histórico, a base vai de ~36 mil para ~600 mil editais (estimativa de 1,5 a 2 GB). Nada pode contar a base
 inteira: as contagens do histórico param em 1.000 e o total do cartão em Integrações vem de `max(rowid)`.
+
+### Cinco rodadas automáticas de conferência
+
+O Master mostra cinco janelas (07:00, 10:00, 13:00, 16:00, 19:00, horário de Brasília),
+de uma hora cada. Dentro de cada janela, o coletor já agendado registra consultas bem-sucedidas
+até o fim da lista de atualizações do dia de cada modalidade, sem duplicar chamadas ou alterar
+os cursores. As 13 modalidades precisam responder para a janela constar como concluída.
+Depois de uma hora a janela fica parcial ou não confirmada se a cobertura não foi completada;
+a coleta contínua segue. Isso não significa que todo edital de todos os portais esteja no PNCP.
+O modo de disparo manual não contabiliza a janela. Não há migração nem novo cron.

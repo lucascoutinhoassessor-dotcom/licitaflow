@@ -33,6 +33,11 @@ describe('comum', () => {
 })
 
 describe('Compras.gov.br', () => {
+  it('preserva decimais de strings JSON e aceita moeda brasileira', () => {
+    const c = ctx()
+    cg.lerResposta(`${base}/comprasnet-disputa/api/v1/compras/${compra}/itens/em-disputa`, [{ numero: 1, situacao: 'Em disputa', melhorValor: '10.50', valorMeuLance: '12,50', variacaoMinima: '0.01' }], c)
+    expect([...c.estado.values()][0]).toMatchObject({ melhor: 10.5, meu: 12.5, variacao: 0.01 })
+  })
   it('acha a compra no endereço e filtra só os serviços da sala', () => {
     expect(cg.chaveDaUrl(`${base}/comprasnet-disputa/api/v1/compras/${compra}/itens/em-disputa`)).toBe(compra)
     expect(cg.chaveDaUrl(`/topic/disputa/fornec/${compra}/123/`)).toBe(compra)

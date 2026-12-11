@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, ChevronDown, Hash, Sparkles, TriangleAlert, X, Zap } from 'lucide-react'
 import { useRecursos } from '@/hooks/useModulos'
 import { ATALHOS_PORTAIS } from '@/lib/recursos'
+import { estadoPortal } from '@/lib/portaisVisibilidade'
 import { PORTAIS } from '@/lib/portais'
 import { PROXIMAS_DISPUTAS } from '@/lib/filtrosOportunidades'
 import IconePortal from '@/components/IconePortal'
@@ -13,7 +14,7 @@ export type AcaoAtalho = { tipo: 'localizar' } | { tipo: 'iminencia' } | { tipo:
 
 /** Menu "Atalhos" da tela Oportunidades. Cada item segue a liberação do master; o menu some quando nenhum está liberado. */
 export default function AtalhosOportunidades({ aoEscolher }: { aoEscolher: (a: AcaoAtalho) => void }) {
-  const { estado } = useRecursos()
+  const { estado, estados } = useRecursos()
   const [aberto, setAberto] = useState(false)
   const caixa = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -25,9 +26,10 @@ export default function AtalhosOportunidades({ aoEscolher }: { aoEscolher: (a: A
   }, [aberto])
 
   const localizar = estado('recurso-localizar-edital') === 'liberado'
+  const semPropostas = estado('recurso-sem-propostas') === 'liberado' && estadoPortal(estados,'pcp')==='liberado'
   const semVencedor = estado('recurso-sem-vencedor') === 'liberado'
   const proximas = estado('recurso-proximas-disputas') === 'liberado'
-  if (!localizar && !semVencedor && !proximas) return null
+  if (!localizar && !semPropostas && !semVencedor && !proximas) return null
   const escolher = (a: AcaoAtalho) => { setAberto(false); aoEscolher(a) }
   const chip = 'flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-1.5 text-xs font-semibold hover:border-primary hover:bg-primary/10 focus-visible:border-primary focus-visible:outline-none sm:min-h-8'
   const item = 'flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none sm:min-h-0'
@@ -50,7 +52,7 @@ export default function AtalhosOportunidades({ aoEscolher }: { aoEscolher: (a: A
         <div className="grid grid-cols-4 gap-1.5">{PROXIMAS_DISPUTAS.map(([de, ate, rotulo]) =>
           <button key={rotulo} role="menuitem" type="button" className={chip} onClick={() => escolher({ tipo: 'proximas', de, ate, portal: '' })}>{rotulo}</button>)}</div>
         <p className="px-1 pb-1.5 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Próximos 30 dias por portal</p>
-        <div className="grid grid-cols-2 gap-1.5">{ATALHOS_PORTAIS.map((id) => {
+        <div className="grid grid-cols-2 gap-1.5">{ATALHOS_PORTAIS.filter(id=>estadoPortal(estados,id)==='liberado').map((id) => {
           const p = PORTAIS.find((x) => x[0] === id)!
           return <button key={id} role="menuitem" type="button" title={p[1]} className={cn(chip, 'justify-start rounded-md px-2.5 py-1 text-left')} onClick={() => escolher({ tipo: 'proximas', de: 0, ate: 30, portal: id })}>
             <IconePortal id={id} nome={p[1]} /><span className="line-clamp-2 min-w-0 whitespace-normal leading-tight">{p[1]}</span>
@@ -60,7 +62,7 @@ export default function AtalhosOportunidades({ aoEscolher }: { aoEscolher: (a: A
       {localizar && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'localizar' })}>
         <Hash className="h-4 w-4 shrink-0 text-muted-foreground" /><span><span className="block font-medium">Localizar edital</span><span className="block text-xs text-muted-foreground">Pelo número, UASG, CNPJ ou link</span></span>
       </button>}
-      {semVencedor && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'iminencia' })}>
+      {semPropostas && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'iminencia' })}>
         <Sparkles className="h-4 w-4 shrink-0 text-emerald-500" /><span><span className="block font-medium">Sem propostas ainda</span><span className="block text-xs text-muted-foreground">Portal de Compras Públicas: ninguém propôs até agora</span></span>
       </button>}
       {semVencedor && <button role="menuitem" type="button" className={item} onClick={() => escolher({ tipo: 'sem-vencedor', portal: '' })}>

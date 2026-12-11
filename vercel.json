@@ -5,22 +5,54 @@
   "outputDirectory": "dist",
   "regions": ["gru1"],
   "functions": {
+    "api/mercado.js": { "includeFiles": "{server/dados-pca/**,src/data/mercado-panorama-*.json}", "maxDuration": 120 },
+    "api/mercado-artefatos.py": { "maxDuration": 100, "excludeFiles": "{desktop/**,dist/**,public/**,node_modules/**,supabase/**,src/**,server/dados-empresas-historico/**}" },
+    "api/resultados.js": { "includeFiles": "server/dados-empresas-historico/**" },
     "api/usuarios.js": {
       "maxDuration": 60,
       "includeFiles": "supabase/migrations/**"
     }
   },
+  "redirects": [
+    {
+      "source": "/guias/encontrar-editais-pncp.html",
+      "destination": "/guias/encontrar-editais-pncp",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/pncp-arquivos/:caminho*",
       "destination": "https://pncp.gov.br/pncp-api/v1/:caminho*"
     },
     {
-      "source": "/((?!assets/|api/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json).*)",
+      "source": "/guias/encontrar-editais-pncp",
+      "destination": "/guias/encontrar-editais-pncp.html"
+    },
+    {
+      "source": "/((?!assets/|api/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|robots\\.txt$|sitemap\\.xml$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/",
+      "headers": [
+        { "key": "Link", "value": "<https://licitaforce.com.br/>; rel=\"canonical\"" }
+      ]
+    },
+    {
+      "source": "/((?:cliente|app|master|mercados|checkout|obrigado|entrar|cadastro|recuperar-senha|redefinir-senha|confirmar-email|convite|cobrancas|suporte|onboarding)(?:/.*)?)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex" }
+      ]
+    },
+    {
+      "source": "/offline.html",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex" }
+      ]
+    },
     {
       "source": "/((?!assets/|api/|pdfjs/|pncp-arquivos/|icons/|social/).*)",
       "headers": [
