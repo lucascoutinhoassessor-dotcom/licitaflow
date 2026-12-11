@@ -6,10 +6,55 @@ const MAXIMO_OCR_PIXELS = 3_600_000
 const MAXIMO_OCR_LADO = 2400
 const MAXIMO_TEXTO_OCR = 32_000
 
+const MAXIMO_LINHAS_OCR = 1500
+
+/** Uma linha reconhecida, já no espaço de coordenadas da página PDF (pontos, origem embaixo à esquerda). */
+export interface LinhaOcrPdf {
+  texto: string
+  /** Início da linha de base. */
+  x: number
+  y: number
+  /** Graus, sentido anti-horário, da linha de base em relação ao eixo x da página. */
+  angulo: number
+  largura: number
+  altura: number
+}
+
 export interface TextoReconhecidoPdf {
   texto: string
   confianca: number
   limitado: boolean
+  /** Posição de cada linha, para gravar a camada de texto na cópia pesquisável. */
+  linhas?: LinhaOcrPdf[]
+}
+
+interface LinhaTesseract { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }
+type PontoPdf = (x: number, y: number) => number[]
+
+/** Converte as caixas das linhas (pixels da imagem lida) para pontos da página, considerando escala e giro. */
+export function linhasParaPdf(linhas: readonly LinhaTesseract[], paraPdf: PontoPdf): LinhaOcrPdf[] {
+  const saida: LinhaOcrPdf[] = []
+  let total = 0
+  for (const l of linhas) {
+    const texto = l.text.replace(/\s+/g, ' ').trim()
+    const { x0, y0, x1, y1 } = l.bbox
+    if (!texto || !(x1 > x0 && y1 > y0)) continue
+    if (saida.length >= MAXIMO_LINHAS_OCR || total + texto.length > MAXIMO_TEXTO_OCR) break
+    const [ax, ay] = paraPdf(x0, y1)
+    const [bx, by] = paraPdf(x1, y1)
+    const [cx, cy] = paraPdf(x0, y0)
+    const largura = Math.hypot(bx - ax, by - ay)
+    const altura = Math.hypot(cx - ax, cy - ay)
+    if (![ax, ay, largura, altura].every(Number.isFinite) || largura <= 0 || altura <= 0) continue
+    const angulo = Math.round(Math.atan2(by - ay, bx - ax) * 180 / Math.PI * 100) / 100
+    saida.push({ texto, x: ax, y: ay, angulo: Object.is(angulo, -0) ? 0 : angulo, largura, altura })
+    total += texto.length
+  }
+  return saida
+}
+
+function linhasDoResultado(blocos: { paragraphs: { lines: LinhaTesseract[] }[] }[] | null | undefined) {
+  return (blocos ?? []).flatMap(b => b.paragraphs.flatMap(p => p.lines))
 }
 
 export function escalaParaOcr(largura: number, altura: number) {
@@ -72,9 +117,10 @@ export function criarLeitorOcr(sinal: AbortSignal, progresso: (p: number | null)
     sinal.addEventListener('abort', cancelarRender, { once: true })
     try {
       await aguardarOcr(tarefa.promise, sinal)
-      const { data } = await aguardarOcr(w.recognize(imagem), sinal)
+      const { data } = await aguardarOcr(w.recognize(imagem, {}, { text: true, blocks: true }), sinal)
       const texto = data.text.trim()
-      return { texto: texto.slice(0, MAXIMO_TEXTO_OCR), confianca: data.confidence, limitado: texto.length > MAXIMO_TEXTO_OCR }
+      const linhas = linhasParaPdf(linhasDoResultado(data.blocks), (x, y) => viewport.convertToPdfPoint(x, y))
+      return { texto: texto.slice(0, MAXIMO_TEXTO_OCR), confianca: data.confidence, limitado: texto.length > MAXIMO_TEXTO_OCR, linhas }
     } finally {
       imagem.width = 0
       imagem.height = 0

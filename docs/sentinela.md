@@ -139,3 +139,7 @@ O chat público do Portal de Compras Públicas é consultado pela Sentinela quan
 Nos demais portais que exigem sessão autorizada, o programa de acompanhamento precisa estar aberto e autorizado na sala. O heartbeat identifica apenas “Conector online”; a interface não o usa como prova de leitura do chat. A ausência de leitura confirmada fica visível. Mensagens e convocações já capturadas pelo conector alimentam histórico e sino da organização, e uma fila privada com reserva e confirmação por aparelho envia o push. Sucesso em um aparelho não é reenviado quando outro falha. Histórico privado e canais validam o vínculo à organização; as RPCs da fila são exclusivas do serviço e exigem o token do agendador.
 
 O agendador verifica pendências a cada minuto, respeitando a próxima consulta de cada fonte; chats públicos são revistos em torno de dois minutos. O sino da Sentinela e do Radar não depende da permissão de push nem do sucesso no aparelho, e respeita as preferências da conta. Isso não torna portais protegidos acessíveis sem a conexão autorizada.
+
+## Está funcionando? (11/12/2026)
+
+Master → Saúde do sistema → **Rotinas automáticas e bases de dados** mostra a Sentinela em uma frase ("Funcionando: 40 de 42 editais conferidos nas últimas 24 h"), com atrasados, erros, mudanças encontradas e a última execução da rotina. Se a rotina parar, o selo da Saúde do sistema acende no menu. Ver [saude-sistema.md](saude-sistema.md#rotinas-automáticas-e-bases-de-dados-11122026).

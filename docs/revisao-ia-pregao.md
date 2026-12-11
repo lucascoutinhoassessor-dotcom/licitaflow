@@ -95,7 +95,7 @@ Pedido adicional do titular na mesma sessão: modelos de tarefas pré-configurad
 
 ## Leitor de documentos e organização por oportunidade — 29/11/2026
 
-Leitor PDF compartilhado nos editais, documentos privados e peças jurídicas: texto selecionável, pesquisa no documento inteiro sem diferenciar acentos, navegação por ocorrência/página, zoom, ajuste à largura, rotação, tela cheia, grifos, marcações de área, notas pessoais e download do original ou da cópia com grifos. PDFs digitalizados sem camada textual permitem marcação de área/notas; OCR não foi implementado. Grifos e posição de leitura persistem no Supabase por organização, usuário e versão do documento, com RLS. Falhas de gravação mantêm rascunho no aparelho e aviso de sincronização; sair da conta limpa rascunhos locais. Nenhum PDF é enviado a um serviço externo pelo leitor.
+Leitor PDF compartilhado nos editais, documentos privados e peças jurídicas: texto selecionável, pesquisa no documento inteiro sem diferenciar acentos, navegação por ocorrência/página, zoom, ajuste à largura, rotação, tela cheia, grifos, marcações de área, notas pessoais e download do original ou da cópia com grifos. PDFs digitalizados sem camada textual permitem marcação de área/notas e OCR local em português (Tesseract no próprio aparelho, em lotes de 8 páginas, também usado pela busca). Do texto reconhecido, o usuário baixa uma **cópia pesquisável** (`<nome>-pesquisavel.pdf`: o mesmo PDF com o texto gravado de forma invisível sob a imagem, na posição de cada linha, em `src/lib/pdfPesquisavel.ts`) ou o **texto em .txt**; o original continua intocado e disponível em “Baixar original”. Grifos e posição de leitura persistem no Supabase por organização, usuário e versão do documento, com RLS. Falhas de gravação mantêm rascunho no aparelho e aviso de sincronização; sair da conta limpa rascunhos locais. Nenhum PDF é enviado a um serviço externo pelo leitor.
 
 Anexos individuais ou ZIP em cada oportunidade, antes e depois da importação para processo; upload múltiplo, 50 MB por arquivo, armazenamento privado existente. O mesmo vínculo permite ver os anexos no processo. Substituição só remove o arquivo anterior depois de confirmar o novo cadastro. ZIPs têm limites de expansão, quantidade e caminhos; PDFs dentro de ZIP recebem identificação da versão do pacote e da entrada. Arquivos ZIP aninhados permanecem disponíveis para download.
 
@@ -134,7 +134,6 @@ Continua pendente, por depender de algo fora do código ou de uma decisão do ti
 - Cotador com IA para casar descrições difíceis (depende da chave da plataforma e de definir o custo por plano).
 - Colaboradores do master com permissão por área, afiliados/promoções e pró-rata: funcionalidades novas de segurança e cobrança, a especificar.
 - Derrotas na análise de empresas: sem fonte pública (PNCP só publica vencedores; Compras.gov.br exige hCaptcha).
-- OCR de PDFs digitalizados no leitor.
 
 ## Anotações no master e saúde do sistema — 06/12/2026
 

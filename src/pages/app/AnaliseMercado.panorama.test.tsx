@@ -12,19 +12,22 @@ const render = (qs='') => renderToStaticMarkup(<StaticRouter location={'/app/ana
 
 it('abre no panorama com mapa, gráfico mensal, subtotal e indicadores sem mostrar catálogo aberto',()=>{
   const h=render('?de=2026-01-01&ate=2026-12-10')
-  for(const texto of ['Valor homologado por estado','Subtotal verificado','Valor homologado por mês','20 dias observados','30 dias observados','157.471','Correspondências','Catálogo','Estados','Órgãos','Empresas','Marcas','Cobertura parcial','Ver correspondências','Ver estados','Ver órgãos','Ver marcas','Meses sem cobertura não aparecem como zero.']) expect(h).toContain(texto)
+  // Os números mudam com a carga diária: o teste confere os que a própria base calcula.
+  const p=resumirPanoramaAmostra({de:'2026-01-01',ate:'2026-12-10'},MERCADO_HISTORICO_VERIFICADO.panorama)
+  const dias=p.porMes.map(m=>`${m.dias} ${m.dias===1?'dia observado':'dias observados'}`)
+  for(const texto of [...dias,p.itens.toLocaleString('pt-BR'),'Dados até','Valor homologado por estado','Subtotal verificado','Valor homologado por mês','Correspondências','Catálogo','Estados','Órgãos','Empresas','Marcas','Cobertura parcial','Ver correspondências','Ver estados','Ver órgãos','Ver marcas','Meses sem cobertura não aparecem como zero.']) expect(h).toContain(texto)
   expect(h).not.toContain('id="catalogo-mercado"')
   expect(h).not.toContain('Valor total nacional')
 })
 it('não usa os indicadores gerais quando não há cobertura para o recorte',()=>{
-  const h=render('?de=2026-12-01&ate=2026-12-10&uf=RJ')
+  const h=render('?de=2026-08-01&ate=2026-08-31&uf=RJ')
   expect(h).toContain('Sem dados mensais verificados')
   expect(h).not.toContain('Indicadores do recorte')
   expect(h).not.toContain('R$ 0,00')
 })
 
 it('mostra dados, navegação e limites de cobertura nos detalhes dos cartões',()=>{
-  const f={de:'2026-11-01',ate:'2026-11-20',uf:'RJ'}
+  const f={de:'2026-11-01',ate:'2026-11-30',uf:'RJ'}
   const panorama=resumirPanoramaAmostra(f,MERCADO_HISTORICO_VERIFICADO.panorama)
   const indicadores=resumirIndicadoresPanorama(f,MERCADO_HISTORICO_VERIFICADO.indicadores)
   expect(panorama.itens).toBeGreaterThan(0)

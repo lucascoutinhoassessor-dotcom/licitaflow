@@ -3,110 +3,90 @@ import { resumirPanoramaAmostra } from './mercadoPanorama'
 import { resumirIndicadoresPanorama } from './mercadoPanoramaIndicadores'
 import { MERCADO_HISTORICO_VERIFICADO, selecionarPanoramaMercado } from './mercadoPanoramaHistorico'
 
-const f = { de:'2026-10-01', ate:'2026-11-30', uf:'' }
+// O arquivo muda todo dia (carga diária em .github/workflows/atualizar-mercado.yml): estes testes conferem as regras
+// que valem para qualquer carga, e os números fixos só dos dois dezembros preservados da carga anterior.
 const pa = MERCADO_HISTORICO_VERIFICADO.panorama
 const ind = MERCADO_HISTORICO_VERIFICADO.indicadores
-const cent = (v: string) => BigInt(v.replace('.',''))
+const cent = (v: string) => BigInt(v.replace('.', ''))
+const recente = pa.dias.filter((d) => d.day >= '2026-09-01')
+const meses = [...new Set(recente.map((d) => d.day.slice(0, 7)))].sort()
+const fim = (mes: string) => `${mes}-${new Date(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0).getDate()}`
+const janela = { de: `${meses[0]}-01`, ate: fim(meses.at(-1)!), uf: '' }
 
-describe('panorama histórico verificado', () => {
-  it('usa os mesmos pares de data e UF no mapa e nos indicadores; reconcilia os três eixos sem erro de arredondamento',()=>{
-    expect(pa.dias.length).toBe(2865)
-    expect(ind.dias.length).toBe(2865)
+describe('panorama histórico (carga diária)', () => {
+  it('usa os mesmos pares de data e UF no mapa e nos indicadores; os três eixos somam o valor do dia', () => {
+    expect(pa.dias.length).toBe(ind.dias.length)
+    expect(pa.dias.length).toBeLessThanOrEqual(20000)
     const chaves = new Set<string>()
-    for(let i=0; i<pa.dias.length; i++){
-      const p=pa.dias[i], a=ind.dias[i], k=p.day+'/'+p.uf
+    for (let i = 0; i < pa.dias.length; i++) {
+      const p = pa.dias[i], a = ind.dias[i], k = p.day + '/' + p.uf
       expect(chaves.has(k)).toBe(false)
       chaves.add(k)
-      expect([p.day,p.uf]).toEqual([a.day,a.uf])
-      for(const dados of Object.values(a.eixos as Record<string, { valor: string }[]>))
-        expect(dados.reduce((n,d)=>n+cent(d.valor),0n)).toBe(cent(p.amount))
+      expect([p.day, p.uf]).toEqual([a.day, a.uf])
+      expect(a.compras.length).toBeGreaterThan(0)
+      for (const dados of Object.values(a.eixos as Record<string, { valor: string }[]>))
+        expect(dados.reduce((n, d) => n + cent(d.valor), 0n)).toBe(cent(p.amount))
     }
   })
-  it('soma o mesmo valor por mapa, série mensal e três dimensões; sem inventar mês ausente',()=>{
-    const a=resumirPanoramaAmostra(f,pa), i=resumirIndicadoresPanorama(f,ind)!
-    expect(a).toMatchObject({itens:113699,de:'2026-10-01',ate:'2026-11-20'})
-    expect(i).toMatchObject({compras:26702,orgaos:1716,dias:51,ufs:27})
-    expect(a.porUf).toHaveLength(27)
-    expect(a.porMes).toMatchObject([{mes:'2026-10',itens:44823},{mes:'2026-11',itens:68876}])
-    const total=18002204720.3376
-    expect(a.valor).toBeCloseTo(total,2)
-    expect(a.porMes.reduce((n,v)=>n+v.valor,0)).toBeCloseTo(total,2)
-    for(const partes of Object.values(i.partes))
-      expect(partes.reduce((n,p)=>n+p.valor,0)).toBeCloseTo(total,2)
-    expect(resumirPanoramaAmostra({...f,de:'2026-12-01',ate:'2026-12-10'},pa).porMes).toEqual([])
+
+  it('cobre os meses recentes, com valor e indicadores coerentes', () => {
+    expect(meses.length).toBeGreaterThanOrEqual(3)
+    const a = resumirPanoramaAmostra(janela, pa), i = resumirIndicadoresPanorama(janela, ind)!
+    expect(a.itens).toBe(recente.reduce((n, d) => n + d.outcomes, 0))
+    expect(a.porUf.length).toBeGreaterThanOrEqual(26)
+    expect(a.porMes.map((m) => m.mes)).toEqual(meses)
+    expect(i.ufs).toBe(a.porUf.length)
+    for (const partes of Object.values(i.partes)) expect(partes.reduce((n, p) => n + p.valor, 0)).toBeCloseTo(a.valor, 0)
+    expect(i.compras).toBeGreaterThan(0)
+    expect(i.empresas).toBeGreaterThan(0)
+    expect(i.marcas).toBeNull()
   })
-  it('deduplica compras e órgãos de outubro e novembro, inclusive com seleção por estado',()=>{
-    const [out,nov]=[
-      resumirIndicadoresPanorama({...f,ate:'2026-10-31'},ind)!,
-      resumirIndicadoresPanorama({...f,de:'2026-11-01'},ind)!,
-    ]
-    expect(out.compras + nov.compras).toBe(26811)
-    expect(resumirIndicadoresPanorama(f,ind)!.compras).toBe(26702)
-    expect(out.orgaos + nov.orgaos).toBe(2653)
-    expect(resumirIndicadoresPanorama(f,ind)!.orgaos).toBe(1716)
-    for(const {uf} of resumirPanoramaAmostra(f,pa).porUf) {
-      const a=resumirPanoramaAmostra({...f,uf},pa), i=resumirIndicadoresPanorama({...f,uf},ind)!
+
+  it('deduplica compras, órgãos e empresas entre meses e por estado', () => {
+    const porMes = meses.map((mes) => resumirIndicadoresPanorama({ ...janela, de: `${mes}-01`, ate: fim(mes) }, ind)!)
+    const total = resumirIndicadoresPanorama(janela, ind)!
+    for (const k of ['compras', 'orgaos'] as const) {
+      expect(total[k]).toBeLessThanOrEqual(porMes.reduce((n, r) => n + r[k], 0))
+      expect(total[k]).toBeGreaterThanOrEqual(Math.max(...porMes.map((r) => r[k])))
+    }
+    for (const { uf } of resumirPanoramaAmostra(janela, pa).porUf) {
+      const a = resumirPanoramaAmostra({ ...janela, uf }, pa), i = resumirIndicadoresPanorama({ ...janela, uf }, ind)!
       expect(i.ufs).toBe(1)
-      expect(i.dias).toBe(a.porMes.reduce((n,m)=>n+m.dias,0))
-      for(const partes of Object.values(i.partes))
-        expect(partes.reduce((n,p)=>n+p.valor,0)).toBeCloseTo(a.valor,2)
+      expect(i.dias).toBe(a.porMes.reduce((n, m) => n + m.dias, 0))
+      expect(i.orgaosPorUf).toEqual([{ uf, orgaos: i.orgaos }])
     }
   })
-  it('inclui apenas setembro no lote e preserva todos os totais de outubro e novembro',()=>{
-    const trimestre={...f,de:'2026-09-01'}
-    const x=resumirPanoramaAmostra(trimestre,pa)
-    expect(x.porMes.map(m=>[m.mes,m.itens,m.dias])).toEqual([
-      ['2026-09',43772,30], ['2026-10',44823,31], ['2026-11',68876,20],
-    ])
-    expect(x.itens).toBe(157471)
-    const set=resumirIndicadoresPanorama({...trimestre,ate:'2026-09-30'},ind)
-    expect(set).toMatchObject({compras:13290,orgaos:1286,catalogo:29,empresas:9317,dias:30,ufs:27,marcas:null})
-    expect(resumirPanoramaAmostra({...f,de:'2026-08-01',ate:'2026-08-31'},pa).porMes).toEqual([])
-  })
 
-  it('mantém a coleta atual inalterada e nunca combina snapshots com IDs distintos',()=>{
-    const atual={panorama:{...pa,dias:pa.dias.slice(0,1)},indicadores:{...ind,dias:ind.dias.slice(0,1)}}
-    expect(selecionarPanoramaMercado('historico',atual)).toBe(MERCADO_HISTORICO_VERIFICADO)
-    expect(selecionarPanoramaMercado('coleta',atual)).toBe(atual)
-    expect(selecionarPanoramaMercado('coleta',null)).toBeUndefined()
-    expect(resumirPanoramaAmostra(f,selecionarPanoramaMercado('coleta')?.panorama).itens).toBe(22543)
-  })
-
-  it('conta só códigos oficiais e CNPJs desta cobertura, deduplicados no período e na UF',()=>{
-    const x = resumirIndicadoresPanorama(f,ind)!
-    const out = resumirIndicadoresPanorama({...f,ate:'2026-10-31'},ind)!
-    const nov = resumirIndicadoresPanorama({...f,de:'2026-11-01'},ind)!
-    expect(x).toMatchObject({catalogo:25091,empresas:17768,marcas:null})
-    expect(out).toMatchObject({catalogo:475,empresas:9805,marcas:null})
-    expect(nov).toMatchObject({catalogo:24923,empresas:10918,marcas:null})
-    const ativosRJ=ind.dias.filter(d=>d.uf==='RJ' && d.day>=f.de && d.day<=f.ate)
-    expect(resumirIndicadoresPanorama({...f,uf:'RJ'},ind)).toMatchObject({
-      catalogo:new Set(ativosRJ.flatMap(d=>d.catalogo)).size,
-      empresas:new Set(ativosRJ.flatMap(d=>d.empresas)).size,
-      marcas:null,
-    })
-    const periodoAntigo=ind.dias.filter(x=>x.day>=f.de && x.day<=f.ate)
-    const soma=(l: typeof ind.dias,c: 'resultadosComCatalogo'|'resultadosComEmpresa')=>l.reduce((s,x)=>s+x[c],0)
-    expect(soma(periodoAntigo,'resultadosComCatalogo')).toBe(60345)
-    expect(soma(periodoAntigo,'resultadosComEmpresa')).toBe(109191)
-    for (const [j,p] of pa.dias.entries()) {
-      expect(ind.dias[j].resultadosComCatalogo).toBeLessThanOrEqual(p.outcomes)
-      expect(ind.dias[j].resultadosComEmpresa).toBeLessThanOrEqual(p.outcomes)
-      expect(ind.dias[j].catalogo.length).toBeLessThanOrEqual(ind.dias[j].resultadosComCatalogo)
-      expect(ind.dias[j].empresas.length).toBeLessThanOrEqual(ind.dias[j].resultadosComEmpresa)
+  it('catálogo e empresas nunca passam do número de resultados', () => {
+    for (const [j, p] of pa.dias.entries()) {
+      const d = ind.dias[j] as { catalogo?: number[]; empresas?: number[]; resultadosComCatalogo?: number; resultadosComEmpresa?: number }
+      if (d.resultadosComCatalogo !== undefined) expect(d.resultadosComCatalogo).toBeLessThanOrEqual(p.outcomes)
+      if (d.resultadosComEmpresa !== undefined) expect(d.resultadosComEmpresa).toBeLessThanOrEqual(p.outcomes)
+      if (d.catalogo && d.resultadosComCatalogo !== undefined) expect(d.catalogo.length).toBeLessThanOrEqual(d.resultadosComCatalogo)
+      if (d.empresas && d.resultadosComEmpresa !== undefined) expect(d.empresas.length).toBeLessThanOrEqual(d.resultadosComEmpresa)
     }
-    expect(ind.dias.every(d=>!('marcas' in d))).toBe(true)
+    expect(ind.dias.every((d) => !('marcas' in d))).toBe(true)
   })
 
-  it('não trata cobertura ausente como zero e descarta uma dimensão inválida sem perder as outras',()=>{
-    expect(resumirIndicadoresPanorama(f)).toMatchObject({catalogo:null,empresas:null,marcas:null})
-    const d=ind.dias.find(x=>x.day>=f.de)!
-    const r=resumirIndicadoresPanorama(f,{versao:1,dias:[{...d,catalogo:[0],empresas:[1,2,2],marcas:[]}]})
-    expect(r).toMatchObject({catalogo:null,empresas:2,marcas:null})
+  it('mantém a coleta atual separada e nunca combina snapshots com IDs distintos', () => {
+    const atual = { panorama: { ...pa, dias: pa.dias.slice(0, 1) }, indicadores: { ...ind, dias: ind.dias.slice(0, 1) } }
+    expect(selecionarPanoramaMercado('historico', atual)).toBe(MERCADO_HISTORICO_VERIFICADO)
+    expect(selecionarPanoramaMercado('coleta', atual)).toBe(atual)
+    expect(selecionarPanoramaMercado('coleta', null)).toBeUndefined()
+    expect(resumirPanoramaAmostra(janela, selecionarPanoramaMercado('coleta')?.panorama).itens).toBe(22543) // amostra da coleta atual, que não muda
+  })
+
+  it('não trata cobertura ausente como zero e descarta uma dimensão inválida sem perder as outras', () => {
+    expect(resumirIndicadoresPanorama(janela)).toMatchObject({ catalogo: null, empresas: null, marcas: null })
+    const d = ind.dias.find((x) => x.day >= janela.de)!
+    const r = resumirIndicadoresPanorama(janela, { versao: 1, dias: [{ ...d, catalogo: [0], empresas: [1, 2, 2], marcas: [] }] })
+    expect(r).toMatchObject({ catalogo: null, empresas: 2, marcas: null })
+    expect(resumirPanoramaAmostra({ ...janela, de: '2026-08-01', ate: '2026-08-31' }, pa).porMes).toEqual([])
+    expect(resumirIndicadoresPanorama({ ...janela, de: '2026-01-01', ate: '2026-08-31' }, ind)).toBeNull()
   })
 })
 
-describe('dezembros históricos no mesmo namespace verificado', () => {
+describe('dezembros históricos preservados da carga anterior', () => {
   it.each([
     ['2024-12', 56400],
     ['2025-12', 47139],
@@ -115,21 +95,8 @@ describe('dezembros históricos no mesmo namespace verificado', () => {
     expect(resumirPanoramaAmostra(filtros, pa).porMes).toMatchObject([{ mes, itens, dias: 31 }])
     expect(resumirIndicadoresPanorama(filtros, ind)).toMatchObject({ dias: 31, ufs: 27, catalogo: null, empresas: null, marcas: null })
   })
-  it('omite lacunas e preserva os meses de 2026, inclusive na seleção combinada', () => {
-    const filtros = { de: '2024-12-01', ate: '2026-12-31', uf: '' }
-    const panorama = resumirPanoramaAmostra(filtros, pa)
-    expect(panorama.itens).toBe(261010)
-    expect(panorama.porMes.map(m => [m.mes, m.itens])).toEqual([
-      ['2024-12', 56400], ['2025-12', 47139], ['2026-09', 43772], ['2026-10', 44823], ['2026-11', 68876],
-    ])
-    const recortes = panorama.porMes.map(({ mes }) => {
-      const ate = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0).getDate()
-      return resumirIndicadoresPanorama({ ...filtros, de: mes + '-01', ate: mes + '-' + ate }, ind)!
-    })
-    const total = resumirIndicadoresPanorama(filtros, ind)!
-    expect(total.orgaos).toBeLessThan(recortes.reduce((n, r) => n + r.orgaos, 0))
-    expect(total.compras).toBeLessThan(recortes.reduce((n, r) => n + r.compras, 0))
-    expect(total.marcas).toBeNull()
-    expect(resumirIndicadoresPanorama({ ...filtros, de:'2026-01-01', ate:'2026-08-31' }, ind)).toBeNull()
+  it('omite lacunas entre os dezembros e os meses recentes', () => {
+    const panorama = resumirPanoramaAmostra({ de: '2024-12-01', ate: janela.ate, uf: '' }, pa)
+    expect(panorama.porMes.map((m) => m.mes)).toEqual(['2024-12', '2025-12', ...meses])
   })
 })

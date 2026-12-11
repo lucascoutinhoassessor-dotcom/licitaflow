@@ -37,3 +37,5 @@ supabase/.branches
 # Prévia de documentos e arquivos temporários de verificação
 /tmp/
 /output/
+
+__pycache__/
