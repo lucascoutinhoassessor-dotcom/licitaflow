@@ -23,7 +23,6 @@ function desenhar(s) {
   $('painel').classList.toggle('oculto', !logado)
   $('ponto').className = 'ponto ' + (logado && s.status.conectado ? 'ok' : logado ? 'alerta' : '')
 
-  $('versaoTopo').textContent = s.versao ? `versão ${s.versao}` : ''
   const topo = $('topoDir'); topo.replaceChildren()
   if (logado) {
     topo.append(el('span', 'mudo', s.conta.org.nome), botao('Sair', 'link', () => agir(() => window.pav.sair())))
