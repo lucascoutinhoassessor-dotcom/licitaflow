@@ -1,6 +1,26 @@
 # Trazer o Postgres do Supabase para menos de 500 MB
 
-Medição de 27/11/2026: **654 MB** (o plano grátis permite 500 MB).
+## Medição de 11/12/2026: **850 MB** (o painel do Supabase mostrava 907 MB e "Exceeding usage limits")
+
+| Tabela | 27/11 | 11/12 |
+|---|---|---|
+| `public.oportunidades_indice` | 235 MB | 310 MB |
+| `public.oportunidades_itens_indice` | 192 MB | 192 MB |
+| `public.pecas_juridicas` | 81 MB | 83 MB |
+| `licitaflow_coleta.jobs` | 29 MB | 53 MB |
+| `licitaflow_turso.itens_pausados` | 13 MB | 43 MB |
+| `public.fornecedores_resumo` | 25 MB | 27 MB |
+| `public.oportunidades_busca` | 16 MB | 23 MB |
+| `licitaflow_termometro.fed_pendente` | — | 22 MB (liquidações de 150 dias, fica) |
+| `public.admin_audit` | — | 18 MB |
+
+O que mais cresceu sem servir para nada: os jobs de itens pausados e a lista `itens_pausados` (+54 MB em duas semanas).
+A migração `20261211140000_itens_jobs_descartados.sql` para esse crescimento (o job de itens novo é descartado) e apaga
+os parados. Os passos 1 e 2 abaixo continuam valendo; o `vacuum full licitaflow_coleta.jobs` entra junto do passo 2.
+
+## Medição de 27/11/2026
+
+**654 MB** (o plano grátis permite 500 MB).
 
 | Tabela | Total | Composição |
 |---|---|---|
