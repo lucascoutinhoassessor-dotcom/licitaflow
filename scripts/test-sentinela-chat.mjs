@@ -99,5 +99,18 @@ ok(c2[proc]?.conector?.online===false,'leitura pela extensão não aparece como 
 const antesExt=(await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n
 await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa a enviar a proposta ajustada.','extensao-001')`,[org,sessao])
 ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n>antesExt,'convocação lida pela extensão avisa no sino')
+
+// Quadro informativo lido pelo vigia: primeira leitura só entra no histórico; depois, novo informativo avisa mesmo com data antiga.
+const contar=async()=>(await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n
+const antesQ=await contar()
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao,quando,dados) values($1,$2,'aviso','Quadro informativo','Aviso: edital republicado.','quadro-001',now()-interval '20 days','{"fonte":"quadro","categoria":"aviso","historico":true}')`,[org,vig2.id])
+ok(await contar()===antesQ,'primeira leitura do quadro não avisa')
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao,quando,dados) values($1,$2,'aviso','Quadro informativo','Esclarecimento: prazo de entrega?
+Resposta do órgão: 30 dias.','quadro-002',now()-interval '6 days','{"fonte":"quadro","categoria":"esclarecimento","resposta":"nova"}')`,[org,vig2.id])
+ok(await contar()===antesQ+1,'resposta nova no quadro avisa mesmo com pergunta antiga')
+const tq=(await como(U1,`select titulo,dados from public.processo_eventos where processo_id=$1 and dados->>'tipo'='quadro_informativo'`,[proc2]))
+ok(tq.length===1&&tq[0].titulo==='Resposta publicada no quadro informativo'&&tq[0].dados.categoria==='esclarecimento','quadro entra na linha do tempo do processo com o título certo')
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'aviso','Máquina de lances','Lance simulado.','aviso-maquina-1')`,[org,vig2.id])
+ok(await contar()===antesQ+1,'aviso que não é do quadro continua sem alerta')
 console.log(`${n} verificações de chat e alertas concluídas`)
 await db.close()

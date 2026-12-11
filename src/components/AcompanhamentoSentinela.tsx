@@ -62,7 +62,7 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
           </div>)}</div>}
       {canais.data?.[v.processo_id]?.compra && org && <ChatPublicoComprasgov orgId={org.id} idCompra={canais.data[v.processo_id]!.compra!} lidoEm={canais.data[v.processo_id]?.extensao_lida_em ?? null}
         titulo={v.numero ? `${v.numero} · ${v.objeto}` : v.objeto} empresa={v.empresa_nome ? { cnpj: v.empresa_cnpj?.replace(/\D/g, '') ?? null, razao_social: v.empresa_nome } : null} />}
-      <p className="text-xs text-muted-foreground">Para o chat autenticado do Compras.gov.br, mantenha o programa do Windows rodando na bandeja e a sessão do portal ativa. A sala do pregão não precisa ficar aberta. Confira o portal se o computador desligar, perder conexão ou pedir novo login.</p>
+      <p className="text-xs text-muted-foreground">Para o chat autenticado e o quadro informativo (avisos, esclarecimentos e impugnações) do Compras.gov.br, mantenha o programa do Windows rodando na bandeja e a sessão do portal ativa. A sala do pregão não precisa ficar aberta. Confira o portal se o computador desligar, perder conexão ou pedir novo login.</p>
       <div className="flex flex-wrap gap-3 text-xs">
         <Link to="/app/pregao-ao-vivo" className="font-semibold text-primary underline">Configurar o acompanhamento</Link>
         <Link to="/app/avisos" className="font-semibold text-primary underline">Ativar avisos no celular</Link>

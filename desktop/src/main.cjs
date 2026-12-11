@@ -18,6 +18,7 @@ const { criarReinicio } = require('./reinicio.cjs')
 const { abrirInstalador, linkInstalador } = require('./instalador.cjs')
 const { criarSom } = require('./som.cjs')
 const vigiaChat = require('./vigiaChat.cjs')
+const vigiaQuadro = require('./vigiaQuadro.cjs')
 const coletaPropostas = require('./coletaPropostas.cjs')
 let som = null
 
@@ -204,11 +205,15 @@ function criarBandeja() {
 
 // ---------- avisos ----------
 const IMPORTANTE = (e) => e.tipo === 'convocacao' || e.tipo === 'situacao' || e.cita_cliente || (e.tipo === 'mensagem' && e.autor === 'Pregoeiro') ||
+  (e.tipo === 'aviso' && e.dados?.fonte === 'quadro' && !e.dados.historico) ||
   (e.tipo === 'fase' && /aleat|encerr|aceit|habilit|recurso|suspens|desempate|adjudic|negocia/i.test(e.texto))
+
+const TITULO_QUADRO = (e) => e.dados.resposta === 'nova' ? 'Resposta publicada no quadro informativo'
+  : e.dados.categoria === 'esclarecimento' ? 'Novo esclarecimento no quadro informativo' : e.dados.categoria === 'impugnacao' ? 'Nova impugnação no quadro informativo' : 'Novo aviso no quadro informativo'
 
 function avisar(sessao, e) {
   if (!IMPORTANTE(e)) return
-  const titulo = e.tipo === 'convocacao' ? 'Convocação do pregoeiro' : e.cita_cliente ? 'O pregoeiro citou sua empresa' : e.tipo === 'fase' ? 'Mudança na sessão' : 'Mensagem na sessão'
+  const titulo = e.dados?.fonte === 'quadro' ? TITULO_QUADRO(e) : e.tipo === 'convocacao' ? 'Convocação do pregoeiro' : e.cita_cliente ? 'O pregoeiro citou sua empresa' : e.tipo === 'fase' ? 'Mudança na sessão' : 'Mensagem na sessão'
   if (Notification.isSupported()) {
     const n = new Notification({ silent: true, title: titulo, body: `${sessao.titulo ?? sessao.chave}\n${e.texto}`.slice(0, 250), icon: icone, urgency: 'critical' })
     n.on('click', () => { principal.show(); principal.focus() })
@@ -543,6 +548,7 @@ async function vigiar() {
     for (const p of lista) {
       if (!portalLiberado('comprasgov') || reg.janela.isDestroyed() || !reg.logado || conta !== nuvem.contaVigia()) break
       const chaveCursor = conta + ':' + p.chave
+      if (await lerQuadro(p, conta, chaveCursor, estado[p.chave], wc, reg, agora) === 'sessao') return
       const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
       let lidas = null, modeloUsado = null
       for (const modelo of vigia.modelos()) {
@@ -614,6 +620,48 @@ async function vigiar() {
     vigiando = false
     vigia.salvar()
     atualizarUi()
+  }
+}
+
+/**
+ * Quadro informativo (avisos, esclarecimentos e impugnações) de uma participação, no máximo a cada 10 minutos.
+ * Falha aqui não atrapalha a leitura do chat: só tenta de novo na próxima volta. Devolve 'sessao' se o portal
+ * recusou a sessão.
+ */
+async function lerQuadro(p, conta, chaveCursor, anterior, wc, reg, agora) {
+  if (!vigiaQuadro.quadroDevido(anterior, agora)) return
+  const urls = vigiaQuadro.urlsQuadro(p.origem, p.chave)
+  if (!urls.length) return
+  try {
+    for (const u of urls) reg.vigiaUrls.add(u)
+    let r
+    try { r = await wc.executeJavaScript(vigiaQuadro.codigoLerQuadro(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
+    if (vigiaChat.sessaoRecusada(r)) {
+      reg.logado = false
+      vigiaStatus.erro = 'O Compras.gov.br recusou a sessão. Entre de novo na janela do portal para retomar o vigia.'
+      if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
+      return 'sessao'
+    }
+    const lidas = (r ?? []).map((x) => (x.ok ? vigiaQuadro.lerInformativos(x.url, x.corpo) : null))
+    // Só avança o cursor quando as três listas responderam: assim nada se perde numa resposta incompleta.
+    if (lidas.some((x) => x == null) || conta !== nuvem.contaVigia()) { vigia.registrar(chaveCursor, { quadroLidoEm: agora.getTime() }); return }
+    const { eventos, primeira, quadroVistos, quadroPerguntas } = vigiaQuadro.eventosQuadro(lidas.flat(), anterior, { agora, empresas: nuvem?.empresas ?? [] })
+    if (eventos.length) {
+      const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
+      const s = await nuvem.garantirVigia('comprasgov', p.chave, titulo, conta)
+      if (!s) { vigia.registrar(chaveCursor, { quadroLidoEm: agora.getTime() }); return }
+      await nuvem.confirmarEventosVigia(conta, s, eventos)
+      if (!primeira) for (const e of eventos) {
+        recentes.unshift({ ...e, sessao: s.titulo ?? titulo })
+        avisar(s, e)
+      }
+      recentes.splice(200)
+    }
+    if (conta === nuvem.contaVigia()) vigia.registrar(chaveCursor, { quadroLidoEm: agora.getTime(), quadroVistos, quadroPerguntas })
+  } catch (e) {
+    // O LicitaForce não confirmou: não avança os vistos, a próxima leitura manda de novo (sem duplicar no banco).
+    vigia.registrar(chaveCursor, { quadroLidoEm: agora.getTime() })
+    registrar('vigia', 'quadro informativo: ' + (e?.message ?? e))
   }
 }
 
