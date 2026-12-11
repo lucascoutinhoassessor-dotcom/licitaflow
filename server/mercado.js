@@ -1,5 +1,8 @@
+import mercadoCarga from './mercado-carga-http.js'
+import { lerSnapshotDinamicoMercado } from './mercado-snapshot-dinamico.js'
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
 import { linhaDeCompra, precoValido, precosPorUnidade } from './precos.js'
+import mercadoPca from './mercado-pca.js'
 // Análise de mercado sob demanda: junta as compras homologadas de até 6 itens do catálogo federal
 // (materiais por PDM, serviços pelo código) no Painel de Preços e resume por estado, mês, órgão,
 // empresa vencedora, marca, esfera e poder. Nada é guardado no banco.
@@ -77,7 +80,7 @@ export function semPrecosAberrantes(linhas, fator = 50) {
 function resumirLinhas(linhas) {
   const porUf = new Map(), porMes = new Map(), orgaos = new Map(), empresas = new Map(), marcas = new Map()
   const catalogo = new Map(), esferas = new Map(), poderes = new Map(), modalidades = new Map(), compras_ = new Set()
-  let total = 0
+  let total = 0, itensComMarca = 0
   for (const l of linhas) {
     const v = valorDe(l)
     total += v
@@ -89,7 +92,11 @@ function resumirLinhas(linhas) {
     if (l.cnpj) {
       somar(empresas, l.cnpj, { cnpj: String(l.cnpj), nome: l.fornecedor }, v)
     }
-    if (l.marca) { const m = l.marca.trim().toUpperCase(); if (m) somar(marcas, m, { marca: m }, v) }
+    const m = typeof l.marca === 'string' ? l.marca.trim().replace(/\s+/g,' ').toUpperCase() : ''
+    if (m && !/^(?:0+|NULL|UNDEFINED|[-–—]+|N[./-]?A[.]?|N[./-]?D[.]?|N[ÃA]O (?:SE APLICA|INFORMAD[AO])|SEM MARCA)$/u.test(m)) {
+      itensComMarca += 1
+      somar(marcas, m, { marca: m }, v)
+    }
     if (l.codigoCatalogo) somar(catalogo, l.codigoCatalogo, { codigo: l.codigoCatalogo }, v)
     if (l.esfera) somar(esferas, l.esfera, { id: l.esfera }, v)
     if (l.poder) somar(poderes, l.poder, { id: l.poder }, v)
@@ -104,7 +111,7 @@ function resumirLinhas(linhas) {
     porMes: [...porMes.values()].map((m) => ({ ...m, valor: arred(m.valor) })).sort((a, b) => a.mes.localeCompare(b.mes)),
     totalOrgaos: orgaos.size, orgaos: lista(orgaos),
     totalEmpresas: empresas.size, empresas: lista(empresas),
-    totalMarcas: marcas.size, marcas: lista(marcas),
+    totalMarcas: marcas.size, itensComMarca, marcas: lista(marcas),
     catalogo: lista(catalogo, MAX_CODIGOS),
     esferas: lista(esferas, 10), poderes: lista(poderes, 10), modalidades: lista(modalidades, 20),
     unidades: precosPorUnidade(linhas).slice(0, 4),
@@ -138,6 +145,8 @@ async function buscarCodigo({ tipo, codigo }, { uf, de, ate }, maxPaginas = MAX_
 }
 
 export default async function handler(req, res) {
+  if (req.query?.acao === 'carga') return mercadoCarga(req, res)
+  if (req.query?.acao === 'pca') return mercadoPca(req, res)
   res.setHeader('Cache-Control', 'no-store')
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
   const env = process.env
@@ -147,6 +156,26 @@ export default async function handler(req, res) {
   if (!base || !anon) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
   if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
   const q = req.query ?? {}
+  if (q.acao === 'panorama') {
+    const org=q.org
+    if (typeof org!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(org)) {
+      return res.status(400).json({error:'Selecione a organização ativa.'})
+    }
+    try {
+      const usuario = await usuarioLogado(base,anon,token)
+      if (!usuario) return res.status(401).json({error:'Entre na sua conta'})
+      if (excedeuLimite('panorama-dados',usuario,15)) return res.status(429).json({error:'Aguarde e tente novamente.'})
+      const acesso = await fetch(base+'/rest/v1/rpc/modulos_da_org',{
+        method:'POST',headers:{apikey:anon,Authorization:token,'Content-Type':'application/json'},
+        body:JSON.stringify({p_org:org}),signal:AbortSignal.timeout(5_000),
+      })
+      if (!acesso.ok) return res.status(403).json({error:'Análise de mercado indisponível para a organização.'})
+      const mods=await acesso.json()
+      if(!mods||typeof mods!=='object'||Array.isArray(mods)||(mods['analise-mercado']!==undefined&&mods['analise-mercado']!=='liberado'))return res.status(403).json({error:'Análise de mercado indisponível para a organização.'})
+      const dinamico=await lerSnapshotDinamicoMercado('homologadas',env)
+      return res.json({ativo:dinamico})
+    }catch{return res.status(503).json({error:'A carga dinâmica está temporariamente indisponível.'})}
+  }
   const codigos = lerCodigos(q.codigos)
   const uf = q.uf ?? '', de = q.de ?? '', ate = q.ate ?? ''
   const filtros = { esfera: q.esfera ?? '', poder: q.poder ?? '', modalidade: q.modalidade ?? '' }

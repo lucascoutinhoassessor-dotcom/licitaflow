@@ -15,6 +15,7 @@ const HOSTS_MASTER = ['licitaforce-master.vercel.app', 'licitaflow-master.vercel
  * aninhados o Android trata o /master como parte do app do usuário e não deixa instalar o Master.
  */
 export const PREFIXO_CLIENTE = '/cliente'
+export const CAMINHO_PAINEL_CLIENTE = PREFIXO_CLIENTE + '/app'
 /** Base do roteador: '/cliente' quando a página foi aberta por esse prefixo; senão as rotas de sempre. */
 export const baseDoRoteador = () => {
   const p = typeof location === 'undefined' ? '' : location.pathname

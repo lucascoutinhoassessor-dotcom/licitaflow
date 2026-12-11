@@ -10,10 +10,11 @@ import { Aviso, Button, Campo, Card, Carregando, Input, Logo } from '@/component
 import { EmpresaForm } from '@/components/EmpresaForm'
 import type { TipoOrg } from '@/types/db'
 import { useEhAdmin } from '@/hooks/useAdmin'
+import { etapaEntrada, pularPrimeiraEmpresa, pulouPrimeiraEmpresa } from '@/lib/primeiraEmpresa'
 
 export default function Onboarding() {
   const { org, empresas, carregando, recarregar, trocarOrg, trocarEmpresa } = useOrg()
-  const { sair } = useAuth()
+  const { sair, user } = useAuth()
   const { ehAdmin, carregando: carregandoAdmin } = useEhAdmin()
   const navigate = useNavigate()
   const [nome, setNome] = useState('')
@@ -24,10 +25,17 @@ export default function Onboarding() {
   if (carregando || carregandoAdmin) return <Carregando telaCheia />
   // Conta de administração sem organização própria: o lugar dela é o console
   if (ehAdmin && !org) return <Navigate to="/master" replace />
-  if (org?.suspensa) return <ContaSuspensa />
-  if (org && empresas.length > 0) return <Navigate to="/app" replace />
+  const destino = etapaEntrada(org, empresas.length, !!user && !!org && pulouPrimeiraEmpresa(user.id, org.id))
+  if (destino === 'suspensa') return <ContaSuspensa />
+  if (destino === 'painel') return <Navigate to="/app" replace />
 
-  const etapa = org ? 2 : 1
+  const etapa = destino === 'empresa' ? 2 : 1
+
+  function pular() {
+    if (!user || !org || destino !== 'empresa') return
+    pularPrimeiraEmpresa(user.id, org.id)
+    navigate('/app', { replace: true })
+  }
 
   async function criarOrg(e: FormEvent) {
     e.preventDefault()
@@ -105,7 +113,7 @@ export default function Onboarding() {
             <div className="space-y-5">
               <div>
                 <h1 className="text-xl font-semibold">{org?.tipo === 'assessoria' ? 'Cadastre a primeira empresa cliente' : 'Cadastre sua empresa'}</h1>
-                <p className="mt-1 text-sm text-muted-foreground">Digite o CNPJ: buscamos os dados da empresa automaticamente.</p>
+                <p className="mt-1 text-sm text-muted-foreground">O cadastro é opcional agora. Se informar o CNPJ, buscamos os dados da empresa automaticamente.</p>
               </div>
               <EmpresaForm
                 orgId={org!.id}
@@ -116,6 +124,8 @@ export default function Onboarding() {
                   navigate('/app', { replace: true })
                 }}
               />
+              <Button type="button" variante="contorno" className="w-full" onClick={pular}>Pular por agora</Button>
+              <p className="text-center text-xs text-muted-foreground">Você pode cadastrar depois em Minhas empresas.</p>
             </div>
           )}
         </Card>

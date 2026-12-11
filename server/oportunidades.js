@@ -1,3 +1,4 @@
+import { filtrarPortaisDaBusca, portaisDaOrganizacao } from './portais-oportunidades.js'
 import {coberturaTurso} from './turso.js'
 import { buscarAnuncios,coletarMercados,importarCaixa } from './mercados.js'
 import { gunzipSync } from 'node:zlib'
@@ -29,7 +30,18 @@ async function dadosDaSessao(base, anon, token, fetcher) {
   return typeof u?.id === 'string' ? { id: u.id, email: typeof u.email === 'string' ? u.email : null } : null
 }
 
-export function criarHandler({ fetcher = fetch, env = process.env, validarSessao = usuarioLogado, sessaoCompleta = (b, a, t) => dadosDaSessao(b, a, t, fetcher) } = {}) {
+/** Uma rodada pela fila não é a atualização de toda a base. Confirme apenas o que o coletor leu. */
+export function resultadoDaColetaManual(feitos) {
+  const registros = Array.isArray(feitos) ? feitos : []
+  const relevantes = registros.filter(r => r.etapa === 'atualizacao' || r.etapa === 'publicacoes-recentes')
+  const lidas = relevantes.filter(r => Number.isInteger(r.pagina) && !r.erro && !r.pausado)
+  const gravados = lidas.reduce((n, r) => n + (Number(r.gravados) || 0), 0)
+  const motivo = registros.some(r => r.pausado) ? 'pausa' : registros.some(r => r.cota === 'parado' || r.pulada) ? 'cota' : relevantes.some(r => r.erro) ? 'fonte' : !lidas.some(r => r.etapa === 'atualizacao') ? 'tempo' : null
+  if (!lidas.length) return { p_estado: 'na_fila', p_motivo: motivo, p_gravados: 0 }
+  return { p_estado: motivo ? 'parcial' : 'concluida', p_motivo: motivo, p_gravados: gravados }
+}
+
+export function criarHandler({ fetcher = fetch, env = process.env, validarSessao = usuarioLogado, rodarColeta = coletarRodada, rodarMercados = coletarMercados, sessaoCompleta = (b, a, t) => dadosDaSessao(b, a, t, fetcher) } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     const acao = String(req.query?.acao ?? '')
@@ -48,8 +60,34 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (ok !== true) return res.status(401).json({ error: 'Não autorizado' })
         if (!turso) return res.status(503).json({ error: 'Turso não configurado' })
         const sv=async(path,op={})=>{const r=await fetcher(base+path,{...op,headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,'Content-Type':'application/json',...op.headers},signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('Falha na coleta de mercados');return r.status===204?null:r.json()}
-        const [mercados,feitos]=await Promise.all([coletarMercados(sv,{turso}).catch(()=>({erro:true})),coletarRodada(turso,{fetcher:fetcher===fetch?fetchPncp:fetcher})])
-        return res.status(200).json({mercados,feitos})
+        const chaveServico = env.SUPABASE_SERVICE_ROLE_KEY
+        const trabalho = await rpcServico(fetcher, base, chaveServico, 'turso_coleta_adquirir', {})
+        if (trabalho?.ocupado === true) return res.status(200).json({ ocupado: true })
+        if (!/^[0-9a-f-]{36}$/i.test(trabalho?.lease ?? '')) return res.status(503).json({ error: 'Não foi possível reservar a rodada de editais.' })
+        // Só confia no marcador privado depois de autenticar o token do agendador.
+        const soEditais = req.headers['x-coleta-escopo'] === 'editais'
+        let fim = { p_estado: 'na_fila', p_motivo: 'rodada', p_gravados: 0 }
+        let resposta = { semPedido: true }
+        let confirmado = false
+        try {
+          if (!soEditais || trabalho.pedido) {
+            // Espera as duas atividades existentes antes de liberar a próxima rodada, mesmo se uma falhar.
+            const [mercado, editais] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais })])
+            if (editais.status === 'rejected') throw editais.reason
+            fim = resultadoDaColetaManual(editais.value)
+            resposta = { mercados: mercado.status === 'fulfilled' ? mercado.value : { erro: true }, feitos: editais.value }
+          }
+        } catch (e) {
+          if (e instanceof BloqueioTurso || e instanceof CotaTurso) fim.p_motivo = 'cota'
+          else fim.p_motivo = 'fonte'
+          throw e
+        } finally {
+          // Responder antes desta RPC fecha a função serverless e cancela a confirmação/soltura do lease.
+          confirmado = await rpcServico(fetcher, base, chaveServico, 'turso_coleta_concluir', { p_lease: trabalho.lease, ...fim }).catch(() => null) === true
+          if (!confirmado) console.warn('[turso-coletar] confirmação da rodada não retornou sucesso')
+        }
+        if (trabalho.pedido && !confirmado) return res.status(503).json({ error: 'Não foi possível confirmar o resultado da atualização.' })
+        return res.status(200).json(resposta)
       }
       const token = req.headers.authorization
       if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
@@ -158,14 +196,16 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
         if (!turso) return res.status(409).json({ error: 'A base rápida ainda não foi conectada.', codigo: 'turso_indisponivel' })
         const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
-        const filtros = corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}
+        const usuario = await sessao
+        if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
+        const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
+        const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
+        if (!filtros.portais.length) return res.status(200).json({data:[],totalRegistros:0,totalPaginas:0,orgaos:[],catalogo:{carga_inicial_concluida:true},detalhesPendentes:0})
         const pagina = Number(corpo.pagina) || 1
-        // Consulta e login em paralelo; o resultado só sai se a sessão for válida.
+        // A chave incorpora o filtro efetivo, depois de confirmar a liberação.
         const chave = JSON.stringify([filtros, pagina])
         const consulta = emCache('turso-busca', chave, 60_000, () => buscarTurso(turso, filtros, pagina), 500)
         consulta.catch(() => undefined)
-        const usuario = await sessao
-        if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         if (excedeuLimite('turso-buscar', usuario, 90)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto.' })
         const r = await consulta
         // A carga incompleta já pode responder; informa a cobertura em vez de descartar resultados.
@@ -190,11 +230,13 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
         if (!turso) return res.status(409).json({ error: 'A base rápida ainda não foi conectada.', codigo: 'turso_indisponivel' })
         const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
-        const filtros = corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}
-        const consulta = emCache('turso-orgaos', JSON.stringify(filtros), 5 * 60_000, () => orgaosTurso(turso, filtros), 300)
-        consulta.catch(() => undefined)
         const usuario = await sessao
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
+        const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
+        const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
+        if (!filtros.portais.length) return res.status(200).json({orgaos: []})
+        const consulta = emCache('turso-orgaos', JSON.stringify(filtros), 5 * 60_000, () => orgaosTurso(turso, filtros), 300)
+        consulta.catch(() => undefined)
         if (excedeuLimite('turso-orgaos', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto.' })
         return res.status(200).json({ orgaos: await consulta })
       }
@@ -222,7 +264,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       }
       // O app volta para o Postgres em qualquer 409 que não seja de itens (src/lib/buscaIndice.ts).
       if (e instanceof CotaTurso) return res.status(409).json({ error: 'A base rápida está economizando a cota do mês.', codigo: 'turso_cota' })
-      return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível concluir agora.' })
+      return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível concluir agora.', ...(e.codigo ? {codigo:e.codigo} : {}) })
     }
   }
 }

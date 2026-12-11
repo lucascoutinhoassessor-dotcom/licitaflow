@@ -1,6 +1,7 @@
 import { Banknote, Gavel, Globe, Landmark, Sparkles, Type } from 'lucide-react'
 import { Campo, Input, Select } from '@/components/ui'
 import { MODALIDADES, MODOS_DISPUTA, TIPOS_ITEM, type FiltrosOportunidades as Filtros } from '@/lib/filtrosOportunidades'
+import { estadoPortal } from '@/lib/portaisVisibilidade'
 import { PORTAIS } from '@/lib/portais'
 import IconePortal from '@/components/IconePortal'
 import type { CompraPNCP } from '@/lib/pncp'
@@ -30,7 +31,7 @@ export default function FiltrosOportunidades({ f, mudar, compras, orgaos: opcoes
     </SecaoFiltro></F>
     <F id="filtro-portais"><SecaoFiltro icone={Globe} cor="verde" titulo="Portais de compras" descricao={f.portais.length ? `${f.portais.length} selecionado(s). Só esses portais serão pesquisados.` : 'Nenhum selecionado = todos os portais'}
       acao={f.portais.length ? <AcaoSecao onClick={()=>set('portais',[])}>Todos os portais</AcaoSecao> : undefined}>
-      <div className="grid grid-cols-2 gap-1.5">{PORTAIS.map(([id,nome])=><ChipFiltro key={id} title={nome} ativo={f.portais.includes(id)} onClick={()=>marcar('portais',id)} className="justify-start rounded-md text-left">
+      <div className="grid grid-cols-2 gap-1.5">{PORTAIS.filter(([id])=>estadoPortal(estados,id)!=='oculto').map(([id,nome])=>estadoPortal(estados,id)==='em_breve' ? <span key={id} aria-disabled="true" className="rounded-md border border-dashed px-2 py-2 text-xs text-muted-foreground">{nome} · Em breve</span> : <ChipFiltro key={id} title={nome} ativo={f.portais.includes(id)} onClick={()=>marcar('portais',id)} className="justify-start rounded-md text-left">
         <IconePortal id={id} nome={nome} /><span className="line-clamp-2 min-w-0 leading-tight">{nome}</span></ChipFiltro>)}</div>
       <p className="px-1 pt-2 text-[11px] text-muted-foreground">Pela identificação do portal de origem nas fontes oficiais; não é conexão com suas contas.</p>
     </SecaoFiltro></F>

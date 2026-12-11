@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ImageUp, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { Button, Campo, Input, Select, Textarea } from '@/components/ui'
-import { CORES_ITEM, CORES_SELO, type ItemSite, type LinkSite } from '@/lib/conteudoSite'
+import { CORES_ITEM, CORES_SELO, corEtiquetaItem, editarEtiquetaItem, type CorSelo, type ItemSite, type LinkSite } from '@/lib/conteudoSite'
 import { icone, NOMES_ICONES } from '@/pages/landing/icones'
 import { cn } from '@/lib/utils'
 
@@ -159,7 +159,8 @@ export type CamposItem = { icone?: boolean; selo?: boolean; cor?: 'selo' | 'grad
 
 export function ListaItens({ rotulo, valor, mudar, campos }: { rotulo: string; valor: ItemSite[]; mudar: (v: ItemSite[]) => void; campos: CamposItem }) {
   const trocar = (i: number, p: Partial<ItemSite>) => mudar(valor.map((x, k) => (k === i ? { ...x, ...p } : x)))
-  const cores = campos.cor === 'gradiente' ? CORES_ITEM : CORES_SELO
+  const estilo = campos.cor === 'gradiente' ? 'colorido' : 'padrao'
+  const opcoesCores = (cores: readonly string[]): [string, string][] => cores.map(c => [c, c[0].toUpperCase() + c.slice(1)])
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{rotulo} <span className="text-muted-foreground">({valor.length})</span></p>
@@ -170,13 +171,14 @@ export function ListaItens({ rotulo, valor, mudar, campos }: { rotulo: string; v
           {(campos.icone || campos.selo || campos.cor) && (
             <div className={cn('grid gap-2', campos.selo || campos.cor ? 'sm:grid-cols-2' : '')}>
               {campos.icone && <EscolherIcone valor={it.icone} mudar={(v) => trocar(i, { icone: v })} />}
-              {campos.selo && <Texto rotulo="Etiqueta" valor={it.selo} mudar={(selo) => trocar(i, { selo })} placeholder="Ex.: Disponível" />}
-              {campos.cor && <Opcoes rotulo={campos.cor === 'gradiente' ? 'Cor do ícone' : 'Cor da etiqueta'} valor={it.cor || cores[0]} mudar={(cor) => trocar(i, { cor })} opcoes={cores.map((c): [string, string] => [c, c[0].toUpperCase() + c.slice(1)])} />}
+              {campos.selo && <Texto rotulo="Etiqueta" valor={it.selo} mudar={(selo) => trocar(i, editarEtiquetaItem(it, selo, estilo))} placeholder="Ex.: Disponível" />}
+              {campos.cor === 'gradiente' && <Opcoes rotulo="Cor do ícone" valor={it.cor || CORES_ITEM[0]} mudar={(cor) => trocar(i, { cor })} opcoes={opcoesCores(CORES_ITEM)} />}
+              {campos.cor && <Opcoes rotulo="Cor da etiqueta" valor={corEtiquetaItem(it, estilo)} mudar={(cor_selo) => trocar(i, { cor_selo: cor_selo as CorSelo })} opcoes={opcoesCores(CORES_SELO)} />}
             </div>
           )}
         </Linha>
       ))}
-      <Button type="button" tamanho="sm" variante="contorno" onClick={() => mudar([...valor, { icone: campos.icone ? 'Sparkles' : '', titulo: 'Novo item', texto: '', selo: '', cor: '' }])}><Plus className="h-3.5 w-3.5" /> Adicionar</Button>
+      <Button type="button" tamanho="sm" variante="contorno" onClick={() => mudar([...valor, { icone: campos.icone ? 'Sparkles' : '', titulo: 'Novo item', texto: '', selo: '', cor: '', ...(campos.cor === 'gradiente' ? { cor_selo: 'amarelo' as const } : {}) }])}><Plus className="h-3.5 w-3.5" /> Adicionar</Button>
     </div>
   )
 }

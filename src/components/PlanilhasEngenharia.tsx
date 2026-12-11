@@ -1,0 +1,141 @@
+import { useRef, useState } from 'react'
+import { FileSpreadsheet, Plus, Trash2 } from 'lucide-react'
+import { calcularOrcamento, formatarMoeda, formatarPercentual, novaLinha, type LinhaOrcamento } from '@/lib/orcamentoEngenharia'
+import { CAMPOS_BDI, FORMULA_BDI, REFERENCIA_BDI, calcularMemoriaBdi, componentesBdiVazios, formatarTaxaBdi } from '@/lib/memoriaBdi'
+import { type IdentidadeOrcamento } from '@/lib/orcamentoEngenhariaExport'
+import { useOrg } from '@/providers/OrgProvider'
+import { Card } from '@/components/ui'
+import { toast } from 'sonner'
+
+const input = 'mt-1 block min-w-0 w-full rounded-md border border-border bg-background p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+const btn = 'inline-flex w-fit items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-50'
+const campos = [
+  ['codigo','Código (opcional)'], ['descricao','Serviço ou item'], ['unidade','Unidade'],
+  ['quantidade','Quantidade'], ['mes','Mês da execução'], ['materiais','Materiais / un. (R$)'],
+  ['maoObra','Mão de obra / un. (R$)'], ['equipamentos','Equipamentos / un. (R$)'], ['outros','Outros custos / un. (R$)'],
+] as const
+
+function baixar(bytes:Uint8Array, nome:string, type:string) {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type}))
+  const a=document.createElement('a')
+  a.href=url; a.download=nome; a.click()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1500)
+}
+
+export default function PlanilhasEngenharia() {
+  const {org,empresa} = useOrg()
+  if(!org) return null
+  return <Calculadora key={org.id+':'+(empresa?.id??'nenhuma')} empresa={empresa?.razao_social??''} cnpj={empresa?.cnpj??''}/>
+}
+
+function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
+  const [titulo,setTitulo]=useState('')
+  const [idExtra,setIdExtra]=useState('')
+  const [itens,setItens]=useState<LinhaOrcamento[]>([novaLinha(1)])
+  const [habilitarBDI,setHabilitarBDI]=useState(false)
+  const [bdi,setBdi]=useState('')
+  const [modoBdi,setModoBdi]=useState<'taxa'|'componentes'>('taxa')
+  const [componentes,setComponentes]=useState(componentesBdiVazios)
+  const [logo,setLogo]=useState<IdentidadeOrcamento['logo']>()
+  const [logoNome,setLogoNome]=useState('')
+  const [tentar,setTentar]=useState(false)
+  const [baixando,setBaixando]=useState(false)
+  const proxima=useRef(2)
+  const versaoLogo=useRef(0)
+  const porComponentes = habilitarBDI && modoBdi === 'componentes'
+  const calculoBdi = porComponentes ? calcularMemoriaBdi(componentes) : null
+  const r=calcularOrcamento(itens,habilitarBDI?(porComponentes?componentes:bdi):'0')
+  const editar=(id:number,key:keyof Omit<LinhaOrcamento,'id'>,valor:string)=>setItens((antigo)=>antigo.map(x=>x.id===id?{...x,[key]:valor}:x))
+  const trocarLogo=async(f:File|undefined)=>{
+    const seq=++versaoLogo.current
+    setLogo(undefined);setLogoNome('')
+    if(!f)return
+    if(!['image/png','image/jpeg'].includes(f.type)||f.size>1024*1024){toast.error('Selecione PNG ou JPEG de até 1 MB.');return}
+    try{
+      const image=await createImageBitmap(f)
+      const w=image.width,h=image.height
+      if(w>2000||h>2000){image.close();throw new Error('Dimensão máxima excedida')}
+      const escala=Math.min(1,400/Math.max(w,h))
+      const canvas=document.createElement('canvas')
+      canvas.width=Math.max(1,Math.round(w*escala))
+      canvas.height=Math.max(1,Math.round(h*escala))
+      const ctx=canvas.getContext('2d')
+      if(!ctx){image.close();throw new Error('Imagem indisponível')}
+      ctx.drawImage(image,0,0,canvas.width,canvas.height)
+      image.close()
+      const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
+      if(!blob)throw new Error('Imagem indisponível')
+      const bytes=new Uint8Array(await blob.arrayBuffer())
+      if(seq!==versaoLogo.current)return
+      setLogo({bytes,tipo:'png',largura:canvas.width,altura:canvas.height})
+      setLogoNome(f.name)
+    }catch{if(seq===versaoLogo.current)toast.error('Não foi possível abrir o logo. Use PNG ou JPEG até 2.000 × 2.000 px.')}
+  }
+  const exportar=async(formato:'xlsx'|'pdf')=>{
+    setTentar(true)
+    if(r.erros.length){toast.error('Revise os campos indicados antes de baixar.');return}
+    setBaixando(true)
+    try{
+      const m=await import('@/lib/orcamentoEngenhariaExport')
+      const identidade={titulo:titulo.trim()||'Orçamento de serviços',empresa:empresa||idExtra.trim(),cnpj,logo}
+      const bytes=formato==='xlsx'?m.exportarOrcamentoXlsx(r,identidade):await m.exportarOrcamentoPdf(r,identidade)
+      baixar(bytes,`licitaforce-orcamento.${formato}`,formato==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    }catch{toast.error('Não foi possível gerar o arquivo. Confira o logo e tente novamente.')}
+    finally{setBaixando(false)}
+  }
+  return <Card className="mb-5 p-4 sm:p-6">
+    <details>
+      <summary className="cursor-pointer text-lg font-semibold">Planilhas de serviços e engenharia</summary>
+      <p className="mt-2 text-sm text-muted-foreground">Piloto interno · Composição de custos, orçamento com ou sem BDI, Curva ABC e etapas de execução. Nenhum dado é salvo na plataforma. Baixe antes de sair ou trocar de empresa.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Nesta etapa, informe custos manualmente. A base de referências ainda não é importada: consulte <a className="underline" target="_blank" rel="noreferrer" href="https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx">SINAPI (Caixa)</a> e <a className="underline" target="_blank" rel="noreferrer" href="https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais/sistemas-de-custos/sicro/relatorios/relatorios-sicro">SICRO (DNIT)</a> para UF, competência e regime pertinentes.</p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="text-sm">Título do orçamento <input className={input} value={titulo} maxLength={140} onChange={e=>setTitulo(e.target.value)} placeholder="Ex.: Manutenção predial" /></label>
+        {empresa?<div className="self-center text-sm"><span className="text-muted-foreground">Empresa selecionada: </span>{empresa}</div>:<label className="text-sm">Nome da empresa para o documento (opcional)<input className={input} value={idExtra} maxLength={140} onChange={e=>setIdExtra(e.target.value)}/></label>}
+        <div><label className="text-sm">Logo opcional (PNG ou JPEG, até 1 MB) <input className={input} type="file" accept="image/png,image/jpeg" onChange={e=>{void trocarLogo(e.target.files?.[0]);e.target.value=''}}/></label>{logo&&<p className="mt-2 flex flex-wrap items-center gap-2 text-sm">{logoNome}<button className={btn} onClick={()=>void trocarLogo(undefined)}>Remover logo</button></p>}</div>
+        <div className="self-center">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={habilitarBDI} onChange={e=>setHabilitarBDI(e.target.checked)}/> Aplicar meu BDI</label>
+          {habilitarBDI&&<label className="mt-2 block text-sm">Como definir o BDI
+            <select className={input} value={modoBdi} onChange={e=>setModoBdi(e.target.value==='componentes'?'componentes':'taxa')}>
+              <option value="taxa">Informar a taxa (%)</option><option value="componentes">Calcular pelos componentes</option>
+            </select>
+          </label>}
+          {habilitarBDI&&modoBdi==='taxa'&&<label className="mt-2 block text-sm">BDI (%) <input className={input} inputMode="decimal" maxLength={12} value={bdi} onChange={e=>setBdi(e.target.value)}/></label>}
+        </div>
+      </div>
+      {porComponentes&&<fieldset className="mt-4 min-w-0 rounded-lg border border-border p-3">
+        <legend className="px-1.5 text-sm font-medium">Memória de cálculo do BDI</legend>
+        <p className="mb-3 text-sm text-muted-foreground">Informe apenas taxas aplicáveis ao edital e à empresa. Digite 0 quando um componente não se aplicar. Não há alíquotas sugeridas.</p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{CAMPOS_BDI.map(([key,sigla,rotulo])=><label className="text-sm" key={key}>{sigla} · {rotulo} (%)
+          <input className={input} value={componentes[key]} inputMode="decimal" maxLength={11} onChange={e=>setComponentes({...componentes,[key]:e.target.value})}/>
+        </label>)}</div>
+        <p className="mt-3 text-sm"><a className="underline" target="_blank" rel="noreferrer" href={REFERENCIA_BDI}>Fórmula de referência (CAIXA)</a>: {FORMULA_BDI}</p>
+        <p className="mt-2 text-sm" aria-live="polite">{calculoBdi?.memoria ? <>BDI calculado: <strong>{formatarTaxaBdi(calculoBdi.memoria.bdi)}</strong></> : 'O resultado aparece após o preenchimento dos componentes.'}</p>
+      </fieldset>}
+      <p className="mt-4 text-sm text-muted-foreground">Custos vazios não são considerados. Preencha pelo menos um custo por serviço; use 0 apenas para um valor realmente zero. Para dividir um serviço entre meses, distribua as quantidades em linhas separadas. O cronograma é de execução prevista, não de recebimento.</p>
+      <div className="mt-3 space-y-3">
+        {itens.map((item,i)=><fieldset key={item.id} className="min-w-0 rounded-lg border border-border p-3">
+          <legend className="px-1.5 text-sm font-medium">Item {i+1}</legend>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {campos.map(([key,label])=><label key={key} className={key==='descricao'?'text-sm lg:col-span-2':'text-sm'}>{label}
+              <input className={input} value={item[key]} inputMode={key==='mes'?'numeric':key==='descricao'||key==='unidade'||key==='codigo'?'text':'decimal'} maxLength={key==='descricao'?220:key==='unidade'||key==='codigo'?25:14} onChange={e=>editar(item.id,key,e.target.value)}/>
+            </label>)}
+          </div>
+          <button className={btn+' mt-3'} aria-label={`Remover item ${i+1}`} disabled={itens.length===1} onClick={()=>setItens(itens.filter(x=>x.id!==item.id))}><Trash2 size={15}/> Remover</button>
+        </fieldset>)}
+        <button className={btn} disabled={itens.length>=60} onClick={()=>{const id=proxima.current++;setItens(anteriores=>[...anteriores,novaLinha(id)])}}><Plus size={15}/> Adicionar item</button>
+        {itens.length>=60&&<p className="text-sm text-muted-foreground">Limite de 60 itens por orçamento nesta versão.</p>}
+      </div>
+      {tentar&&r.erros.length>0&&<ul role="alert" className="mt-4 list-inside list-disc text-sm text-red-500">{r.erros.map(x=><li key={x}>{x}</li>)}</ul>}
+      {!r.erros.length&&<div className="mt-5 space-y-3 rounded-lg border border-border p-3 text-sm">
+        <p>Sem BDI: <strong>{formatarMoeda(r.direto)}</strong> · Acréscimo: <strong>{formatarMoeda(r.acrescimo)}</strong> · Total: <strong>{formatarMoeda(r.total)}</strong></p>
+        <details><summary className="cursor-pointer font-medium">Curva ABC</summary><p className="py-1 text-muted-foreground">Por valor. A inclui o item que atinge 80%; B vai até o item que atinge 95%; C reúne o restante.</p><ol className="space-y-1">{r.abc.map(x=><li key={x.id}><strong>{x.faixa}</strong> · {x.descricao} · {formatarMoeda(x.total)} · {formatarPercentual(x.acumulado)} acumulado</li>)}</ol></details>
+        <details><summary className="cursor-pointer font-medium">Cronograma físico-financeiro</summary><ol className="space-y-2 pt-2">{r.cronograma.map(x=><li key={x.mes}><strong>Mês {x.mes}</strong> · {formatarMoeda(x.valor)} · acumulado {formatarMoeda(x.acumulado)}
+          <ul className="ml-4 text-muted-foreground">{x.servicos.map(s=><li key={s.id}>{s.descricao}: {s.qtd.toLocaleString('pt-BR')} {s.unidade}</li>)}</ul></li>)}</ol></details>
+      </div>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button className={btn} disabled={baixando} onClick={()=>void exportar('xlsx')}><FileSpreadsheet size={16}/> Baixar Excel</button>
+        <button className={btn} disabled={baixando} onClick={()=>void exportar('pdf')}>Baixar PDF</button>
+      </div>
+    </details>
+  </Card>
+}

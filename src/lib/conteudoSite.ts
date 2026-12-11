@@ -4,7 +4,7 @@
 
 export type TipoSecao = 'hero' | 'faixa' | 'cards' | 'passos' | 'lateral' | 'planos' | 'faq' | 'cta' | 'livre'
 export type LinkSite = { texto: string; link: string }
-export type ItemSite = { icone: string; titulo: string; texto: string; selo: string; cor: string }
+export type ItemSite = { icone: string; titulo: string; texto: string; selo: string; cor: string; cor_selo?: CorSelo }
 export type SecaoSite = {
   uid: string
   tipo: TipoSecao
@@ -50,6 +50,21 @@ export const TIPOS_SECAO: { tipo: TipoSecao; nome: string; descricao: string }[]
 
 export const CORES_ITEM = ['azul', 'verde', 'roxo', 'laranja', 'rosa', 'amarelo', 'ciano', 'vermelho', 'cinza'] as const
 export const CORES_SELO = ['verde', 'amarelo', 'azul', 'vermelho', 'cinza'] as const
+export type CorSelo = typeof CORES_SELO[number]
+const corSeloValida = (v: unknown): v is CorSelo => typeof v === 'string' && (CORES_SELO as readonly string[]).includes(v)
+
+/** A cor explícita não depende do texto nem altera o gradiente do ícone. */
+export function corEtiquetaItem(it: ItemSite, estilo: string): CorSelo {
+  if (corSeloValida(it.cor_selo)) return it.cor_selo
+  // Compatibilidade somente para cartões antigos que nunca guardaram a cor da etiqueta.
+  if (estilo === 'colorido') return it.selo.toLowerCase().includes('dispon') ? 'verde' : 'amarelo'
+  return corSeloValida(it.cor) ? it.cor : 'cinza'
+}
+
+/** Ao editar texto de um selo legado colorido, preserva a aparência que ele tinha antes da edição. */
+export function editarEtiquetaItem(it: ItemSite, selo: string, estilo: string): Partial<ItemSite> {
+  return estilo === 'colorido' && !corSeloValida(it.cor_selo) ? { selo, cor_selo: corEtiquetaItem(it, estilo) } : { selo }
+}
 
 const LIMITE_TEXTO = 4000
 const LIMITE_LISTA = 60
@@ -206,7 +221,11 @@ const bool = (v: unknown, padrao: boolean) => (typeof v === 'boolean' ? v : padr
 const lista = <T,>(v: unknown, f: (x: unknown) => T, padrao: T[] = []) => (Array.isArray(v) ? v.slice(0, LIMITE_LISTA).map(f) : padrao)
 const cor = (v: unknown, padrao: string) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : padrao)
 const lerLink = (v: unknown, p: LinkSite = { texto: '', link: '' }): LinkSite => { const o = obj(v); return { texto: txt(o.texto, p.texto), link: txt(o.link, p.link) } }
-const lerItem = (v: unknown): ItemSite => { const o = obj(v); return { icone: txt(o.icone), titulo: txt(o.titulo), texto: txt(o.texto), selo: txt(o.selo), cor: txt(o.cor) } }
+const lerItem = (v: unknown): ItemSite => {
+  const o = obj(v)
+  return { icone: txt(o.icone), titulo: txt(o.titulo), texto: txt(o.texto), selo: txt(o.selo), cor: txt(o.cor),
+    ...(corSeloValida(o.cor_selo) ? { cor_selo: o.cor_selo } : {}) }
+}
 const TIPOS = TIPOS_SECAO.map((t) => t.tipo)
 
 function lerSecao(v: unknown): SecaoSite | null {

@@ -5,6 +5,7 @@ import { Eye, EyeOff, FlaskConical, Hourglass } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { consultarComLimite } from '@/lib/conexao'
 import { padraoSemCadastro, type EstadoModulo } from '@/lib/modulos'
+import { padraoPortalPorId } from '@/lib/portaisVisibilidade'
 import { padraoRecurso } from '@/lib/recursos'
 import { cn } from '@/lib/utils'
 import { Button, Carregando, Input, Modal } from '@/components/ui'
@@ -17,7 +18,7 @@ export interface ItemLiberacao { id: string; rotulo: string }
 
 /** Mesma regra do banco (public.modulo_liberado). */
 export function estadoPadraoDoItem(id: string): EstadoModulo {
-  return padraoRecurso(id) ?? padraoSemCadastro(id) ?? 'oculto'
+  return padraoPortalPorId(id) ?? padraoRecurso(id) ?? padraoSemCadastro(id) ?? 'oculto'
 }
 
 export function liberadoPara(reg: Registro | undefined, org: Pick<OrgLiberacao, 'id' | 'plano'>, id?: string): boolean {

@@ -38,6 +38,18 @@ export function linkCompra(c: CompraPNCP) {
   return `https://pncp.gov.br/app/editais/${encodeURIComponent(c.orgaoEntidade.cnpj)}/${c.anoCompra}/${c.sequencialCompra}`
 }
 
+// A modalidade e o modo oficiais são a única evidência para distinguir uma compra sem disputa.
+export function contratacaoSemDisputa(id: number | null | undefined, nome: string | null | undefined, modo?: number | null) {
+  const modalidade = nome?.trim().toLowerCase()
+  return id === 9 || (id == null && modalidade === 'inexigibilidade')
+    || (modo === 5 && (id === 8 || (id == null && modalidade === 'dispensa')))
+}
+
+export function linkPncpPorControle(controle: string | null | undefined) {
+  const p = /^(\d{14})-1-(\d{1,6})\/(\d{4})$/.exec(controle ?? '')
+  return p && Number(p[2]) > 0 ? `https://pncp.gov.br/app/editais/${p[1]}/${p[3]}/${Number(p[2])}` : null
+}
+
 export function dadosProcesso(c: CompraPNCP, empresaId: string) {
   const modalidades: Record<number, Modalidade> = { 1: 'leilao_eletronico', 2: 'dialogo_competitivo', 3: 'concurso', 10: 'manifestacao_interesse', 11: 'pre_qualificacao', 12: 'credenciamento', 13: 'leilao_presencial', 4: 'concorrencia_eletronica', 5: 'concorrencia', 6: 'pregao_eletronico', 7: 'pregao_presencial', 8: 'dispensa', 9: 'inexigibilidade' }
   // O PNCP informa dispensa sem garantir que a disputa seja eletrônica.

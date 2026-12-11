@@ -103,7 +103,7 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
 }
 
 export default function Radar() {
-  const { org, podeEditar, organizacoes, trocarOrg } = useOrg()
+  const { org, podeEditar, podeAdministrar, organizacoes, trocarOrg } = useOrg()
   const [params, setParams] = useSearchParams()
   const orgEmail = params.get('org')
   const empresaEmail = params.get('empresa') || ''
@@ -222,7 +222,7 @@ export default function Radar() {
 
       <h2 className="mb-3 text-lg font-semibold">Perfil de cada empresa</h2>
       {!r.empresas.length ? (
-        <Vazio icone={Building2} titulo="Nenhuma empresa cadastrada" texto="Cadastre a empresa e diga o que ela vende para o Radar começar." acao={<Link to="/app/empresas"><Button>Cadastrar empresa</Button></Link>} />
+        <Vazio icone={Building2} titulo="Nenhuma empresa cadastrada" texto={podeAdministrar ? "Cadastre a empresa e diga o que ela vende para o Radar começar." : "Peça ao responsável pela organização para cadastrar uma empresa e configurar o Radar."} acao={podeAdministrar ? <Link to="/app/empresas"><Button>Cadastrar empresa</Button></Link> : undefined} />
       ) : (
         <div className="mb-6 grid gap-3 lg:grid-cols-2">
           {r.empresas.map((e) => {

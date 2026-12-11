@@ -1,4 +1,4 @@
-import type { AtasCompra, TipoOcorrencia } from './atas'
+import type { AtasCompra, DecisaoDoTermo, TipoOcorrencia } from './atas'
 import type { ItemCompraFederal } from './compraFederal'
 import { apenasDigitos } from './format'
 
@@ -14,8 +14,8 @@ export type SituacaoConcorrente = 'vencedora' | 'homologada' | 'classificada' | 
 
 export interface Concorrente {
   chave: string; cnpj: string | null; nome: string | null; porte: string | null; meEpp: boolean
-  colocacao: number | null; valorUnitario: number | null; valorTotal: number | null
-  situacao: SituacaoConcorrente; motivo: string | null; fonte: 'oficial' | 'ata' | 'portal'
+  colocacao: number | null; ordemHomologacao?: number | null; origemColocacao?: 'ata' | 'portal'; valorUnitario: number | null; valorOfertado?: number | null; valorTotal: number | null
+  situacao: SituacaoConcorrente; motivo: string | null; fonte: 'oficial' | 'ata' | 'portal' | 'historico'
   marca?: string | null; modelo?: string | null; uf?: string | null; valorInicial?: number | null; quantidade?: number | null
 }
 
@@ -44,11 +44,21 @@ function citaItem(itens: string | null, item: ItemCompraFederal, unico: boolean)
 }
 
 const so = (s: string | null) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+const posicaoValida = (n: unknown): number | null => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : null
 const PRIORIDADE: Record<SituacaoConcorrente, number> = { vencedora: 0, homologada: 1, classificada: 1, recusa: 2, desclassificacao: 3, inabilitacao: 4, cancelado: 5, sem_proposta: 6, participou: 7 }
 
+/** Somente para listas do mesmo item ou grupo, nunca como substituto da colocação. */
+export function compararConcorrentesDoItem(a: Concorrente, b: Concorrente) {
+  const ordenarPreco = a.situacao === 'desclassificacao' && b.situacao === 'desclassificacao'
+  const preco = (c: Concorrente) => (ordenarPreco ? c.valorOfertado ?? c.valorUnitario : c.valorUnitario) ?? Infinity
+  return (a.colocacao ?? Infinity) - (b.colocacao ?? Infinity) || PRIORIDADE[a.situacao] - PRIORIDADE[b.situacao] ||
+    (a.ordemHomologacao ?? Infinity) - (b.ordemHomologacao ?? Infinity) || preco(a) - preco(b) || 0
+}
+
+
 /**
- * Concorrentes do item, em ordem: vencedora, classificadas pela colocação, recusadas, desclassificadas,
- * inabilitadas, canceladas, sem proposta. `semItem` são empresas da ata que não dá para ligar ao item.
+ * A ordem publicada da disputa vem da proposta/ata, nunca da posição no resultado PNCP.
+ * Sem posição de disputa, o resultado homologado e sua ordem são dados separados. `semItem` são empresas da ata que não dá para ligar ao item.
  */
 export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFederal[], atas?: AtasCompra | null, escopo?: 'item' | 'grupo'): { lista: Concorrente[]; semItem: Concorrente[] } {
   const grupos = new Set(todos.map((i) => (i.grupo && i.grupo > 0 ? `g${i.grupo}` : `i${i.numero}`)))
@@ -56,14 +66,19 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
   const lista: Concorrente[] = []
   // Mesmo CNPJ; sem CNPJ de um dos lados, nome contido no outro (a ata costuma abreviar a razão social).
   const mesmoNome = (a: string | null, b: string | null) => { const [x, y] = [so(a), so(b)]; return x.length >= 5 && y.length >= 5 && (x.includes(y) || y.includes(x)) }
-  const achar = (cnpj: string | null, nome: string | null) =>
-    lista.find((c) => (cnpj && c.cnpj ? apenasDigitos(c.cnpj) === apenasDigitos(cnpj) : mesmoNome(c.nome, nome)))
+  const achar = (cnpj: string | null, nome: string | null) => {
+    const id = cnpj ? apenasDigitos(cnpj) : null
+    const exato = id && lista.find(c => c.cnpj && apenasDigitos(c.cnpj) === id)
+    if (exato) return exato
+    const peloNome = lista.filter(c => (!id || !c.cnpj) && mesmoNome(c.nome, nome))
+    return peloNome.length === 1 ? peloNome[0] : undefined
+  }
 
   item.resultados.forEach((r, i) => {
     const ordem = Number(r.ordem)
-    const colocacao = Number.isInteger(ordem) && ordem > 0 ? ordem : null
-    const vencedora = colocacao === 1 || (colocacao == null && item.resultados.length === 1)
-    lista.push({ chave: `r${i}`, cnpj: r.cnpj, nome: r.fornecedor, porte: r.porte, meEpp: r.meEpp, colocacao, valorUnitario: r.valorUnitario, valorTotal: r.valorTotal, situacao: vencedora ? 'vencedora' : colocacao == null ? 'homologada' : 'classificada', motivo: null, fonte: 'oficial', uf: r.uf, marca: vencedora ? item.marca : null })
+    const ordemHomologacao = posicaoValida(ordem)
+    const vencedora = ordemHomologacao === 1 || (ordemHomologacao == null && item.resultados.length === 1)
+    lista.push({ chave: `r${i}`, cnpj: r.cnpj, nome: r.fornecedor, porte: r.porte, meEpp: r.meEpp, colocacao: null, ordemHomologacao, valorUnitario: r.valorUnitario, valorTotal: r.valorTotal, situacao: vencedora ? 'vencedora' : ordemHomologacao == null ? 'homologada' : 'classificada', motivo: null, fonte: 'oficial', uf: r.uf, marca: vencedora ? item.marca : null })
   })
   ;(item.cancelados ?? []).forEach((r, i) => {
     if (achar(r.cnpj, r.fornecedor)) return
@@ -99,7 +114,7 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
   for (const sec of secoes) {
     const portal = sec.fonte === 'portal'
     const doItem = sec.tipo === 'item'
-      ? escopo !== 'grupo' && sec.numero === (portal ? item.numeroPortal ?? item.numero : item.numero)
+      ? escopo !== 'grupo' && sec.numero === (portal || sec.fonte === 'termo-comprasgov' ? item.numeroPortal ?? item.numero : item.numero)
       : escopo !== 'item' && sec.numero === item.grupo
     for (const e of sec.empresas) {
       if (!doItem) { deOutroItem.add(e.cnpj); continue }
@@ -112,11 +127,17 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
         atual.uf ??= e.uf
         atual.quantidade ??= e.quantidade
         const situacao = portal && e.adjudicada ? 'vencedora' : e.situacao
+        const posicao = posicaoValida(e.colocacao)
         const mesmaSituacao = atual.situacao === situacao
-        // Preço, colocação e motivo precisam vir da própria situação, não de outra fase da disputa.
+        if (posicao != null && (portal || mesmaSituacao) && (atual.colocacao == null || (portal && atual.origemColocacao !== 'portal'))) {
+          atual.colocacao = posicao
+          atual.origemColocacao = portal ? 'portal' : 'ata'
+        }
+        // Valores e motivo precisam vir da mesma situação. A posição explícita da
+        // proposta oficial é uma informação separada do resultado homologado.
         if (mesmaSituacao) {
+          atual.valorOfertado ??= e.valorOfertado
           atual.valorInicial ??= e.valorInicial
-          atual.colocacao ??= e.colocacao ?? null
           atual.valorUnitario ??= e.valor
           atual.valorTotal ??= e.valorTotal ?? null
           atual.motivo ??= e.motivo
@@ -124,17 +145,23 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
           atual.situacao = situacao
           atual.motivo = e.motivo
           atual.valorInicial = e.valorInicial ?? null
-          atual.colocacao = e.colocacao ?? null
+          atual.colocacao = posicao
+          atual.origemColocacao = posicao == null ? undefined : 'ata'
           atual.valorUnitario = e.valor ?? null
+          atual.valorOfertado = e.valorOfertado
           atual.valorTotal = e.valorTotal ?? null
         }
         continue
       }
-      lista.push({ chave: `t${lista.length}`, cnpj: e.cnpj, nome: e.nome, porte: portal && e.meEpp ? 'ME/EPP' : null, meEpp: false, colocacao: e.colocacao ?? null, valorUnitario: e.valor, valorTotal: e.valorTotal ?? null, situacao: portal && e.adjudicada ? 'vencedora' : e.situacao, motivo: e.motivo, fonte: portal ? 'portal' : 'ata', marca: e.marca, modelo: e.modelo, uf: e.uf, valorInicial: e.valorInicial, quantidade: e.quantidade })
+      lista.push({ chave: `t${lista.length}`, cnpj: e.cnpj, nome: e.nome, porte: portal && e.meEpp ? 'ME/EPP' : null, meEpp: false, colocacao: posicaoValida(e.colocacao), origemColocacao: posicaoValida(e.colocacao) == null ? undefined : portal ? 'portal' : 'ata', valorUnitario: e.valor, valorOfertado: e.valorOfertado, valorTotal: e.valorTotal ?? null, situacao: portal && e.adjudicada ? 'vencedora' : e.situacao, motivo: e.motivo, fonte: portal ? 'portal' : 'ata', marca: e.marca, modelo: e.modelo, uf: e.uf, valorInicial: e.valorInicial, quantidade: e.quantidade })
     }
   }
   for (const c of lista) if (c.cnpj) deOutroItem.delete(c.cnpj)
 
+  for (const d of decisoesDoEscopo(atas, escopo === 'grupo' ? 'grupo' : 'item', escopo === 'grupo' ? item.grupo : item.numeroPortal)) {
+    const rotulo = escopo === 'grupo' ? `Grupo ${item.grupo}` : `Item ${item.numero}`
+    juntar(d.cnpj, d.nome, d.situacao, rotulo, d.motivo ?? 'Motivo não informado no termo.')
+  }
   for (const p of atas?.participantes ?? []) for (const s of p.situacoes ?? []) juntar(p.cnpj, p.nome, s.tipo, s.itens, s.motivo)
   for (const o of atas?.ocorrencias ?? []) if (o.empresa || o.cnpj) juntar(o.cnpj, o.empresa, o.tipo, o.itens, o.motivo)
 
@@ -147,6 +174,39 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
     else { vistosSemItem.add(p.cnpj); semItem.push(c) }
   }
 
-  lista.sort((a, b) => (a.colocacao ?? Infinity) - (b.colocacao ?? Infinity) || PRIORIDADE[a.situacao] - PRIORIDADE[b.situacao] || (a.valorUnitario ?? Infinity) - (b.valorUnitario ?? Infinity))
+  lista.sort(compararConcorrentesDoItem)
   return { lista, semItem }
+}
+
+
+/** Permite propostas do portal somente com o número oficial do item ou grupo da compra confirmada. */
+export function atasComItensDoPortalConfirmados(
+  atas: AtasCompra | undefined, compraConfirmada: boolean,
+  numeros: Iterable<number>, grupos: Iterable<number>,
+) {
+  if (!atas) return undefined
+  const itensPortal = new Set(numeros), gruposPortal = new Set(grupos)
+  return {
+    ...atas,
+    itens: atas.itens?.filter(i => i.fonte !== 'portal' ||
+      (compraConfirmada && (i.tipo === 'item' ? itensPortal : gruposPortal).has(i.numero))),
+  }
+}
+
+
+function chaveTempo(data: string | null) {
+  const p = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}:\d{2}:\d{2})$/.exec(data ?? '')
+  return p ? p[3]+p[2]+p[1]+p[4] : '9999'
+}
+
+/** Decisões datadas do termo do Compras.gov; usa o número do portal, não o sequencial PNCP. */
+export function decisoesDoEscopo(atas: AtasCompra | undefined, tipo: 'item' | 'grupo', numero: number | null | undefined) {
+  if (!numero || numero < 1) return []
+  const porChave = new Map<string,DecisaoDoTermo>()
+  for (const evento of atas?.decisoes ?? []) {
+    if (evento.tipo !== tipo || evento.numero !== numero) continue
+    const k = [evento.cnpj,evento.situacao,evento.data,evento.motivo].join('|')
+    if (!porChave.has(k)) porChave.set(k,evento)
+  }
+  return [...porChave.values()].sort((a,b)=>chaveTempo(a.data).localeCompare(chaveTempo(b.data)))
 }

@@ -4,7 +4,7 @@ export const PORTAIS = [
   ['comprasnet', 'Comprasnet', ['compras.gov.br','comprasnet.gov.br','serpro.gov.br'], ['compras.gov.br','comprasnet']],
   ['pcp', 'Portal de Compras Públicas', ['portaldecompraspublicas.com.br'], ['portal de compras publicas']],
   ['licitacoes-e', 'Licitações-e', ['licitacoes-e.com.br'], ['licitacoes-e']],
-  ['caixa', 'Licitações Caixa', ['licitacoes.caixa.gov.br'], ['licitacoes caixa','caixa economica federal']],
+  ['caixa', 'Licitações Caixa', ['licitacoes.caixa.gov.br', 'licitacoes1.caixa.gov.br'], ['licitacoes caixa','caixa economica federal']],
   ['banrisul', 'Banrisul', ['banrisul.com.br','pregaobanrisul.com.br'], ['banrisul']],
   ['rs', 'Compras RS', ['compras.rs.gov.br'], ['compras rs']],
   ['bahia', 'Compras Bahia', ['comprasnet.ba.gov.br'], ['compras bahia','bahia secretaria da administracao']],
@@ -95,3 +95,6 @@ export const PORTAIS_NOVOS = ['bbmnet', 'licitardigital', 'ammlicita', 'parana',
 export function comPortaisNovos(portais: string[]) {
   return portais.includes('outros') && !PORTAIS_NOVOS.some((p) => portais.includes(p)) ? [...portais, ...PORTAIS_NOVOS] : portais
 }
+
+/** Página institucional da Caixa com acesso à consulta oficial de seus certames. */
+export const URL_LICITACOES_CAIXA = 'https://www.caixa.gov.br/licitacoes/licitacoes-e-certames/Paginas/default.aspx'

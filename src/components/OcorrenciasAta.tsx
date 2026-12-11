@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { NOME_TIPO, type OcorrenciaAta } from '@/lib/atas'
 import { rotaPorControle } from '@/lib/analiseEmpresa'
@@ -8,7 +7,7 @@ import { formatarCnpj } from '@/lib/format'
 
 const COR = { desclassificacao: 'vermelho', inabilitacao: 'amarelo', recusa: 'neutro', sem_proposta: 'neutro' } as const
 
-/** Lista de desclassificações/inabilitações lidas nas atas, com o trecho da ata como motivo. */
+/** Lista de desclassificações/inabilitações lidas nas atas, com o motivo da ocorrência. */
 export function ListaOcorrencias({ ocorrencias, mostrarCompra = false }: { ocorrencias: OcorrenciaAta[]; mostrarCompra?: boolean }) {
   const [filtro, setFiltro] = useState<'todas' | OcorrenciaAta['tipo']>('todas')
   const contagem = { desclassificacao: 0, inabilitacao: 0, recusa: 0, sem_proposta: 0 }
@@ -38,8 +37,6 @@ export function ListaOcorrencias({ ocorrencias, mostrarCompra = false }: { ocorr
               </div>
               <p className="mt-1.5 break-words text-muted-foreground">{o.motivo ? `“${o.motivo}”` : 'Motivo não informado na fonte.'}</p>
               <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
-                {o.url && <a href={o.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">Abrir fonte ({o.documento}) <ExternalLink className="h-3 w-3" /></a>}
-                {!o.url && o.documento && <span className="text-muted-foreground">Fonte: {o.documento}</span>}
                 {mostrarCompra && o.idCompra ? <Link to={`/app/compras/${o.idCompra}${o.numeroItem ? `?${o.numeroItemPortal ? 'itemPortal' : 'item'}=${o.numeroItem}` : ''}`} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">Ver compra</Link>
                   : mostrarCompra && o.controle && (rota ? <Link to={rota} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">Compra {o.controle}</Link> : <span>Compra {o.controle}</span>)}
               </p>

@@ -341,15 +341,68 @@ export function montarPeca(tipo: TipoPeca, d: DadosPeca): string {
   ].join('\n')
 }
 
-/** Documento do Word (HTML que o Word abre) a partir do texto da peça. */
-export function htmlParaWord(texto: string, titulo: string): string {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const corpo = texto.split('\n').map((l) => {
-    const t = l.trim()
-    if (!t) return '<p style="margin:0">&nbsp;</p>'
-    const titulo = /^(?:[IVX]+\.\s|[A-ZÀ-Ü ]{8,}$)/.test(t) && t === t.toUpperCase()
-    return `<p style="margin:0;text-align:${titulo ? 'left' : 'justify'}">${titulo ? `<b>${esc(t)}</b>` : esc(l)}</p>`
-  }).join('\n')
-  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
-<style>body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.5}@page{margin:2.5cm 2.5cm 2.5cm 3cm}</style></head><body>${corpo}</body></html>`
+export const exportacaoJuridicaPremium = (tipo: TipoPeca) =>
+  tipo === 'recurso' || tipo === 'impugnacao' || tipo === 'esclarecimento'
+
+export interface IdentificacaoExportacaoJuridica {
+  razaoSocial?: string
+  cnpj?: string
+  certame?: string
+  orgao?: string
+  logo?: string
+}
+
+const escaparHtml = (valor: string) => valor.replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+
+/** HTML editável no Word, também utilizado para imprimir/exportar pelo navegador. */
+export function htmlParaWord(texto: string, titulo: string, identificacao?: IdentificacaoExportacaoJuridica): string {
+  const linhas = texto.replace(/\r\n?/g, '\n').split('\n')
+  if (!identificacao) {
+    const legado = linhas.map((linha) => {
+      const t = linha.trim()
+      if (!t) return '<p style="margin:0">&nbsp;</p>'
+      const secao = /^(?:[IVX]+\.\s|[A-ZÀ-Ü ]{8,}$)/.test(t) && t === t.toUpperCase()
+      return `<p style="margin:0;text-align:${secao ? 'left' : 'justify'}">${secao ? `<b>${escaparHtml(t)}</b>` : escaparHtml(linha)}</p>`
+    }).join('\n')
+    return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title><style>body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.5}@page{margin:2.5cm 2.5cm 2.5cm 3cm}</style></head><body>${legado}</body></html>`
+  }
+  const inicioAssinatura = linhas.findIndex((linha, i) =>
+    /^_{8,}$/.test(linha.trim()) && linhas.slice(i + 1).filter((l) => l.trim()).length <= 5)
+  const corpo = linhas.map((linha, i) => {
+    const t = linha.trim()
+    const abertura = i === inicioAssinatura ? '<table role="presentation" class="assinatura"><tr><td>' : ''
+    if (!t) return '<p class="intervalo" style="margin:0;font-size:7pt;line-height:7pt">&nbsp;</p>'
+    const secao = /^(?:[IVX]+\.\s|[A-ZÀ-Ü ]{8,}$)/.test(t) && t === t.toUpperCase()
+    if (secao) return `<h2 style="font-size:12pt;margin:6pt 0 3pt"><b>${escaparHtml(linha)}</b></h2>`
+    return `${abertura}<p class="paragrafo" style="margin:0;text-align:${i >= inicioAssinatura && inicioAssinatura >= 0 ? 'left' : 'justify'}">${escaparHtml(linha)}</p>`
+  }).join('\n') + (inicioAssinatura >= 0 ? '</td></tr></table>' : '')
+  const { razaoSocial, cnpj, certame, orgao, logo } = identificacao ?? {}
+  const logoSegura = razaoSocial && logo && logo.length <= 2_800_000 &&
+    /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)
+  const cabecalho = identificacao ? `<table role="presentation" class="cabecalho" width="100%" cellspacing="0" cellpadding="0"><tr><td style="border-top:3pt solid #17334b;border-bottom:1pt solid #8190a1;padding:12pt 0 10pt">
+${logoSegura ? `<img src="${logo}" alt="Logotipo da empresa">` : ''}
+${razaoSocial ? `<p class="empresa"><strong>${escaparHtml(razaoSocial)}</strong></p>` : ''}
+${razaoSocial && cnpj ? `<p class="metadado">CNPJ ${escaparHtml(formatarCnpj(cnpj))}</p>` : ''}
+<h1>${escaparHtml(titulo)}</h1>
+${certame ? `<p class="metadado"><strong>Certame:</strong> ${escaparHtml(certame)}</p>` : ''}
+${orgao ? `<p class="metadado"><strong>Órgão:</strong> ${escaparHtml(orgao)}</p>` : ''}
+</td></tr></table>` : ''
+  return `<!doctype html><html lang="pt-BR" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escaparHtml(titulo)}</title>
+<style>
+@page{size:A4;margin:22mm 22mm 22mm 27mm}
+body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.5;color:#172334;background:#fff}
+.cabecalho{border-collapse:collapse;margin:0 0 19pt;page-break-inside:avoid;break-inside:avoid}
+.cabecalho img{display:block;max-height:16mm;max-width:40mm;margin:0 0 7pt;object-fit:contain}
+.empresa{font:700 13pt Arial,sans-serif;color:#17334b;margin:0 0 3pt;overflow-wrap:anywhere}
+.metadado{font:11pt Arial,sans-serif;line-height:1.35;margin:3pt 0;overflow-wrap:anywhere}
+h1{font-size:21pt;line-height:1.15;color:#17334b;margin:10pt 0 6pt;page-break-after:avoid;break-after:avoid}
+h2{font-size:12pt;line-height:1.35;color:#17334b;margin:6pt 0 3pt;page-break-after:avoid;break-after:avoid}
+.paragrafo{margin:0;text-align:justify;white-space:pre-wrap;overflow-wrap:anywhere;orphans:3;widows:3}
+.intervalo{margin:0;line-height:7pt;font-size:7pt}
+.assinatura{border-collapse:collapse;width:100%;margin-top:20pt;page-break-inside:avoid;break-inside:avoid}
+.assinatura p{text-align:left}
+@media screen{body{max-width:166mm;margin:24pt auto;padding:0 16pt}}
+@media print{body{margin:0}}
+</style></head><body>${cabecalho}${corpo}</body></html>`
 }

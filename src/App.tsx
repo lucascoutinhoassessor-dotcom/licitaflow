@@ -20,6 +20,8 @@ import { GuardaModulo } from '@/components/GuardaModulo'
 import { LimiteDeErro } from '@/components/LimiteDeErro'
 import { ConfiguracaoPendente } from '@/pages/ConfiguracaoPendente'
 import { ContaSuspensa } from '@/pages/ContaSuspensa'
+import { etapaEntrada, pulouPrimeiraEmpresa } from '@/lib/primeiraEmpresa'
+import { AvisoPrimeiraEmpresa } from '@/components/AvisoPrimeiraEmpresa'
 import { AplicarCupomPendente } from '@/components/CupomPendente'
 import { AcessoNegadoMaster } from '@/pages/master/AcessoNegado'
 
@@ -55,6 +57,8 @@ const ContratoDetalhe = lazy(() => import('@/pages/app/contratos/ContratoDetalhe
 const Financeiro = lazy(() => import('@/pages/app/Financeiro'))
 const Juridico = lazy(() => import('@/pages/app/Juridico'))
 const Agentes = lazy(() => import('@/pages/app/Agentes'))
+const GuardaLeitor = lazy(() => import('@/pages/app/LeitorInicio').then(m => ({ default: m.GuardaLeitor })))
+const LeitorInicio = lazy(() => import('@/pages/app/LeitorInicio'))
 const LeitorEdital = lazy(() => import('@/pages/app/LeitorEdital'))
 const Sentinela = lazy(() => import('@/pages/app/Sentinela'))
 const RadarAgente = lazy(() => import('@/pages/app/Radar'))
@@ -111,21 +115,26 @@ function ExigeLogin({ children }: { children: ReactNode }) {
     if (oportunidade) return <Navigate to={`/oportunidade/${oportunidade[1]}/${oportunidade[2]}/${oportunidade[3]}`} replace />
   }
   if (!user) return <Navigate to={`/entrar?voltar=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
-  return <OrgProvider>{children}</OrgProvider>
+  const raizApp = loc.pathname === '/app' || loc.pathname === '/app/'
+  const entrada = raizApp || loc.pathname.startsWith('/app/') || loc.pathname === '/onboarding' || loc.pathname === '/onboarding/'
+  const solicitadas = raizApp ? new URLSearchParams(loc.search).getAll('org') : []
+  return <OrgProvider entrada={entrada} orgSolicitada={solicitadas.length === 1 ? solicitadas[0] : null}>{children}</OrgProvider>
 }
 
 function ExigeOrganizacao() {
+  const { user } = useAuth()
   const { carregando, org, empresas } = useOrg()
   if (carregando) return <Carregando telaCheia />
-  if (org?.suspensa) return <ContaSuspensa />
-  if (!org || empresas.length === 0) return <Navigate to="/onboarding" replace />
+  const etapa = etapaEntrada(org, empresas.length, !!user && !!org && pulouPrimeiraEmpresa(user.id, org.id))
+  if (etapa === 'suspensa') return <ContaSuspensa />
+  if (etapa !== 'painel') return <Navigate to="/onboarding" replace />
   return (
     <AppLayout>
       <PreCarregarPaginas />
       <AplicarCupomPendente />
       <LimiteDeErroDaRota>
         <Suspense fallback={<Carregando />}>
-          <GuardaModulo><Outlet /></GuardaModulo>
+          <GuardaModulo><AvisoPrimeiraEmpresa /><Outlet /></GuardaModulo>
         </Suspense>
       </LimiteDeErroDaRota>
     </AppLayout>
@@ -237,7 +246,8 @@ export default function App() {
             <Route path="juridico" element={<Juridico />} />
             <Route path="juridico/:tipo" element={<Juridico />} />
             <Route path="agentes" element={<Agentes />} />
-            <Route path="agentes/leitor/:cnpj/:ano/:seq" element={<LeitorEdital />} />
+            <Route path="agentes/leitor" element={<GuardaLeitor><LeitorInicio /></GuardaLeitor>} />
+            <Route path="agentes/leitor/:cnpj/:ano/:seq" element={<GuardaLeitor><LeitorEdital /></GuardaLeitor>} />
             <Route path="agentes/sentinela" element={<Sentinela />} />
             <Route path="agentes/radar" element={<RadarAgente />} />
             <Route path="agentes/cotador" element={<CotadorInicio />} />

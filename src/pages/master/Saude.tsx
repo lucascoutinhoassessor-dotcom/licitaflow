@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Copy, Database, ExternalLink, HeartPulse, 
 import { acaoSaude, descreverObjeto, impactoDaMigracao, nomeMigracao, type ConfigSaude, type Correcao, type EstadoItem, type ItemConfig, type RespostaSaude } from '@/lib/saude'
 import { formatarDataHora } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { GUIAS_SAUDE } from './guiasSaude'
 import { Aviso, Badge, Button, CabecalhoPagina, Card, Carregando, Input } from '@/components/ui'
 
 const ICONE: Record<EstadoItem, typeof CheckCircle2> = { ok: CheckCircle2, atencao: AlertTriangle, falha: XCircle }
@@ -57,7 +58,7 @@ export default function Saude() {
 
       <ChaveECorrecao config={config} ocupado={ocupado} executar={executar} />
 
-      <Card className="p-5">
+      <Card id="banco-de-dados" className="scroll-mt-24 p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Database className="h-5 w-5 text-primary" />Banco de dados</h2>
           {d.plano.aplicar.length > 0 && <Button carregando={ocupado === 'saude_corrigir'} disabled={!config.chave} title={config.chave ? undefined : 'Cole a chave de acesso do Supabase acima'}
@@ -96,14 +97,33 @@ const ordem = (c: ItemConfig) => (c.estado === 'falha' ? 0 : c.estado === 'atenc
 
 function LinhaConfig({ c }: { c: ItemConfig }) {
   const Icone = ICONE[c.estado]
+  const guia = GUIAS_SAUDE[c.id] ?? (c.id.startsWith('tabela-') ? {
+    passos: ['Na seção Banco de dados, localize a tabela citada no aviso. Confira primeiro se é falha de leitura ou se uma atualização realmente está pendente.', 'Não aplique SQL sem revisar a alteração e confirmar um backup restaurável.'],
+    interno: { href: '#banco-de-dados', titulo: 'Ir para Banco de dados' },
+    externo: [],
+  } : undefined)
+  const destino = guia?.interno?.href ?? c.link
+  const link = 'inline-flex min-h-9 items-center gap-1 text-primary underline underline-offset-2'
   return <li className="flex gap-3 py-3">
     <Icone className={cn('mt-0.5 h-5 w-5 shrink-0', COR[c.estado])} />
     <div className="min-w-0 flex-1">
       <p className="text-sm font-medium">{c.titulo} <span className="text-xs font-normal text-muted-foreground">· {c.area}</span></p>
       <p className="text-sm text-muted-foreground">{c.detalhe}</p>
       {c.correcao && <p className="mt-1 text-sm"><b>Como corrigir:</b> {c.correcao}</p>}
+      {(guia || (destino && destino !== '/master/saude')) && <div className="mt-2 flex flex-wrap items-start gap-x-4">
+        {destino && destino !== '/master/saude' && (destino.startsWith('#')
+          ? <a href={destino} className={cn(link, 'text-sm font-medium')} aria-label={`Abrir ${c.titulo}`}>Abrir</a>
+          : <Link to={destino} className={cn(link, 'text-sm font-medium')} aria-label={`Abrir ${c.titulo}`}>Abrir</Link>)}
+        {guia && <details className="min-w-0 flex-1 basis-48 text-sm">
+          <summary className="min-h-9 cursor-pointer py-2 font-semibold text-primary" aria-label={`Tutorial: ${c.titulo}`}>Como configurar e testar</summary>
+          <ol className="list-decimal space-y-2 break-words pl-5 text-muted-foreground">{guia.passos.map(passo => <li key={passo}>{passo}</li>)}</ol>
+          <div className="mt-2 flex flex-wrap gap-x-4">
+            {guia.externo?.map(site => <a key={site.href} href={site.href} target="_blank" rel="noopener noreferrer" className={link}>{site.titulo}<ExternalLink aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /></a>)}
+          </div>
+          {guia.externo?.length ? <p className="mt-1 text-xs text-muted-foreground">Nunca compartilhe senhas ou chaves pelo chat.</p> : null}
+        </details>}
+      </div>}
     </div>
-    {c.link && c.estado !== 'ok' && c.link !== '/master/saude' && <Link to={c.link} className="shrink-0 self-center text-sm font-medium text-primary hover:underline">Abrir</Link>}
   </li>
 }
 
@@ -151,7 +171,7 @@ function ChaveECorrecao({ config, ocupado, executar }: { config: ConfigSaude; oc
     e.preventDefault()
     void executar('saude_salvar_chave', { token: token.trim() }, () => { setToken(''); return 'Chave salva e conferida. Verificando o banco…' }).then(() => executar('saude_verificar'))
   }
-  return <Card className="p-5">
+  return <Card id="chave-supabase" className="scroll-mt-24 p-5">
     <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><KeyRound className="h-5 w-5 text-primary" />Correção automática</h2>
     <p className="mb-4 text-sm text-muted-foreground">Com a chave de acesso do Supabase, o painel confere o banco por completo e aplica as atualizações do próprio LicitaForce que faltarem, uma por vez e em transação (se der erro, nada fica pela metade). Cada correção fica registrada em Logs.</p>
     {config.chave

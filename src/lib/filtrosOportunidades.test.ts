@@ -89,6 +89,23 @@ describe('resumoFiltros', () => {
   const base: FiltrosOportunidades = { ...filtrosExtras, inicio: '', fim: '', situacao: 'abertas', modalidade: '6', uf: '', aberturaDe: '2026-11-22', aberturaAte: '2026-12-07', portais: ['pncp'], tipoItem: 'M', diasUteis: true }
   const r = resumoFiltros(base, MODALIDADES.length, PORTAIS.length)
   const achar = (rotulo: string) => r.find((x) => x.rotulo === rotulo)
+  it('mostra modalidade disponível se o acesso abrange apenas pregão, sem oferecer remover', () => {
+    const baseRestrita = { ...base, modalidades: ['6'] }
+    expect(resumoFiltros(baseRestrita, 1, PORTAIS.length)).toContainEqual({ rotulo: 'Modalidades disponíveis: Pregão eletrônico', remover: undefined })
+    expect(resumoFiltros(baseRestrita, MODALIDADES.length, PORTAIS.length)).toContainEqual({ rotulo: 'Pregão eletrônico', remover: { modalidades: [] } })
+  })
+
+  it('não exibe modalidade falsa para busca sem modalidade aplicável', () => {
+    const semModalidade = { ...base, modalidades: ['-1'] }
+    expect(resumoFiltros(semModalidade, 0, PORTAIS.length)).toContainEqual({ rotulo: 'Sem modalidade aplicável', remover: undefined })
+    expect(resumoFiltros(semModalidade, 2, PORTAIS.length)).toContainEqual({ rotulo: 'Sem modalidade aplicável', remover: { modalidades: [] } })
+  })
+
+  it('não adiciona rótulo redundante quando todas as modalidades entram na consulta', () => {
+    const todo = { ...base, modalidades: MODALIDADES.map(([codigo]) => codigo) }
+    expect(resumoFiltros(todo, MODALIDADES.length, PORTAIS.length)).toEqual(r)
+  })
+
   it('padrões não têm X; os demais voltam ao padrão ao serem tirados', () => {
     expect(r.map((x) => x.rotulo)).toEqual(['Brasil inteiro', 'Abertura: 22/11/2026 a 07/12/2026', 'Só dias úteis', '1 portal', 'Somente materiais'])
     expect(achar('Brasil inteiro')?.remover).toBeUndefined()

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import handler, { cnpjValido, colocacoesNoTexto, extrairOcorrencias, extrairParticipantes, falaDaEmpresa, lerPorItem, prioridadeDocumento, resumirParticipacaoEmpresa } from './atas.js'
+import handler, { cnpjValido, colocacoesNoTexto, diagnosticoOcorrencias, extrairOcorrencias, extrairParticipantes, falaDaEmpresa, lerPorItem, prioridadeDocumento, resumirParticipacaoEmpresa } from './atas.js'
 
 const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
 
@@ -186,11 +186,12 @@ describe('cobertura e ocorrências na ficha por CNPJ', () => {
     vi.stubGlobal('fetch', get)
     const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() }
     await handler({ method: 'GET', headers: { authorization: 'Bearer token' }, query: { cnpj, controles: `${semAta},${falhou}` } }, res)
-    expect(res.json.mock.calls[0][0]).toMatchObject({
-      cnpj, comprasConsultadas: 2, comAta: 0, importadasIndisponiveis: false, propostas: 0, comprasComRegistros: [compra],
-      coberturaPncp: [{ controle: semAta, estado: 'sem_documento' }, { controle: falhou, estado: 'indisponivel' }],
-      ocorrencias: [{ tipo: 'desclassificacao', empresa: nome, idCompra: compra, motivo: 'Sem comprovação exigida pelo aviso.', documento }],
+    const payload = res.json.mock.calls[0][0]
+    expect(payload).toMatchObject({
+      cnpj, consultaParcial: true, importadasIndisponiveis: false, propostas: 0,
+      ocorrencias: [{ tipo: 'desclassificacao', cnpj, idCompra: compra, motivo: 'Sem comprovação exigida pelo aviso.' }],
     })
+    expect(JSON.stringify(payload)).not.toMatch(/https:|Relatório de Dispensa|coberturaPncp|documento|comprasComRegistros/)
   })
 
   it('prefere a decisão por item sem atribuir menção genérica de nome ao CNPJ', () => {
@@ -230,5 +231,20 @@ describe('cobertura e ocorrências na ficha por CNPJ', () => {
       propostas: 1, marcas: [{ marca: 'MARCA', n: 1 }], importadasIndisponiveis: false, importadasParciais: true,
       ocorrencias: [{ idCompra: compra, numeroItem: 3, numeroItemPortal: true, motivo: 'Documento não apresentado' }],
     })
+  })
+})
+
+describe('orientação de nova tentativa na ficha', () => {
+  const importadas = { atas: [], parcial: false, incompleto: false }
+  it('não sugere repetir uma consulta que só encontrou homologação escaneada', () => {
+    expect(diagnosticoOcorrencias([{ documentos: [] }, { documentos: [{ lido: false, prioridade: 4, novaTentativa: false }] }], importadas)).toEqual({
+      semAtaDeDecisao: true, arquivoNaoInterpretado: true, novaTentativaUtil: false,
+    })
+  })
+  it('sugere nova tentativa em falha temporária de consulta, de ata de julgamento ou das importações', () => {
+    expect(diagnosticoOcorrencias([{ documentos: [], falha: true }], importadas).novaTentativaUtil).toBe(true)
+    expect(diagnosticoOcorrencias([{ documentos: [{ lido: false, prioridade: 1, novaTentativa: true }] }], importadas).novaTentativaUtil).toBe(true)
+    expect(diagnosticoOcorrencias([], { ...importadas, parcial: true }).novaTentativaUtil).toBe(true)
+    expect(diagnosticoOcorrencias([{ documentos: [], falha: true, novaTentativa: false }], importadas).novaTentativaUtil).toBe(false)
   })
 })

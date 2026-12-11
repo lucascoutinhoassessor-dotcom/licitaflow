@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Building2, Gavel, LayoutGrid, MapPinned, MousePointerClick, Search, SlidersHorizontal } from 'lucide-react'
+import { Building2, Gavel, Globe, LayoutGrid, MapPinned, MousePointerClick, Search, SlidersHorizontal } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { AREA_MERCADOS, CATALOGO_MODULOS, type ModuloCatalogo } from '@/lib/modulos'
 import { CATALOGO_FILTROS, CATALOGO_MODALIDADES } from '@/lib/filtrosLiberacao'
+import { CATALOGO_PORTAIS } from '@/lib/portaisVisibilidade'
 import { CATALOGO_RECURSOS } from '@/lib/recursos'
 import { cn } from '@/lib/utils'
 import { Abas, Aviso, Badge, Card, CabecalhoPagina, Carregando, Input, Select } from '@/components/ui'
@@ -14,6 +15,7 @@ const ITENS_FIXOS: ModuloCatalogo[] = [
   ...CATALOGO_MODULOS.filter((m) => m.id !== 'mercados'),
   ...CATALOGO_RECURSOS.map((r) => ({ id: r.id, rotulo: r.rotulo, descricao: r.descricao, grupo: `Funções · ${r.tela}`, icone: MousePointerClick })),
   ...CATALOGO_FILTROS.map((f) => ({ id: f.id, rotulo: f.rotulo, descricao: f.descricao, grupo: 'Filtros de Oportunidades', icone: SlidersHorizontal })),
+  ...CATALOGO_PORTAIS.map(p => ({ id: p.id, rotulo: p.rotulo, grupo: 'Oportunidades · Portais de compras', icone: Globe, descricao: 'Controla a opção de filtro, o atalho e a presença na busca. Não apaga editais nem interrompe a coleta.' })),
   ...CATALOGO_MODALIDADES.map((m) => ({ id: m.id, rotulo: m.rotulo, descricao: 'Editais desta modalidade em Oportunidades. "Plano/cliente" libera só para os planos e clientes escolhidos (pacotes).', grupo: 'Modalidades de licitação', icone: Gavel })),
 ]
 

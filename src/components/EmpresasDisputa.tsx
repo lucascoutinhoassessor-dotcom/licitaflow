@@ -1,50 +1,67 @@
+import { useAcessoFichaEmpresa } from '@/hooks/useAcessoFichaEmpresa'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { Badge, Card, Carregando } from '@/components/ui'
 import { ListaOcorrencias } from '@/components/OcorrenciasAta'
-import { atasDaCompra, NOME_TIPO, type ItemAta, type TipoOcorrencia } from '@/lib/atas'
+import { NOME_TIPO, type AtasCompra, type TipoOcorrencia } from '@/lib/atas'
 import type { ColocacaoItem } from '@/lib/resultadosEdital'
-import { formatarCnpj, formatarMoeda } from '@/lib/format'
+import { apenasDigitos, formatarCnpj, formatarMoeda } from '@/lib/format'
 
 export interface Vencedora { cnpj: string; nome: string | null; itens: number; valor: number }
 
+type Situacao = { tipo: TipoOcorrencia; itens: string | null; motivo: string; oferta?: { tipo: 'item' | 'grupo'; numero: number; valor: number | null; marca: string | null; modelo: string | null } }
+
 type Linha = {
   chave: string; cnpj: string | null; nome: string | null; itens: number; valor: number
-  /** Melhor colocação conhecida (1 = venceu). */
-  colocacao: number | null; colocacoes: string[]; situacoes: { tipo: TipoOcorrencia; itens: string | null; motivo: string }[]
+  /** Melhor colocação publicada em um item (não define vitória). */
+  classificada?: boolean; adjudicada?: boolean; participou?: boolean; colocacao: number | null; colocacoes: string[]; situacoes: Situacao[]
 }
 const COR_SITUACAO = { desclassificacao: 'vermelho', inabilitacao: 'amarelo', recusa: 'neutro', sem_proposta: 'neutro' } as const
 // Ordem da lista: vencedoras, classificadas pela colocação, depois desclassificadas, inabilitadas, sem proposta e demais citadas.
 const PESO: Record<TipoOcorrencia, number> = { recusa: 2, desclassificacao: 3, inabilitacao: 4, sem_proposta: 5 }
 function peso(l: Linha) {
-  if (l.itens > 0) return 0
-  if (l.colocacao) return 1
+  if (l.colocacao) return 0
+  if (l.itens > 0 || l.adjudicada) return 1
   return l.situacoes.length ? Math.min(...l.situacoes.map((s) => PESO[s.tipo])) : 6
 }
+const pt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 4 })
+const temMotivo = (s: string) => Boolean(s.trim()) && !/^Motivo não informado\b/i.test(s)
+const termoDoItem = (s: Situacao) => /^(item|grupo|lote)\s+(\d+)\b/i.exec(s.itens ?? '')
+const chaveSituacao = (s: Situacao) => {
+  const m = termoDoItem(s)
+  return m ? `${m[1].toLowerCase()}:${Number(m[2])}:${s.tipo}` : `${s.itens ?? ''}:${s.tipo}`
+}
+function registrarSituacao(l: Linha, nova: Situacao) {
+  const mesma = l.situacoes.find(s => chaveSituacao(s) === chaveSituacao(nova) &&
+    (s.motivo === nova.motivo || !temMotivo(s.motivo) || !temMotivo(nova.motivo)))
+  if (!mesma) { l.situacoes.push(nova); return }
+  if (!temMotivo(mesma.motivo) && temMotivo(nova.motivo)) mesma.motivo = nova.motivo
+  if (!mesma.oferta && nova.oferta) { mesma.oferta = nova.oferta; mesma.itens = nova.itens }
+}
+const precoDaSituacao = (s: Situacao | undefined) => s?.oferta?.valor ?? Infinity
+function compararOfertas(a: Situacao | undefined, b: Situacao | undefined) {
+  if (!a?.oferta || !b?.oferta) return Number(!a?.oferta) - Number(!b?.oferta)
+  // Valores só são comparáveis dentro do mesmo item ou grupo.
+  return a.oferta.tipo.localeCompare(b.oferta.tipo) || a.oferta.numero - b.oferta.numero ||
+    (precoDaSituacao(a) - precoDaSituacao(b) || 0)
+}
+const primeiraOferta = (l: Linha) => l.situacoes.filter(s => s.oferta).sort(compararOfertas)[0]
 const so = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 
-/**
- * Todas as empresas de uma compra, com a situação de cada uma:
- * - vencedoras e colocações homologadas (dados oficiais; no registro de preço vêm 2º, 3º... do cadastro de reserva);
- * - todas as propostas de cada item trazidas do Compras.gov.br pela extensão (portal): colocações, desclassificadas e inabilitadas com motivo;
- * - desclassificadas, inabilitadas, que não enviaram proposta e demais licitantes, lidas nas atas publicadas no PNCP.
- * Cada empresa com CNPJ leva à análise dela.
- */
-export default function EmpresasDisputa({ controle, vencedoras = [], colocacoes = [], portal = [], carregandoResultados = false }: {
-  controle: string | null; vencedoras?: Vencedora[]; colocacoes?: ColocacaoItem[]; portal?: ItemAta[]; carregandoResultados?: boolean
+/** Empresas identificadas pelos dados e documentos já disponíveis para esta compra. */
+export default function EmpresasDisputa({ vencedoras = [], colocacoes = [], atas, carregandoAtas = false, carregandoResultados = false, tentarNovamente }: {
+  vencedoras?: Vencedora[]; colocacoes?: ColocacaoItem[]; atas?: AtasCompra; carregandoAtas?: boolean; carregandoResultados?: boolean; tentarNovamente?: () => void
 }) {
-  const valido = controle && /^\d{14}-1-\d+\/\d{4}$/.test(controle) ? controle : null
-  const q = useQuery({ queryKey: ['atas-compra', valido], enabled: !!valido, staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(valido!, signal) })
-
+  const podeAbrirFicha = useAcessoFichaEmpresa()
   const por = new Map<string, Linha>()
   const pegar = (cnpj: string, nome: string | null) => {
+    cnpj = apenasDigitos(cnpj) || cnpj
     const l = por.get(cnpj) ?? { chave: cnpj, cnpj, nome, itens: 0, valor: 0, colocacao: null, colocacoes: [], situacoes: [] }
     l.nome ??= nome
     por.set(cnpj, l)
     return l
   }
-  for (const v of vencedoras) { const l = pegar(v.cnpj, v.nome); l.itens += v.itens; l.valor += v.valor; l.colocacao = 1 }
+  for (const v of vencedoras) { const l = pegar(v.cnpj, v.nome); l.itens += v.itens; l.valor += v.valor }
   // Resultados homologados por item: ordem 1 (ou única) é a vencedora; as demais são colocações do cadastro de reserva.
   const porItem = new Map<number, ColocacaoItem[]>()
   for (const c of colocacoes) porItem.set(c.item, [...(porItem.get(c.item) ?? []), c])
@@ -53,91 +70,107 @@ export default function EmpresasDisputa({ controle, vencedoras = [], colocacoes 
       const ordem = c.ordem ?? (lista.length === 1 ? 1 : null)
       const l = pegar(c.cnpj, c.nome)
       if (ordem === 1 && !vencedoras.length) { l.itens++; l.valor += c.valorTotal ?? 0 }
-      if (ordem) {
-        l.colocacao = Math.min(l.colocacao ?? ordem, ordem)
-        if (ordem > 1) l.colocacoes.push(`${ordem}º no item ${c.item}`)
-      }
+      if (ordem && ordem > 1) l.colocacoes.push(`Reserva: ${ordem}ª ordem no resultado do item ${c.item}`)
     }
   }
-  // Propostas do Compras.gov.br: colocação de cada empresa em cada item e quem caiu (com o motivo).
-  // A vencedora já entrou pelos resultados homologados; aqui só conta item vencido se não houver resultado oficial do item.
-  for (const i of portal) {
-    const rotulo = `${i.tipo === 'grupo' ? 'grupo' : 'item'} ${i.numero}`
-    const itens = `${i.tipo === 'grupo' ? 'Grupo' : 'Item'} ${i.numero}`
+  // Uma adjudicação explícita do portal confirma a empresa vencedora, mesmo sem resultado
+  // PNCP na tela. Não somamos itens/valores entre portais sem o vínculo de numeração.
+  const secoes = [...(atas?.itens ?? [])].sort((a, b) => Number(b.fonte === 'portal') - Number(a.fonte === 'portal'))
+  for (const i of secoes) {
+    const origem = i.fonte === 'portal' ? ' do Compras.gov.br' : ''
+    const rotulo = `${i.tipo === 'grupo' ? 'grupo' : 'item'} ${i.numero}${origem}`
+    const itens = rotulo[0].toUpperCase() + rotulo.slice(1)
     for (const e of i.empresas) {
       const l = pegar(e.cnpj, e.nome)
-      if (e.adjudicada && !porItem.has(i.numero) && !vencedoras.length) { l.itens++; l.valor += e.valorTotal ?? 0 }
+      l.participou = true
+      if (i.fonte === 'portal' && e.adjudicada === true) l.adjudicada = true
+      if (e.situacao === 'classificada') l.classificada = true
       if (e.situacao === 'desclassificacao' || e.situacao === 'inabilitacao' || e.situacao === 'recusa') {
-        if (!l.situacoes.some((s) => s.itens === itens && s.tipo === e.situacao)) l.situacoes.push({ tipo: e.situacao, itens, motivo: e.motivo ?? 'Motivo não informado.' })
-      } else if (e.colocacao) {
+        const preco = e.valorOfertado ?? e.valor
+        registrarSituacao(l, { tipo: e.situacao, itens, motivo: e.motivo ?? 'Motivo não informado.',
+          oferta: i.fonte === 'portal' || i.fonte === 'termo-comprasgov'
+            ? { tipo: i.tipo, numero: i.numero, valor: e.situacao === 'desclassificacao' && preco != null && Number.isFinite(preco) && preco > 0 ? preco : null, marca: e.marca ?? null, modelo: e.modelo ?? null } : undefined })
+      }
+      if (typeof e.colocacao === 'number' && Number.isSafeInteger(e.colocacao) && e.colocacao > 0) {
         l.colocacao = Math.min(l.colocacao ?? e.colocacao, e.colocacao)
         const texto = `${e.colocacao}º no ${rotulo}`
-        if (e.colocacao > 1 && !l.colocacoes.includes(texto)) l.colocacoes.push(texto)
+        if (!l.colocacoes.includes(texto)) l.colocacoes.push(texto)
       }
     }
   }
-  for (const p of q.data?.participantes ?? []) {
+  for (const p of atas?.participantes ?? []) {
     const l = pegar(p.cnpj, p.nome)
     if (p.colocacao && !l.colocacao) l.colocacao = p.colocacao
-    l.situacoes.push(...(p.situacoes ?? []))
+    for (const s of p.situacoes ?? []) registrarSituacao(l, { ...s })
   }
   // Ocorrências da ata cuja empresa não tem CNPJ no texto: entram pelo nome, para nenhuma desclassificada sumir.
   const nomes = [...por.values()].map((l) => so(l.nome ?? ''))
-  for (const o of q.data?.ocorrencias ?? []) {
+  for (const o of atas?.ocorrencias ?? []) {
     if (!o.empresa) continue
-    if (o.cnpj && por.has(o.cnpj)) { if (!por.get(o.cnpj)!.situacoes.some((s) => s.motivo === o.motivo)) por.get(o.cnpj)!.situacoes.push(o); continue }
+    if (o.cnpj && por.has(apenasDigitos(o.cnpj))) { registrarSituacao(por.get(apenasDigitos(o.cnpj))!, { ...o }); continue }
     const chave = so(o.empresa)
     if (chave.length < 5 || nomes.some((n) => n && (n.includes(chave) || chave.includes(n)))) continue
     const l = por.get(`nome:${chave}`) ?? { chave: `nome:${chave}`, cnpj: o.cnpj, nome: o.empresa, itens: 0, valor: 0, colocacao: null, colocacoes: [], situacoes: [] }
-    l.situacoes.push({ tipo: o.tipo, itens: o.itens, motivo: o.motivo })
+    registrarSituacao(l, { tipo: o.tipo, itens: o.itens, motivo: o.motivo })
     por.set(l.chave, l)
   }
-  const linhas = [...por.values()].sort((a, b) => peso(a) - peso(b) || (a.colocacao ?? 99) - (b.colocacao ?? 99) || b.valor - a.valor)
-  const lidos = q.data?.documentos.filter((d) => d.lido) ?? []
-  const contagem = { vencedoras: linhas.filter((l) => l.itens > 0).length, fora: linhas.filter((l) => l.situacoes.length && !l.itens).length }
+  const ordenaveis = [...por.values()].map(l => ({ ...l, ofertaOrdem: primeiraOferta(l) }))
+  const linhas = ordenaveis.sort((a, b) => peso(a) - peso(b) || (a.colocacao ?? Infinity) - (b.colocacao ?? Infinity) ||
+    compararOfertas(a.ofertaOrdem, b.ofertaOrdem) || b.valor - a.valor)
+  const temOfertas = linhas.some(l => l.ofertaOrdem?.oferta?.valor != null)
+  const lidos = [...new Map((atas?.documentos ?? []).filter(d => d.lido && d.url).map(d => [d.url, d])).values()]
+  const soHomologados = !(atas?.itens?.some(i => i.empresas.length) || atas?.participantes?.length || atas?.ocorrencias?.some(o => o.empresa))
+  const contagem = { vencedoras: linhas.filter((l) => l.itens > 0 || l.adjudicada).length, fora: linhas.filter((l) => l.situacoes.length && !l.itens && !l.adjudicada).length }
 
   return (
-    <Card className="mb-5 p-5">
-      <h2 className="mb-1 flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-sky-400" />Empresas que disputaram</h2>
+    <Card id="empresas-identificadas" className="mb-5 min-w-0 scroll-mt-24 p-3 sm:p-5">
+      <h2 className="mb-1 flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-sky-400" />Empresas identificadas na compra</h2>
       <p className="mb-3 text-xs text-muted-foreground">
         {linhas.length ? `${linhas.length} ${linhas.length === 1 ? 'empresa' : 'empresas'} · ${contagem.vencedoras} com item vencido · ${contagem.fora} desclassificadas, inabilitadas ou sem proposta. ` : ''}
-        Toque em uma empresa para abrir a análise dela.
+        {podeAbrirFicha && linhas.some(l => l.cnpj && /^\d{14}$/.test(l.cnpj)) && 'Selecione uma empresa com CNPJ para abrir a análise dela.'}
       </p>
+      {temOfertas && <p className="mb-2 text-xs text-muted-foreground">Desclassificadas sem colocação: menor preço ofertado primeiro, dentro de cada item ou grupo. Isso não altera a classificação oficial.</p>}
       {linhas.length > 0 && (
         <ol className="divide-y">
           {linhas.map((l) => (
-            <li key={l.chave} className="flex gap-3 py-2.5 text-sm">
-              <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${l.colocacao === 1 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-muted text-muted-foreground'}`} title={l.colocacao ? `${l.colocacao}º colocado` : 'Colocação não publicada'}>
+            <li key={l.chave} className="flex min-w-0 gap-2 py-2.5 text-sm sm:gap-3">
+              <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${l.colocacao === 1 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-muted text-muted-foreground'}`} title={l.colocacao ? `Melhor colocação publicada: ${l.colocacao}º` : 'Colocação não publicada'}>
                 {l.colocacao ? `${l.colocacao}º` : '–'}
               </span>
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="min-w-0 flex-1">
-                    {l.cnpj ? <Link to={`/app/analise-empresas/${l.cnpj}`} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">{l.nome ?? `CNPJ ${formatarCnpj(l.cnpj)}`}</Link> : <span className="font-semibold">{l.nome}</span>}
+                  <span className="min-w-0 w-full sm:flex-1">
+                    {podeAbrirFicha && l.cnpj && /^\d{14}$/.test(l.cnpj) ? <Link to={`/app/analise-empresas/${l.cnpj}`} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">{l.nome ?? `CNPJ ${formatarCnpj(l.cnpj)}`}</Link> : <span className="font-semibold">{l.nome ?? (l.cnpj ? `CNPJ ${formatarCnpj(l.cnpj)}` : 'Empresa não identificada')}</span>}
                     <span className="block text-xs text-muted-foreground">{l.cnpj ? `CNPJ ${formatarCnpj(l.cnpj)}` : 'CNPJ não informado na ata'}</span>
                   </span>
-                  {l.itens > 0 && <><Badge cor="verde">Venceu {l.itens} {l.itens === 1 ? 'item' : 'itens'}</Badge>{l.valor > 0 && <span className="font-semibold tabular-nums">{formatarMoeda(l.valor)}</span>}</>}
+                  {(l.itens > 0 || l.adjudicada) && <Badge cor="verde">Vencedora</Badge>}
+                  {l.valor > 0 && <span className="font-semibold tabular-nums">{formatarMoeda(l.valor)}</span>}
                   {[...new Set(l.situacoes.map((s) => s.tipo))].map((t) => <Badge key={t} cor={COR_SITUACAO[t]}>{t === 'desclassificacao' ? 'Desclassificada' : t === 'inabilitacao' ? 'Inabilitada' : t === 'recusa' ? 'Proposta recusada' : NOME_TIPO[t]}</Badge>)}
-                  {!l.itens && !l.situacoes.length && (l.colocacao ? <Badge cor="azul">Classificada</Badge> : <Badge>Participou</Badge>)}
+                  {!l.itens && !l.adjudicada && !l.situacoes.length && (l.colocacao || l.classificada ? <Badge cor="azul">Classificada</Badge> : <Badge>{l.participou ? 'Participou' : 'Mencionada nos registros'}</Badge>)}
                 </span>
-                {l.colocacoes.length > 0 && <span className="mt-1 block text-xs text-muted-foreground">{portal.length ? 'Colocações' : 'Cadastro de reserva'}: {l.colocacoes.slice(0, 6).join(', ')}{l.colocacoes.length > 6 ? '…' : ''}</span>}
-                {l.situacoes.slice(0, 2).map((s, i) => <span key={i} className="mt-1 block text-xs text-muted-foreground">{s.itens ? `${s.itens}: ` : ''}{s.motivo.length > 180 ? `${s.motivo.slice(0, 177)}…` : s.motivo}</span>)}
+                {l.colocacoes.length > 0 && <span className="mt-1 block text-xs text-muted-foreground">Posições e resultados: {l.colocacoes.slice(0, 6).join(', ')}{l.colocacoes.length > 6 ? '…' : ''}</span>}
+                {l.situacoes.map((s, i) => <span key={i} className="mt-1 block space-y-0.5 text-xs text-muted-foreground">
+                  <span className="block">{s.itens ? `${s.itens}: ` : ''}{s.motivo}</span>
+                  {s.oferta && <span className="block">
+                    {s.oferta.valor != null && <><strong>Preço ofertado:</strong> {pt.format(s.oferta.valor)}{s.oferta.tipo === 'item' ? ' / un.' : ' (grupo)'} · </>}
+                    <strong>Marca:</strong> {s.oferta.marca ?? 'Não informada'} · <strong>Modelo:</strong> {s.oferta.modelo ?? 'Não informado'}
+                  </span>}
+                </span>)}
               </span>
             </li>
           ))}
         </ol>
       )}
       {carregandoResultados && <div className="mt-3"><Carregando texto="Buscando vencedores e colocações homologadas…" /></div>}
-      {!valido ? (linhas.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma empresa identificada.</p>)
-        : q.isLoading ? <div className="mt-3"><Carregando texto="Procurando os participantes nas atas da compra…" /></div>
-        : q.isError ? <p className="mt-3 text-sm">{(q.error as Error).message} <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button></p>
-        : lidos.length === 0 && portal.length ? <p className="mt-3 text-xs text-muted-foreground">Colocações, desclassificadas e inabilitadas de {portal.length} {portal.length === 1 ? 'item' : 'itens'} vieram das propostas no Compras.gov.br.</p>
-        : lidos.length === 0 ? <p className="mt-3 text-xs text-muted-foreground">{linhas.length ? 'Aparecem só os resultados homologados: esta' : 'Esta'} compra não tem ata da sessão em PDF com texto publicada, e é na ata que ficam as desclassificadas, inabilitadas e quem não enviou proposta. A lista completa fica na página da disputa, no portal de compras.</p>
-        : <>
-          {linhas.length === 0 && <p className="text-sm text-muted-foreground">A ata foi lida, mas não traz o CNPJ nem o nome das empresas (alguns portais mostram só "Licitante 01, 02…").</p>}
-          <p className="mt-3 text-xs text-muted-foreground">Situações e colocações lidas em: {lidos.map((d, i) => <span key={d.url}>{i > 0 && ', '}<a href={d.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{d.titulo}</a></span>)}. A leitura é automática: confira na ata original.</p>
-          {!!q.data?.ocorrencias.length && <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold">Trechos da ata ({q.data.ocorrencias.length})</summary><div className="mt-2"><ListaOcorrencias ocorrencias={q.data.ocorrencias} /></div></details>}
-        </>}
+      {carregandoAtas && <div className="mt-3"><Carregando texto="Consultando os dados e documentos desta compra…" /></div>}
+      {tentarNovamente && <p className="mt-3 text-sm">Não foi possível consultar todos os dados. <button type="button" className="font-semibold text-primary underline" onClick={tentarNovamente}>Tentar novamente</button></p>}
+      {linhas.length > 0 ? <p className="mt-3 text-xs text-muted-foreground">{soHomologados
+        ? 'Resultados homologados divulgados. Esta não é a lista completa de concorrentes.'
+        : 'Lista parcial baseada nos resultados, propostas registradas e documentos disponíveis no LicitaForce.'}</p>
+        : !carregandoAtas && !carregandoResultados && !tentarNovamente && <p className="text-sm text-muted-foreground">Ainda não há empresas identificadas nos dados disponíveis para esta compra. Isso não significa que não houve concorrentes.</p>}
+      {lidos.length > 0 && <p className="mt-3 text-xs text-muted-foreground [overflow-wrap:anywhere]">Documentos lidos: {lidos.map((d, i) => <span key={d.url}>{i > 0 && ', '}<a href={d.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{d.titulo}</a></span>)}. Confira os documentos originais.</p>}
+      {!!atas?.ocorrencias.length && <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold">Trechos da ata ({atas.ocorrencias.length})</summary><div className="mt-2"><ListaOcorrencias ocorrencias={atas.ocorrencias} /></div></details>}
+
     </Card>
   )
 }

@@ -140,7 +140,7 @@ export interface FiltroAplicado { rotulo: string; remover?: Partial<FiltrosOport
 
 /**
  * Filtros aplicados numa busca, em rótulos curtos para mostrar acima da contagem de resultados.
- * `modalidadesPossiveis` é quantas modalidades o cliente pode usar (todas marcadas = não mostra).
+ * `modalidadesPossiveis` é quantas modalidades o cliente pode usar; se for um subconjunto do catálogo, o recorte é visível sem X.
  * Rótulos sem `remover` já são o padrão (Brasil inteiro, todo o período) ou são obrigatórios (publicação).
  */
 export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: number, portaisPossiveis: number, hoje = new Date()): FiltroAplicado[] {
@@ -162,9 +162,14 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
     add(f.aberturaDe === f.aberturaAte ? `Abertura em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Abertura: próximos ${rapido} dias (${datas})` : `Abertura: ${datas}`, { aberturaDe: '', aberturaAte: '' })
   } else add('Abertura: todo o período')
   if (f.diasUteis) add('Só dias úteis', { diasUteis: false })
-  if (f.modalidades.length && f.modalidades.length < modalidadesPossiveis) {
+  if (f.modalidades.includes('-1')) {
+    add('Sem modalidade aplicável', modalidadesPossiveis > 0 ? { modalidades: filtrosExtras.modalidades } : undefined)
+  } else if (f.modalidades.length && f.modalidades.length < MODALIDADES.length) {
     const nomes = f.modalidades.map((m) => MODALIDADES.find((x) => x[0] === m)?.[1] ?? m)
-    add(nomes.length <= 2 ? nomes.join(' e ') : `${nomes.length} modalidades`, { modalidades: filtrosExtras.modalidades })
+    const podeAmpliar = f.modalidades.length < modalidadesPossiveis
+    const rotulo = nomes.length <= 2 ? nomes.join(' e ') : `${nomes.length} modalidades`
+    if (podeAmpliar) add(rotulo, { modalidades: filtrosExtras.modalidades })
+    else add(nomes.length <= 2 ? `Modalidades disponíveis: ${rotulo}` : `${rotulo} disponíveis`)
   }
   if (f.portais.length && f.portais.length < portaisPossiveis) add(f.portais.length === 1 ? '1 portal' : `${f.portais.length} portais`, { portais: filtrosExtras.portais })
   if (f.orgao) add(`Órgão: ${f.orgao}`, { orgao: '' })

@@ -12,18 +12,24 @@ export interface ParticipanteAta { cnpj: string; nome: string | null; mencoes: n
 /** Empresa de um item: lida no termo de julgamento enviado ou capturada no Compras.gov.br (fonte 'portal', com mais campos). */
 export interface EmpresaItemAta {
   cnpj: string; nome: string | null; valor: number | null; situacao: 'classificada' | 'participou' | 'recusa' | 'desclassificacao' | 'inabilitacao'; motivo: string | null
-  colocacao?: number | null; valorTotal?: number | null; valorInicial?: number | null; marca?: string | null; modelo?: string | null; quantidade?: number | null
+  colocacao?: number | null; valorOfertado?: number | null; valorTotal?: number | null; valorInicial?: number | null; marca?: string | null; modelo?: string | null; quantidade?: number | null
   uf?: string | null; meEpp?: boolean; adjudicada?: boolean
 }
 /** Empresas de um item (ou grupo): do termo de julgamento enviado ou das propostas do Compras.gov.br (fonte 'portal'). */
-export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal'; empresas: EmpresaItemAta[] }
-export interface AtasCompra { controle: string; documentos: DocumentoAta[]; ocorrencias: OcorrenciaAta[]; participantes?: ParticipanteAta[]; itens?: ItemAta[] }
+export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal' | 'termo-comprasgov'; empresas: EmpresaItemAta[] }
+export interface DecisaoDoTermo {
+  tipo: 'item' | 'grupo'; numero: number; cnpj: string; nome: string
+  situacao: 'desclassificacao' | 'inabilitacao' | 'recusa'; data: string | null; motivo: string | null
+  documento: string; url: string | null
+}
+export interface AtasCompra { controle: string; documentos: DocumentoAta[]; ocorrencias: OcorrenciaAta[]; participantes?: ParticipanteAta[]; itens?: ItemAta[]; decisoes?: DecisaoDoTermo[] }
 export interface AtaEnviada { hash: string; arquivo: string; created_at: string; resultado: Omit<AtasCompra, 'controle'> }
+export type OcorrenciaEmpresa = Pick<OcorrenciaAta, 'tipo' | 'cnpj' | 'itens' | 'data' | 'motivo' | 'controle' | 'idCompra' | 'numeroItem' | 'numeroItemPortal'>
 export interface AtasEmpresa {
-  cnpj: string; comprasConsultadas: number; comAta: number; ocorrencias: OcorrenciaAta[]
+  cnpj: string; ocorrencias: OcorrenciaEmpresa[]
   propostas?: number; marcas?: { marca: string; n: number }[]
-  coberturaPncp?: { controle: string; estado: 'lida' | 'indisponivel' | 'nao_lida' | 'sem_documento' }[]
-  comprasComRegistros?: string[]
+  consultaParcial?: boolean
+  cobertura?: { semAtaDeDecisao: boolean; arquivoNaoInterpretado: boolean; novaTentativaUtil: boolean }
   importadasIndisponiveis?: boolean; importadasIncompletas?: boolean; importadasParciais?: boolean
 }
 
@@ -104,5 +110,6 @@ export function juntarAtas(pncp: AtasCompra | undefined, enviadas: AtaEnviada[] 
     ocorrencias: [...base.ocorrencias, ...enviadas.flatMap((e) => e.resultado.ocorrencias ?? [])],
     participantes: [...(base.participantes ?? []), ...enviadas.flatMap((e) => e.resultado.participantes ?? [])],
     itens: [...(base.itens ?? []), ...enviadas.flatMap((e) => e.resultado.itens ?? [])],
+    decisoes: [...(base.decisoes ?? []), ...enviadas.flatMap((e) => e.resultado.decisoes ?? [])],
   }
 }

@@ -49,6 +49,8 @@ describe('regras da base rápida', () => {
     expect(portalDe({ linkSistemaOrigem: 'https://cnetmobile.estaleiro.serpro.gov.br/x' })).toBe('comprasnet')
     expect(portalDe({ usuarioNome: 'BLL Compras' })).toBe('bll')
     expect(portalDe({})).toBe('outros')
+    expect(portalDe({ linkSistemaOrigem: 'https://licitacoes1.caixa.gov.br/sicve-web/public/view/portal/portal.jsf' })).toBe('caixa')
+    expect(portalDe({ linkSistemaOrigem: 'https://licitacoes1.caixa.gov.br.example.com/' })).toBe('outros')
     // Portais que caíam em "outros" até 28/11/2026.
     expect(portalDe({ usuarioNome: 'Novo BBMNET Licitações' })).toBe('bbmnet')
     expect(portalDe({ linkSistemaOrigem: 'https://app2.licitardigital.com.br/x' })).toBe('licitardigital')
@@ -460,6 +462,32 @@ describe('coleta constante (todas as oportunidades, sem esperar o dia seguinte)'
     expect((await t.consultar("select valor from coleta_estado where chave = 'carga'"))[0].valor).toMatch(/^x:0:\d+:40$/)
   })
 
+  it('o pedido manual atualiza editais sem varredura, histórico ou limpeza', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    await t.pipeline([["insert into coleta_estado values('carga','x:0:4:40',datetime('now'))"]])
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes('/atualizacao?') && url.includes('codigoModalidadeContratacao=6&')) return pagina([edital(907)])
+      return new Response(null, { status: 204 })
+    })
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0, somenteIncremental: true })
+    expect(feitos.some((f: { etapa?: string }) => f.etapa === 'atualizacao')).toBe(true)
+    expect(fetcher.mock.calls.every(([url]) => /\/contratacoes\/(atualizacao|publicacao)\?/.test(url))).toBe(true)
+    expect(await t.consultar('select count(*) n from editais where sequencial = 907')).toEqual([{ n: 1 }])
+    expect(await t.consultar("select valor from coleta_estado where chave = 'carga'")).toEqual([{ valor: 'x:0:4:40' }])
+  })
+
+  it('registra o fim observado de uma modalidade na janela automática, mas não no pedido manual', async () => {
+    const hora = new Date('2026-12-09T13:15:00Z') // 10:15 BRT
+    const fetcher = async () => new Response(null, { status: 204 })
+    for (const somenteIncremental of [true, false]) {
+      const t = tursoLocal(); await t.prepararEsquema()
+      await coletarRodada(t as never, { hoje: hora, fetcher: fetcher as never, intervaloMs: 0, somenteIncremental })
+      const rodadas = await t.consultar("select valor from coleta_estado where chave = 'rodadas_programadas_v1'")
+      if (somenteIncremental) expect(rodadas).toEqual([])
+      else expect(JSON.parse(String(rodadas[0]?.valor))).toMatchObject({dia:'20261209',rodadas:{10:{modalidades:expect.arrayContaining([6,8]),concluidaEm:null}}})
+    }
+  })
+
   it('a varredura completa recomeça 1 h depois de terminar (não só no dia seguinte)', async () => {
     const rodar = async (terminouHaMin: number) => {
       const t = tursoLocal(); await t.prepararEsquema()
@@ -520,6 +548,7 @@ describe('endereço /api/oportunidades', () => {
   const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
   it('entrega a base parcial sem exigir a conclusão da carga ou dos itens',async()=>{
     const fetcher=vi.fn(async(_url:string,op:{body:string})=>{
+      if (_url.endsWith('/rpc/modulos_da_org')) return Response.json({})
       const corpo=JSON.parse(op.body)
       return new Response(JSON.stringify({results:corpo.requests.filter((r:{type:string})=>r.type==='execute').map(()=>({type:'ok',response:{type:'execute',result:{cols:[],rows:[]}}}))}))
     })
@@ -665,6 +694,7 @@ describe('medição e níveis da cota', () => {
       ? { cols: [{ name: 'chave' }, { name: 'valor' }], rows: [[{ type: 'text', value: 'carga_completa_em' }, { type: 'text', value: '2026-11-01' }], [{ type: 'text', value: `lidas:${ciclo}` }, { type: 'text', value: '480000000' }]] }
       : { cols: [], rows: [] }
     const fetcher = vi.fn(async (url: string, op: { body: string }) => {
+      if (url.endsWith('/rpc/modulos_da_org')) return Response.json({})
       if (url.includes('/v2/pipeline')) {
         const corpo = JSON.parse(op.body)
         return new Response(JSON.stringify({ results: corpo.requests.filter((r: { type: string }) => r.type === 'execute').map((r: { stmt: { sql: string } }) => ({ type: 'ok', response: { type: 'execute', result: resultados(r.stmt.sql) } })) }))
@@ -685,10 +715,12 @@ describe('banco bloqueado pelo Turso', () => {
     const env = { SUPABASE_URL: 'https://s', SUPABASE_ANON_KEY: 'a', SUPABASE_SERVICE_ROLE_KEY: 'k', TURSO_DATABASE_URL: 'libsql://bloqueado-x.turso.io', TURSO_AUTH_TOKEN: 't' }
     let chamadasTurso = 0
     const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('/rpc/modulos_da_org')) return Response.json({})
       if (url.includes('/v2/pipeline')) {
         chamadasTurso++
         return new Response(JSON.stringify({ results: [{ type: 'error', error: { message: 'Operation was blocked: SQL read operations are forbidden (reads limit exceeded)', code: 'BLOCKED' } }] }))
       }
+      if (url.endsWith('/turso_coleta_adquirir')) return Response.json({ lease: '48e48f45-f25d-40f0-a1f5-11189e29f115' })
       return new Response('true') // token da coleta confere
     })
     const t = clienteTurso(env, fetcher as never)!
@@ -718,5 +750,90 @@ describe('iminência de deserto do PCP na coleta', () => {
     expect(r.processos.map((p: { numero: string }) => p.numero)).toEqual(['DE43/2026'])
     // A volta segue para a página 2 na próxima rodada.
     expect((await turso.consultar("select valor from coleta_estado where chave='pcp_cursor'"))[0].valor).toMatch(/\|2$/)
+  })
+})
+
+describe('reaproveita páginas oficiais sem esconder lacunas', () => {
+  const ok = (data: unknown[], totalPaginas = 1) => Response.json({ data, totalPaginas })
+  const dataBr = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '')
+  const estadoSql = "insert or replace into coleta_estado(chave,valor,atualizado_em) values(?,?,datetime('now'))"
+  const params = (u: string) => new URL(u).searchParams
+
+  it('falha numa modalidade não bloqueia outras e deixa sua página exata para repetir', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const chave = 'publicacoes-recentes-6', salvo = `${dataBr()}:3::dia`
+    await t.pipeline([[estadoSql, [chave, salvo]]])
+    const visitas: string[] = []
+    let erro = true
+    const fetcher = async (u: string) => {
+      if (!u.includes('/contratacoes/publicacao')) return new Response(null, { status: 204 })
+      const p = params(u), m = p.get('codigoModalidadeContratacao')
+      visitas.push(`${m}/${p.get('pagina')}`)
+      if (m === '6' && erro) return Response.json({ erro: 'fonte sem paginação' })
+      return ok([edital(m === '8' ? 803 : 603, { modalidadeId: Number(m) })], Number(p.get('pagina')))
+    }
+    const rodada = () => coletarRodada(t as never, { fetcher: fetcher as never, somenteIncremental: true, intervaloMs: 0 })
+    expect(await rodada()).toContainEqual(expect.objectContaining({ etapa: 'publicacoes-recentes', erro: expect.stringMatching(/paginação inválida/) }))
+    expect(await t.consultar("select valor from coleta_estado where chave = ?", [chave])).toEqual([{ valor: salvo }])
+    expect(await rodada()).toContainEqual(expect.objectContaining({ etapa: 'publicacoes-recentes', modalidade: 8, gravados: 1 }))
+    expect(visitas).toEqual(['6/3', '8/1'])
+    erro = false
+    await t.pipeline([[estadoSql, ['publicacoes_recentes_vez', '0']]])
+    expect(await rodada()).toContainEqual(expect.objectContaining({ etapa: 'publicacoes-recentes', modalidade: 6, pagina: 3, gravados: 1 }))
+    expect(visitas.at(-1)).toBe('6/3')
+  })
+
+  it('aproveita páginas recebidas da varredura, sem avançar sobre a que falhou nem duplicar na retomada', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    await t.pipeline([[estadoSql, ['carga', `${dataBr()}:0:2:4`]], [estadoSql, ['carga_limite', '20991231']]])
+    const procuradas: string[] = []
+    let erro = true
+    const fetcher = async (u: string) => {
+      const p = params(u)
+      if (!u.includes('/contratacoes/proposta') || p.get('codigoModalidadeContratacao') !== '6') return new Response(null, { status: 204 })
+      const pg = p.get('pagina')!
+      procuradas.push(pg)
+      return pg === '2' && erro ? new Response(null, { status: 503 }) : ok([edital(400 + Number(pg))], 4)
+    }
+    const rodada = () => coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0, maxConsultas: 60 })
+    expect(await rodada()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ etapa: 'carga', erro: 'PNCP 503' }),
+      expect.objectContaining({ etapa: 'carga', pagina: 3, gravados: 1, lacunaPendente: 2 }),
+      expect.objectContaining({ etapa: 'carga', pagina: 4, gravados: 1, lacunaPendente: 2 }),
+    ]))
+    expect(await t.consultar("select valor from coleta_estado where chave = 'carga'")).toEqual([{ valor: `${dataBr()}:0:2:4` }])
+    expect(await t.consultar('select sequencial from editais order by sequencial')).toEqual([{ sequencial: 403 }, { sequencial: 404 }])
+    erro = false
+    expect(await rodada()).toContainEqual(expect.objectContaining({ etapa: 'carga', pagina: 4, gravados: 0 }))
+    expect(procuradas).toEqual(['2', '3', '4', '2', '3', '4'])
+    expect(await t.consultar('select sequencial from editais order by sequencial')).toEqual([{ sequencial: 402 }, { sequencial: 403 }, { sequencial: 404 }])
+  })
+
+  it('um 429 em qualquer página do lote preserva a pausa e não reaproveita páginas além da lacuna', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    await t.pipeline([[estadoSql, ['carga', `${dataBr()}:0:2:4`]], [estadoSql, ['carga_limite', '20991231']]])
+    const fetcher = async (u: string) => {
+      const p = params(u)
+      if (!u.includes('/contratacoes/proposta') || p.get('codigoModalidadeContratacao') !== '6') return new Response(null, { status: 204 })
+      const pg = Number(p.get('pagina'))
+      return pg === 2 ? new Response(null, { status: 503 }) : pg === 4 ? new Response(null, { status: 429 }) : ok([edital(430)], 4)
+    }
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0 })
+    expect(feitos).toContainEqual({ etapa: 'carga', pausado: true })
+    expect(await t.consultar("select valor from coleta_estado where chave = 'carga'")).toEqual([{ valor: `${dataBr()}:0:2:4` }])
+    expect(await t.consultar('select controle from editais')).toEqual([])
+    expect(await t.consultar("select valor from coleta_estado where chave = 'pausado_ate'")).toHaveLength(1)
+  })
+
+  it('uma página curta de atualizações não descarta a página seguinte indicada pela fonte', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const fetcher = async (u: string) => {
+      const p = params(u), pg = Number(p.get('pagina'))
+      if (!u.includes('/contratacoes/atualizacao') || p.get('codigoModalidadeContratacao') !== '6') return new Response(null, { status: 204 })
+      return ok([edital(900 + pg)], 2)
+    }
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, somenteIncremental: true, intervaloMs: 0 })
+    expect(feitos).toContainEqual(expect.objectContaining({ etapa: 'atualizacao', modalidade: 6, pagina: 2, fimDaLista: true }))
+    expect(await t.consultar('select sequencial from editais order by sequencial')).toEqual([{ sequencial: 901 }, { sequencial: 902 }])
   })
 })

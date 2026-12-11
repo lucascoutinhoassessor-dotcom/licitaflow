@@ -13,7 +13,6 @@ vi.mock('@/hooks/useDados', () => ({ useLista: lista.carregar }))
 vi.mock('@/hooks/useEstadosAgentes', () => ({
   useEstadosAgentes: () => ({ data: estados.avisos, isError: estados.erro, refetch: vi.fn() }),
 }))
-vi.mock('@/components/PushAgentes', () => ({ default: () => null }))
 
 function tela() {
   return renderToStaticMarkup(<StaticRouter location="/app/agentes"><Agentes /></StaticRouter>)
@@ -24,7 +23,7 @@ const casos = [
   ['recurso-agente-radar', 'Radar de oportunidades', 'Ver oportunidades', '/app/agentes/radar'],
   ['recurso-agente-cotador', 'Estudo de preços', 'Pesquisar preços', '/app/agentes/cotador'],
   ['recurso-fornecedores-ia', 'Fornecedores com IA', 'Encontrar fornecedores', '/app/agentes/fornecedores'],
-  ['recurso-agente-leitor', 'Leitor de editais', 'Analisar edital', '/app/agentes/leitor/11222333000144/2026/45'],
+  ['recurso-agente-leitor', 'Leitor de editais', 'Analisar edital', '/app/agentes/leitor'],
   ['recurso-agente-juridico', 'Jurídico', 'Abrir Jurídico', '/app/juridico/impugnacao'],
   ['recurso-agente-termometro', 'Saúde financeira do órgão', 'Consultar órgão', '/app/agentes/termometro'],
 ]
@@ -54,17 +53,20 @@ describe('liberação individual na Central de assistentes', () => {
     expect(oculto).toContain(id === 'recurso-agente-radar' ? 'Ver acompanhamento' : 'Ver oportunidades')
   })
 
-  it('desativa também o formulário e a listagem do leitor sem depender do Localizar edital de Oportunidades', () => {
+  it('mantém o cabeçalho sem os controles de preferências e conserva os sete ícones', () => {
+    const html = tela()
+    expect(html).not.toMatch(/Pausar animações|Retomar animações|Notificações/)
+    expect(html.match(/data-tom=/g)).toHaveLength(7)
+    expect(html).toContain('data-animacoes="ativas"')
+  })
+
+  it('abre o leitor em página própria sem depender do Localizar edital de Oportunidades', () => {
     recursos.valores['recurso-localizar-edital'] = 'oculto'
-    expect(tela()).toContain('id="leitor-entrada"')
-    expect(lista.carregar).toHaveBeenLastCalledWith('processos', { porEmpresa: false, habilitado: true })
-    for (const estado of ['em_breve', 'oculto']) {
-      recursos.valores['recurso-agente-leitor'] = estado
-      const html = tela()
-      expect(html).not.toContain('id="leitor-entrada"')
-      expect(html).not.toContain('Escolher entre meus processos')
-      expect(lista.carregar).toHaveBeenLastCalledWith('processos', { porEmpresa: false, habilitado: false })
-    }
+    const html = tela()
+    expect(html).toContain('href="/app/agentes/leitor"')
+    expect(html).not.toContain('id="leitor-entrada"')
+    expect(html).not.toContain('Escolher entre meus processos')
+    expect(lista.carregar).not.toHaveBeenCalled()
   })
 
   it('preserva alertas e indisponibilidade da consulta, sem ligar a rota desabilitada da Sentinela', () => {

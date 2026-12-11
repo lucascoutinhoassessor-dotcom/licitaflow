@@ -1,6 +1,9 @@
+import { criarCacheAtasNaVisita } from './cacheAtasNaVisita.js'
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
 import { cnpjBloqueado } from './bloqueio.js'
 import { createHash } from 'node:crypto'
+import { decisoesComprasGov } from './decisoes-comprasgov.js'
+import { propostasNoTermoComprasGov } from './termo-propostas-comprasgov.js'
 import { HASH_PORTAL } from './propostas-portal.js'
 // Leitura das atas de sessão publicadas no PNCP: abre os PDFs (ata da sessão, julgamento, homologação)
 // e separa os trechos de desclassificação, inabilitação e recusa, com empresa, itens e motivo.
@@ -219,28 +222,35 @@ export function colocacoesNoTexto(textoBruto) {
   return saida
 }
 
+const podeResponderDepois = (status) => status === 408 || status === 429 || status >= 500
 async function textoDoPdf(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(25000) })
-  if (!r.ok) return { erro: 'O arquivo da ata não pôde ser aberto.' }
+  let r
+  try { r = await fetch(url, { headers: { 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(25000) }) }
+  catch { return { erro: 'A fonte não respondeu ao baixar o arquivo da ata.', novaTentativa: true } }
+  if (!r.ok) return { erro: 'O arquivo da ata não pôde ser aberto.', novaTentativa: podeResponderDepois(r.status) }
   if (Number(r.headers.get('content-length')) > MAX_BYTES) return { erro: 'Arquivo grande demais para ler aqui.' }
-  const bytes = new Uint8Array(await r.arrayBuffer())
+  let bytes
+  try { bytes = new Uint8Array(await r.arrayBuffer()) }
+  catch { return { erro: 'O download da ata foi interrompido.', novaTentativa: true } }
   if (bytes.length > MAX_BYTES) return { erro: 'Arquivo grande demais para ler aqui.' }
   return textoDosBytes(bytes)
 }
 
 /** Texto de um PDF já baixado (ou enviado pelo usuário). */
-async function textoDosBytes(bytes, maxPaginas = MAX_PAGINAS) {
+async function textoDosBytes(bytes, maxPaginas = MAX_PAGINAS, comPosicoes = false) {
   if (String.fromCharCode(...bytes.slice(0, 4)) !== '%PDF') return { erro: 'O arquivo não é PDF (pode ser compactado ou Word).' }
   const { getDocumentProxy } = await import('unpdf')
   const pdf = await getDocumentProxy(bytes)
   const paginas = Math.min(pdf.numPages, maxPaginas)
   let texto = ''
+  const posicoes = []
   for (let p = 1; p <= paginas; p++) {
     const c = await (await pdf.getPage(p)).getTextContent()
+    if (comPosicoes) posicoes.push(c.items.filter(i => 'str' in i && i.str.trim()).map(i => ({ str: i.str.trim(), x: i.transform[4] })))
     texto += c.items.map((i) => ('str' in i ? i.str : '')).join(' ') + '\n'
   }
   if (limpar(texto).length < 80) return { erro: 'PDF escaneado (imagem): não tem texto para ler.', paginas: pdf.numPages }
-  return { texto, paginas: pdf.numPages }
+  return { texto, paginas: pdf.numPages, posicoes }
 }
 
 /** Abre as atas de uma compra do PNCP (número de controle CNPJ-1-SEQ/ANO). */
@@ -249,18 +259,18 @@ export async function lerAtas(controle) {
   if (!m) throw Object.assign(new Error('Número de controle inválido.'), { status: 400 })
   const r = await fetch(`${PNCP}/${m[1]}/compras/${m[3]}/${m[2]}/arquivos`, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(15000) })
   const arquivos = r.status === 204 || r.status === 404 ? [] : r.ok ? await r.json().catch(() => null) : null
-  if (!Array.isArray(arquivos)) throw Object.assign(new Error('Não foi possível consultar os documentos no PNCP. Tente novamente.'), { status: 502 })
+  if (!Array.isArray(arquivos)) throw Object.assign(new Error('Não foi possível consultar os documentos no PNCP.'), { status: 502, novaTentativa: r.ok || r.status === 301 || podeResponderDepois(r.status) })
   const candidatos = (Array.isArray(arquivos) ? arquivos : [])
     .filter((a) => a.statusAtivo !== false && a.url)
     .map((a) => ({ titulo: a.titulo ?? a.tipoDocumentoNome ?? 'Documento', url: a.url, prioridade: prioridadeDocumento(a.titulo, a.tipoDocumentoNome) }))
     .filter((a) => a.prioridade !== null)
     .sort((a, b) => a.prioridade - b.prioridade)
     .slice(0, MAX_DOCS)
-  const documentos = [], ocorrencias = [], itens = [], participantes = new Map(), colocacoes = {}
+  const documentos = [], ocorrencias = [], decisoes = [], itens = [], participantes = new Map(), colocacoes = {}
   for (const d of candidatos) {
     try {
       const lido = await textoDoPdf(d.url)
-      if (lido.erro) { documentos.push({ titulo: d.titulo, url: d.url, lido: false, aviso: lido.erro }); continue }
+      if (lido.erro) { documentos.push({ titulo: d.titulo, url: d.url, lido: false, aviso: lido.erro, prioridade: d.prioridade, novaTentativa: lido.novaTentativa === true }); continue }
       for (const p of extrairParticipantes(lido.texto, m[1])) {
         if (cnpjBloqueado(p.cnpj)) continue
         const atual = participantes.get(p.cnpj)
@@ -269,11 +279,12 @@ export async function lerAtas(controle) {
       }
       for (const [c, n] of Object.entries(colocacoesNoTexto(lido.texto))) colocacoes[c] ??= n
       itens.push(...lerPorItem(lido.texto, m[1]))
+      decisoes.push(...decisoesDoTermo(lido.texto, d.titulo, d.url, m[1]))
       const achadas = extrairOcorrencias(lido.texto)
-      documentos.push({ titulo: d.titulo, url: d.url, lido: true, paginas: lido.paginas, ocorrencias: achadas.length })
+      documentos.push({ titulo: d.titulo, url: d.url, lido: true, prioridade: d.prioridade, paginas: lido.paginas, ocorrencias: achadas.length })
       for (const o of achadas) if (!falaDeBloqueada(o) && !ocorrencias.some((x) => so(x.motivo).slice(0, 160) === so(o.motivo).slice(0, 160))) ocorrencias.push({ ...o, documento: d.titulo, url: d.url })
     } catch {
-      documentos.push({ titulo: d.titulo, url: d.url, lido: false, aviso: 'Não foi possível ler este arquivo.' })
+      documentos.push({ titulo: d.titulo, url: d.url, lido: false, prioridade: d.prioridade, novaTentativa: false, aviso: 'Não foi possível ler este arquivo.' })
     }
   }
   // Situação de cada empresa (desclassificada, inabilitada, sem proposta) e colocação, quando a ata diz.
@@ -281,7 +292,7 @@ export async function lerAtas(controle) {
     ...p, colocacao: colocacoes[p.cnpj] ?? null,
     situacoes: ocorrencias.filter((o) => falaDaEmpresa(o, p.cnpj, p.nome)).map((o) => ({ tipo: o.tipo, itens: o.itens, motivo: o.motivo.slice(0, 240) })),
   }))
-  return { controle, documentos, ocorrencias, participantes: lista, itens }
+  return { controle, documentos, ocorrencias, participantes: lista, itens, decisoes }
 }
 
 /** Ocorrência que cita uma empresa bloqueada (pelo CNPJ, com ou sem pontuação). */
@@ -389,19 +400,26 @@ export function lerPorItem(textoBruto, cnpjOrgao = null) {
   return saida.sort((a, b) => a.tipo.localeCompare(b.tipo) || a.numero - b.numero).slice(0, 1000)
 }
 
+function decisoesDoTermo(texto, documento, url, cnpjOrgao) {
+  return decisoesComprasGov(texto, (cnpj) => cnpjValido(cnpj) && cnpj !== cnpjOrgao && !cnpjBloqueado(cnpj))
+    .filter((d) => !falaDeBloqueada(d))
+    .map((d) => ({ ...d, documento, url }))
+}
+
 /** Lê um PDF enviado pelo usuário: empresas por item, participantes, desclassificações e motivos. */
-export async function lerAtaEnviada(bytes, arquivo, cnpjOrgao = null) {
-  const lido = await textoDosBytes(bytes, 300)
+export async function lerAtaEnviada(bytes, arquivo, cnpjOrgao = null, idCompra = null) {
+  const lido = await textoDosBytes(bytes, 300, true)
   if (lido.erro) throw Object.assign(new Error(lido.erro), { status: 422 })
-  const ocorrencias = extrairOcorrencias(lido.texto).filter((o) => !falaDeBloqueada(o)).map((o) => ({ ...o, documento: arquivo, url: null }))
+  const oficiais = propostasNoTermoComprasGov(lido.posicoes, cnpj => cnpjValido(cnpj) && cnpj !== cnpjOrgao && !cnpjBloqueado(cnpj), idCompra)
+  const ocorrencias = oficiais ? [] : extrairOcorrencias(lido.texto).filter((o) => !falaDeBloqueada(o)).map((o) => ({ ...o, documento: arquivo, url: null }))
   const colocacoes = colocacoesNoTexto(lido.texto)
-  const participantes = extrairParticipantes(lido.texto, cnpjOrgao).filter((p) => !cnpjBloqueado(p.cnpj)).map((p) => ({
+  const participantes = (oficiais ? [] : extrairParticipantes(lido.texto, cnpjOrgao)).filter((p) => !cnpjBloqueado(p.cnpj)).map((p) => ({
     ...p, documento: arquivo, url: null, colocacao: colocacoes[p.cnpj] ?? null,
     situacoes: ocorrencias.filter((o) => falaDaEmpresa(o, p.cnpj, p.nome)).map((o) => ({ tipo: o.tipo, itens: o.itens, motivo: o.motivo.slice(0, 240) })),
   }))
-  const itens = lerPorItem(lido.texto, cnpjOrgao)
+  const itens = oficiais ?? lerPorItem(lido.texto, cnpjOrgao)
   if (!itens.length && !participantes.length && !ocorrencias.length) throw Object.assign(new Error('O arquivo foi lido, mas não traz empresas com CNPJ. Envie o termo de julgamento ou a ata da sessão.'), { status: 422 })
-  return { documentos: [{ titulo: arquivo, url: null, lido: true, paginas: lido.paginas, ocorrencias: ocorrencias.length }], ocorrencias, participantes, itens }
+  return { documentos: [{ titulo: arquivo, url: null, lido: true, paginas: lido.paginas, ocorrencias: ocorrencias.length }], ocorrencias, participantes, itens, decisoes: decisoesDoTermo(lido.texto, arquivo, null, cnpjOrgao) }
 }
 
 async function atasEnviadas({ base, anon, token, servico, req, res, q, usuario }) {
@@ -424,7 +442,7 @@ async function atasEnviadas({ base, anon, token, servico, req, res, q, usuario }
   if (!bytes.length || bytes.length > MAX_ENVIO) return res.status(413).json({ error: 'Envie um PDF de até 3 MB.' })
   const cnpjOrgao = /^(\d{14})-1-\d+\/\d{4}$/.exec(String(corpo.controle ?? ''))?.[1] ?? null
   const hash = createHash('sha256').update(bytes).digest('hex')
-  const resultado = await lerAtaEnviada(bytes, arquivo, cnpjOrgao)
+  const resultado = await lerAtaEnviada(bytes, arquivo, cnpjOrgao, idCompra)
   const linha = { id_compra: idCompra, hash, arquivo, resultado, enviado_por: /^[0-9a-f-]{36}$/i.test(usuario) ? usuario : null }
   const r = await fetch(`${base}/rest/v1/atas_enviadas?on_conflict=id_compra,hash`, {
     method: 'POST', body: JSON.stringify(linha), signal: AbortSignal.timeout(15000),
@@ -458,7 +476,7 @@ export function itensDoPortal(itens) {
       const situacao = SITUACAO_PORTAL[Number(p?.st)] ?? (colocacao ? 'classificada' : 'participou')
       empresas.push({
         cnpj, nome: txt(p?.nm, 200), valor: valorOk(p?.v), situacao, motivo: txt(p?.mo, 400),
-        colocacao, valorTotal: valorOk(p?.vt), valorInicial: valorOk(p?.vi), marca: txt(p?.ma, 80), modelo: txt(p?.mod, 120), quantidade: valorOk(p?.q),
+        colocacao, valorOfertado: valorOk(p?.vo), valorTotal: valorOk(p?.vt), valorInicial: valorOk(p?.vi), marca: txt(p?.ma, 80), modelo: txt(p?.mod, 120), quantidade: valorOk(p?.q),
         uf: /^[A-Z]{2}$/.test(String(p?.uf ?? '')) ? p.uf : null, meEpp: p?.me === true, adjudicada: Number(p?.st) === 6,
       })
     }
@@ -511,7 +529,7 @@ async function emLotes(lista, n, fn) {
 
 /** Localiza propostas e ocorrências pelo CNPJ dentro das atas já importadas, inclusive quando a empresa não venceu. */
 async function atasImportadasDaEmpresa(base, anon, token, cnpj) {
-  const filtros = [{ itens: [{ empresas: [{ cnpj }] }] }, { ocorrencias: [{ cnpj }] }, { participantes: [{ cnpj }] }]
+  const filtros = [{ itens: [{ empresas: [{ cnpj }] }] }, { ocorrencias: [{ cnpj }] }, { participantes: [{ cnpj }] }, { decisoes: [{ cnpj }] }]
   const respostas = await Promise.allSettled(filtros.map(async (filtro) => {
     const query = new URLSearchParams({ select: 'id_compra,hash,arquivo,resultado', resultado: `cs.${JSON.stringify(filtro)}`, order: 'created_at.desc', limit: '101' })
     const r = await fetch(`${base}/rest/v1/atas_enviadas?${query}`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(10000) })
@@ -531,9 +549,18 @@ async function atasImportadasDaEmpresa(base, anon, token, cnpj) {
 
 export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
   const propostas = new Map(), ocorrencias = new Map(), comprasComRegistros = new Set()
+  const chavesComData = new Set()
+  const controleCanonico = (c) => c?.replace(/-1-0+(?=\d)/, '-1-') ?? null
+  const idPorControle = new Map(importadas.flatMap(({ id_compra, resultado }) =>
+    id_compra && resultado?.controle ? [[controleCanonico(resultado.controle), id_compra]] : []))
   const registrarOcorrencia = (o) => {
-    const chave = `${o.idCompra ?? o.controle}:${o.itens}:${o.tipo}:${so(o.motivo)}`
-    if (!ocorrencias.has(chave)) ocorrencias.set(chave, o)
+    const compra = o.idCompra ?? idPorControle.get(controleCanonico(o.controle)) ?? controleCanonico(o.controle)
+    const chave = [compra, o.itens, o.tipo, so(o.motivo)].join(':')
+    const comData = chave + ':' + (o.data ?? '')
+    if (o.data) { chavesComData.add(chave); ocorrencias.delete(chave + ':') }
+    if (!ocorrencias.has(comData) && (o.data || !chavesComData.has(chave))) {
+      ocorrencias.set(comData, o)
+    }
   }
   const fontes = [
     ...lidas.map((resultado) => ({ resultado, id_compra: null, arquivo: null })),
@@ -550,16 +577,27 @@ export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
       const empresa = item.empresas?.find(p => p.cnpj === cnpj)
       return empresa ? [{ item, empresa }] : []
     })
+    const decisoes = (resultado.decisoes ?? []).filter(d => d.cnpj === cnpj)
+    for (const d of decisoes) {
+      registrarOcorrencia({
+        tipo: d.situacao, empresa: d.nome, cnpj, itens: (d.tipo === 'grupo' ? 'Grupo/Lote ' : 'Item ') + d.numero,
+        numeroItem: d.tipo === 'item' ? d.numero : null, numeroItemPortal: true,
+        data: d.data, motivo: d.motivo ?? '', documento: d.documento, url: d.url, controle, idCompra,
+      })
+      if (idCompra) comprasComRegistros.add(idCompra)
+    }
     for (const o of resultado.ocorrencias ?? []) {
       // No perfil por CNPJ, homônimos e citações por nome solto não são evidência.
       // Para um evento sem CNPJ, a mesma ata precisa vincular o nome exato ao CNPJ pesquisado.
-      const ocorrenciaDaEmpresa = falaDaEmpresa(o, cnpj, '') || (!o.cnpj && nomeNaAta && o.empresa && so(o.empresa) === so(nomeNaAta))
+      const ocorrenciaDaEmpresa = o.cnpj?.replace(/\D/g, '') === cnpj || (!o.cnpj && nomeNaAta && o.empresa && so(o.empresa) === so(nomeNaAta))
       if (!ocorrenciaDaEmpresa) continue
+      if (decisoes.some(d => d.situacao === o.tipo && (d.url ? d.url === o.url : !o.url) &&
+        (!o.itens || o.itens === (d.tipo === 'grupo' ? 'Grupo ' : 'Item ') + d.numero))) continue
       // Ao ler PDF, o mesmo evento pode aparecer no texto corrido sem o item e no relatório por item.
       // Se o motivo explícito coincide, mantenha o registro mais preciso, sem reaproveitar a data do trecho.
       const motivo = so(o.motivo?.split(/\bMotivo\s*:/i).at(-1) ?? '')
       if (!o.itens && motivo && propostasDoCnpj.some(({ empresa }) => empresa.situacao === o.tipo && so(empresa.motivo ?? '') === motivo)) continue
-      registrarOcorrencia({ ...o, controle, idCompra })
+      registrarOcorrencia({ ...o, cnpj, controle, idCompra })
       if (idCompra) comprasComRegistros.add(idCompra)
     }
     for (const { item, empresa: e } of propostasDoCnpj) {
@@ -572,7 +610,8 @@ export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
         anterior.marca ??= e.marca ?? null
         anterior.modelo ??= e.modelo ?? null
       }
-      if (['desclassificacao', 'inabilitacao', 'recusa'].includes(e.situacao)) registrarOcorrencia({
+      if (['desclassificacao', 'inabilitacao', 'recusa'].includes(e.situacao) &&
+        !decisoes.some(d => d.tipo === item.tipo && d.numero === item.numero && d.situacao === e.situacao)) registrarOcorrencia({
         tipo: e.situacao, empresa: e.nome ?? (nome || null), cnpj, itens: `${item.tipo === 'grupo' ? 'Grupo/Lote' : 'Item'} ${item.numero}`,
         numeroItem: item.tipo === 'item' ? item.numero : null, numeroItemPortal: item.fonte === 'portal', data: null, motivo: e.motivo ?? '', documento, url: origem?.url ?? null, controle, idCompra,
       })
@@ -585,6 +624,17 @@ export function resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas) {
   }
   return { propostas: propostas.size, comprasComRegistros: [...comprasComRegistros].filter(id => /^\d{15,20}$/.test(id)), marcas: [...marcas].map(([marca, n]) => ({ marca, n })).sort((a, b) => b.n - a.n || a.marca.localeCompare(b.marca)), ocorrencias: [...ocorrencias.values()] }
 }
+
+// Na ficha, falta de ata ou PDF ilegível não significa indisponibilidade temporária.
+export function diagnosticoOcorrencias(lidas, importadas) {
+  const semAtaDeDecisao = lidas.some(l => !l.falha && !l.documentos.some(d => d.prioridade <= 3))
+  const arquivoNaoInterpretado = lidas.some(l => l.documentos.some(d => !d.lido && !d.novaTentativa))
+  const novaTentativaUtil = !importadas || !!importadas.parcial || lidas.some(l =>
+    l.falha ? l.novaTentativa !== false : l.documentos.some(d => d.prioridade <= 3 && d.novaTentativa))
+  return { semAtaDeDecisao, arquivoNaoInterpretado, novaTentativaUtil }
+}
+
+const lerNaVisita = criarCacheAtasNaVisita(lerAtas)
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -616,25 +666,28 @@ export default async function handler(req, res) {
     const usuario = await usuarioLogado(base, anon, token)
     if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
     if (excedeuLimite('atas', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
-    const ler = (c) => emCache('atas-v6', c, 6 * 60 * 60_000, () => lerAtas(c), 500)
-    if (controle) { const lida = await ler(controle); guardarNoNavegador(res, 3600); return res.json(lida) }
+    const ler = (c) => emCache('atas-v8', c, 6 * 60 * 60_000, () => lerAtas(c), 500, l => !l.documentos.some(d => d.novaTentativa))
+    if (controle) { const {dados,segundos} = await lerNaVisita(controle); if(segundos>0) guardarNoNavegador(res, segundos); return res.json(dados) }
     // Empresa: lê as atas das compras dela e fica só com o que fala dela.
     const nome = String(q.nome ?? '').slice(0, 200)
     const [lidas, importadas] = await Promise.all([
-      emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(() => ({ controle: c, documentos: [], ocorrencias: [], falha: true }))),
+      emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(e => ({ controle: c, documentos: [], ocorrencias: [], falha: true, novaTentativa: e.novaTentativa !== false }))),
       atasImportadasDaEmpresa(base, anon, token, cnpj).catch(() => null),
     ])
-    if (importadas && !importadas.parcial && !lidas.some(l => l.falha)) guardarNoNavegador(res, 300)
-    const coberturaPncp = lidas.map(l => ({
-      controle: l.controle,
-      estado: l.falha ? 'indisponivel' : l.documentos.some(d => d.lido) ? 'lida' : l.documentos.length ? 'nao_lida' : 'sem_documento',
-    }))
+    const cobertura = diagnosticoOcorrencias(lidas, importadas)
+    if (!cobertura.novaTentativaUtil) guardarNoNavegador(res, 300)
+    const resumo = resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas?.atas ?? [])
     return res.json({
       cnpj,
-      comprasConsultadas: lidas.length,
-      comAta: coberturaPncp.filter(l => l.estado === 'lida').length,
-      coberturaPncp,
-      ...resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas?.atas ?? []),
+      propostas: resumo.propostas,
+      marcas: resumo.marcas,
+      // A visão por empresa não divulga URLs, nomes de arquivo nem a origem da coleta.
+      ocorrencias: resumo.ocorrencias
+        .filter(o => o.cnpj?.replace(/\D/g, '') === cnpj && ['desclassificacao', 'inabilitacao'].includes(o.tipo))
+        .map(({ tipo, cnpj, itens, data, motivo, controle, idCompra, numeroItem, numeroItemPortal }) =>
+          ({ tipo, cnpj, itens, data, motivo, controle, idCompra, numeroItem, numeroItemPortal })),
+      cobertura,
+      consultaParcial: lidas.some(l => l.falha || (l.documentos.length && !l.documentos.some(d => d.lido))),
       importadasIndisponiveis: !importadas,
       importadasIncompletas: importadas?.incompleto ?? false,
       importadasParciais: importadas?.parcial ?? false,

@@ -20,6 +20,7 @@ const { recursos, perfil, dados } = vi.hoisted(() => ({
     empenho: { id: 'emp', org_id: 'org', contrato_id: 'ct', numero: 'NE-01', status: 'recebido', valor: 40 },
     fatura: { id: 'fat', org_id: 'org', contrato_id: 'ct', numero_nf: 'NF-01', status: 'emitida', valor: 25 },
     docs: [
+      { id: 'fgts', org_id: 'org', empresa_id: 'empresa', processo_id: null, categoria: 'certidao', nome: 'CRF FGTS', storage_path: 'org/crf.pdf', validade: null },
       { id: 'pdf', categoria: 'certidao', nome: 'Anexo PDF', storage_path: 'org/anexo.pdf' },
       { id: 'prop', categoria: 'proposta', nome: 'Proposta particular', storage_path: 'org/prop.json' },
       { id: 'decl', categoria: 'declaracao', nome: 'Declaração particular', storage_path: 'org/decl.json' },
@@ -34,7 +35,7 @@ vi.mock('@/providers/OrgProvider', () => ({
   useOrg: () => ({ org: dados.org, empresa: dados.empresa, empresas: [dados.empresa], podeEditar: perfil.podeEditar }),
 }))
 vi.mock('@/hooks/useDados', () => ({
-  useLista: () => ({ data: dados.docs }),
+  useLista: () => ({ data: dados.docs, isSuccess: true }),
   useRegistro: () => ({ data: dados.contrato }),
   useNomeEmpresa: () => () => 'Empresa Fictícia',
   useSalvar: () => ({ salvar: { isPending: false }, excluir: { isPending: false } }),
@@ -63,6 +64,16 @@ const editor = () => renderToStaticMarkup(<GerarDocumento />)
 beforeEach(() => { recursos.estados = {}; perfil.podeEditar = true })
 
 describe('controles de Documentos, Contratos e Financeiro', () => {
+  it('separa certidões originais de declarações e respeita a liberação do gerador', () => {
+    expect(documento()).toContain('Conferir certidões e declarações')
+    expect(documento()).toContain('Conferir validade')
+    expect(documento()).toContain('Não identificada nos documentos carregados')
+    expect(documento()).toContain('Abrir gerador de declarações')
+    perfil.podeEditar = false
+    expect(documento()).not.toContain('Abrir gerador de declarações')
+    expect(documento()).toContain('Conferir certidões e declarações')
+  })
+
   it('mantém os controles antigos liberados sem registro e permite ocultar cada ação individualmente', () => {
     expect(new Set(RECURSOS_DOCUMENTAIS.map(r => r.id)).size).toBe(RECURSOS_DOCUMENTAIS.length)
     for (const r of RECURSOS_DOCUMENTAIS) {

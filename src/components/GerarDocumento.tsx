@@ -8,6 +8,7 @@ import { useRecursos } from '@/hooks/useModulos'
 import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
 import { useLista, useSalvar } from '@/hooks/useDados'
 import { supabase, mensagemErro } from '@/lib/supabase'
+import { consultarIdentidadeDocumento } from '@/lib/identidadeDocumento'
 import { CAMPOS_MODELO, MODELOS_DOCUMENTO, OPCOES_DOCUMENTO, gerarDocumento, nomeArquivoDocumento, totaisProposta, validarOpcoesDocumento, type DadosDocumento, type ItemProposta, type ModeloDocumento, type OpcoesDocumento } from '@/lib/documentosPadronizados'
 import { DocumentoPrevia } from '@/components/DocumentoPrevia'
 import { IconeFuncionalidade } from '@/components/IconeFuncionalidade'
@@ -94,14 +95,7 @@ function EditorDocumento({ processo, oportunidade, atualizarItens, consultandoIt
     if(processo)void itensProcesso.refetch()
   }
   const { salvar } = useSalvar('documentos')
-  const identidade = useQuery({ queryKey: ['identidade-proposta', org?.id, empresaId], enabled: !!org && !!empresaId, staleTime: Infinity, queryFn: async () => {
-    const { data, error } = await supabase.from('documentos').select('storage_path').eq('org_id', org!.id).eq('empresa_id', empresaId).eq('tipo', 'identidade_proposta').order('created_at', { ascending: false }).limit(1).maybeSingle()
-    if (error) throw error
-    if (!data?.storage_path) return { ...OPCOES_DOCUMENTO }
-    const arquivo = await supabase.storage.from('arquivos').download(data.storage_path)
-    if (arquivo.error) throw arquivo.error
-    return validarOpcoesDocumento(JSON.parse(await arquivo.data.text()))
-  } })
+  const identidade = useQuery({ queryKey: ['identidade-proposta', org?.id, empresaId], enabled: !!org && !!empresaId, staleTime: Infinity, queryFn: () => consultarIdentidadeDocumento(org!.id, empresaId) })
   const opcoes = identidades[empresaId] ?? identidade.data ?? OPCOES_DOCUMENTO
   const mudarOpcoes = (parcial: Partial<OpcoesDocumento>) => { setIdentidades((atual) => ({ ...atual, [empresaId]: { ...opcoes, ...parcial } })); setPreview(null) }
   async function carregarLogo(file?: File) {

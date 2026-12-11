@@ -15,6 +15,7 @@ import { useOrg } from '@/providers/OrgProvider'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { useRecursos } from '@/hooks/useModulos'
 import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
+import { conferirCertidoes } from '@/lib/conferenciaCertidoes'
 import type { Documento } from '@/types/db'
 
 export default function Documentos() {
@@ -40,6 +41,14 @@ export default function Documentos() {
   const mostrarEmpresa = !empresa && empresas.length > 1
 
   const docs = useMemo(() => q.data ?? [], [q.data])
+  const empresaConferencia = empresa ?? (empresas.length === 1 ? empresas[0] : null)
+  const conferencia = org && empresaConferencia && q.isSuccess
+    ? conferirCertidoes(docs, org.id, empresaConferencia.id)
+    : []
+  const rotulosConferencia = {
+    nao_identificada: 'Não identificada', sem_arquivo: 'Sem arquivo', sem_validade: 'Conferir validade',
+    vencido: 'Data vencida', vence_em_breve: 'Vence em breve', valido: 'Data vigente',
+  }
   const vencidos = docs.filter((d) => situacaoValidade(d.validade) === 'vencido').length
   const vencendo = docs.filter((d) => situacaoValidade(d.validade) === 'vence_em_breve').length
 
@@ -67,6 +76,31 @@ export default function Documentos() {
         descricao="Habilitação sempre em dia: cadastre a validade e o LicitaForce avisa antes de vencer."
         acoes={podeEditar && <div className="flex flex-wrap gap-2">{categoriasGeracao.alguma && <RecursoLiberado id="recurso-gerar-propostas-declaracoes"><Button variante="contorno" data-realca-icone onClick={() => setGerando(true)}><IconeFuncionalidade icone={FilePenLine} compacto />{categoriasGeracao.titulo}</Button></RecursoLiberado>}<RecursoLiberado id="recurso-cadastrar-documento"><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Novo documento</Button></RecursoLiberado></div>}
       />
+
+      <Card className="mb-4 p-4">
+        <details>
+          <summary className="cursor-pointer font-medium">Conferir certidões e declarações</summary>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Certidões são emitidas pelo órgão responsável e guardadas com o arquivo original. Declarações são preparadas pela empresa, com texto editável e logo opcional no gerador, quando liberado.
+          </p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Esta é uma lista de referência, não um ranking de exigências. Confira cada edital. A situação abaixo usa somente arquivos e datas cadastrados, sem validar autenticidade ou aceitação.
+          </p>
+          {empresaConferencia == null ? <p className="mt-3 text-sm">Selecione uma empresa para conferir o cofre dela.</p>
+            : q.isError ? <p className="mt-3 text-sm">Não foi possível consultar os documentos.</p>
+            : !q.isSuccess ? <p className="mt-3 text-sm">Consultando os documentos…</p>
+            : <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {conferencia.map(c =>
+                <li key={c.nome} className="rounded-md border px-3 py-2 text-sm">
+                  <div className="font-medium">{c.nome}</div>
+                  <div className="text-xs text-muted-foreground">{rotulosConferencia[c.situacao]}{c.situacao === 'nao_identificada' ? ' nos documentos carregados' : ''}</div>
+                </li>)}
+            </ul>}
+          {podeGerar && categoriasGeracao.declaracoes && (
+            <Button className="mt-3" tamanho="sm" variante="contorno" onClick={() => setGerando(true)}>Abrir gerador de declarações</Button>
+          )}
+        </details>
+      </Card>
 
       {(vencidos > 0 || vencendo > 0) && (
         <Card className="mb-4 flex items-center gap-3 border-warning/30 bg-warning/5 p-4 text-sm">
@@ -107,7 +141,7 @@ export default function Documentos() {
         <Vazio
           icone={FileCheck2}
           titulo="Nenhum documento cadastrado"
-          texto="Comece pelas certidões mais exigidas: CND Federal, FGTS, CNDT, estadual, municipal e falência."
+          texto="Confira no edital quais certidões se aplicam. Exemplos: CND Federal, FGTS, CNDT, estadual, municipal e falência."
           acao={podeEditar && <RecursoLiberado id="recurso-cadastrar-documento"><Button onClick={() => setEditando('novo')}><Plus className="h-4 w-4" /> Cadastrar certidão</Button></RecursoLiberado>}
         />
       ) : (

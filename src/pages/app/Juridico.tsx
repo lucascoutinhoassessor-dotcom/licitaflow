@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useRef } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { CalendarPlus, Check, Copy, Download, RotateCcw, Scale } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { CalendarPlus, Check, Copy, Download, Printer, RotateCcw, Scale } from 'lucide-react'
 import { Abas, Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Input, Select, Textarea } from '@/components/ui'
 import BuscaPecas from '@/components/BuscaPecas'
 import { textoDoModelo, type PecaPublicada } from '@/lib/pecasJuridicas'
@@ -9,8 +10,9 @@ import { useLista, useSalvar } from '@/hooks/useDados'
 import { useOrg } from '@/providers/OrgProvider'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { MODALIDADES } from '@/lib/dominio'
-import { DADOS_VAZIOS, PECAS, htmlParaWord, montarPeca, pecaPorId, pedidosPadrao, prazoDaPeca, type DadosPeca, type TipoPeca } from '@/lib/juridico'
+import { DADOS_VAZIOS, PECAS, exportacaoJuridicaPremium, htmlParaWord, montarPeca, pecaPorId, pedidosPadrao, prazoDaPeca, type DadosPeca, type TipoPeca } from '@/lib/juridico'
 import { cn } from '@/lib/utils'
+import { consultarIdentidadeDocumento } from '@/lib/identidadeDocumento'
 import type { Processo } from '@/types/db'
 import { RedigirComIA } from '@/components/RedigirComIA'
 
@@ -108,7 +110,7 @@ export default function Juridico() {
 function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
   const def = pecaPorId(tipo)!
   const navigate = useNavigate()
-  const { empresa: empresaAtual, empresas, podeEditar } = useOrg()
+  const { org, empresa: empresaAtual, empresas, podeEditar } = useOrg()
   const processos = useLista<Processo>('processos', { ordem: ['updated_at', false] })
   const { salvar } = useSalvar('prazos', ['processo_eventos'])
 
@@ -140,6 +142,13 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
   }, [processoDoCartao, processos.data])
 
   const empresa = empresas.find((e) => e.id === empresaId) ?? null
+  const exportarComIdentidade = exportacaoJuridicaPremium(tipo)
+  const identidade = useQuery({
+    queryKey: ['identidade-proposta', org?.id, empresa?.id],
+    enabled: exportarComIdentidade && !!org && !!empresa && empresa.org_id === org.id,
+    staleTime: Infinity,
+    queryFn: () => consultarIdentidadeDocumento(org!.id, empresa!.id),
+  })
   const dados: DadosPeca = useMemo(() => ({
     ...d,
     empresa: empresa ? { razao_social: empresa.razao_social, cnpj: empresa.cnpj, endereco: empresa.endereco, municipio: empresa.municipio, uf: empresa.uf } : null,
@@ -183,16 +192,47 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
     }
   }
 
+  function documentoDeExportacao() {
+    const nome = [def.titulo, d.numero, exportarComIdentidade ? empresa?.razao_social : '']
+      // eslint-disable-next-line no-control-regex -- remove caracteres de controle do nome do arquivo
+      .filter(Boolean).join(' ').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '-').slice(0, 180)
+    const identificacao = exportarComIdentidade ? {
+      razaoSocial: empresa?.razao_social.trim(),
+      cnpj: empresa?.cnpj,
+      certame: [d.modalidade.trim(), d.numero.trim() ? `nº ${d.numero.trim()}` : ''].filter(Boolean).join(' '),
+      orgao: d.orgao.trim(),
+      logo: identidade.data?.logo,
+    } : undefined
+    return { nome, html: htmlParaWord(texto, exportarComIdentidade ? def.titulo : nome, identificacao) }
+  }
+
   function baixar() {
     guardarAssinante(d.representante, d.cargo)
-    const nome = `${def.titulo}${d.numero ? ` ${d.numero}` : ''}`.replace(/[\\/:*?"<>|]+/g, '-')
-    const blob = new Blob(['﻿', htmlParaWord(texto, nome)], { type: 'application/msword' })
+    const { nome, html } = documentoDeExportacao()
+    const blob = new Blob(['\uFEFF', html], { type: 'application/msword' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
     a.download = `${nome}.doc`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function imprimir() {
+    const { html } = documentoDeExportacao()
+    const quadro = document.createElement('iframe')
+    quadro.title = 'Impressão da minuta jurídica'
+    quadro.setAttribute('aria-hidden', 'true')
+    quadro.tabIndex = -1
+    Object.assign(quadro.style, { position: 'fixed', right: '0', bottom: '0', width: '1px', height: '1px', border: '0', opacity: '0', pointerEvents: 'none' })
+    quadro.onload = () => {
+      const janela = quadro.contentWindow
+      if (!janela) { quadro.remove(); return }
+      janela.addEventListener('afterprint', () => quadro.remove(), { once: true })
+      try { janela.print() } catch { quadro.remove(); toast.error('Não foi possível abrir a impressão. Você ainda pode baixar o Word.') }
+    }
+    quadro.srcdoc = html
+    document.body.append(quadro)
   }
 
   async function lancarPrazo() {
@@ -402,9 +442,16 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
             />
             <div className="mt-3 flex flex-wrap gap-2">
               <Button onClick={copiar}>{copiado ? <><Check className="h-4 w-4" /> Copiado</> : <><Copy className="h-4 w-4" /> Copiar texto</>}</Button>
-              {tipo !== 'intencao-recurso' && <Button variante="secundario" onClick={baixar}><Download className="h-4 w-4" /> Baixar Word</Button>}
+              {tipo !== 'intencao-recurso' && <Button variante="secundario" onClick={baixar} disabled={exportarComIdentidade && identidade.isLoading}><Download className="h-4 w-4" /> Baixar Word</Button>}
+              {exportarComIdentidade && <Button variante="secundario" onClick={imprimir} disabled={identidade.isLoading}><Printer className="h-4 w-4" /> Imprimir / salvar PDF</Button>}
               {editado && <Button variante="fantasma" onClick={() => { setEditado(false); setTexto(gerado) }}><RotateCcw className="h-4 w-4" /> Refazer pelo formulário</Button>}
             </div>
+            {exportarComIdentidade && <p className="mt-3 text-xs text-muted-foreground">
+              {identidade.isError ? 'Não foi possível carregar o logotipo; a minuta pode ser exportada sem ele. ' : ''}
+              {empresa ? `Cabeçalho da exportação: ${empresa.razao_social}. ` : 'Selecione uma empresa para incluir o nome no cabeçalho. '}
+              {editado ? 'Se você trocou a empresa ou o certame, confira se o texto editado corresponde aos dados do cabeçalho. ' : ''}
+              Para o PDF, escolha Salvar como PDF na janela de impressão.
+            </p>}
             {tipo === 'intencao-recurso' && texto.length > limiteIntencao && (
               <div className="mt-3"><Aviso tipo="info">Alguns portais limitam o campo da intenção de recurso. Encurte o motivo se o sistema não aceitar.</Aviso></div>
             )}

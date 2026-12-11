@@ -1,3 +1,4 @@
+import { avaliarCoberturaLeitor } from './leitorCobertura.js'
 import Anthropic from '@anthropic-ai/sdk'
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema'
 import { excedeuLimite } from './protecao.js'
@@ -116,7 +117,10 @@ Como trabalhar:
 - Use somente o que está nos documentos. Não presuma exigências comuns que o edital não traz.
 - Cada item precisa de um trecho: copie do documento, palavra por palavra, de 40 a 300 caracteres que comprovem o item, com o identificador do documento (D1, D2…) e a página quando o texto trouxer a marca [Página N]. Não resuma nem corrija o trecho.
 - Datas: sessão pública, limite de propostas, impugnação, esclarecimentos, visita técnica, amostras, validade da proposta e prazos de entrega quando houver data ou prazo definido.
-- Habilitação: um item por documento exigido, na categoria certa. Em "detalhe", diga o que precisa ter (índices, quantitativos mínimos, prazo de validade, quem emite).
+- Habilitação é inventário, não resumo. Antes de redigir, percorra a seção de habilitação, suas alíneas, o termo de referência, os anexos e remissões. Confira jurídica, fiscal/social/trabalhista, econômico-financeira, técnica e declarações, mesmo se houver SICAF. Depois confira o checklist contra cada alínea.
+- Inclua uma linha por documento (não agrupe FGTS com Receita, nem CNPJ com cadastro estadual/municipal); registre também documentos condicionais (consórcio, empresa estrangeira, matriz/filial, recuperação, ME/EPP), alternativas e documentos de diligência. Só inclua o que constar na fonte. Distinga o documento enviado, o registro conferido pelo pregoeiro e a declaração marcada no sistema. Não transforme consulta do pregoeiro em documento a anexar.
+- Para cada documento, inclua em "detalhe" o número do item/alínea, se é obrigatório ou condicional, em qual etapa, o prazo e os requisitos relevantes. Nas declarações em campo próprio e assinadas, enumere separadamente cada declaração; caminhe pelas alíneas, não resuma tudo como “declarações”.
+- Considere o regime que o edital informa. Não use a Lei 14.133 como referência universal: em edital de estatal sob a Lei 13.303 ou regulamento próprio, não importe obrigações ou prazos de outro regime.
 - Proposta: o que precisa constar ou acompanhar a proposta (planilha, catálogo, marca e modelo, ficha técnica, prazo de validade, garantia do produto).
 - Participação: exclusividade ou cota para ME/EPP, consórcio, subcontratação, visita técnica, garantias, amostra, critério de julgamento, modo de disputa e condições de pagamento. Em "situacao", diga em uma frase o que o edital define.
 - Riscos: cláusulas que podem tirar a empresa da disputa ou trazer prejuízo (prazos curtos, multas altas, exigências restritivas ou fora do comum, divergências entre edital e termo de referência). Nível alto quando pode inabilitar ou desclassificar. Para cada risco, diga em "orientacao" o que a empresa deve fazer e, em "fundamento", o item do edital e o artigo da Lei 14.133 relacionados, quando houver (ex.: exigência de atestado acima de 50% do quantitativo pode ser questionada com base no art. 67, § 2º; exigência restritiva pode ser impugnada até 3 dias úteis antes da abertura, art. 164).
@@ -277,10 +281,11 @@ export async function lerEdital(controle, { fetcher = fetch, cliente } = {}) {
   const u = resposta.usage ?? {}
   const entrada = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
   const saida = u.output_tokens ?? 0
+  const checado = conferirTrechos(resposta.parsed_output, prep.documentos)
   return {
     controle,
     objeto: prep.objeto,
-    resultado: { ...conferirTrechos(resposta.parsed_output, prep.documentos), ficha: prep.ficha },
+    resultado: { ...checado, ficha: prep.ficha, cobertura: avaliarCoberturaLeitor(prep.documentos, checado) },
     documentos: prep.documentos.map(({ texto: _texto, ...d }) => d),
     modelo: resposta.model ?? MODELO,
     tokens_entrada: entrada,
@@ -364,7 +369,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
         if (!adm.ok || (await adm.json().catch(() => false)) !== true) return res.status(403).json({ error: 'Só o master pode usar esta busca.' })
         const orgMaster = org || null
         if (req.method === 'GET') return res.status(200).json(await dadosMasterFornecedores({ q, banco, org: orgMaster }))
-        const propria = await chaveDosAgentes({ banco, segredo: servico })
+        const propria = await chaveDosAgentes({ banco, org: orgMaster, segredo: servico })
         const clienteIA = propria ? criarClienteIA({ ...propria, fetcher }) : cliente
         return await atenderFornecedores({ req, res, org: orgMaster, usuario, banco, comoUsuario: banco, env, cliente: clienteIA, modelo: MODELOS['fornecedores-ia'], propria, fetcher, excedeuLimite, master: true })
       }
@@ -383,7 +388,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       // Robô usa a conexão escolhida pelo cliente. Leitor/Jurídico usam configuração exclusiva dos agentes.
       const propria = req.method !== 'POST' ? null : q.agente === 'chat'
         ? await chaveAtiva({ banco, org, segredo: servico }) ?? await chaveDaPlataforma({ banco, org, segredo: servico })
-        : await chaveDosAgentes({ banco, segredo: servico })
+        : await chaveDosAgentes({ banco, org, segredo: servico })
       const custeadaPeloCliente = !!propria && !['plataforma', 'agentes'].includes(propria.origem)
       const clienteProprio = propria ? criarClienteIA({ ...propria, fetcher }) : null
       const executarComIA = (fazer) => comCotaPlataforma({ banco, org, usuario, propria, res }, fazer)
@@ -420,7 +425,14 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
 
       if (req.method === 'GET') {
         const [leitura, uso] = await Promise.all([guardada(), usoMes()])
-        return res.status(200).json({ leitura: publica(leitura), uso })
+        if (q.acao !== 'conferir-cobertura') return res.status(200).json({ leitura: publica(leitura), uso })
+        if (!leitura) return res.status(404).json({ error: 'Primeiro abra uma leitura já concluída deste edital.' })
+        if (excedeuLimite('leitor-cobertura', usuario, 4, 5 * 60_000)) return res.status(429).json({ error: 'Aguarde alguns minutos para conferir novamente.' })
+        // Revisão local das fontes públicas da compra: sem nova análise de IA, cota ou gravação no banco.
+        const p = await prepararDocumentos(controle, fetcher)
+        const checado = conferirTrechos(leitura.resultado, p.documentos)
+        const leituraConferida = { ...leitura, resultado: { ...checado, cobertura: avaliarCoberturaLeitor(p.documentos, checado) }, documentos: p.documentos.map(({ texto: _t, ...d }) => d) }
+        return res.status(200).json({ leitura: publica(leituraConferida), uso })
       }
 
       const existente = await guardada()
