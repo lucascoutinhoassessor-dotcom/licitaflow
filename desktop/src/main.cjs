@@ -1,7 +1,7 @@
 // LicitaForce Pregão ao Vivo — processo principal.
 // Janela principal (login no LicitaForce, sessões e eventos) + uma janela por portal, onde o usuário faz o
 // login e resolve o captcha com as próprias mãos. O programa acompanha a sala e manda os eventos ao site.
-const { app, BrowserWindow, Menu, Notification, nativeTheme, Tray, ipcMain, nativeImage, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, safeStorage, shell } = require('electron')
 const os = require('node:os')
 const path = require('node:path')
 const { criarNuvem } = require('./nuvem.cjs')
@@ -174,9 +174,8 @@ const atualizarUi = () => enviarUi('estado', estadoUi())
 function criarPrincipal() {
   principal = new BrowserWindow({
     width: 1040, height: 760, minWidth: 720, minHeight: 560, title: `LicitaForce Pregão ao Vivo ${app.getVersion()}`, icon: icone,
+    // Barra de título do Windows, com o logo do LicitaForce, como na 0.2.18 (a barra escondida da 0.2.19 tirava o logo).
     backgroundColor: '#0b1220', autoHideMenuBar: true,
-    // Sem a barra cinza do Windows: o topo da própria tela (no visual do site) vira a barra, com os botões do sistema por cima.
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#000000', symbolColor: '#e5e7eb', height: 48 },
     webPreferences: { preload: path.join(__dirname, 'preload-ui.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   })
   principal.loadFile(path.join(__dirname, 'ui', 'index.html'))
@@ -885,7 +884,6 @@ app.on('before-quit', () => { saindo = true })
 app.on('window-all-closed', () => { /* continua na bandeja */ })
 
 app.whenReady().then(async () => {
-  nativeTheme.themeSource = 'dark' // barras das janelas dos portais escuras, como o site
   nuvem = criarNuvem({
     config, safeStorage, nomeComputador: os.hostname().slice(0, 80), versao: app.getVersion(),
     arquivoSessao: path.join(app.getPath('userData'), 'conta.bin'),
