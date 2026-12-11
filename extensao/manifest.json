@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "LicitaForce – Propostas do Compras.gov.br",
+  "name": "LicitaForce – Propostas e chat do Compras.gov.br",
   "short_name": "LicitaForce",
-  "version": "1.0.3",
-  "description": "Quando você abre uma compra no LicitaForce, busca no Compras.gov.br todas as propostas de cada item (colocação, preço, marca, modelo, quantidade e situação) e leva para o histórico de preços.",
+  "version": "1.1.0",
+  "description": "Quando você abre uma compra no LicitaForce, busca no Compras.gov.br as propostas de cada item e lê o chat público do pregoeiro, levando para o histórico de preços e para os avisos da Sentinela.",
   "icons": {
     "16": "icone-16.png",
     "32": "icone-32.png",

@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ScanEye } from 'lucide-react'
+import { MessageSquareText, ScanEye } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { formatarDataHora } from '@/lib/format'
 import { estadoChatSentinela, type CanalChatSentinela } from '@/lib/sentinelaChatEstado'
-import { Badge, Card } from '@/components/ui'
+import { Badge, Button, Card } from '@/components/ui'
+import { PACOTE_EXTENSAO, useLeituraChatComprasgov } from '@/lib/extensao'
+import { ItensMonitoradosComprasgov } from '@/components/ItensMonitoradosComprasgov'
 import type { Processo } from '@/types/db'
 
 export interface Vigiado {
@@ -59,7 +61,10 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
             <Badge cor={status.cor}>{status.titulo}</Badge>
             <p className="text-xs text-muted-foreground">{status.descricao}</p>
           </div>)}</div>}
-      <p className="text-xs text-muted-foreground">Para o chat autenticado do Compras.gov.br, mantenha o programa do Windows rodando na bandeja e a sessão do portal ativa. A sala do pregão não precisa ficar aberta. Confira o portal se o computador desligar, perder conexão ou pedir novo login.</p>
+      {canais.data?.[v.processo_id]?.compra && org && <ChatPublicoComprasgov orgId={org.id} idCompra={canais.data[v.processo_id]!.compra!} lidoEm={canais.data[v.processo_id]?.extensao_lida_em ?? null}
+        titulo={v.numero ? `${v.numero} · ${v.objeto}` : v.objeto} empresa={v.empresa_nome ? { cnpj: v.empresa_cnpj?.replace(/\D/g, '') ?? null, razao_social: v.empresa_nome } : null} />}
+      {canais.data?.[v.processo_id]?.compra && org && <ItensMonitoradosComprasgov orgId={org.id} idCompra={canais.data[v.processo_id]!.compra!} titulo={v.numero ? `${v.numero} · ${v.objeto}` : v.objeto} />}
+      <p className="text-xs text-muted-foreground">Para o chat autenticado e o quadro informativo (avisos, esclarecimentos e impugnações) do Compras.gov.br, mantenha o programa do Windows rodando na bandeja e a sessão do portal ativa. A sala do pregão não precisa ficar aberta. Confira o portal se o computador desligar, perder conexão ou pedir novo login.</p>
       <div className="flex flex-wrap gap-3 text-xs">
         <Link to="/app/pregao-ao-vivo" className="font-semibold text-primary underline">Configurar o acompanhamento</Link>
         <Link to="/app/avisos" className="font-semibold text-primary underline">Ativar avisos no celular</Link>
@@ -79,6 +84,32 @@ export function AcompanhamentoSentinela({ v }: { v: Vigiado }) {
     <p className="mt-3 rounded-md bg-muted/50 p-3 text-xs"><strong>Próximo passo: </strong>{proximoPasso}</p>
     {!!v.falhas && <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">{v.ultimo_erro ?? 'A fonte oficial não respondeu à última consulta.'} Nova tentativa agendada. Os dados acima são da última consulta concluída.</p>}
     <p className="mt-3 text-xs text-muted-foreground">Fontes: publicações oficiais e os canais de chat indicados acima. A disponibilidade do chat depende da resposta da fonte e da conexão autorizada. A etapa do Kanban é atualizada pela sua equipe.</p>
+  </div>
+}
+
+/** Leitura do chat público do Compras.gov.br pela extensão do Chrome (a verificação do portal é feita na própria página). */
+function ChatPublicoComprasgov({ orgId, idCompra, titulo, empresa, lidoEm }: { orgId: string; idCompra: string; titulo: string; empresa: { cnpj: string | null; razao_social: string } | null; lidoEm: string | null }) {
+  const { estado, ler, mostrarPortal } = useLeituraChatComprasgov({ orgId, idCompra, titulo, empresas: empresa ? [empresa] : [] })
+  const ocupado = ['fila', 'lendo', 'ajuda', 'gravando'].includes(estado.fase)
+  const texto = estado.fase === 'sem-extensao' ? 'Instale a extensão do LicitaForce no Chrome ou no Edge para ler o chat público desta compra.'
+    : estado.fase === 'desatualizada' ? 'Atualize a extensão do LicitaForce para ler o chat público.'
+    : estado.fase === 'fila' ? `Na fila da extensão (posição ${estado.posicao}).`
+    : estado.fase === 'lendo' ? `Lendo o chat no Compras.gov.br… ${estado.paginas} página(s), ${estado.mensagens} mensagem(ns).`
+    : estado.fase === 'ajuda' ? estado.mensagem
+    : estado.fase === 'gravando' ? 'Gravando as mensagens…'
+    : estado.fase === 'concluida' ? `${estado.mensagens} mensagem(ns) do órgão lidas${estado.gravadas ? `, ${estado.gravadas} nova(s) no histórico` : ', nenhuma nova'}.${estado.parcial ? ' Leitura parcial: o chat é longo e foram lidas as páginas mais recentes.' : ''} Convocações recentes viram aviso e prazo.`
+    : estado.fase === 'erro' ? estado.mensagem
+    : lidoEm ? `Última leitura pela extensão: ${formatarDataHora(lidoEm)}.` : 'Sem leitura pela extensão até agora.'
+  return <div className="space-y-2 rounded-md bg-muted/35 p-2.5">
+    <p className="flex items-center gap-2 text-xs font-semibold"><MessageSquareText className="h-4 w-4 text-primary" /> Chat público do Compras.gov.br</p>
+    <p role="status" className={`text-xs ${estado.fase === 'erro' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>{texto}</p>
+    <div className="flex flex-wrap items-center gap-2">
+      {estado.fase === 'sem-extensao' || estado.fase === 'desatualizada'
+        ? <a href={PACOTE_EXTENSAO} download className="text-xs font-semibold text-primary underline">Baixar a extensão</a>
+        : <Button tamanho="sm" variante="contorno" disabled={ocupado} onClick={() => ler()}>{ocupado ? 'Lendo…' : 'Ler o chat agora'}</Button>}
+      {estado.fase === 'ajuda' && <Button tamanho="sm" variante="contorno" onClick={mostrarPortal}>Mostrar a página do portal</Button>}
+    </div>
+    <p className="text-xs text-muted-foreground">A extensão abre a página pública da compra, a mesma do ícone de carta, e copia as mensagens. Se o portal pedir uma verificação, conclua-a na própria página.</p>
   </div>
 }
 
