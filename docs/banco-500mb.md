@@ -30,8 +30,8 @@ os parados. Os passos 1 e 2 abaixo continuam valendo; o `vacuum full licitaflow_
 
 O truncate de `oportunidades_itens_indice` (passo 1 antigo) deixou de ser necessário. Folga ainda pequena: a tabela de
 editais cresce com a coleta (34 mil abertos e 49 mil encerrados há até 30 dias, guardados por causa dos desertos).
-As peças jurídicas ficam com a janela de 90 dias (o usuário precisa delas e quer aumentar): para crescer, levar
-`pecas_juridicas` para o Turso ou mudar para o plano Pro do Supabase.
+As peças jurídicas foram para o Turso em 11/12/2026 (`docs/pecas-juridicas.md`), com a janela aumentada para
+1 ano. No Supabase ficou só a fila de dias.
 
 ## Medição de 27/11/2026
 

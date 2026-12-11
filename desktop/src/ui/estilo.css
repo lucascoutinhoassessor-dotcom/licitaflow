@@ -3,10 +3,15 @@
   --verde: #10b981; --azul: #0ea5e9; --ambar: #f59e0b; --vermelho: #ef4444;
 }
 * { box-sizing: border-box; }
+/* Barras de rolagem no tema escuro azul (a do Windows é cinza e branca e destoava da tela). */
+:root { color-scheme: dark; scrollbar-color: #334155 var(--fundo); }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: var(--fundo); }
+::-webkit-scrollbar-thumb { background: #263248; border: 3px solid var(--fundo); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #334155; }
+::-webkit-scrollbar-corner { background: var(--fundo); }
 body { margin: 0; font: 14px/1.45 "Segoe UI", Inter, system-ui, sans-serif; background: var(--fundo); color: var(--texto); }
-header { display: flex; justify-content: space-between; align-items: center; height: 48px; padding: 0 150px 0 20px; background: #000; border-bottom: 1px solid var(--borda); -webkit-app-region: drag; user-select: none; }
-header button, header a, header input { -webkit-app-region: no-drag; }
-.versao { font-size: 11px; font-weight: 600; color: var(--mudo); border: 1px solid #263248; border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #000; border-bottom: 1px solid var(--borda); }
 .marca { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .marca strong { color: var(--verde); }
 .topo-dir { display: flex; gap: 12px; align-items: center; }

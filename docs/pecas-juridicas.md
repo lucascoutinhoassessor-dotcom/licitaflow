@@ -88,14 +88,15 @@ de 500 MB do plano. No Supabase continuam só a fila de dias, a configuração e
 
 ### Mudança para o Turso (11/12/2026)
 
-1. A migração `20261211160000_pecas_no_turso.sql` só acrescenta funções (`pecas_coleta_avancar`, `pecas_fila_status`
+1. A migração `20261211160000_pecas_no_turso.sql` só acrescentou funções (`pecas_coleta_avancar`, `pecas_fila_status`
    e o `pecas_coleta_proximo` com a janela).
-2. Depois do deploy, cada rodada da coleta federal (a cada 5 min) copia do Postgres até 600 processos com as peças,
-   sem sobrescrever o que a coleta nova já gravou. O andamento fica em `coleta_estado.pecas_copia` no Turso (o último
-   código copiado, ou `fim`). O texto dos PDFs não existe no Postgres (só o índice dele): a busca por palavra nesses
-   volta a cobrir o PDF quando a fila os reler.
-3. Enquanto a cópia não termina, a pesquisa e o status continuam no Postgres. Com `fim`, passam para o Turso.
-4. Por último, uma migração apaga as tabelas antigas do Postgres e aumenta a janela.
+2. Depois do deploy, a coleta federal copiou do Postgres os ~6.300 processos (39 mil peças), 600 por rodada, sem
+   sobrescrever o que a coleta nova já gravava. Enquanto isso, a pesquisa continuou no Postgres.
+3. A migração `20261211170000_pecas_fora_do_postgres.sql` apagou as tabelas antigas e as funções `buscar_pecas`,
+   `pecas_status` e `pecas_coleta_gravar`, e o código da cópia saiu. A janela passou de 90 dias para 1 ano. Os dias
+   novos (91 a 365 dias atrás) são lidos uma vez só, porque a sessão já tem mais de 60 dias. A passada 1 dos dias já
+   coletados é relida, porque o Postgres não tinha o texto dos PDFs. São ~345 dias de ~7 páginas, a 2 páginas a cada
+   5 min: a carga leva uns 4 dias, dos dias mais recentes para os mais antigos.
 
 ## Operação
 
