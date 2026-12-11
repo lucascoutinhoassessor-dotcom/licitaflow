@@ -1,0 +1,64 @@
+# App LicitaForce para Android (celular/android): o vigia do Compras.gov.br no celular.
+# - Pull request que mexe no app: compila e roda o lint do Android (sem publicar).
+# - "Run workflow" em Actions: compila, assina e publica o APK na release fixa "celular"
+#   (o site baixa de releases/download/celular/LicitaForce-Celular.apk). A release é marcada como pré-lançamento
+#   para nunca virar a "latest" do instalador do Windows.
+# A assinatura usa SEMPRE a mesma chave (o Android só aceita atualizar por cima com a mesma assinatura), guardada
+# nos secrets ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_SENHA. Sem eles a publicação para com erro.
+name: LicitaForce no celular (Android)
+
+on:
+  pull_request:
+    paths: ['celular/android/**', '.github/workflows/celular.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: celular/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Compilar e conferir (lint)
+        run: ./gradlew --no-daemon assembleRelease lintRelease
+      - name: Preparar a chave de assinatura
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CHAVE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        run: |
+          if [ -z "$CHAVE" ] || [ -z "$SENHA" ]; then
+            echo '::error::Cadastre os secrets ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_SENHA (ver docs/app-android.md).'
+            exit 1
+          fi
+          echo "$CHAVE" | base64 -d > "$RUNNER_TEMP/licitaforce.jks"
+          echo "ANDROID_KEYSTORE_ARQUIVO=$RUNNER_TEMP/licitaforce.jks" >> "$GITHUB_ENV"
+      - name: Compilar assinado
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | head -3
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/LicitaForce-Celular.apk"
+          rm -f "$ANDROID_KEYSTORE_ARQUIVO"
+      - name: Publicar o APK
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          versao=$(grep -oP 'versionName\s*=\s*"\K[\d.]+' app/build.gradle.kts)
+          if ! gh release view celular --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create celular --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "LicitaForce no celular (Android)" --notes "App LicitaForce para Android: vigia do Compras.gov.br quando o computador está desligado."
+          fi
+          gh release edit celular --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --title "LicitaForce no celular (Android) $versao"
+          gh release upload celular "$RUNNER_TEMP/LicitaForce-Celular.apk" --repo "$GITHUB_REPOSITORY" --clobber

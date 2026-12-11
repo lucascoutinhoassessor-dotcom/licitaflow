@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; base-uri 'none'; form-action 'none'" />
+  <title>LicitaForce no celular</title>
+  <link rel="stylesheet" href="celular.css" />
+</head>
+<body>
+  <header><img src="/favicon.svg" alt="" class="logo" /><strong>LicitaForce</strong> <span>Sentinela no celular</span></header>
+
+  <main id="semApp" hidden>
+    <section class="cartao">
+      <h1>App LicitaForce para Android</h1>
+      <p>Esta página é a tela do app LicitaForce no celular Android. Com ele, o celular vigia o chat, o quadro informativo e os itens dos seus pregões no Compras.gov.br quando o computador está desligado.</p>
+      <p><a data-apk class="botao" href="#">Baixar o app Android</a></p>
+      <p class="mudo">No iPhone, o LicitaForce avisa por notificação: abra <a href="/app/agentes/sentinela">o Sentinela</a> no Safari, toque em Compartilhar → "Adicionar à Tela de Início" e ative os avisos.</p>
+    </section>
+  </main>
+
+  <main id="entrar" hidden>
+    <section class="cartao">
+      <h1>Entre com a sua conta do LicitaForce</h1>
+      <p class="mudo">A mesma conta do site. O app nunca pede nem guarda a senha do Compras.gov.br: o login do portal é feito na própria tela do governo.</p>
+      <form id="formEntrar">
+        <label>E-mail<input id="email" type="email" autocomplete="username" required /></label>
+        <label>Senha<input id="senha" type="password" autocomplete="current-password" required /></label>
+        <button type="submit" id="botaoEntrar">Entrar</button>
+        <p class="erro" id="erroEntrar"></p>
+      </form>
+    </section>
+  </main>
+
+  <main id="painel" hidden>
+    <div class="faixa" id="atualizar" hidden>Há uma versão nova do app. <button type="button" id="botaoAtualizar">Baixar</button></div>
+    <section class="cartao">
+      <div class="linha"><h1 id="empresa"></h1><span id="selo" class="selo neutro"></span></div>
+      <p id="status"></p>
+      <p class="erro" id="erro" hidden></p>
+      <div class="acoes">
+        <button type="button" id="botaoLigar">Ligar o vigia</button>
+        <button type="button" id="botaoPortal" class="secundario">Entrar no Compras.gov.br</button>
+      </div>
+      <p><span id="portal"></span></p>
+      <p class="mudo" id="ultima"></p>
+    </section>
+    <section class="cartao" id="bateria">
+      <h2>Deixe o vigia funcionar com a tela apagada</h2>
+      <p class="mudo">O Android economiza bateria parando apps em segundo plano. Libere o LicitaForce para o vigia continuar lendo o portal com o celular no bolso.</p>
+      <button type="button" id="botaoBateria" class="secundario">Liberar o LicitaForce</button>
+    </section>
+    <section class="cartao">
+      <h2>Quem está vigiando</h2>
+      <p class="mudo">O computador com o Pregão ao Vivo tem a preferência. Se ele desligar, este celular assume sozinho, e o LicitaForce avisa você (inclusive no iPhone).</p>
+      <ul id="aparelhos"></ul>
+    </section>
+    <div class="acoes rodape">
+      <button type="button" id="botaoSite" class="secundario">Abrir o LicitaForce</button>
+      <button type="button" id="botaoSair" class="link">Sair da conta</button>
+      <span class="mudo" id="versao"></span>
+    </div>
+  </main>
+  <script src="motor.js"></script>
+</body>
+</html>
