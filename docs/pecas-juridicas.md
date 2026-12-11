@@ -58,15 +58,48 @@ Duas páginas de sessões de 12/08/2026 (100 processos) deram 35 processos com p
 
 ## Como funciona
 
-- **Índice pequeno** (`supabase/migrations/20261121000032_pecas_juridicas.sql`): `pecas_processos` guarda órgão, município, UF, modalidade, número, objeto, lei e data da sessão. `pecas_juridicas` guarda tipo, pedido ou resposta, título, empresa, item, link do arquivo, texto curto da intenção e data. O texto do PDF **não** é guardado: só o índice de busca do começo dele (coluna `conteudo`).
-- **Janela:** sessões entre 21 e 90 dias atrás (`licitaflow_juridico.config.janela_dias`). A passada 1 lê cada dia quando a sessão faz 21 dias; a passada 2 relê aos 60 dias, para pegar recursos e decisões que chegam depois. O que sai da janela é apagado. Estimativa: ~100 processos com peças e ~500 peças por dia de sessão, cerca de 25 MB em 90 dias.
-- **Coleta:** o `pg_cron` roda `licitaflow_juridico.disparar()` a cada 5 minutos. A função só faz um GET em `/api/juridico?acao=coletar` (com o token de `licitaflow_juridico.config`) quando há dia pendente, então o banco Nano não processa JSON. A função da Vercel lê até ~21 s de páginas (cada uma leva ~5 s), grava pela chave de serviço (`pecas_coleta_gravar`) e avança a fila. Cada rodada lê ~2 páginas, então a carga inicial dos ~70 dias (~500 páginas, nas duas passadas) leva cerca de um dia. Peça sem data conhecida fica com data nula e é ordenada pela data da sessão (migration 20261121000033).
-- **Pesquisa:** RPC `buscar_pecas` (sessão do cliente, RLS só de leitura). A palavra-chave usa tsvector em português, sem acento e com prefixo; termos separados por ";" valem como "qualquer um". Ela procura no objeto, no órgão, no município e no número do processo, e na empresa, no título e no texto da intenção. Desde a migration 20261121000034, procura também nos primeiros 2.000 caracteres de cada PDF (`config.texto_chars`): a coleta abre as 3 primeiras páginas e o banco guarda só o tsvector sem posições, sem o texto. Medida com 41 PDFs reais: ~1,4 KB por peça, cerca de 25 MB mais ~10 MB de GIN em 90 dias. PDF digitalizado (imagem) fica só com os metadados.
-- **Leitura:** `/api/juridico?acao=ler&url=…` aceita só URLs de `arquivos.portaldecompraspublicas.com.br/v1/download/<hex>`, exige login, tem limite de 20 leituras por minuto e cache de 6 h. Abre até 40 páginas do PDF com `unpdf`.
+Desde 11/12/2026 as peças ficam no **Turso** (o mesmo banco da base rápida de editais, `docs/turso.md`). Antes ficavam
+no Postgres do Supabase (`public.pecas_processos` e `public.pecas_juridicas`, ~83 MB em 90 dias), que estava no limite
+de 500 MB do plano. No Supabase continuam só a fila de dias, a configuração e as páginas federais (`licitaflow_juridico`, poucos kB).
+
+- **Tabelas no Turso** (`server/pecasTurso.js`): `pecas_processos` guarda órgão, município, UF, modalidade, número,
+  objeto, lei e data da sessão. `pecas` guarda tipo, pedido ou resposta, título, empresa, item, link do arquivo, texto
+  curto da intenção e data (com UF e lei repetidas do processo, para os filtros lerem só os índices). `pecas_fts` (FTS5)
+  tem uma linha por peça com título, empresa, trecho, dados do processo e os primeiros 2.000 caracteres do PDF
+  (`config.texto_chars`). O PDF inteiro **não** é guardado. As tabelas são criadas sozinhas na primeira chamada.
+- **Janela:** sessões entre 21 dias e `licitaflow_juridico.config.janela_dias` atrás. A passada 1 lê cada dia quando a
+  sessão faz 21 dias; a passada 2 relê aos 60 dias, para pegar recursos e decisões que chegam depois. O que sai da
+  janela é apagado no Turso a cada gravação. Cerca de 550 peças e 90 processos por dia de sessão.
+- **Coleta:** o `pg_cron` roda `licitaflow_juridico.disparar()` a cada 5 minutos. A função só faz um GET em
+  `/api/juridico?acao=coletar` (com o token de `licitaflow_juridico.config`) quando há dia pendente. A Vercel pega o dia
+  na fila (`pecas_coleta_proximo`, que também informa a janela e o tamanho do texto), lê até ~21 s de páginas (cada uma
+  leva ~5 s), grava a página no Turso numa transação e avisa o Supabase para avançar a fila (`pecas_coleta_avancar`).
+  Peça sem data conhecida fica com data nula e é ordenada pela data da sessão.
+- **Fontes federais:** `/api/juridico?acao=coletar-federal` grava os processos no Turso (código negativo, estável pela
+  chave da página) e manda ao Supabase só as páginas descobertas (`pecas_federais_gravar` com a lista de processos vazia).
+- **Pesquisa:** `POST /api/juridico?acao=buscar` com `{filtros, pagina}` (exige login, 60 por minuto). Mesmos filtros e
+  mesmo formato de resposta da antiga RPC `buscar_pecas`. A palavra-chave usa o FTS5 por prefixo, sem acento e com
+  plural reduzido (`consultaFts`, igual à busca de editais); termos separados por ";" valem como "qualquer um". As
+  contagens por tipo ficam 10 min em cache (`cache_busca`). `GET /api/juridico?acao=status` junta os totais do Turso
+  (cache de 30 min) com o andamento da fila (`pecas_fila_status`). A redação de peças com IA usa a mesma pesquisa para
+  achar referências.
+- **Leitura:** `/api/juridico?acao=ler&url=…` aceita só URLs de `arquivos.portaldecompraspublicas.com.br/v1/download/<hex>`,
+  exige login, tem limite de 20 leituras por minuto e cache de 6 h. Abre até 40 páginas do PDF com `unpdf`.
+
+### Mudança para o Turso (11/12/2026)
+
+1. A migração `20261211160000_pecas_no_turso.sql` só acrescenta funções (`pecas_coleta_avancar`, `pecas_fila_status`
+   e o `pecas_coleta_proximo` com a janela).
+2. Depois do deploy, cada rodada da coleta federal (a cada 5 min) copia do Postgres até 600 processos com as peças,
+   sem sobrescrever o que a coleta nova já gravou. O andamento fica em `coleta_estado.pecas_copia` no Turso (o último
+   código copiado, ou `fim`). O texto dos PDFs não existe no Postgres (só o índice dele): a busca por palavra nesses
+   volta a cobrir o PDF quando a fila os reler.
+3. Enquanto a cópia não termina, a pesquisa e o status continuam no Postgres. Com `fim`, passam para o Turso.
+4. Por último, uma migração apaga as tabelas antigas do Postgres e aumenta a janela.
 
 ## Operação
 
 - **Pausar:** `update licitaflow_juridico.config set ativo=false;`
-- **Andamento:** `select passada, count(*) filter (where concluido_em is not null) feitos, count(*) from licitaflow_juridico.dias group by 1;` e `select public.pecas_status()` (com sessão).
-- **Espaço:** `select pg_size_pretty(pg_total_relation_size('public.pecas_juridicas') + pg_total_relation_size('public.pecas_processos'));`. Se apertar, diminua `janela_dias`: a limpeza acontece na próxima gravação.
+- **Andamento:** `select passada, count(*) filter (where concluido_em is not null) feitos, count(*) from licitaflow_juridico.dias group by 1;` e `select public.pecas_fila_status()` (com sessão).
+- **Espaço:** no Turso (painel do Turso → banco `licitaforce`). O Supabase guarda só a fila. Para guardar menos, diminua `janela_dias`: a limpeza acontece na próxima gravação.
 - **Trocar o endereço da função** (ex.: domínio novo): `update licitaflow_juridico.config set url='https://…/api/juridico?acao=coletar';`

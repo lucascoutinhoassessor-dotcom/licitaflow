@@ -84,6 +84,13 @@ ler o período inteiro a cada busca. Os índices `editais_modalidade_encerrament
 Depois que a busca no Turso estiver conferida, enxugar no Supabase `oportunidades_indice`,
 `oportunidades_itens_indice` e a fila de itens, medindo `pg_database_size` antes e depois.
 
+## Peças jurídicas
+
+Desde 11/12/2026 o mesmo banco guarda as peças jurídicas (tabelas `pecas_processos`, `pecas` e `pecas_fts`,
+`server/pecasTurso.js`). A coleta continua agendada pelo Supabase, que só guarda a fila. Detalhes em
+`docs/pecas-juridicas.md`. Uma página de coleta grava ~300 linhas; a pesquisa sem palavra-chave conta pelos índices
+e guarda a contagem por 10 min.
+
 ## Cota do mês (para o Turso não bloquear o banco)
 
 Esta instalação usa **Developer** por padrão: 2,5 bilhões de linhas lidas e 25 milhões escritas por ciclo.
