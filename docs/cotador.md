@@ -79,6 +79,10 @@ A chave `cotador` em `limites_ia` limita os **processos cotados por mês**. Cada
 
 Também é preciso ter o módulo **agentes** liberado. No Kanban, o processo ganha o selo "Cotação em andamento", com quantos itens já têm preço de mercado.
 
+## Curva ABC (11/12/2026)
+
+No estudo de preços de cada processo há o painel **Curva ABC dos itens**: ordena os itens pelo valor total (quantidade × unitário) e separa a classe A (itens que somam os primeiros 80% do valor), B (os próximos 15%) e C (o restante). A base de valor é escolhida na tela: valor estimado do órgão, sua proposta ou mediana do mercado (começa pela que tem mais itens com valor). **Baixar planilha** gera um CSV para o Excel com o resumo por classe e todos os itens com % do total e % acumulado. Código em `src/lib/curvaAbc.ts` e `src/components/CurvaABC.tsx`.
+
 ## Próximo passo (com a chave da IA)
 
 Usar o Claude Haiku para casar descrições difíceis com o catálogo, onde as palavras não batem. Para achar de quem comprar os itens, veja [Fornecedores com IA](fornecedores-ia.md).

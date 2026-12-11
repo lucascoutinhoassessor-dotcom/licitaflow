@@ -132,14 +132,20 @@ Continua pendente, por depender de algo fora do código ou de uma decisão do ti
 - Homologação dos gateways de pagamento com contas reais.
 - WhatsApp automático (Z-API em espera).
 - Cotador com IA para casar descrições difíceis (depende da chave da plataforma e de definir o custo por plano).
-- E-mail da Sentinela: definir quem recebe e com que frequência.
 - Colaboradores do master com permissão por área, afiliados/promoções e pró-rata: funcionalidades novas de segurança e cobrança, a especificar.
 - Derrotas na análise de empresas: sem fonte pública (PNCP só publica vencedores; Compras.gov.br exige hCaptcha).
 - OCR de PDFs digitalizados no leitor.
-- Lixeira de processos: excluir continua definitivo; arquivar é o caminho reversível.
 
 ## Anotações no master e saúde do sistema — 06/12/2026
 
 - **Anotações da equipe** agora aparecem em Master → Funcionalidades → "Botões · Oportunidades e processos". Vêm liberadas por padrão, para ninguém perder o que já usa. A causa de não aparecerem para os clientes era a migração `20261206160000_edital_ferramentas_anotacoes.sql`, que não foi aplicada em produção.
 - **Master → Saúde do sistema** (detalhes em `docs/saude-sistema.md`): confere as migrações e as configurações, recebe os avisos de falha dos clientes e, com a chave de acesso do Supabase, aplica sozinho as atualizações do banco que faltarem.
 - **Varredura de telas**: todas as rotas do cliente e do master foram abertas a 390 px e 1280 px. Sete telas que quebravam com resposta vazia foram corrigidas, e a tela "Falta conectar o banco" deixou de estourar a largura no celular.
+
+## Lixeira, e-mail da Sentinela, curva ABC e pedido de notificações — 11/12/2026
+
+- **Lixeira de processos:** excluir guarda o processo e tudo que dependia dele por 30 dias (`processos_lixeira`, migração `20261209090000_lixeira_processos.sql`). Restaurar devolve itens, linha do tempo, prazos, tarefas, documentos e religa contratos, empenhos, salas do Pregão ao Vivo e sugestões do Radar. Exclusão em lote na visão Lista. Teste `scripts/test-lixeira.mjs`.
+- **E-mail da Sentinela:** ver [sentinela.md](sentinela.md#e-mail-da-sentinela-09122026).
+- **Curva ABC:** no Cotador, com planilha CSV. Ver [cotador.md](cotador.md#curva-abc-11122026).
+- **Pedido de notificações:** "Agora não" ficava guardado só na sessão, que o Android apaga ao fechar o app em segundo plano, e a janela voltava toda hora. Agora vale 3 dias, depois 7 e depois 30, guardado no aparelho, e o pedido só aparece ao abrir o app (`src/lib/adiarPush.ts`).
+- **Valores em reais:** "1.234,56" deixava o valor do processo vazio; todos os formulários de valor usam `src/lib/numero.ts`.

@@ -117,9 +117,15 @@ Nada disso exige login: tudo é público no PNCP. Chat e convocações de portai
 3. O módulo **agentes** precisa estar em "teste" ou "liberado" para a organização.
 4. Para receber push, o usuário toca em "Ativar notificações" na tela de Avisos.
 
+## E-mail da Sentinela (09/12/2026)
+
+- **Quem decide:** o master liga o envio e escolhe o padrão em Master → Notificações e lembretes → E-mail da Sentinela (vem desligado). Cada usuário pode trocar para si em Configurações → Lembretes e avisos: padrão da plataforma, na hora, resumo diário ou não receber.
+- **Quem recebe:** os membros da organização do processo (o mesmo público do push), só mudanças de nível médio ou alto e só de processos com monitoramento ligado.
+- **Frequência:** "na hora" junta as mudanças a cada 10 minutos num e-mail só; o resumo diário sai uma vez por dia, no horário dos lembretes. Com o envio desligado, o acumulado é descartado (ligar não dispara uma enxurrada).
+- **Como funciona:** um gatilho em `processo_eventos` guarda as mudanças em `licitaflow_sentinela.email_fila`; o pg_cron roda `licitaflow_sentinela.enfileirar_emails()` a cada 10 minutos e põe os e-mails na fila `notificacoes_envios` (origem `sentinela`), entregue pelo SMTP de Master → Integrações. Migração `20261209100000_sentinela_email.sql`; teste `scripts/test-sentinela-email.mjs`.
+
 ## Fora do escopo por enquanto
 
-- Envio por e-mail. O SMTP já existe no master; falta definir quem recebe e com que frequência, para não virar spam.
 - Mudança item a item (item cancelado ou deserto).
 - Portais que exigem login ou captcha. Só lemos o que é público no PNCP.
 

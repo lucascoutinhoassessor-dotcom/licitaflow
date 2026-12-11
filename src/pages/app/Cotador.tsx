@@ -11,6 +11,7 @@ import { formatarMoeda } from '@/lib/format'
 import { totalItens } from '@/lib/dominio'
 import { consultarItens } from '@/lib/filtrosOportunidades'
 import { buscarCatalogo, historicoPrecos, type HistoricoPrecos, type ItemCatalogo } from '@/lib/precos'
+import { CurvaABC } from '@/components/CurvaABC'
 import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, nomeCotacao, planilhaProposta, precoMinimo, termoDeBusca, type ParametrosCotacao } from '@/lib/cotador'
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
@@ -414,6 +415,7 @@ export default function Cotador() {
         <p className="mt-3 text-xs text-muted-foreground">O estudo usa compras homologadas do catálogo na mesma unidade e embalagem (12 meses, ampliado para 24 quando há poucas). Compras com medida diferente da do item (gramatura, volume, potência...) ficam de fora; as de descrição mais parecida, quantidade parecida, mesma UF do órgão e mais recentes pesam mais na referência. A chance de vencer compara o seu preço com os preços que venceram compras comparáveis.</p>
       </Card>
 
+      <CurvaABC key={p.id} itens={lista} processo={[p.numero, p.objeto.slice(0, 120)].filter(Boolean).join(' · ')} orgao={p.orgao_nome} nomeArquivo={p.numero ?? p.id.slice(0, 8)} />
       {!lista.length ? (
         <Vazio icone={Calculator} titulo="Nenhum item ainda" texto={p.pncp_controle ? 'Toque em "Importar itens do edital" para trazer os itens do PNCP.' : 'Cadastre os itens na aba Itens do processo.'}
           acao={<Link to={`/app/processos/${p.id}`}><Button variante="contorno">Abrir processo</Button></Link>} />
