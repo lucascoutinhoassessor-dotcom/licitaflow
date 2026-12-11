@@ -18,7 +18,7 @@ Regras (as mesmas do conciliador dos arquivos da SEGES, scripts/reconcile_csv.py
 Um dia só é gravado quando todas as páginas vieram. Se a nova leitura de um dia trouxer bem menos resultados que a
 anterior (queda acima de 30%), a anterior fica: a API às vezes responde pela metade.
 """
-import argparse, gzip, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, gzip, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -26,10 +26,13 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 DIAS = RAIZ / 'dados-mercado' / 'dias'
 ORGAOS = RAIZ / 'dados-mercado' / 'orgaos.json'
+MODALIDADES_CACHE = RAIZ / 'dados-mercado' / 'modalidades.json'
 SAIDA_PANORAMA = RAIZ / 'src' / 'data' / 'mercado-panorama-historico.json'
 SAIDA_INDICADORES = RAIZ / 'src' / 'data' / 'mercado-indicadores-historico.json'
 API = 'https://dadosabertos.compras.gov.br/modulo-contratacoes/3_consultarResultadoItensContratacoes_PNCP_14133'
 PNCP_ORGAO = 'https://pncp.gov.br/api/pncp/v1/orgaos/{}'
+PNCP_COMPRA = 'https://pncp.gov.br/api/consulta/v1/orgaos/{}/compras/{}/{}'
+CONTROLE = re.compile(r'^(\d{14})-\d-(\d{6})/(\d{4})$')
 UA = {'User-Agent': 'LicitaForce carga publica/1', 'Accept': 'application/json'}
 UFS = set('AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split())
 # Código da modalidade dentro do idCompra do Compras.gov (unidade 6 + modalidade 2 + número 5 + ano 4).
@@ -201,6 +204,36 @@ def completar_orgaos(cnpjs: set[str], limite: int = 4000) -> dict:
     return cache
 
 
+def completar_modalidades(controles: set[str], limite: int = 3000) -> dict:
+    """Modalidade das compras que o identificador do Compras.gov não traz (credenciamentos e outros sistemas),
+    pela consulta da compra no PNCP; guardada em dados-mercado/modalidades.json."""
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        cache = json.loads(MODALIDADES_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    faltam = sorted(c for c in controles if c not in cache and CONTROLE.match(c))[:limite]
+    if not faltam:
+        return cache
+
+    def uma(c):
+        cnpj, seq, ano = CONTROLE.match(c).groups()
+        try:
+            d = baixar_json(PNCP_COMPRA.format(cnpj, ano, int(seq)), tentativas=2, espera=2)
+        except Exception:
+            return c, None
+        nome = str((d or {}).get('modalidadeNome') or '').strip()[:60]
+        return c, nome or None
+
+    with ThreadPoolExecutor(6) as ex:
+        for c, nome in ex.map(uma, faltam):
+            if nome:
+                cache[c] = nome
+    MODALIDADES_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    MODALIDADES_CACHE.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
+    return cache
+
+
 ARQUIVO_SEGES = 'https://repositorio.dados.gov.br/seges/comprasgov/pncp/{a}/{m:02d}/compra_item_{a}_{m:02d}.csv.zip'
 
 
@@ -260,6 +293,9 @@ def publicar(hoje: date | None = None, itens_seges: list[Path] | None = None) ->
     hoje = hoje or hoje_brt()
     ini = inicio_janela(hoje)
     resumos = [r for p in sorted(DIAS.glob('*.json.gz')) if (r := ler_dia(p)) and ini.isoformat() <= r['dia'] < hoje.isoformat()]
+    # Os últimos dias costumam chegar vazios (o governo publica os resultados com atraso): não entram como "zero".
+    while resumos and not resumos[-1].get('total_api'):
+        resumos.pop()
     if not resumos:
         raise SystemExit('Nenhum dia coletado na janela: nada publicado.')
     pan_antigo = json.loads(SAIDA_PANORAMA.read_text())
@@ -279,6 +315,7 @@ def publicar(hoje: date | None = None, itens_seges: list[Path] | None = None) ->
 
     catalogo = catalogo_dos_itens(itens_seges or [], {i for r in resumos for u in r['ufs'].values() for i in u.get('itens', []) if i})
     orgaos = completar_orgaos({c[0] for r in resumos for u in r['ufs'].values() for c in u['compras'].values() if c[0]})
+    modalidades = completar_modalidades({k for r in resumos for u in r['ufs'].values() for k, c in u['compras'].items() if not c[1]})
     for r in resumos:
         for uf, u in sorted(r['ufs'].items()):
             if not u['resultados']:
@@ -287,6 +324,7 @@ def publicar(hoje: date | None = None, itens_seges: list[Path] | None = None) ->
             eixos = {'esfera': {}, 'poder': {}, 'modalidade': {}}
             for controle, (orgao, mod, valor) in u['compras'].items():
                 esfera, poder = orgaos.get(orgao, ['', ''])
+                mod = mod or modalidades.get(controle, '')
                 for eixo, classe in (('esfera', esfera), ('poder', poder), ('modalidade', mod)):
                     eixos[eixo][classe] = eixos[eixo].get(classe, Decimal(0)) + Decimal(valor)
             codigos = [catalogo[i] for i in u.get('itens', []) if i in catalogo]
@@ -319,12 +357,16 @@ def limpar_antigos(hoje: date) -> None:
             p.unlink()
 
 
+# Os resultados de um dia aparecem na API ao longo da semana seguinte: relê todos os dias recentes.
+DIAS_RELIDOS = 10
+
+
 def diario() -> None:
     hoje = hoje_brt()
     ontem = hoje - timedelta(1)
     # Completa o que faltar na janela e relê os últimos dias, que o governo ainda completa.
     coletar(inicio_janela(hoje), ontem)
-    coletar(None, None, refazer=True, so_dias=sorted({hoje - timedelta(n) for n in (1, 2, 3, 7, 14)}))
+    coletar(None, None, refazer=True, so_dias=sorted({hoje - timedelta(n) for n in (*range(1, DIAS_RELIDOS + 1), 14, 21)}))
     limpar_antigos(hoje)
     pasta = Path(os.environ.get('MERCADO_ITENS_CACHE', '/tmp/compra-item-seges'))
     itens = baixar_itens_seges(meses_para_catalogo(inicio_janela(hoje), hoje), pasta)

@@ -38,6 +38,7 @@ class Publicacao(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         m.DIAS, m.ORGAOS = self.tmp / 'dias', self.tmp / 'orgaos.json'
+        m.MODALIDADES_CACHE = self.tmp / 'modalidades.json'
         m.SAIDA_PANORAMA, m.SAIDA_INDICADORES = self.tmp / 'p.json', self.tmp / 'i.json'
         m.ORGAOS.write_text(json.dumps({'00000368000150': ['E', 'E'], '00394460000141': ['F', 'E']}))
         m.SAIDA_PANORAMA.write_text(json.dumps({'versao': 1, 'escopo': 'parcial', 'dias': [
@@ -50,6 +51,7 @@ class Publicacao(unittest.TestCase):
         for d, linhas in [(date(2026, 11, 3), [res(), res(item=2), res(controle='00394460000141-1-000001/2026', uf='RJ', orgaoEntidadeCnpj='00394460000141', idCompra='15000106000012026')]),
                           (date(2026, 11, 4), [res(dataResultadoPncp='2026-11-04T00:00:00')])]:
             m.gravar_dia(m.resumir_dia(d, linhas, len(linhas)))
+        m.gravar_dia(m.resumir_dia(date(2026, 11, 5), [], 0))   # dia ainda não publicado pelo governo
         info = m.publicar(date(2026, 12, 11))
         self.assertEqual((info['de'], info['ate'], info['dias']), ('2026-11-03', '2026-11-04', 2))
         p = json.loads(m.SAIDA_PANORAMA.read_text())
@@ -63,6 +65,21 @@ class Publicacao(unittest.TestCase):
         for d in i['dias'][1:]:
             for partes in d['eixos'].values():
                 self.assertEqual(sum(float(x['valor']) for x in partes), float(next(x for x in p['dias'] if (x['day'], x['uf']) == (d['day'], d['uf']))['amount']))
+
+    def test_modalidade_que_falta_vem_da_consulta_da_compra(self):
+        chamadas = []
+        original = m.baixar_json
+        m.baixar_json = lambda url, **k: chamadas.append(url) or {'modalidadeNome': 'Credenciamento'}
+        try:
+            m.gravar_dia(m.resumir_dia(date(2026, 11, 3), [res(controle='29172467000109-1-000073/2027', idCompra='99019200000732027', orgaoEntidadeCnpj='29172467000109')], 1))
+            m.ORGAOS.write_text(json.dumps({'29172467000109': ['M', '']}))
+            m.publicar(date(2026, 12, 11))
+            m.publicar(date(2026, 12, 11))   # a segunda vez usa o cache
+        finally:
+            m.baixar_json = original
+        self.assertEqual(chamadas, ['https://pncp.gov.br/api/consulta/v1/orgaos/29172467000109/compras/2027/73'])
+        i = json.loads(m.SAIDA_INDICADORES.read_text())
+        self.assertEqual(i['dias'][-1]['eixos']['modalidade'], [{'id': 'Credenciamento', 'valor': '100.00000000'}])
 
     def test_queda_grande_mantem_leitura_anterior(self):
         d = date(2026, 11, 3)

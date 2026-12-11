@@ -11,6 +11,8 @@ poder e modalidade) passou a ser atualizada **todo dia**, sem ninguém precisar 
 - **Esfera e poder:** cadastro do órgão no PNCP (`/api/pncp/v1/orgaos/{cnpj}`), guardado em `dados-mercado/orgaos.json`
   para não consultar o mesmo órgão de novo.
 - **Modalidade:** posições 7–8 do `idCompra` do Compras.gov (03 Concorrência, 05 Pregão, 06 Dispensa, 07 Inexigibilidade).
+  Quando o código não diz (credenciamentos e compras de outros sistemas, cerca de 8% do valor), a modalidade vem da consulta
+  da compra no PNCP (`/api/consulta/v1/orgaos/{cnpj}/compras/{ano}/{seq}`), guardada em `dados-mercado/modalidades.json`.
 - **Catálogo:** arquivos mensais de itens da SEGES (`compra_item_AAAA_MM.csv.zip`), cruzados pelo `idCompraItem`. Os itens
   de uma compra entram no mês em que ela foi publicada, então a carga lê os últimos meses. Parte dos resultados fica sem
   código (`resultadosComCatalogo` menor que o total), e a tela já trata isso.
@@ -27,7 +29,8 @@ primeiro classificado; o dia é a data do resultado e a UF é a da unidade compr
   GitHub → Actions → "Atualizar Análise de mercado" → Run workflow.
 - `python3 scripts/mercado_api.py diario`:
   1. baixa os dias que faltam na janela (mês atual e os três anteriores);
-  2. relê os dias de 1, 2, 3, 7 e 14 dias atrás, que o governo ainda completa;
+  2. relê os últimos 10 dias e os de 14 e 21 dias atrás: os resultados de um dia aparecem na API ao longo da semana
+     seguinte (em 11/12/2026, de 05/12 em diante ainda vinha zero);
   3. guarda um resumo por dia em `dados-mercado/dias/AAAA-MM-DD.json.gz` (cerca de 60 KB por dia útil; 400 dias guardados);
   4. monta `src/data/mercado-panorama-historico.json` e `mercado-indicadores-historico.json`.
 - Depois confere os arquivos com os testes das telas e, se algo mudou, faz um commit na main. A Vercel publica.
@@ -37,6 +40,8 @@ primeiro classificado; o dia é a data do resultado e a UF é a da unidade compr
 - Um dia só é gravado quando todas as páginas vieram (total igual ao informado pela API).
 - Se a nova leitura de um dia vier com mais de 30% menos resultados que a anterior, a anterior fica.
 - Dia com erro não derruba os outros; fica para a próxima rodada.
+- Os últimos dias que ainda vêm vazios da API não são publicados como "zero": a tela mostra "Dados até" o último dia com
+  resultados.
 - Se os testes das telas falharem, nada é publicado e o site continua com a versão anterior.
 - Os dezembros de 2024 e 2025 (carga anterior, arquivos da SEGES) continuam publicados como estavam, com identificadores
   próprios; os da carga diária começam depois deles, para não colidir na contagem de distintos.
