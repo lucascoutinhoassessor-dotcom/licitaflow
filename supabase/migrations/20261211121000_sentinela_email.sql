@@ -43,6 +43,7 @@ create table if not exists licitaflow_sentinela.email_estado (
   diario_data date
 );
 insert into licitaflow_sentinela.email_estado default values on conflict do nothing;
+alter table licitaflow_sentinela.email_estado enable row level security;
 revoke all on licitaflow_sentinela.email_estado from public, anon, authenticated;
 
 create or replace function licitaflow_sentinela.guardar_para_email() returns trigger

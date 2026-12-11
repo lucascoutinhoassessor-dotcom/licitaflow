@@ -71,6 +71,7 @@ export default function Saude() {
           ? <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />Todas as {d.migracoes.aplicadas} atualizações conferidas estão aplicadas{d.migracoes.sem_verificacao ? ` (${d.migracoes.sem_verificacao} só mudam dados ou funções existentes e não têm como ser conferidas)` : ''}.</p>
           : <>
             <p className="mb-3 text-sm text-muted-foreground">Estas atualizações do banco não foram aplicadas em produção. Enquanto faltarem, as funções que dependem delas aparecem como indisponíveis para os clientes.</p>
+            {!config.chave && d.plano.aplicar.length > 0 && <div className="mb-3"><Aviso tipo="info">"Corrigir agora" só funciona depois de salvar a <a href="#chave-supabase" className="font-medium underline">chave de acesso do Supabase</a> no quadro acima. Sem a chave, aplique cada uma à mão, na ordem da lista: "Copiar SQL", depois "Abrir SQL Editor", cole e clique em Run.</Aviso></div>}
             {d.plano.bloqueio && <div className="mb-3"><Aviso tipo="info">A atualização <b>{nomeMigracao(d.plano.bloqueio).nome}</b> está meio aplicada. Ela e as seguintes não são aplicadas sozinhas (rodar de novo poderia falhar ou duplicar dados): abra o SQL e confira no Supabase.</Aviso></div>}
             <ul className="space-y-3">{d.migracoes.problemas.map((m) => <MigracaoPendente key={m.arquivo} m={m} ref_={config.ref} />)}</ul>
           </>}

@@ -6,6 +6,7 @@ import { participacoesIdentificadas, RECURSO_PARTICIPACOES } from './participaco
 import { estadosEmpresa, modalidadesEmpresaLiberadas, recursoEmpresaNosEstados } from './recursos-empresa.js'
 import { resumoHomologacoesCnpj, validarIntervaloResumo, UF_ORGAO_RESUMO, RESUMO_EMPRESA_RECURSO } from './resumo-homologacoes-cnpj.js'
 import { consultarHistoricoEmpresa } from './participacoes-historico.js'
+import { contratosEmpresaPncp } from './contratos-empresa.js'
 // Análise de empresa sob demanda: itens vencidos (resultados homologados) por CNPJ, direto da fonte oficial
 // de dados abertos do Compras.gov.br (Lei 14.133, publicados no PNCP). Nada é guardado no banco.
 // Opcional: sanções no Portal da Transparência (CEIS e CNEP), quando PORTAL_TRANSPARENCIA_CHAVE existir.
@@ -286,6 +287,11 @@ export default async function handler(req, res) {
       }, 12)
       const participacoes = await participacoesIdentificadas(homologacoes, { resultadosParciais: incompleto, prazo: Math.min(limite, Date.now() + 18_000) })
       return res.json({ cnpj, de, ate, ...participacoes })
+    }
+    if (req.query?.perfil === 'contratos-pncp-v1') {
+      if (excedeuLimite('contratos-empresa', usuario, 10)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
+      const r = await emCache('contratos-pncp', chaveHomologacoes, 10 * 60_000, () => contratosEmpresaPncp(cnpj, de, ate), 30, (x) => !x.incompleto)
+      return res.json({ cnpj, de, ate, ...r })
     }
     if (req.query?.perfil === 'modalidades-v1') {
       if (restrito) return res.status(403).json({ error: 'As modalidades liberadas já estão identificadas na ficha desta organização.' })
