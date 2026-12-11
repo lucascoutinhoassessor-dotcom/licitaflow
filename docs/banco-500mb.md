@@ -25,12 +25,13 @@ os parados. Os passos 1 e 2 abaixo continuam valendo; o `vacuum full licitaflow_
 | Medição inicial | 851 MB |
 | Migração `20261211140000_itens_jobs_descartados.sql` (65.725 jobs de itens parados e 760.733 ids pausados) + `vacuum full licitaflow_coleta.jobs` | 765 MB |
 | `vacuum full public.oportunidades_itens_indice`: a tabela tinha só 16.481 itens; os 192 MB eram espaço morto. Nada apagado. | 577 MB |
-| `vacuum full public.oportunidades_indice` (311 → 221 MB) | **487 MB** |
+| `vacuum full public.oportunidades_indice` (311 → 221 MB) | 487 MB |
+| Migração `20261211150000_auditoria_sem_coleta_mercados.sql`: a coleta automática de Mercados gravava cada tentativa no `admin_audit` (15 mil linhas, 16 MB em 11 dias); agora só mudanças de configuração. + `vacuum full public.admin_audit` | **471 MB** |
 
 O truncate de `oportunidades_itens_indice` (passo 1 antigo) deixou de ser necessário. Folga ainda pequena: a tabela de
 editais cresce com a coleta (34 mil abertos e 49 mil encerrados há até 30 dias, guardados por causa dos desertos).
-Próximas opções, cada uma com OK do usuário: janela das peças jurídicas de 90 para 60 dias (cerca de −25 MB) e
-retenção do `admin_audit` (18 MB).
+As peças jurídicas ficam com a janela de 90 dias (o usuário precisa delas e quer aumentar): para crescer, levar
+`pecas_juridicas` para o Turso ou mudar para o plano Pro do Supabase.
 
 ## Medição de 27/11/2026
 
