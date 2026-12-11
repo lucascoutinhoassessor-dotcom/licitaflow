@@ -18,6 +18,20 @@ O que mais cresceu sem servir para nada: os jobs de itens pausados e a lista `it
 A migração `20261211140000_itens_jobs_descartados.sql` para esse crescimento (o job de itens novo é descartado) e apaga
 os parados. Os passos 1 e 2 abaixo continuam valendo; o `vacuum full licitaflow_coleta.jobs` entra junto do passo 2.
 
+### Limpeza feita em 11/12/2026 (pela API de Gestão, com token de 7 dias do usuário)
+
+| Passo | Banco depois |
+|---|---|
+| Medição inicial | 851 MB |
+| Migração `20261211140000_itens_jobs_descartados.sql` (65.725 jobs de itens parados e 760.733 ids pausados) + `vacuum full licitaflow_coleta.jobs` | 765 MB |
+| `vacuum full public.oportunidades_itens_indice`: a tabela tinha só 16.481 itens; os 192 MB eram espaço morto. Nada apagado. | 577 MB |
+| `vacuum full public.oportunidades_indice` (311 → 221 MB) | **487 MB** |
+
+O truncate de `oportunidades_itens_indice` (passo 1 antigo) deixou de ser necessário. Folga ainda pequena: a tabela de
+editais cresce com a coleta (34 mil abertos e 49 mil encerrados há até 30 dias, guardados por causa dos desertos).
+Próximas opções, cada uma com OK do usuário: janela das peças jurídicas de 90 para 60 dias (cerca de −25 MB) e
+retenção do `admin_audit` (18 MB).
+
 ## Medição de 27/11/2026
 
 **654 MB** (o plano grátis permite 500 MB).
