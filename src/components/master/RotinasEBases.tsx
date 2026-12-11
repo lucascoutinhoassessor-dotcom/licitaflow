@@ -31,7 +31,7 @@ export default function RotinasEBases() {
   if (q.isError) {
     const falta = /master_rotinas/.test(mensagemErro(q.error))
     return <Card className="p-5"><h2 className="mb-2 flex items-center gap-2 text-lg font-semibold"><Activity className="h-5 w-5 text-primary" />Rotinas automáticas e bases de dados</h2>
-      <Aviso>{falta ? 'O painel das rotinas precisa da atualização do banco "rotinas_status". Use "Corrigir agora" em Banco de dados, acima.' : mensagemErro(q.error)}</Aviso></Card>
+      <Aviso>{falta ? 'O painel das rotinas precisa da atualização do banco "rotinas_status" (arquivo supabase/migrations/20261211130000_rotinas_status.sql). Com a chave do Supabase salva, use "Corrigir agora" em Banco de dados; sem ela, rode esse arquivo no SQL Editor do Supabase.' : mensagemErro(q.error)}</Aviso></Card>
   }
   const s = q.data!
   const rotinas = s.rotinas ?? []
