@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase'
+import { enderecoPeloDominio, supabase } from '@/lib/supabase'
 
 // Som do aviso por push com o app aberto. O master pode enviar um áudio próprio pelo console
 // (/master/som-aviso): ele fica no bucket público "site", sempre no mesmo caminho. Sem arquivo lá,
@@ -19,7 +19,7 @@ export type SomAviso = (typeof SONS_AVISO)[number]['valor']
 
 /** Endereço público do áudio enviado pelo master. `versao` evita pegar uma cópia antiga do CDN. */
 export function urlSomPersonalizado(versao: string | number = Math.floor(Date.now() / 300_000)) {
-  return `${supabase.storage.from('site').getPublicUrl(CAMINHO_SOM_PERSONALIZADO).data.publicUrl}?v=${versao}`
+  return `${enderecoPeloDominio(supabase.storage.from('site').getPublicUrl(CAMINHO_SOM_PERSONALIZADO).data.publicUrl)}?v=${versao}`
 }
 
 /** Baixa o som em uso: o personalizado, se existir; senão o padrão. */
