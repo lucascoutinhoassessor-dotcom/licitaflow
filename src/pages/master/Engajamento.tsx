@@ -149,7 +149,7 @@ export default function Engajamento() {
         </div>
         <p className="-mt-2 text-xs text-muted-foreground">Mensagens urgentes (disputa hoje, prazo, quem sumiu, o que falta configurar) saem no turno em que aparecem; as dicas se espalham pelos outros turnos até o limite do dia.</p>
         <Opcao marcado={cfg.ia_redige} aoMudar={(v) => setCfg({ ...cfg, ia_redige: v })} titulo="A IA personaliza cada mensagem"
-          texto="Antes de sair, a IA (Haiku, custo pequeno) reescreve a mensagem com os números do cliente, o tom escolhido e as suas orientações, sem inventar fatos. Sem a chave da IA na Vercel ou se ela demorar, sai o texto do modelo." />
+          texto={<>Antes de sair, a IA reescreve a mensagem com os números do cliente, o tom escolhido e as suas orientações, sem inventar fatos. Usa a IA cadastrada em <Link to="/master/ias-agentes" className="text-primary hover:underline">IA dos agentes</Link> (o Gemini só escreve para os clientes liberados lá). Sem IA para o cliente, ou se ela demorar, sai o texto do modelo.</>} />
         <Opcao marcado={cfg.revisao} aoMudar={(v) => setCfg({ ...cfg, revisao: v })} titulo="Revisar antes de enviar"
           texto="As mensagens do turno esperam o seu OK no topo desta página (dá para ajustar o texto). O que não for revisado no dia não sai." />
         <Opcao marcado={cfg.reserva} aoMudar={(v) => setCfg({ ...cfg, reserva: v })} titulo="E-mail ou WhatsApp para quem não tem push"

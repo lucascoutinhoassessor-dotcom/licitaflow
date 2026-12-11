@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { previaEngajamentoIA, publicarEngajamento, redigirEngajamento } from './engajamentoIA.js'
+import { lerJSON, previaEngajamentoIA, publicarEngajamento, redigirComChave, redigirEngajamento } from './engajamentoIA.js'
 import { criarHandler } from './push.js'
 
 function sdkFalso(saida: unknown) {
@@ -50,6 +50,29 @@ describe('IA de engajamento', () => {
     const chamar = vi.fn(async (path: string) => (path.endsWith('/engajamento_rascunhos') ? [rascunho] : true))
     expect(await publicarEngajamento({ token: 't', chamar, env: {}, redigir })).toEqual({ ia: 0, prontas: 1 })
     expect(redigir).not.toHaveBeenCalled()
+  })
+
+  it('sem chave da Vercel, usa a IA do painel por cliente (uma consulta por cliente) e pula quem não tem IA liberada', async () => {
+    const publicados: any[] = []
+    const chamar = vi.fn(async (path: string, o: any) => {
+      if (path.endsWith('/engajamento_rascunhos')) return [{ ...rascunho, org_id: 'o1' }, { ...rascunho, id: 'r2', org_id: 'o1' }, { ...rascunho, id: 'r3', org_id: 'o2' }]
+      publicados.push(JSON.parse(o.body)); return true
+    })
+    const obterChave = vi.fn(async (org: string) => (org === 'o1' ? { provedor: 'google', chave: 'k', modelo: 'gemini-x' } : null))
+    const redigirPainel = vi.fn(async () => ({ titulo: 'Do Gemini', texto: 'Texto escrito pelo Gemini.' }))
+    const r = await publicarEngajamento({ token: 't', chamar, env: {}, obterChave, redigirPainel })
+    expect(r).toEqual({ ia: 2, prontas: 1 })
+    expect(obterChave).toHaveBeenCalledTimes(2)
+    expect(publicados.find((p) => p.p_id === 'r3')).toMatchObject({ p_titulo: null, p_texto: null })
+  })
+
+  it('IA do painel: pede JSON, lê a resposta mesmo entre crases e desiste se demorar', async () => {
+    const conversar = vi.fn(async () => ({ texto: '```json\n{"titulo":"Ana, disputa hoje","texto":"Revise a proposta antes da sessão das 14h."}\n```' }))
+    expect(await redigirComChave(rascunho, { provedor: 'google', chave: 'k', modelo: 'g' }, { conversar: conversar as any })).toEqual({ titulo: 'Ana, disputa hoje', texto: 'Revise a proposta antes da sessão das 14h.' })
+    expect((conversar.mock.calls[0] as any[])[0]).toMatchObject({ provedor: 'google', sistema: expect.stringContaining('objeto JSON') })
+    expect(lerJSON('sem json')).toBeNull()
+    const lenta = vi.fn(() => new Promise(() => undefined))
+    await expect(redigirComChave(rascunho, { provedor: 'google', chave: 'k', modelo: 'g' }, { conversar: lenta as any, tempoMs: 10 })).rejects.toThrow('demorou')
   })
 
   it('prévia com a IA só reescreve os turnos que têm mensagem', async () => {
