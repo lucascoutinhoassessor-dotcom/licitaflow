@@ -351,6 +351,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
   const porUf = filtroSemCobertura ? [] : geral.porUf
   const indicadores = useMemo(() => disponivel ? resumirIndicadoresPanorama({ de, ate, uf }, dados?.indicadores) : null, [de, ate, uf, disponivel, dados])
   const dataCurta = (v: string) => v.split('-').reverse().join('/')
+  const ultimoDia = useMemo(() => dados?.panorama.dias.reduce((m, d) => (d.day > m ? d.day : m), '') || null, [dados])
   const [modal, setModal] = useState<AnguloPanorama | null>(null)
   const fechar = () => setModal(null)
 
@@ -375,6 +376,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
           {disponivel ? <>
             <p className="mt-1.5 break-words text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-4xl">{formatarMoeda(a.valor)}</p>
             <p className="mt-1 text-xs text-muted-foreground">{numero(a.itens)} resultados de itens{indicadores && ` em ${numero(indicadores.compras)} compras`}</p>
+            {fonte === 'historico' && ultimoDia && <p className="mt-1 text-xs text-muted-foreground">Dados até {dataCurta(ultimoDia)} · atualizados todo dia com os resultados publicados no Compras.gov.</p>}
           </> : <p className="mt-2 text-sm text-muted-foreground">{filtroSemCobertura
             ? 'Não há dados de visão geral para essa combinação. Pesquise um produto ou serviço para aplicar esses filtros.'
             : 'Sem valores verificados neste recorte. Isso não significa que não houve compras.'}</p>}

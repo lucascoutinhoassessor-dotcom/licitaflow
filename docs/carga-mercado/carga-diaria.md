@@ -1,0 +1,57 @@
+# Carga diária da Análise de mercado (11/12/2026)
+
+A visão geral da Análise de mercado (mapa por estado, valor por mês, compras, órgãos, empresas, catálogo, esfera,
+poder e modalidade) passou a ser atualizada **todo dia**, sem ninguém precisar rodar nada.
+
+## De onde vêm os dados
+
+- **Resultados homologados:** API de dados abertos do Compras.gov, `modulo-contratacoes/3_consultarResultadoItensContratacoes_PNCP_14133`,
+  um dia por vez (cerca de 8 mil resultados num dia útil, uns 35 s para baixar).
+  É a fonte mais completa: num mesmo dia, o arquivo mensal da SEGES (usado antes) tinha 7 resultados do Acre, e a API tem 83.
+- **Esfera e poder:** cadastro do órgão no PNCP (`/api/pncp/v1/orgaos/{cnpj}`), guardado em `dados-mercado/orgaos.json`
+  para não consultar o mesmo órgão de novo.
+- **Modalidade:** posições 7–8 do `idCompra` do Compras.gov (03 Concorrência, 05 Pregão, 06 Dispensa, 07 Inexigibilidade).
+- **Catálogo:** arquivos mensais de itens da SEGES (`compra_item_AAAA_MM.csv.zip`), cruzados pelo `idCompraItem`. Os itens
+  de uma compra entram no mês em que ela foi publicada, então a carga lê os últimos meses. Parte dos resultados fica sem
+  código (`resultadosComCatalogo` menor que o total), e a tela já trata isso.
+
+## Regras
+
+As mesmas do conciliador dos arquivos da SEGES (`scripts/reconcile_csv.py`): vale a versão mais recente de cada resultado;
+conta só resultado ativo, sem cancelamento, sem subcontratação e sem moeda estrangeira; em registro de preços, só o
+primeiro classificado; o dia é a data do resultado e a UF é a da unidade compradora.
+
+## Como roda
+
+- `.github/workflows/atualizar-mercado.yml`, todo dia às 06:23 (Brasília), na main. Também pode ser disparado à mão em
+  GitHub → Actions → "Atualizar Análise de mercado" → Run workflow.
+- `python3 scripts/mercado_api.py diario`:
+  1. baixa os dias que faltam na janela (mês atual e os três anteriores);
+  2. relê os dias de 1, 2, 3, 7 e 14 dias atrás, que o governo ainda completa;
+  3. guarda um resumo por dia em `dados-mercado/dias/AAAA-MM-DD.json.gz` (cerca de 60 KB por dia útil; 400 dias guardados);
+  4. monta `src/data/mercado-panorama-historico.json` e `mercado-indicadores-historico.json`.
+- Depois confere os arquivos com os testes das telas e, se algo mudou, faz um commit na main. A Vercel publica.
+
+## Proteções
+
+- Um dia só é gravado quando todas as páginas vieram (total igual ao informado pela API).
+- Se a nova leitura de um dia vier com mais de 30% menos resultados que a anterior, a anterior fica.
+- Dia com erro não derruba os outros; fica para a próxima rodada.
+- Se os testes das telas falharem, nada é publicado e o site continua com a versão anterior.
+- Os dezembros de 2024 e 2025 (carga anterior, arquivos da SEGES) continuam publicados como estavam, com identificadores
+  próprios; os da carga diária começam depois deles, para não colidir na contagem de distintos.
+
+## Acompanhar
+
+Master → Saúde do sistema → **Rotinas automáticas e bases de dados** → "Análise de mercado": mostra até que dia os
+dados vão. Fica amarelo com mais de 3 dias sem dados novos. Falhas da rotina aparecem em GitHub → Actions.
+
+## Carga inicial e reprocessamento
+
+```
+python3 scripts/mercado_api.py coletar --de 2026-09-01 --ate 2026-12-10      # dias que faltam
+python3 scripts/mercado_api.py coletar --de 2026-11-01 --ate 2026-11-30 --refazer
+python3 scripts/mercado_api.py publicar
+```
+
+Testes: `python3 scripts/test_mercado_api.py` (também em `npm test`).

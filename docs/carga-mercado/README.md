@@ -1,5 +1,7 @@
 # Ensaio isolado de carga da Análise de mercado
 
+> Em uso desde 11/12/2026: a **carga diária** pela API do Compras.gov, descrita em [carga-diaria.md](carga-diaria.md). O ensaio abaixo (fila no banco e worker separado) continua desligado.
+
 Esta entrega **não aplicou migração, não criou cron no serviço e não habilitou
 nenhum coletor em produção**. O banco de Oportunidades/Turso e seus controles
 não são consultados nem alterados por este fluxo.

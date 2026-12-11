@@ -66,7 +66,7 @@ export default function RotinasEBases() {
     {
       id: 'mercado', nome: 'Análise de mercado (homologações)', data: est.mercado?.ate,
       detalhe: est.mercado ? `Meses publicados: ${est.mercado.meses.map((m) => m.split('-').reverse().join('/')).join(', ')}` : 'Arquivo não encontrado no build.',
-      como: 'Arquivo publicado com o site: muda só quando uma nova carga é gerada e publicada.', situacao: avaliarData(est.mercado?.ate, 35),
+      como: 'Automática: carga diária às 06:23 (GitHub Actions → "Atualizar Análise de mercado"), com os resultados do dia anterior pela API do Compras.gov. Cada carga publica o site de novo.', situacao: avaliarData(est.mercado?.ate, 3),
     },
     {
       id: 'pca', nome: 'Contratações futuras (PCA)', data: est.pca?.coletado_em,
