@@ -1,7 +1,7 @@
 // LicitaForce Pregão ao Vivo — processo principal.
 // Janela principal (login no LicitaForce, sessões e eventos) + uma janela por portal, onde o usuário faz o
 // login e resolve o captcha com as próprias mãos. O programa acompanha a sala e manda os eventos ao site.
-const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, Menu, Notification, nativeTheme, Tray, ipcMain, nativeImage, safeStorage, shell } = require('electron')
 const os = require('node:os')
 const path = require('node:path')
 const { criarNuvem } = require('./nuvem.cjs')
@@ -173,8 +173,10 @@ const atualizarUi = () => enviarUi('estado', estadoUi())
 
 function criarPrincipal() {
   principal = new BrowserWindow({
-    width: 1040, height: 760, minWidth: 720, minHeight: 560, title: 'LicitaForce Pregão ao Vivo', icon: icone,
+    width: 1040, height: 760, minWidth: 720, minHeight: 560, title: `LicitaForce Pregão ao Vivo ${app.getVersion()}`, icon: icone,
     backgroundColor: '#0b1220', autoHideMenuBar: true,
+    // Sem a barra cinza do Windows: o topo da própria tela (no visual do site) vira a barra, com os botões do sistema por cima.
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#000000', symbolColor: '#e5e7eb', height: 48 },
     webPreferences: { preload: path.join(__dirname, 'preload-ui.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   })
   principal.loadFile(path.join(__dirname, 'ui', 'index.html'))
@@ -225,7 +227,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
 
   const particao = `persist:portal-${idConector}`
   const janela = new BrowserWindow({
-    width: 1280, height: 860, title: `${conector.nome} — Pregão ao Vivo`, icon: icone, autoHideMenuBar: true,
+    width: 1280, height: 860, title: `${conector.nome} — Pregão ao Vivo ${app.getVersion()}`, icon: icone, autoHideMenuBar: true,
     // A janela pode ficar escondida durante a disputa: sem isso o Chromium desacelera a página escondida.
     webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
   })
@@ -883,6 +885,7 @@ app.on('before-quit', () => { saindo = true })
 app.on('window-all-closed', () => { /* continua na bandeja */ })
 
 app.whenReady().then(async () => {
+  nativeTheme.themeSource = 'dark' // barras das janelas dos portais escuras, como o site
   nuvem = criarNuvem({
     config, safeStorage, nomeComputador: os.hostname().slice(0, 80), versao: app.getVersion(),
     arquivoSessao: path.join(app.getPath('userData'), 'conta.bin'),
@@ -961,7 +964,7 @@ app.whenReady().then(async () => {
           ],
           simulacao: true,
           guia: { conta: true, portalAberto: true, portalLogado: true, salaAberta: false, maquinaLigada: false },
-          portais: estadoUi().portais.map((p) => ({ ...p, acesso: 'liberado', disponivel: true, ...(p.id === 'comprasgov' ? { aberto: true, logado: true, oculto: true } : {}) })),
+          portais: estadoUi().portais.map((p) => (p.id === 'comprasgov' ? { ...p, acesso: 'liberado', disponivel: true, aberto: true, logado: true, oculto: true } : { ...p, acesso: 'em_breve', disponivel: false })),
           ocultarPortal: true,
           propostas: { logado: true, oculto: true, ambiente: 'producao', empresa: { nome: 'EXEMPLO COMERCIO LTDA', cnpj: '12345678000190' }, vistoEm: agora, salaAbrindo: null, lista: [
             { chave: '15841905900122026', titulo: 'UASG 158419 · Pregão 90012/2026', orgao: 'INSTITUTO FEDERAL DE EXEMPLO', situacao: 'Publicada', abertura: '2026-12-05T10:00:00', objeto: 'Aquisição de papel A4 e material de expediente para as unidades.', sala: true },

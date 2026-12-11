@@ -4,7 +4,9 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 "Segoe UI", Inter, system-ui, sans-serif; background: var(--fundo); color: var(--texto); }
-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #000; border-bottom: 1px solid var(--borda); }
+header { display: flex; justify-content: space-between; align-items: center; height: 48px; padding: 0 150px 0 20px; background: #000; border-bottom: 1px solid var(--borda); -webkit-app-region: drag; user-select: none; }
+header button, header a, header input { -webkit-app-region: no-drag; }
+.versao { font-size: 11px; font-weight: 600; color: var(--mudo); border: 1px solid #263248; border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
 .marca { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .marca strong { color: var(--verde); }
 .topo-dir { display: flex; gap: 12px; align-items: center; }
@@ -29,6 +31,8 @@ button.link { background: none; border: 0; color: var(--azul); padding: 0; font-
 .portais { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 12px; }
 .portal { border: 1px solid #263248; border-radius: 12px; padding: 12px; display: grid; gap: 8px; align-content: start; }
 .portal.desligado { opacity: .5; }
+.portal.desligado.breve { opacity: 1; border-style: dashed; border-color: rgba(245, 158, 11, .45); cursor: default; }
+.selo.breve { border-color: #b45309; background: rgba(245, 158, 11, .12); color: #fcd34d; font-weight: 600; text-transform: uppercase; }
 .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
 .selo { justify-self: start; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid #475569; color: var(--mudo); }
 .selo.ok { border-color: #047857; color: #6ee7b7; } .selo.alerta { border-color: #b45309; color: #fcd34d; }
