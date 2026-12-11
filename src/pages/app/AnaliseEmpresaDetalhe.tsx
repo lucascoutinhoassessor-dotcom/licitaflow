@@ -18,6 +18,7 @@ import { consultarContatoFornecedor, type ContatoFornecedor } from '@/lib/compra
 import { formatarWhatsapp } from '@/lib/telefone'
 import HomologacoesPorModalidade from '@/components/HomologacoesPorModalidade'
 import HistoricoParticipacoesEmpresa from '@/components/HistoricoParticipacoesEmpresa'
+import ContratosPncpEmpresa from '@/components/ContratosPncpEmpresa'
 import { ParticipacoesIdentificadasEmpresa } from '@/components/ParticipacoesIdentificadasEmpresa'
 import { useOrg } from '@/providers/OrgProvider'
 import { RECURSO_PARTICIPACOES_EMPRESA } from '@/lib/participacoesEmpresa'
@@ -109,6 +110,7 @@ export default function AnaliseEmpresaDetalhe() {
       {estadosCompra === null || q.isLoading ? <Carregando texto="Consultando resultados oficiais…" /> : q.isError ? (
         <Card className="p-5 text-sm"><p>{(q.error as Error).message}</p><Button className="mt-3" variante="contorno" onClick={() => q.refetch()}>Tentar novamente</Button></Card>
       ) : !a || !org ? <Card className="p-5 text-sm">Não foi possível confirmar as modalidades liberadas para esta organização.</Card> : <>
+        {!a.itensVencidos && !parcial && <p role="note" className="mb-3 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-sm">Nenhuma homologação deste CNPJ no período na base de resultados do Compras.gov. Muitas prefeituras e estados fazem pregão em outras plataformas, e essas homologações não chegam a essa base. Os contratos que os órgãos publicaram no PNCP aparecem em “Contratos publicados no PNCP”, logo abaixo.</p>}
         <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {indicadores.map((k) => (
             <Card key={k.rotulo} className="p-4 sm:p-5">
@@ -118,6 +120,7 @@ export default function AnaliseEmpresaDetalhe() {
             </Card>
           ))}
         </div>
+        <div className="mb-5"><ContratosPncpEmpresa org={org.id} cnpj={cnpj} de={periodo.de} ate={periodo.ate} /></div>
         {org && participacoesLiberadas && <ParticipacoesIdentificadasEmpresa org={org.id} cnpj={cnpj} de={periodo.de} ate={periodo.ate} />}
         {a.escopoModalidades?.restrito && <p className="mb-4 text-xs text-muted-foreground">{modalidades.length ? 'A ficha considera apenas as modalidades liberadas para sua organização.' : 'Nenhuma modalidade está liberada para sua organização.'}{a.escopoModalidades.parcial && ' Algumas compras não tiveram modalidade confirmada e ficaram fora dos totais. Reduza o período para ampliar a conferência.'}</p>}
         {a.coberturaBeneficioMeEpp?.total ? <p className="mb-4 text-xs text-muted-foreground">Aplicação ME/EPP informada em {a.coberturaBeneficioMeEpp.conhecidos} de {a.coberturaBeneficioMeEpp.total} resultados incluídos. Este indicador não mede exclusividade nem cota do edital.</p> : null}

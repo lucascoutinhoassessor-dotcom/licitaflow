@@ -94,3 +94,29 @@ export async function resumirHomologacoesBusca(org: string, cnpj: string, de: st
   }
   return b as ResumoBuscaHomologacoes
 }
+
+export interface ContratoPncpEmpresa {
+  controle: string; titulo: string; objeto: string; orgao: string | null; municipio: string | null; uf: string | null
+  modalidade: string | null; data: string; valor: number | null; url: string | null
+}
+export interface ContratosPncpEmpresa {
+  cnpj: string; de: string; ate: string; incompleto: boolean
+  contratos: number; valor: number; semValor: number
+  porUf: { uf: string; contratos: number; valor: number }[]
+  orgaos: { nome: string | null; uf: string | null; contratos: number; valor: number }[]
+  porMes: { mes: string; contratos: number; valor: number }[]
+  lista: ContratoPncpEmpresa[]
+}
+
+/** Contratos que os órgãos publicaram no PNCP com este CNPJ como fornecedor (cobre prefeituras de outras plataformas). */
+export async function contratosPncpEmpresa(org: string, cnpj: string, de: string, ate: string, signal?: AbortSignal): Promise<ContratosPncpEmpresa> {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) throw new Error('Entre na sua conta para ver os contratos.')
+  const qs = new URLSearchParams({ org, cnpj, de, ate, perfil: 'contratos-pncp-v1' })
+  const r = await fetch(`/api/resultados?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal, cache: 'no-store' })
+  const b = await r.json().catch(() => null)
+  if (!r.ok || b?.cnpj !== cnpj || !Number.isSafeInteger(b?.contratos) || !Array.isArray(b?.lista) || !Array.isArray(b?.orgaos) || !Array.isArray(b?.porUf)) {
+    throw new Error(b?.error ?? 'Não foi possível consultar os contratos no PNCP agora.')
+  }
+  return b as ContratosPncpEmpresa
+}
