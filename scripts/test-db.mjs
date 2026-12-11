@@ -476,12 +476,20 @@ const depois = (await db.query(`select trial_ate::text t from public.organizatio
 expect(r.tipo === 'dias' && r.ate === depois && (new Date(depois) - new Date(antes)) / 86400000 === 30, 'cupom de dias soma os dias ao acesso');
 await as(U1, `update public.organizations set trial_ate = '2099-01-01' where id = '${o1}'`);
 expect((await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t === depois, 'cliente continua sem mudar o prazo do teste direto');
-blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('TESTE30', '${o1}')`);}catch{blocked=true;}
-expect(blocked, 'a mesma organização não usa o cupom duas vezes');
-blocked=false;try{await as(U2, `select public.resgatar_cupom_dias('TESTE30', '${o2}')`);}catch{blocked=true;}
-expect(blocked, 'cupom respeita o limite de usos');
-blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('DEZ', '${o1}')`);}catch{blocked=true;}
-expect(blocked, 'cupom de desconto não vira dias de acesso');
+// Falha de cupom volta como {erro} (sem exceção) para o contador de tentativas não ser desfeito.
+const recusou = async (uid, sql) => { try { return !!(await as(uid, sql)).rows[0].r?.erro } catch { return true } };
+expect(await recusou(U1, `select public.resgatar_cupom_dias('TESTE30', '${o1}') r`), 'a mesma organização não usa o cupom duas vezes');
+expect((await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t === depois, 'segunda tentativa não soma dias');
+expect(await recusou(U2, `select public.resgatar_cupom_dias('TESTE30', '${o2}') r`), 'cupom respeita o limite de usos');
+expect(await recusou(U1, `select public.resgatar_cupom_dias('DEZ', '${o1}') r`), 'cupom de desconto não vira dias de acesso');
+// Chute de código: depois de 10 erros em uma hora, nem o código certo passa (o contador fica gravado).
+await as(U2, `select public.admin_salvar_cupom('SECRETO', 'dias', 5)`);
+for (let i = 0; i < 9; i++) await as(U1, `select public.conferir_cupom('CHUTE${i}', '${o1}') r`);
+expect((await db.query(`select count(*)::int n from public.cupom_tentativas where user_id='${U1}' and not ok`)).rows[0].n >= 10, 'tentativas erradas ficam registradas mesmo com a recusa');
+const bloqueio = (await as(U1, `select public.conferir_cupom('SECRETO', '${o1}') r`)).rows[0].r;
+expect(/Muitas tentativas/.test(bloqueio?.erro ?? ''), 'chute de cupom é barrado após 10 erros por hora');
+expect(!!(await as(U2, `select public.conferir_cupom('SECRETO', '${o2}') r`)).rows[0].r?.codigo, 'outro usuário continua usando cupons');
+expect((await as(U1, `select count(*)::int n from public.cupom_tentativas`)).rows[0].n === 0, 'cliente não lê as tentativas');
 blocked=false;try{await as(U1, `select public.registrar_cupom_desconto('DEZ', '${o1}', '${U1}', null)`);}catch{blocked=true;}
 expect(blocked, 'cliente não consome cupom de desconto direto');
 
