@@ -9,6 +9,8 @@ const links = (texto: string) => [...new Set([...texto.matchAll(/['`](\/app(?:\/
 describe('links das notificações levam a telas que existem', () => {
   it('lê as rotas do app', () => {
     expect(rotas).toContain('agentes/radar')
+    expect(linkExiste('/app/agentes/leitor', rotas)).toBe(true)
+    expect(linkExiste('/app/agentes/leitor/12345678000190/2026/95', rotas)).toBe(true)
     expect(linkExiste('/app/agentes/radar', rotas)).toBe(true)
     expect(linkExiste('/app/processos/abc', rotas)).toBe(true)
     expect(linkExiste('/app/radar', rotas)).toBe(false)

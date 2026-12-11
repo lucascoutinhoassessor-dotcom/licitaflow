@@ -77,5 +77,49 @@ export function usePdfOcr(doc: PDFDocumentProxy) {
     }
   }
 
-  return { registros, status, progresso, ocupado, proximaPagina, executar, cancelar: () => atual.current?.abort() }
+
+  async function reconhecerBusca(paginas: number[], rotacao: number, sinal: AbortSignal) {
+    const encontrados = new Map<number, TextoReconhecidoPdf>()
+    if (atual.current || sinal.aborted || !paginas.length) return encontrados
+    const c = new AbortController()
+    atual.current = c
+    const cancelarBusca = () => c.abort()
+    sinal.addEventListener('abort', cancelarBusca, { once: true })
+    const prazo = window.setTimeout(cancelarBusca, 120_000)
+    const leitor = criarLeitorOcr(c.signal, p => { if (atual.current === c) setProgresso(p) })
+    setOcupado(true)
+    try {
+      for (const n of paginas.slice(0, PAGINAS_POR_LOTE_OCR)) {
+        if (c.signal.aborted) break
+        setStatus(`Reconhecendo página ${n} para a busca…`)
+        setProgresso(null)
+        try {
+          const pg = await aguardarOcr(doc.getPage(n), c.signal)
+          const leitura = await leitor.ler(pg, rotacao)
+          if (c.signal.aborted || atual.current !== c) break
+          encontrados.set(n, leitura)
+          setRegistros(a => new Map(a).set(n, leitura))
+        } catch {
+          // Preserve o texto nativo e o OCR já lido; o próximo lote pode retomar.
+          break
+        }
+      }
+      if (atual.current === c) setStatus(encontrados.size
+        ? `${encontrados.size} página(s) processada(s) para a busca.`
+        : 'Não foi possível reconhecer estas páginas agora.')
+      return encontrados
+    } finally {
+      clearTimeout(prazo)
+      sinal.removeEventListener('abort', cancelarBusca)
+      leitor.encerrar()
+      if (atual.current === c) {
+        atual.current = null
+        setOcupado(false)
+        setProgresso(null)
+      }
+    }
+  }
+
+  return { registros, status, progresso, ocupado, proximaPagina, executar, reconhecerBusca, cancelar: () => atual.current?.abort() }
+
 }

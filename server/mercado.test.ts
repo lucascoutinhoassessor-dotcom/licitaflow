@@ -38,6 +38,17 @@ describe('resumo do mercado', () => {
     expect(r.recentes[0].data).toBe('2026-10-01')
   })
 
+  it('mede apenas marcas de origem válidas e mantém itens cujo dado falta',()=>{
+    const r = resumirMercado([
+      compra({ marca:' hp  INC ' }), compra({ marca:'HP Inc' }), compra({ marca:' N/D ' }),
+      compra({ marca:'Não informada' }), compra({ marca:'SEM MARCA' }), compra({ marca:null }),
+      compra({ marca:22 }), compra({ marca:'PANASONIC' }),
+    ])
+    expect(r.itens).toBe(8)
+    expect(r.itensComMarca).toBe(3)
+    expect(r.totalMarcas).toBe(2)
+    expect(r.marcas.map(x=>x.marca)).toEqual(['HP INC','PANASONIC'])
+  })
   it('descarta preço 50× fora da mediana do mesmo item e unidade', () => {
     const r = resumirMercado([compra({}), compra({}), compra({}), compra({ precoUnitario: 2_000_000 }), compra({ precoUnitario: 0.01 }), compra({ precoUnitario: 5000, siglaUnidadeFornecimento: 'CX' })])
     expect(r.descartadas).toBe(2)

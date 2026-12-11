@@ -3,13 +3,16 @@ import { Database } from 'lucide-react'
 import { Badge, Button, Card } from '@/components/ui'
 import { supabase } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
+import AtualizacaoManualEditais from '@/components/AtualizacaoManualEditais'
 
 type Nivel = 'normal' | 'economia' | 'critico' | 'parado'
 interface Cota {
   plano: string; nomePlano: string; ciclo: string; cicloFim: string; lidas: number; escritas: number; limiteLeituras: number; limiteEscritas: number
   usoLeituras: number; usoEscritas: number; projecaoLeituras: number; projecaoEscritas: number; nivel: Nivel
 }
-interface Situacao { configurado: boolean; coletaAgendada: boolean; editais?: number; abertos?: number; comItens?: number; contadoEm?: string | null; ultimaColeta?: string | null; cargaCompletaEm?: string | null; pausadoAte?: string | null; cota?: Cota; bloqueado?: boolean; bloqueadoAte?: string | null; erro?: string; historicoAte?: string | null; historicoCompletoEm?: string | null }
+type Rodada = { hora: number; estado: 'prevista' | 'aguardando' | 'em_andamento' | 'concluida' | 'parcial' | 'nao_confirmada'; consultadas: number; total: number; concluidaEm: string | null }
+const RODADA_ROTULO: Record<Rodada['estado'], string> = { prevista: 'Prevista', aguardando: 'Aguardando a coleta', em_andamento: 'Em andamento', concluida: 'Concluída', parcial: 'Parcial', nao_confirmada: 'Não confirmada' }
+interface Situacao { rodadasProgramadas?: Rodada[]; configurado: boolean; coletaAgendada: boolean; editais?: number; abertos?: number; comItens?: number; contadoEm?: string | null; ultimaColeta?: string | null; cargaCompletaEm?: string | null; pausadoAte?: string | null; cota?: Cota; bloqueado?: boolean; bloqueadoAte?: string | null; erro?: string; historicoAte?: string | null; historicoCompletoEm?: string | null }
 
 const NIVEL: Record<Nivel, { cor: 'verde' | 'amarelo' | 'vermelho'; texto: string; explica: string }> = {
   normal: { cor: 'verde', texto: 'Cota folgada', explica: 'Tudo funcionando normalmente.' },
@@ -40,7 +43,7 @@ async function situacao(): Promise<Situacao> {
 
 /** Master: base rápida de dados brutos (Turso). Mostra se está conectada e quanto já foi coletado. */
 export default function TursoStatus() {
-  const q = useQuery({ queryKey: ['turso-situacao'], queryFn: situacao, retry: false, refetchInterval: 5 * 60_000 })
+  const q = useQuery({ queryKey: ['turso-situacao'], queryFn: situacao, retry: false, refetchInterval: 2 * 60_000 })
   const s = q.data
   return (
     <Card className="mb-6 space-y-3 p-5">
@@ -48,6 +51,19 @@ export default function TursoStatus() {
         <h2 className="flex min-w-0 flex-1 items-center gap-2 font-semibold"><Database className="h-4 w-4 text-sky-400" />Base rápida de dados brutos (Turso)</h2>
         {s && <Badge cor={s.bloqueado ? 'vermelho' : s.configurado && s.coletaAgendada ? 'verde' : 'amarelo'}>{s.bloqueado ? 'Bloqueada pelo Turso' : !s.configurado ? 'Não conectada' : s.coletaAgendada ? 'Coletando' : 'Conectada, coleta parada'}</Badge>}
       </div>
+      <AtualizacaoManualEditais disponivel={!!s?.configurado && s.coletaAgendada && !s.bloqueado && s.cota?.nivel !== 'parado'} consultandoColetor={q.isPending} />
+      <section className="space-y-2 rounded-lg border p-3" aria-labelledby="titulo-rodadas-automaticas">
+        <h3 id="titulo-rodadas-automaticas" className="text-sm font-medium">Cinco rodadas automáticas de editais</h3>
+        <p className="text-xs text-muted-foreground">Horário de Brasília. Cada janela registra o avanço da coleta contínua, sem substituir o botão manual. Uma rodada só fica concluída quando o PNCP responde até a última página do dia nas 13 modalidades.</p>
+        {s?.rodadasProgramadas?.length ? <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {s.rodadasProgramadas.map(r => <li key={r.hora} className="min-w-0 rounded border p-2 text-xs">
+            <p className="font-semibold">{String(r.hora).padStart(2, '0')}:00</p>
+            <p className="mt-1">{RODADA_ROTULO[r.estado]}</p>
+            <p className="mt-1 text-muted-foreground">{r.consultadas}/{r.total} modalidades</p>
+            {r.concluidaEm && <p className="mt-1 text-muted-foreground">{formatarDataHora(r.concluidaEm)}</p>}
+          </li>)}
+        </ul> : <p className="text-xs text-muted-foreground">{q.isPending ? 'Consultando as rodadas…' : 'Não foi possível consultar as rodadas.'}</p>}
+      </section>
       <p className="text-sm text-muted-foreground">O coletor grava aqui o edital bruto assim que ele muda no PNCP, sem pesar no banco do Supabase. O Supabase cuida do login e dispara a coleta a cada minuto; os painéis leem o Turso.</p>
       {s?.bloqueado && <div className="space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
         <p className="font-medium text-destructive">O Turso bloqueou o banco porque a cota do mês estourou.</p>
@@ -78,7 +94,7 @@ export default function TursoStatus() {
         <li>Na Vercel, cadastre <code>TURSO_DATABASE_URL</code> e <code>TURSO_AUTH_TOKEN</code> e faça um novo deploy.</li>
         <li>Ligue a coleta no Supabase (o token do agendador já é gerado no banco; passo a passo em docs/turso.md).</li>
       </ol>}
-      <Button tamanho="sm" variante="contorno" onClick={() => q.refetch()} carregando={q.isFetching}>Atualizar</Button>
+      <Button tamanho="sm" variante="contorno" onClick={() => q.refetch()} carregando={q.isFetching}>Atualizar status</Button>
     </Card>
   )
 }

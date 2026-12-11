@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { AssistenteComercialMaster } from '@/components/AssistenteComercial'
+import GeminiPorCliente from '@/components/master/GeminiPorCliente'
 import PassoAPassoFornecedores from '@/components/master/PassoAPassoFornecedores'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -69,6 +70,7 @@ export default function IAsPlataforma() {
         return <FormConexao key={`${destino}-${p}-${c?.updated_at ?? 'nova'}`} destino={destino} provedor={p} salva={c} aoSalvar={async () => { await qc.invalidateQueries({ queryKey: ['master-ias-plataforma'] }); await qc.invalidateQueries({ queryKey: ['ia-chaves'] }) }} />
       })}
     </div>}
+    <div className="mt-5"><GeminiPorCliente key={destino} destino={destino} /></div>
     {agentes ? <div className="mt-5"><PassoAPassoFornecedores /></div> : <div id="condicoes-assistente" className="scroll-mt-24"><AssistenteComercialMaster /></div>}
   </>
 }
@@ -123,8 +125,8 @@ function FormConexao({ provedor, salva, destino, aoSalvar }: { provedor: Provedo
         {disponiveis.map((m) => <label key={m} className="flex gap-2 break-all text-xs"><input type="checkbox" className="accent-primary" checked={modelos.includes(m)} disabled={m === modelo} onChange={(e) => setModelos(e.target.checked ? [...modelos, m] : modelos.filter((x) => x !== m))} />{m}</label>)}
       </div></fieldset>}
     </>}
-    <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" checked={ativa} onChange={(e) => setAtiva(e.target.checked)} className="mt-1 accent-primary" />{destino === 'agentes' ? 'Usar esta conexão nos agentes da plataforma' : 'Oferecer esta conexão no assistente dos clientes'}</label>
-    <p className="text-xs text-muted-foreground">{destino === 'agentes' ? 'O Leitor, o Jurídico e os Fornecedores com IA passam a usar esta conexão, respeitando os limites dos planos. A conexão anterior dos agentes é desativada.' : 'Esta conexão aparece em Minha IA quando o uso do assistente estiver liberado nas condições comerciais abaixo. A franquia vem do plano; pacotes extras têm saldo próprio.'} Ativar faz um pequeno teste no provedor.</p>
+    <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" checked={ativa} onChange={(e) => setAtiva(e.target.checked)} className="mt-1 accent-primary" />{provedor === 'google' ? 'Ativar conexão para clientes autorizados no Gemini' : destino === 'agentes' ? 'Usar esta conexão nos agentes da plataforma' : 'Oferecer esta conexão no assistente dos clientes'}</label>
+    <p className="text-xs text-muted-foreground">{provedor === 'google' ? (agentes ? 'Autorize cada cliente abaixo. Ao ativar o Gemini, a conexão anterior dos agentes é desativada.' : 'Autorize cada cliente abaixo. A franquia e os créditos do cliente continuam valendo.') : destino === 'agentes' ? 'O Leitor, o Jurídico e os Fornecedores com IA passam a usar esta conexão, respeitando os limites dos planos. A conexão anterior dos agentes é desativada.' : 'Esta conexão aparece em Minha IA quando o uso do assistente estiver liberado nas condições comerciais abaixo. A franquia vem do plano; pacotes extras têm saldo próprio.'} Ativar faz um pequeno teste no provedor.</p>
     {erro && <Aviso>{erro}</Aviso>}{diagnostico && <p className="whitespace-pre-wrap break-words text-sm">{diagnostico}</p>}
     <div className="flex flex-wrap gap-2">
       <Button onClick={() => executar('salvar')} carregando={ocupado === 'salvar'} disabled={!!ocupado || !modelos.length}>Salvar configuração</Button>

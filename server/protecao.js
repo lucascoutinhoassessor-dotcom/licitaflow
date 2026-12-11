@@ -5,13 +5,14 @@ const caches = new Map()
 const janelas = new Map()
 
 /** Guarda o resultado de `gerar()` por `ttlMs` (no máximo `max` chaves por espaço). */
-export async function emCache(espaco, chave, ttlMs, gerar, max = 300) {
+export async function emCache(espaco, chave, ttlMs, gerar, max = 300, podeGuardar = () => true) {
   let mapa = caches.get(espaco)
   if (!mapa) { mapa = new Map(); caches.set(espaco, mapa) }
   const agora = Date.now()
   const atual = mapa.get(chave)
   if (atual && atual.expira > agora) return atual.valor
   const valor = await gerar()
+  if (!podeGuardar(valor)) return valor
   mapa.set(chave, { valor, expira: agora + ttlMs })
   if (mapa.size > max) mapa.delete(mapa.keys().next().value)
   return valor

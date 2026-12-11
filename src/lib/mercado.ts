@@ -19,7 +19,7 @@ export interface AnaliseMercado {
   porMes: (Soma & { mes: string })[]
   totalOrgaos: number; orgaos: (Soma & { nome: string; unidade: string | null; uasg: string | null; uf: string | null })[]
   totalEmpresas: number; empresas: (Soma & { cnpj: string; nome: string | null })[]
-  totalMarcas: number; marcas: (Soma & { marca: string })[]
+  totalMarcas: number; itensComMarca?: number; marcas: (Soma & { marca: string })[]
   catalogo: (Soma & { codigo: string })[]
   esferas: (Soma & { id: string })[]; poderes: (Soma & { id: string })[]; modalidades: (Soma & { id: number })[]
   unidades: EstatisticaUnidade[]
@@ -37,4 +37,21 @@ export async function analisarMercado(f: FiltrosMercado, signal?: AbortSignal): 
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível montar a análise de mercado agora.')
   return corpo as AnaliseMercado
+}
+
+type PanoramaDinamico = {
+  panorama: NonNullable<Parameters<typeof import('./mercadoPanorama').resumirPanoramaAmostra>[1]>,
+  indicadores: NonNullable<Parameters<typeof import('./mercadoPanoramaIndicadores').resumirIndicadoresPanorama>[1]>,
+}
+export async function buscarPanoramaDinamico(org:string,signal?:AbortSignal):Promise<PanoramaDinamico|null> {
+  const {data}=await supabase.auth.getSession()
+  if(!data.session)return null
+  const q=new URLSearchParams({acao:'panorama',org})
+  const r=await fetch(`/api/mercado?${q}`,{headers:{Authorization:`Bearer ${data.session.access_token}`},signal})
+  if(!r.ok)return null
+  const corpo=await r.json().catch(()=>null)
+  const a=corpo?.ativo
+  if(a?.panorama?.versao!==1||a?.panorama?.escopo!=='parcial'||a?.indicadores?.versao!==1||
+    !Array.isArray(a.panorama.dias)||!Array.isArray(a.indicadores.dias))return null
+  return a as PanoramaDinamico
 }

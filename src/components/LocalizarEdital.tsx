@@ -7,9 +7,11 @@ import { Badge, Button, Card, Select, Vazio } from '@/components/ui'
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { codigoComprasnet, portalCompra } from '@/lib/portais'
-import { rotaOportunidade } from '@/lib/pncp'
+import { contratacaoSemDisputa, dataPncp, rotaOportunidade } from '@/lib/pncp'
 import { formatarMoeda } from '@/lib/format'
 import { editalDireto, localizarEditais, MAX_TERMOS, rotaEditalDireto, separarTermos, tipoTermo, validarLocalizar } from '@/lib/localizar'
+import { useModulos } from '@/hooks/useModulos'
+import { compraEmPortalLiberado } from '@/lib/portaisVisibilidade'
 import ContagemDisputa from '@/components/ContagemDisputa'
 
 const CHAVE = 'lf-localizar-edital'
@@ -31,12 +33,13 @@ function lerSalvo(): Consulta {
  */
 export default function LocalizarEdital() {
   const navigate = useNavigate()
+  const { estados } = useModulos()
   const [inicial] = useState(lerSalvo)
   const [termos, setTermos] = useState<string[]>(inicial.termos), [rascunho, setRascunho] = useState(''), [uf, setUf] = useState(inicial.uf)
   const [consulta, setConsulta] = useState<Consulta | null>(inicial.termos.length ? inicial : null)
   const campo = useRef<HTMLInputElement>(null)
   const q = useQuery({
-    queryKey: ['localizar-edital', consulta], enabled: !!consulta, retry: 1, staleTime: 5 * 60_000,
+    queryKey: ['localizar-edital', consulta], enabled: !!consulta && estados != null, retry: 1, staleTime: 5 * 60_000,
     queryFn: ({ signal }) => localizarEditais(consulta!.termos, consulta!.uf, signal),
   })
   /** Transforma o texto em etiquetas (validando cada uma) e devolve a lista nova. */
@@ -82,7 +85,7 @@ export default function LocalizarEdital() {
     try { sessionStorage.setItem(CHAVE, JSON.stringify(nova)) } catch { /* armazenamento indisponível */ }
     if (JSON.stringify(nova) === JSON.stringify(consulta)) void q.refetch(); else setConsulta(nova)
   }
-  const lista = q.data?.data ?? [], total = q.data?.total ?? 0
+  const lista = (q.data?.data ?? []).filter(c=>compraEmPortalLiberado(c,estados)), total = lista.length
   return <>
     <Card className="mb-5 p-4">
       <form onSubmit={localizar} className="space-y-3">
@@ -114,19 +117,22 @@ export default function LocalizarEdital() {
     {consulta && !q.isFetching && !q.isError && lista.length === 0
       ? <Vazio icone={SearchX} titulo="Nenhum edital com esse número" texto="Confira o número e o ano, tente sem a UF ou cole o link do edital no PNCP." />
       : <div className="space-y-3">{lista.map((c) => {
-        const encerrado = !!c.dataEncerramentoProposta && new Date(c.dataEncerramentoProposta) < new Date()
+        const modalidade = c.modalidadeNome?.trim() || (c.modalidadeId === 9 ? 'Inexigibilidade' : c.modalidadeId === 8 ? 'Dispensa' : 'Modalidade não informada')
+        const direta = contratacaoSemDisputa(c.modalidadeId, modalidade, c.modoDisputaId)
+        const prazo = dataPncp(c.dataEncerramentoProposta)
+        const encerrado = !!prazo && Date.parse(prazo) < Date.now()
         return <Card key={c.numeroControlePNCP} className="p-4">
-          <h2 className="line-clamp-2 break-words text-sm font-semibold sm:text-base"><Link to={rotaOportunidade(c)} state={{ compra: c }} className="text-sky-700 underline-offset-2 hover:underline dark:text-sky-300">{c.modalidadeNome} Nº {codigoComprasnet(c)?.numero ?? `${c.numeroCompra}/${c.anoCompra}`} – {c.orgaoEntidade.razaoSocial} / {c.unidadeOrgao.ufSigla}</Link></h2>
+          <h2 className="line-clamp-2 break-words text-sm font-semibold sm:text-base"><Link to={rotaOportunidade(c)} state={{ compra: c }} className="text-sky-700 underline-offset-2 hover:underline dark:text-sky-300">{modalidade} Nº {codigoComprasnet(c)?.numero ?? `${c.numeroCompra}/${c.anoCompra}`} – {c.orgaoEntidade.razaoSocial} / {c.unidadeOrgao.ufSigla}</Link></h2>
           <p className="mt-1 line-clamp-2 break-words text-sm text-muted-foreground">{c.objetoCompra}</p>
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <Badge cor={encerrado ? 'neutro' : 'verde'}>{encerrado ? 'Sessão encerrada' : 'Recebendo propostas'}</Badge>
+            <Badge cor={direta || !prazo || encerrado ? 'neutro' : 'verde'}>{direta ? 'Contratação direta' : !prazo ? 'Prazo não informado' : encerrado ? 'Sessão encerrada' : 'Recebendo propostas'}</Badge>
             <Badge>{c.valorTotalEstimado ? formatarMoeda(c.valorTotalEstimado) : 'Valor não divulgado'}</Badge>
             <Badge className="gap-1.5"><IconePortal id={portalCompra(c)[0]} nome={portalCompra(c)[1]} />{portalCompra(c)[1]}</Badge>
             <CodigoComprasnet compra={c} />
           </div>
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-            <ContagemDisputa data={c.dataEncerramentoProposta} />
-            <Link to={`${rotaOportunidade(c)}#itens`} state={{ compra: c }} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver itens</Link>
+            <div>{!direta && prazo && <ContagemDisputa data={c.dataEncerramentoProposta} />}</div>
+            <Link to={`${rotaOportunidade(c)}#${direta ? 'contratacao' : 'itens'}`} state={{ compra: c }} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />{direta ? 'Ver documentos e resultado' : 'Ver itens'}</Link>
           </div>
         </Card>
       })}</div>}

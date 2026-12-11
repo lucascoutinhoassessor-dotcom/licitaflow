@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest'
-vi.mock('./turso.js', () => ({ clienteTurso: () => ({}), buscarTurso: vi.fn(), FiltroInvalido: class extends Error {}, CotaTurso: class extends Error {}, BloqueioTurso: class extends Error {} }))
+vi.mock('./turso.js', () => ({ clienteTurso: () => ({}), buscarTurso: vi.fn(), coletarRodada: vi.fn(), FiltroInvalido: class extends Error {}, CotaTurso: class extends Error {}, BloqueioTurso: class extends Error {} }))
 vi.mock('./mercados.js', () => ({ buscarAnuncios: vi.fn().mockResolvedValue({ anuncios: [], total: 0 }), coletarMercados: vi.fn(), importarCaixa: vi.fn() }))
 import handler, { criarHandler } from './oportunidades.js'
 import { buscarTurso } from './turso.js'

@@ -24,8 +24,7 @@ export function AcessoNegadoMaster({ falhaVerificacao = false, aoTentar }: { fal
         )}
         <button
           onClick={async () => {
-            await sair()
-            navigate('/master/entrar', { replace: true })
+            if (await sair()) navigate('/master/entrar', { replace: true })
           }}
           className={`mt-3 h-10 w-full rounded-md text-sm font-semibold ${falhaVerificacao ? 'border border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'mt-6 bg-amber-500 text-zinc-950 hover:bg-amber-400'}`}
         >

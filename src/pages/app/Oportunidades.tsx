@@ -1,9 +1,10 @@
+import CompartilharOportunidade from '@/components/CompartilharOportunidade'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { diaBrasilia, filtrosResumoHoje } from '@/lib/resumoEditais'
 import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Package, Radar, Search, X } from 'lucide-react'
+import { ExternalLink, Package, Radar, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge, Button, CabecalhoPagina, Campo, Card, Input, Select, Vazio } from '@/components/ui'
 import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
@@ -22,7 +23,8 @@ import IminenciaDeserto from '@/components/IminenciaDeserto'
 import LocalizarEdital from '@/components/LocalizarEdital'
 import AtalhosOportunidades, { type AcaoAtalho } from '@/components/AtalhosOportunidades'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
-import { codigoComprasnet, portalCompra, PORTAIS } from '@/lib/portais'
+import { codigoComprasnet, portalCompra, URL_LICITACOES_CAIXA } from '@/lib/portais'
+import { compraEmPortalLiberado, estadoPortal, portaisLiberados } from '@/lib/portaisVisibilidade'
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { FiltroLiberado } from '@/components/FiltroLiberado'
@@ -58,7 +60,7 @@ function lerResultadoSalvo(chave:string):{em:number;data:ResultadoIndice}|undefi
 }
 export default function Oportunidades() {
   const [parametros]=useSearchParams()
-  const { podeEditar }=useOrg(),padrao=useEmpresaPadrao()
+  const { podeEditar, org }=useOrg(),padrao=useEmpresaPadrao()
   const [empresaId,setEmpresaId]=useState(padrao)
   useEffect(()=>setEmpresaId(padrao),[padrao])
   // Padrão: sessões dos próximos 15 dias, em dias úteis; a lista já abre carregada.
@@ -82,7 +84,7 @@ export default function Oportunidades() {
   const [pagina,setPagina]=useState(inicial.pagina)
   const [abaEscolhida,setAba]=useState<Aba>(()=>parametros.get('publicadas')==='hoje'?'abertas':lerAba()),[atalho,setAtalho]=useState<{portal:string;vez:number;tipo?:'4';busca?:string;uf?:string}>()
   const recursos=useRecursos()
-  const abas=ABAS.filter(([,,r])=>!r||recursos.estado(r)==='liberado')
+  const abas=ABAS.filter(([id,,r])=>(!r||recursos.estado(r)==='liberado')&&(id!=='iminencia'||estadoPortal(recursos.estados,'pcp')==='liberado'))
   // Aba que o master deixou de liberar volta para os editais abertos.
   const aba:Aba=abas.some(([id])=>id===abaEscolhida)?abaEscolhida:'abertas'
   function usarAtalho(a:AcaoAtalho){
@@ -103,12 +105,12 @@ export default function Oportunidades() {
   // Filtros que o master não liberou voltam ao padrão (ex.: valor guardado de uma busca anterior).
   const {estados}=useFiltrosLiberados()
   const efetiva=useMemo(()=>consulta&&filtrosParaConsulta(consulta,estados),[consulta,estados])
-  const chaveResultado=JSON.stringify([efetiva,pagina]),salvo=lerResultadoSalvo(chaveResultado)
+  const chaveResultado=JSON.stringify([org?.id,efetiva,pagina]),salvo=lerResultadoSalvo(chaveResultado)
   const q=useQuery({
-    queryKey:['oportunidades-indexadas',efetiva,pagina],enabled:!!efetiva&&estados!==null&&aba==='abertas',retry:false,staleTime:VALIDADE_BUSCA,gcTime:30*60_000,
+    queryKey:['oportunidades-indexadas',org?.id,efetiva,pagina],enabled:!!org&&!!efetiva&&estados!=null&&aba==='abertas',retry:false,staleTime:VALIDADE_BUSCA,gcTime:30*60_000,
     initialData:salvo?.data,initialDataUpdatedAt:salvo?.em,
     queryFn:async({signal})=>{
-      const r=await pesquisarIndice(efetiva!,pagina,signal)
+      const r=await pesquisarIndice(efetiva!,pagina,signal,org?.id)
       try{sessionStorage.setItem(CHAVE_RESULTADO,JSON.stringify({chave:chaveResultado,em:Date.now(),data:r}))}catch{/* armazenamento indisponível ou cheio */}
       return r
     },
@@ -116,12 +118,14 @@ export default function Oportunidades() {
   // Órgãos da base rápida: só quando o usuário abre o seletor, e para a busca que está na tela (cada lista lê ~36 mil linhas do Turso).
   const [orgaosDe,setOrgaosDe]=useState<Filtros|null>(null)
   const orgaosQ=useQuery({
-    queryKey:['oportunidades-orgaos',efetiva],enabled:!!efetiva&&orgaosDe===efetiva&&!!q.data?.orgaosSobDemanda,staleTime:30*60_000,gcTime:30*60_000,retry:0,
-    queryFn:({signal})=>pesquisarOrgaos(efetiva!,signal),
+    queryKey:['oportunidades-orgaos',org?.id,efetiva],enabled:!!org&&!!efetiva&&estados!=null&&orgaosDe===efetiva&&!!q.data?.orgaosSobDemanda,staleTime:30*60_000,gcTime:30*60_000,retry:0,
+    queryFn:({signal})=>pesquisarOrgaos(efetiva!,signal,org?.id),
   })
-  const lista=q.data?.data??[],visiveis=lista
+  const lista=(q.data?.data??[]).filter(c=>compraEmPortalLiberado(c,estados)),visiveis=lista
+  const portaisAtivos=portaisLiberados(estados)
   const totalPaginas=Math.max(1,q.data?.totalPaginas??1)
   const catalogo=q.data?.catalogo
+  const resultadoFiltrado=lista.length!==(q.data?.data?.length??0)
   const set=(k:keyof Filtros)=>(e:{target:{value:string}})=>setF(x=>({...x,[k]:e.target.value}))
   const fv=aplicarLiberacao(f,estados)
   const extras=(fv.portais.length>0?1:0)+(fv.modalidades.length>0?1:0)+[fv.orgao,fv.minimo,fv.maximo,fv.itemMinimo,fv.itemMaximo,fv.maxItens,fv.naoDivulgado,fv.exclusivo,fv.excluirSrp,fv.excluir.trim(),fv.tipoItem,fv.modosDisputa.length].filter(Boolean).length
@@ -162,13 +166,14 @@ export default function Oportunidades() {
         className={`min-h-9 min-w-0 flex-1 rounded-full px-2 py-1 text-xs font-semibold leading-tight transition-colors sm:flex-none sm:px-4 sm:text-sm ${aba===id?'bg-primary text-primary-foreground':'text-muted-foreground hover:text-foreground'}`}>{rotulo}</button>)}
     </div>}
     {aba==='desertas'?<OportunidadesDesertas atalho={atalho} />:aba==='iminencia'?<IminenciaDeserto aoVerDesertas={recursos.estado('recurso-sem-vencedor')==='liberado'?({busca,uf})=>{setAtalho(x=>({portal:'',vez:(x?.vez??0)+1,tipo:'4',busca,uf}));setAba('desertas')}:undefined} />:aba==='localizar'?<LocalizarEdital />:<>
+    {org && estados === undefined && <p role="alert" className="mb-3 text-sm text-destructive">Não foi possível verificar os portais liberados. <button className="underline" onClick={()=>window.location.reload()}>Recarregar</button></p>}
     <Card className="mb-5 p-4">
       <form onSubmit={pesquisar} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row"><div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input className="pl-9" aria-label="Pesquisar oportunidades" placeholder="O que sua empresa vende? Ex.: notebook; computador" value={f.busca} onChange={set('busca')} maxLength={300} /></div><Button type="submit" carregando={q.isFetching}>Buscar oportunidades</Button></div>
         <p className="text-xs text-muted-foreground">Busque pelo produto ou serviço. Use palavras juntas para combinar os termos ou separe por “;” para buscar alternativas. Os resultados respeitam os filtros selecionados.</p>
         <div className="flex flex-col gap-2 sm:flex-row"><FiltroLiberado id="filtro-publicacao" className="min-w-0 flex-1"><Select aria-label="Situação dos editais" value={fv.situacao} onChange={set('situacao')}><option value="abertas">Por data de abertura</option><option value="publicacoes">Por data de publicação</option></Select></FiltroLiberado><FiltroLiberado id="filtro-uf" className="min-w-0 flex-1"><SeletorEstados className="min-w-0" valor={ufsDe(fv)} aoMudar={ufs=>setF(x=>({...x,...comUfs(ufs)}))} aoAplicar={()=>pesquisar()} carregando={q.isFetching} /></FiltroLiberado><MenuFiltros ativos={extras} colunas={2} aoLimpar={()=>setF(x=>({...x,...filtrosExtras,busca:x.busca,aberturaDe:x.aberturaDe,aberturaAte:x.aberturaAte,diasUteis:x.diasUteis,inverter:x.inverter}))}
           rodape={fechar=><Button type="button" carregando={q.isFetching} onClick={()=>{fechar();pesquisar()}}>Aplicar e buscar</Button>}>
-          <FiltrosOportunidades f={f} mudar={setF} compras={[]} orgaos={q.data?.orgaosSobDemanda?orgaosQ.data??[]:q.data?.orgaos??[]} aoAbrirOrgaos={()=>setOrgaosDe(efetiva)} carregandoOrgaos={orgaosQ.isFetching} />
+          <FiltrosOportunidades f={fv} mudar={setF} compras={[]} orgaos={q.data?.orgaosSobDemanda?orgaosQ.data??[]:q.data?.orgaos??[]} aoAbrirOrgaos={()=>setOrgaosDe(efetiva)} carregandoOrgaos={orgaosQ.isFetching} />
         </MenuFiltros></div>
         {fv.situacao==='abertas'&&<>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Período de abertura">
@@ -191,12 +196,16 @@ export default function Oportunidades() {
       </form>
     </Card>
     {!consulta?<Vazio icone={Radar} titulo="Encontre sua próxima oportunidade" texto="Pesquise o produto ou serviço. Por padrão, a busca inclui o Brasil inteiro e editais recebendo propostas." />:<>
-      {efetiva&&<div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Filtros aplicados"><span className="mr-1 text-xs font-medium text-muted-foreground">Filtros aplicados:</span>{resumoFiltros(efetiva,modalidadesLiberadas(estados).length,PORTAIS.length).map(({rotulo,remover})=><span key={rotulo} className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-500/60 bg-emerald-500/15 py-0.5 pl-2.5 pr-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+      {efetiva&&<div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Filtros aplicados"><span className="mr-1 text-xs font-medium text-muted-foreground">Filtros aplicados:</span>{resumoFiltros({...efetiva,portais:consulta ? aplicarLiberacao(consulta,estados).portais : []},modalidadesLiberadas(estados).length,portaisAtivos.length).map(({rotulo,remover})=><span key={rotulo} className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-500/60 bg-emerald-500/15 py-0.5 pl-2.5 pr-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
         <span className={`truncate ${remover?'':'pr-1.5'}`}>{rotulo}</span>
         {remover&&<button type="button" onClick={()=>removerFiltro(remover)} disabled={q.isFetching} aria-label={`Tirar o filtro ${rotulo}`} title="Tirar este filtro" className="grid h-5 w-5 shrink-0 place-items-center rounded-full transition-colors hover:bg-emerald-500/30 disabled:opacity-50"><X className="h-3.5 w-3.5" /></button>}
       </span>)}</div>}
+      {fv.portais.length === 1 && fv.portais[0] === 'caixa' && efetiva?.portais.includes('caixa') && <Card className="mb-3 flex flex-wrap items-center justify-between gap-2 p-3">
+        <p className="text-sm text-muted-foreground">Para conferir avisos fora deste recorte, consulte também a busca oficial.</p>
+        <a href={URL_LICITACOES_CAIXA} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"><ExternalLink aria-hidden="true" className="h-4 w-4" />Consultar licitações da CAIXA</a>
+      </Card>}
       <div role="status" aria-live="polite" className="mb-4 space-y-2">
-        {q.isFetching?<p className="text-sm text-muted-foreground">Pesquisando...</p>:q.isError?<div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><p>{q.error.message}</p><Button tamanho="sm" variante="contorno" onClick={()=>q.refetch()}>Tentar novamente</Button></div>:<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{q.data?.totalLimitado?`Mais de ${(q.data.totalRegistros).toLocaleString('pt-BR')} oportunidades encontradas`:<>{(q.data?.totalRegistros??0).toLocaleString('pt-BR')} {(q.data?.totalRegistros??0)===1?'oportunidade encontrada':'oportunidades encontradas'}</>}</p>
+        {q.isFetching?<p className="text-sm text-muted-foreground">Pesquisando...</p>:q.isError?<div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><p>{q.error.message}</p><Button tamanho="sm" variante="contorno" onClick={()=>q.refetch()}>Tentar novamente</Button></div>:<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{resultadoFiltrado?`${lista.length} oportunidades nesta página`:q.data?.totalLimitado?`Mais de ${(q.data.totalRegistros).toLocaleString('pt-BR')} oportunidades encontradas`:<>{(q.data?.totalRegistros??0).toLocaleString('pt-BR')} {(q.data?.totalRegistros??0)===1?'oportunidade encontrada':'oportunidades encontradas'}</>}</p>
           <BotaoInverterOrdem invertido={!!consulta.inverter} aoMudar={inverter=>{const novo={...consulta,inverter};setF(v=>({...v,inverter}));setPagina(1);setConsulta(novo)}}
             normal={consulta.situacao==='abertas'?'Mais próximas primeiro':'Mais recentes primeiro'} inverso={consulta.situacao==='abertas'?'Mais distantes primeiro':'Mais antigas primeiro'} /></div>}
         {catalogo?.ultima_coleta_em&&<p className="text-xs text-muted-foreground">Base atualizada em {new Date(catalogo.ultima_coleta_em).toLocaleString('pt-BR')}.</p>}
@@ -216,7 +225,7 @@ export default function Oportunidades() {
           <div className="mt-2.5 flex flex-wrap items-center gap-2"><Badge cor="verde">{c.modalidadeNome}</Badge>{c.srp===true&&<Badge cor="azul">Registro de preço</Badge>}{nomeModoDisputa(c.modoDisputaId)&&<Badge>{nomeModoDisputa(c.modoDisputaId)}</Badge>}{c.materialOuServico&&<Badge title={c.tipoEstimado?'Deduzido pelo objeto do edital; confirme nos itens.':undefined}>{c.materialOuServico==='M'?'Material':c.materialOuServico==='S'?'Serviço':'Material e serviço'}{c.tipoEstimado?' (estimado)':''}</Badge>}<Badge>{c.valorTotalEstimado?formatarMoeda(c.valorTotalEstimado):'Valor não divulgado'}</Badge></div>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{c.dataEncerramentoProposta&&new Date(c.dataEncerramentoProposta).getTime()<Date.now()?<><span className="font-semibold">Disputa em {new Date(c.dataEncerramentoProposta).toLocaleDateString('pt-BR')}</span><Badge>Encerrado</Badge></>:<ContagemDisputa data={c.dataEncerramentoProposta} />}</div>
           <div className="mt-2 flex flex-wrap gap-2"><Badge className="gap-1.5"><IconePortal id={portalCompra(c)[0]} nome={portalCompra(c)[1]} />{portalCompra(c)[1]}</Badge><Badge>{c.unidadeOrgao.municipioNome}/{c.unidadeOrgao.ufSigla}</Badge><CodigoComprasnet compra={c} /></div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">{recursos.estado('recurso-ver-itens-edital')==='liberado'&&<Link to={`${rotaOportunidade(c)}#itens`} state={{compra:c}} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver itens</Link>}{existente?<Link className="text-sm text-primary hover:underline" to={`/app/processos/${existente.id}`}>Abrir processo</Link>:podeEditar&&<RecursoLiberado id="recurso-importar-oportunidade"><Button tamanho="sm" disabled={processos.isLoading||processos.isError||importacao.ocupado} onClick={()=>importar(c)}>Adicionar aos processos</Button></RecursoLiberado>}</div>
+          <div className="mt-3 flex flex-wrap items-center gap-3"><CompartilharOportunidade compra={c} permiteFonteOficial={recursos.estado('recurso-abrir-edital-portal') === 'liberado'} />{recursos.estado('recurso-ver-itens-edital')==='liberado'&&<Link to={`${rotaOportunidade(c)}#itens`} state={{compra:c}} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver itens</Link>}{existente?<Link className="text-sm text-primary hover:underline" to={`/app/processos/${existente.id}`}>Abrir processo</Link>:podeEditar&&<RecursoLiberado id="recurso-importar-oportunidade"><Button tamanho="sm" disabled={processos.isLoading||processos.isError||importacao.ocupado} onClick={()=>importar(c)}>Adicionar aos processos</Button></RecursoLiberado>}</div>
         </Card>
       })}</div>}
       {processos.isError&&<p role="alert" className="mt-3 text-sm text-destructive">Não foi possível verificar os processos já importados. <button className="underline" onClick={()=>processos.refetch()}>Tentar novamente</button></p>}

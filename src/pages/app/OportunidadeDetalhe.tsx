@@ -1,3 +1,4 @@
+import CompartilharOportunidade from '@/components/CompartilharOportunidade'
 import { categoriasGeracaoDocumento } from '@/lib/recursosDocumentais'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { EnviarAosMentorados } from '@/components/EnviarAosMentorados'
@@ -7,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ExternalLink, FilePenLine, FileSearch, Plus, Share2, Users } from 'lucide-react'
 import { linkPublicoOportunidade } from '@/lib/oportunidadePublica'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
-import { rotaLeitor } from '@/lib/leitor'
+import AcoesIAEdital from '@/components/AcoesIAEdital'
 import { toast } from 'sonner'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { Badge, Button, Card, Carregando, Modal, Vazio } from '@/components/ui'
@@ -17,6 +18,9 @@ import PotenciaisItem from '@/components/PotenciaisItem'
 import IconePortal from '@/components/IconePortal'
 import { IconeFuncionalidade } from '@/components/IconeFuncionalidade'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
+import { idCompraPorControle } from '@/lib/compraFederal'
+import { consultarComLimite } from '@/lib/conexao'
+import ResultadosContratacaoDireta from './ResultadosContratacaoDireta'
 import EmpresasDisputa from '@/components/EmpresasDisputa'
 import ArquivosEdital, { BotaoArquivos } from '@/components/ArquivosEdital'
 import { AnotacoesOportunidade } from '@/components/AnotacoesOportunidade'
@@ -24,7 +28,7 @@ import { chaveAnotacoes } from '@/lib/anotacoes'
 import CategoriasObjeto from '@/components/CategoriasObjeto'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista } from '@/hooks/useDados'
-import { linkCompra, type CompraPNCP } from '@/lib/pncp'
+import { contratacaoSemDisputa, linkCompra, type CompraPNCP } from '@/lib/pncp'
 import { buscarCompra, consultarItensDoEdital } from '@/lib/importarOportunidade'
 import { useAdicionarOportunidade } from '@/hooks/useAdicionarOportunidade'
 import { itensDoEdital } from '@/lib/itensIndice'
@@ -33,14 +37,16 @@ import { codigoComprasnet, portalCompra, urlOrigem } from '@/lib/portais'
 import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
-import { ConcorrentesEdital, ConcorrentesGrupo, itemParaConcorrentes, PropostasDaCompra } from '@/components/ConcorrentesItem'
-import EnviarAta from '@/components/EnviarAta'
+import { ConcorrentesEdital, ConcorrentesGrupo, itemParaConcorrentes } from '@/components/ConcorrentesItem'
 import { atasDaCompra, atasEnviadas, juntarAtas } from '@/lib/atas'
 import { identificacaoGrupo } from '@/lib/itensEdital'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
-import { idCompraComprasnet, resultadosDoEdital } from '@/lib/resultadosEdital'
+import { gruposDaCompra, idCompraComprasnet, resultadosDoEdital } from '@/lib/resultadosEdital'
+import { fonteOficialDoItem } from '@/lib/fonteOficialItem'
+import { atasDeEscopoVinculado, vincularItensDoPortal } from '@/lib/concorrentesVinculo'
 import { oportunidadeParaDocumento, type OportunidadeDocumento } from '@/lib/oportunidadeDocumento'
+import { PedidoConcorrentesApp } from '@/components/PedidoConcorrentesApp'
 
 const GerarDocumento = lazy(() => import('@/components/GerarDocumento').then(m => ({ default: m.GerarDocumento })))
 
@@ -53,7 +59,6 @@ export default function OportunidadeDetalhe() {
   const { estado: estadoModulo } = useModulos()
   const { estado: estadoRecurso } = useRecursos()
   const agentes = estadoModulo('/app/agentes') === 'liberado'
-  const concorrentes = estadoRecurso('recurso-concorrentes-edital') === 'liberado'
   const arquivos = estadoRecurso('recurso-arquivos-edital') === 'liberado'
   const geraDocumentos = estadoRecurso('recurso-gerar-propostas-declaracoes')
   const categorias = categoriasGeracaoDocumento(estadoRecurso)
@@ -64,22 +69,62 @@ export default function OportunidadeDetalhe() {
   const [editalDocumento, setEditalDocumento] = useState<{ dados: OportunidadeDocumento; processo?: Processo } | null>(null)
   const valida = /^\d{14}$/.test(cnpj) && /^\d{4}$/.test(ano) && /^\d+$/.test(seq)
   const compraEstado = estado?.compra && estado.compra.orgaoEntidade.cnpj === cnpj && String(estado.compra.anoCompra) === ano && String(estado.compra.sequencialCompra) === seq ? estado.compra : undefined
-  const q = useQuery({ queryKey: ['oportunidade', cnpj, ano, seq], enabled: valida && !compraEstado, queryFn: ({ signal }) => buscarCompra(cnpj, ano, seq, signal), staleTime: 300_000, retry: 1 })
+  const q = useQuery({ queryKey: ['oportunidade', cnpj, ano, seq], enabled: valida && !compraEstado, queryFn: ({ signal }) => consultarComLimite(abort => buscarCompra(cnpj, ano, seq, abort), signal), staleTime: 300_000, retry: false })
   const compra = compraEstado ?? q.data
+  const controleRota = `${cnpj}-1-${seq.padStart(6, '0')}/${ano}`
+  const [pncpDemorou, setPncpDemorou] = useState<string | null>(null)
+  useEffect(() => {
+    if (!valida || compra || !q.isFetching) return
+    const timer = setTimeout(() => setPncpDemorou(controleRota), 2800)
+    return () => clearTimeout(timer)
+  }, [compra, controleRota, q.isFetching, valida])
+  const podeAbrirCompraFederal = estadoModulo('/app/compras') === 'liberado'
+  const modoRecuperacao = !compra && (q.isError || pncpDemorou === controleRota)
+  const viaCompras = useQuery({
+    queryKey: ['compra-id-por-controle', controleRota],
+    enabled: valida && /^\d{1,6}$/.test(seq) && modoRecuperacao && podeAbrirCompraFederal,
+    queryFn: ({ signal }) => idCompraPorControle(controleRota, signal), staleTime: 600_000, retry: false,
+  })
+  const direta = contratacaoSemDisputa(compra?.modalidadeId, compra?.modalidadeNome, compra?.modoDisputaId)
+  const concorrentes = !direta && estadoRecurso('recurso-concorrentes-edital') === 'liberado'
   const consultaItens = useQuery({ queryKey: ['itens-edital-cobertura', compra?.numeroControlePNCP], enabled: !!compra, queryFn: ({ signal }) => consultarItensDoEdital(compra!, signal), staleTime: 300_000, retry: 1 })
-  const itens = { ...consultaItens, data: consultaItens.data?.itens }
+  const itensBase = consultaItens.data?.itens
   const encerrada = !!compra?.dataEncerramentoProposta && new Date(compra.dataEncerramentoProposta) < new Date()
-  const temResultado = !!itens.data?.some((i) => i.temResultado)
-  const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: concorrentes && temResultado, queryFn: ({ signal }) => resultadosDoEdital(compra!, itens.data!, signal), staleTime: 600_000, retry: 1 })
+  const temResultado = !!itensBase?.some((i) => i.temResultado)
+  const resultados = useQuery({ queryKey: ['resultados-edital', compra?.numeroControlePNCP], enabled: (direta || concorrentes) && temResultado, queryFn: ({ signal }) => resultadosDoEdital(compra!, itensBase!, signal), staleTime: 600_000, retry: 1 })
   // Mesmas consultas do quadro de empresas e da página da compra (cache compartilhado): atas do PNCP e propostas enviadas.
-  const idCompra = compra ? idCompraComprasnet(compra) : null
-  const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: concorrentes && !!compra && (encerrada || temResultado || !compra.dataEncerramentoProposta), staleTime: 3_600_000, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
+  const portalDoEdital = compra ? portalCompra(compra)[0] : null
+  const idDaOrigem = compra && portalDoEdital === 'comprasnet' ? idCompraComprasnet(compra) : null
+  const resolverId = useQuery({
+    queryKey: ['compra-id-por-controle', compra?.numeroControlePNCP],
+    enabled: concorrentes && !!compra && !idDaOrigem && (portalDoEdital === 'comprasnet' || portalDoEdital === 'outros'),
+    queryFn: ({ signal }) => idCompraPorControle(compra!.numeroControlePNCP, signal),
+    staleTime: 600_000, retry: false,
+  })
+  const idCompra = idDaOrigem ?? resolverId.data ?? null
+  const vinculoExato = !idDaOrigem && !!resolverId.data
+  const mapaPortal = useQuery({
+    queryKey: ['mapa-itens-compra-portal', resolverId.data],
+    enabled: concorrentes && vinculoExato && !!itensBase?.length,
+    queryFn: ({ signal }) => gruposDaCompra(resolverId.data!, signal),
+    staleTime: 600_000, retry: false,
+  })
+  const itens = { ...consultaItens, data: vinculoExato && mapaPortal.data && itensBase ? vincularItensDoPortal(itensBase, mapaPortal.data) : itensBase }
+  const chegouAbertura = Boolean(compra?.dataAberturaProposta && Date.parse(compra.dataAberturaProposta) <= Date.now())
+  const atasPncp = useQuery({ queryKey: ['atas-compra', compra?.numeroControlePNCP], enabled: concorrentes && !!compra && (encerrada || chegouAbertura || temResultado || !compra.dataEncerramentoProposta), staleTime: 15 * 60_000, refetchOnWindowFocus: false, retry: 1, queryFn: ({ signal }) => atasDaCompra(compra!.numeroControlePNCP, signal) })
   const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: concorrentes && !!idCompra, staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra!, signal) })
   const atasJuntas = juntarAtas(atasPncp.data, enviadas.data)
-  const mostrarConcorrentes = concorrentes && (encerrada || temResultado || Boolean(atasJuntas?.itens?.some((secao) => secao.empresas.length)))
-  const carregandoPropostas = atasPncp.isLoading || enviadas.isLoading || resultados.isLoading
+  const atasPorEscopo = (tipo: 'item' | 'grupo', numero?: number) =>
+    idDaOrigem ? atasJuntas : atasDeEscopoVinculado(atasJuntas, vinculoExato && mapaPortal.data ? tipo : 'item', vinculoExato && mapaPortal.data ? numero : undefined)
+  const grupoOficial = (tipo: 'grupo' | 'lote', id: string) => vinculoExato && (itens.data ?? []).some(i =>
+    identificacaoGrupo(i, tipo) === id && i.numeroPortal != null && mapaPortal.data?.grupos?.[i.numeroItem] === Number(id))
+  const carregandoPropostas = [atasPncp, enviadas, resolverId, mapaPortal].some(q => q.isLoading && q.fetchStatus !== 'idle')
+  const carregandoResultados = consultaItens.isLoading || (resultados.isLoading && resultados.fetchStatus !== 'idle')
   const temHomologados = new Set(resultados.data?.map(r => r.item))
-  const tentarNovamente = atasPncp.isError || enviadas.isError || resultados.isError ? () => {
+  const tentarNovamente = atasPncp.isError || enviadas.isError || resultados.isError || consultaItens.isError || resolverId.isError || mapaPortal.isError ? () => {
+    if (resolverId.isError) void resolverId.refetch()
+    if (mapaPortal.isError) void mapaPortal.refetch()
+    if (consultaItens.isError) void consultaItens.refetch()
     if (atasPncp.isError) void atasPncp.refetch()
     if (enviadas.isError) void enviadas.refetch()
     if (resultados.isError) void resultados.refetch()
@@ -88,11 +133,59 @@ export default function OportunidadeDetalhe() {
   const importacao = useAdicionarOportunidade()
   // "Ver itens" na lista abre a página já na seção de itens.
   useEffect(() => {
-    if (local.hash === '#itens' && itens.isSuccess) document.getElementById('itens')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [local.hash, itens.isSuccess])
+    if (direta && compra && ['#contratacao', '#itens'].includes(local.hash)) document.getElementById('contratacao')?.scrollIntoView({ block: 'start' })
+    else if (local.hash === '#itens' && itens.isSuccess) document.getElementById('itens')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [local.hash, itens.isSuccess, direta, compra])
 
   if (!valida) return <Vazio titulo="Edital não encontrado" texto="O endereço deste edital está incompleto." acao={<Link to="/app/oportunidades"><Button variante="contorno">Voltar às oportunidades</Button></Link>} />
-  if (!compra) return q.isError ? <Vazio titulo="Não foi possível abrir o edital" texto={(q.error as Error).message} acao={<Button variante="contorno" onClick={() => q.refetch()}>Tentar novamente</Button>} /> : <Carregando />
+  if (!compra) {
+    if (!modoRecuperacao) return <Carregando texto="Consultando a compra…" />
+    const fonte = `https://pncp.gov.br/app/editais/${cnpj}/${ano}/${seq}`
+    return <>
+      <Card className="mb-5 p-5 text-sm" role="status">
+        <h1 className="font-semibold">Consulta da compra demorando</h1>
+        <p className="mt-1 text-muted-foreground">O PNCP ainda não retornou os dados desta compra. Isso não significa que a compra não exista.</p>
+        <p className="mt-1 break-words text-xs text-muted-foreground">Controle PNCP: {controleRota}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {podeAbrirCompraFederal && viaCompras.data && <Link className="font-semibold text-primary underline" to={`/app/compras/${viaCompras.data}`}>Abrir compra no sistema</Link>}
+          {viaCompras.isFetching && !viaCompras.data && <span>Consultando o mesmo registro no Compras.gov.br…</span>}
+          {estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && <a className="text-sm font-semibold text-primary underline" href={fonte} target="_blank" rel="noopener noreferrer">Ver registro no PNCP</a>}
+          {(q.isError || viaCompras.isError) && <Button variante="contorno" tamanho="sm" onClick={() => {
+            if (q.isError) void q.refetch()
+            if (viaCompras.isError) void viaCompras.refetch()
+          }}>Tentar novamente</Button>}
+        </div>
+      </Card>
+      {arquivos && <ArquivosEdital cnpj={cnpj} ano={Number(ano)} seq={Number(seq)} linkFonte={fonte} />}
+    </>
+  }
+
+  if (direta) return <section id="contratacao" className="min-w-0 scroll-mt-20">
+    <Link to="/app/oportunidades" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="h-4 w-4" /> Voltar às oportunidades
+    </Link>
+    <Card className="mb-5 p-5 sm:p-7">
+      <Badge>Contratação direta</Badge>
+      <h1 className="mt-2 text-xl font-bold">{compra.modalidadeNome?.trim() || (compra.modalidadeId === 9 ? 'Inexigibilidade' : 'Dispensa')} Nº {codigoComprasnet(compra)?.numero ?? compra.numeroCompra}</h1>
+      <p className="text-sm text-muted-foreground">{compra.orgaoEntidade.razaoSocial} · {compra.unidadeOrgao.municipioNome}/{compra.unidadeOrgao.ufSigla}</p>
+      <p className="mt-3 whitespace-pre-wrap break-words">{compra.objetoCompra}</p>
+      <p className="mt-2 break-words text-xs text-muted-foreground">Controle PNCP: {compra.numeroControlePNCP}</p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <CompartilharOportunidade compra={compra} permiteFonteOficial={estadoRecurso('recurso-abrir-edital-portal') === 'liberado'} />
+        {estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && <a href={linkCompra(compra)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline"><ExternalLink className="h-4 w-4" /> Ver contratação no PNCP</a>}
+        {arquivos && <a href="#arquivos" className="text-sm font-semibold text-primary underline">Ver documentos publicados</a>}
+        <a href="#resultado-contratacao" className="text-sm font-semibold text-primary underline">Ver resultado publicado</a>
+      </div>
+    </Card>
+    {arquivos && <div id="arquivos" className="scroll-mt-20"><ArquivosEdital cnpj={compra.orgaoEntidade.cnpj} ano={compra.anoCompra} seq={compra.sequencialCompra} linkFonte={linkCompra(compra)} /></div>}
+    <div id="resultado-contratacao" className="scroll-mt-20">
+      <ResultadosContratacaoDireta resultados={resultados.data ?? []} carregando={carregandoResultados} tentarNovamente={tentarNovamente} />
+    </div>
+    {!!itens.data?.length && <section id="itens">
+      <h2 className="mb-3 text-lg font-semibold">Itens da contratação</h2>
+      <ItensAcordeao itens={itens.data} tipoEdital={compra.materialOuServico} />
+    </section>}
+  </section>
 
   const existente = processos.data?.find((p) => p.empresa_id === (empresaId || padrao) && p.pncp_controle === compra.numeroControlePNCP)
   const origem = urlOrigem(compra)
@@ -150,12 +243,13 @@ export default function OportunidadeDetalhe() {
           <ContagemDisputa data={compra.dataEncerramentoProposta} className="mt-4 justify-center" />
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <CompartilharOportunidade compra={compra} permiteFonteOficial={estadoRecurso('recurso-abrir-edital-portal') === 'liberado'} />
           {origem && estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && <a href={origem} target="_blank" rel="noopener noreferrer"><Button variante="contorno" tamanho="sm"><ExternalLink className="h-4 w-4" />Acessar no portal</Button></a>}
+          {concorrentes && <a href="#empresas-identificadas" className="inline-flex items-center px-2 text-sm font-semibold text-primary underline">Ver empresas identificadas</a>}
           <RecursoLiberado id="recurso-arquivos-edital"><BotaoArquivos /></RecursoLiberado>
           <Button variante="contorno" tamanho="sm" onClick={compartilhar}><Share2 className="h-4 w-4" />Compartilhar</Button>
           {podeEditar && categorias.alguma && estadoModulo('/app/documentos') === 'liberado' && <RecursoLiberado id="recurso-gerar-propostas-declaracoes"><Button variante="contorno" tamanho="sm" data-realca-icone disabled={(categorias.propostas && itens.isLoading) || processos.isLoading} onClick={abrirDocumentos}><IconeFuncionalidade icone={FilePenLine} compacto />{acaoDocumento}</Button></RecursoLiberado>}
-          {agentes && estadoRecurso('recurso-agente-leitor') === 'liberado' && <Link to={rotaLeitor(compra.numeroControlePNCP)}><Button tamanho="sm"><FileSearch className="h-4 w-4" />Ler edital com IA</Button></Link>}
-          {agentes && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <Link to={`/app/agentes/fornecedores?controle=${encodeURIComponent(compra.numeroControlePNCP)}`}><Button variante="contorno" tamanho="sm"><Users className="h-4 w-4" />Encontrar fornecedores</Button></Link>}
+          {agentes && <AcoesIAEdital controle={compra.numeroControlePNCP} leitor={estadoRecurso('recurso-agente-leitor') === 'liberado'} fornecedores={estadoRecurso('recurso-fornecedores-ia') === 'liberado'} />}
           <EnviarAosMentorados compra={compra} />
         </div>
       </Card>
@@ -198,8 +292,8 @@ export default function OportunidadeDetalhe() {
       {/* Anotações da equipe (as mesmas do processo deste edital); a IA usa nas análises. */}
       <AnotacoesOportunidade chave={chaveAnotacoes({ controle: compra.numeroControlePNCP })} />
 
-      {/* Depois da abertura das propostas, as atas publicadas no PNCP mostram quem disputou. */}
-      {mostrarConcorrentes && <EmpresasDisputa controle={compra.numeroControlePNCP} colocacoes={resultados.data} portal={(enviadas.data ?? []).flatMap((a) => a.resultado.itens ?? []).filter((i) => i.fonte === 'portal')} carregandoResultados={resultados.isLoading && resultados.fetchStatus !== 'idle'} />}
+      {/* Mostra o que estiver disponível no sistema, inclusive quando ainda não há cobertura. */}
+      {concorrentes && <EmpresasDisputa colocacoes={resultados.data} atas={atasJuntas} carregandoAtas={carregandoPropostas} carregandoResultados={carregandoResultados} tentarNovamente={tentarNovamente} />}
 
       {existente && <details className="mb-5 rounded-xl border p-4"><summary className="cursor-pointer font-semibold">Tarefas e checklist deste certame</summary><div className="mt-4"><TarefasProcesso processo={existente} podeEditar={podeEditar}/></div></details>}
 
@@ -207,18 +301,26 @@ export default function OportunidadeDetalhe() {
 
       <section id="itens">
         <h2 className="mb-3 text-lg font-semibold">Itens do edital</h2>
-        {mostrarConcorrentes && idCompra && <EnviarAta idCompra={idCompra} controle={compra.numeroControlePNCP} enviadas={enviadas.data ?? []} />}
+        {concorrentes && idCompra && itens.data && <PedidoConcorrentesApp idCompra={idCompra} itens={itens.data.map((i) => i.numeroPortal ?? i.numeroItem)} temPropostas={Boolean(atasJuntas?.itens?.some((sec) => sec.fonte === 'portal' && sec.empresas.length > 0))} />}
         {itens.isLoading ? <Carregando texto="Carregando itens…" /> : itens.isError ? (
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
-        ) : <PropostasDaCompra key={compra.numeroControlePNCP} idCompra={mostrarConcorrentes ? idCompra : null} itens={(itens.data ?? []).map((i) => i.numeroPortal ?? i.numeroItem)}
-          temPropostas={Boolean(atasJuntas?.itens?.some((sec) => sec.fonte === 'portal' && sec.empresas.length > 0))}>
-          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => mostrarConcorrentes && ((itens.data?.length ?? 0) === 1 || temHomologados.has(i.numeroItem) || Boolean(atasJuntas?.itens?.some(sec =>
+        ) : (
+          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => concorrentes && ((itens.data?.length ?? 0) === 1 || temHomologados.has(i.numeroItem) || Boolean(atasPorEscopo('item', i.numeroPortal)?.itens?.some(sec =>
             sec.tipo === 'item' && sec.numero === (sec.fonte === 'portal' ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
-          )))} extra={(i) => <>
-            <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />
-            {mostrarConcorrentes && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} />}
-          </>} extraGrupo={(tipo, id) => mostrarConcorrentes && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} />} />
-        </PropostasDaCompra>}
+          )))} extra={(i) => {
+            const urlOficial = fonteOficialDoItem(idCompra, i, itens.data ?? [], concorrentes && estadoRecurso('recurso-abrir-edital-portal') === 'liberado')
+            return <>
+              <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />
+              {concorrentes && <ConcorrentesEdital item={i} todos={itens.data ?? []} colocacoes={resultados.data} atas={atasPorEscopo('item', i.numeroPortal)} carregando={carregandoPropostas || carregandoResultados} tentarNovamente={tentarNovamente} />}
+              {urlOficial && <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <a href={urlOficial} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1.5 font-semibold text-primary underline">
+                  <ExternalLink aria-hidden="true" className="h-4 w-4" />Ver propostas no Compras.gov.br
+                </a>
+                <span>Abre a consulta oficial deste item em outra aba.</span>
+              </div>}
+            </>
+          }} extraGrupo={(tipo, id) => concorrentes && /^\d+$/.test(id) && <ConcorrentesGrupo tipo={tipo} numero={Number(id)} membros={(itens.data ?? []).filter((i) => identificacaoGrupo(i, tipo) === id).map((i) => itemParaConcorrentes(i, resultados.data))} atas={atasPorEscopo('grupo', grupoOficial(tipo, id) ? Number(id) : undefined)} carregando={carregandoPropostas || carregandoResultados} tentarNovamente={tentarNovamente} />} />
+        )}
       </section>
     </>
   )

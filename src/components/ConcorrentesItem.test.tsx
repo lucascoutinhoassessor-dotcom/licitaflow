@@ -5,10 +5,12 @@ import { StaticRouter } from 'react-router-dom/server'
 import { ConcorrentesGrupo, PainelConcorrentes } from './ConcorrentesItem'
 import type { Concorrente } from '@/lib/concorrentesItem'
 
+vi.mock('@/hooks/useAcessoFichaEmpresa', () => ({ useAcessoFichaEmpresa: () => false }))
+
 vi.mock('@/lib/compraFederal', () => ({ consultarContatoFornecedor: vi.fn() }))
 
 const reserva: Concorrente = {
-  chave: 'reserva', nome: 'Empresa Reserva', cnpj: null, porte: null, meEpp: false, colocacao: 2,
+  chave: 'reserva', nome: 'Empresa Reserva', cnpj: null, porte: null, meEpp: false, colocacao: null, ordemHomologacao: 2,
   valorUnitario: 49, valorTotal: null, situacao: 'classificada', motivo: null, fonte: 'oficial',
 }
 
@@ -28,8 +30,9 @@ describe('classificação na própria tela', () => {
   it('mostra a reserva direto e informa o limite do resultado homologado', () => {
     const html = renderToStaticMarkup(<StaticRouter location="/"><PainelConcorrentes tipo="item" numero={5} lista={[reserva]} carregando={false} /></StaticRouter>)
     expect(html).toContain('Empresa Reserva')
-    expect(html).toContain('2º colocado')
-    expect(html).toContain('Resultados homologados divulgados')
+    expect(html).not.toContain('2º colocado')
+    expect(html).toContain('Ordem no resultado: 2')
+    expect(html).toContain('A ordem do resultado não é a posição na disputa')
     expect(html).not.toMatch(/iframe|extensão|Sincronizar propostas/)
   })
 
@@ -48,6 +51,20 @@ describe('classificação na própria tela', () => {
     expect(html).toContain('sem atribuir a elas uma posição no lote')
     expect(html).not.toContain('2º colocado')
     expect(html).not.toContain('Proposta inicial')
+  })
+
+  it('só oferece ordenação pelo preço ofertado quando há preços de propostas por item', () => {
+    const lista = [reserva, { ...reserva, chave: 'preco', valorOfertado: 40, colocacao: 4, origemColocacao: 'portal' as const }]
+    const render = (tipo: 'item' | 'grupo', preco = true) => renderToStaticMarkup(<StaticRouter location="/">
+      <PainelConcorrentes tipo={tipo} numero={5} lista={preco ? lista : [reserva, { ...reserva, chave: 'homologado' }]} carregando={false} />
+    </StaticRouter>)
+    const html = render('item')
+    expect(html).toContain('Ordem das propostas do item 5')
+    expect(html).toContain('Menor preço ofertado')
+    expect(html).toContain('4º colocado na disputa')
+    expect(html).toContain('Preço ofertado (unit.)')
+    expect(render('grupo')).not.toContain('Menor preço ofertado')
+    expect(render('item', false)).not.toContain('Menor preço ofertado')
   })
 
   it('distingue fonte indisponível de classificação ainda não disponível', () => {

@@ -124,7 +124,7 @@ export default function MasterLayout() {
       </div>
       <div className="mt-1 grid grid-cols-2 gap-1">
         <a className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white" href="/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5"/>Site</a>
-        <button onClick={async () => { await sair(); navigate('/master/entrar', { replace: true }) }} className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white"><LogOut className="h-3.5 w-3.5"/>Sair</button>
+        <button onClick={async () => { if (await sair()) navigate('/master/entrar', { replace: true }) }} className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white"><LogOut className="h-3.5 w-3.5"/>Sair</button>
       </div>
     </div>
   </>

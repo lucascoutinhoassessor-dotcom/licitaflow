@@ -2,14 +2,16 @@ import { InstalarApp } from '@/components/InstalarApp'
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { useCatalogoPlanos } from '@/hooks/useCatalogoPlanos'
 import { useConteudoSite } from '@/hooks/useConteudoSite'
-import { comDias, imagemSegura, linkSeguro, type ConteudoSite, type SecaoSite } from '@/lib/conteudoSite'
+import { comDias, corEtiquetaItem, imagemSegura, linkSeguro, type ConteudoSite, type SecaoSite } from '@/lib/conteudoSite'
 import { Link } from 'react-router-dom'
+import { PREFIXO_CLIENTE, URL_SITE } from '@/lib/pwa'
 import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion'
 import { ArrowRight, Check, ChevronDown, Menu, X } from 'lucide-react'
 import { useAuth } from '@/providers/AuthProvider'
 import { cn } from '@/lib/utils'
 import { useDiasTeste } from '@/hooks/useDiasTeste'
 import { HeroMockup } from './HeroMockup'
+import { LinkAcessoLanding, AvisoNavegadorInstagram, oferecerPainelNaLanding } from './AcessoLanding'
 import { icone } from './icones'
 
 const ease = [0.16, 1, 0.3, 1] as const
@@ -37,10 +39,25 @@ function Revelar({ children, atraso = 0, className }: { children: ReactNode; atr
   )
 }
 
+/** Links editáveis de acesso usam a rota final, sem popup nem /cliente duplicado.
+ * Conserva cupom/plano/retorno da configuração; outras rotas e sites não são afetados. */
+function acessoDiretoNaLanding(destino: string) {
+  if (!destino.startsWith('/') && !/^https:\/\//i.test(destino)) return null
+  if (destino.startsWith('//')) return null
+  try {
+    const url = new URL(destino, URL_SITE)
+    if (url.origin !== URL_SITE || url.username || url.password) return null
+    const rota = /^\/(?:cliente\/)?(app|entrar|checkout|cadastro)\/?$/.exec(url.pathname)
+    return rota ? `${PREFIXO_CLIENTE}/${rota[1]}${url.search}${url.hash}` : null
+  } catch { return null }
+}
+
 /** Link editável: /rota vira navegação interna; #, https, mailto e tel viram <a>. Na prévia do master nada navega. */
 function Destino({ link, className, children, previa, onClick }: { link: string; className?: string; children: ReactNode; previa?: boolean; onClick?: () => void }) {
   const l = linkSeguro(link) || '#'
   const bloquear = (e: MouseEvent) => { if (previa) e.preventDefault(); onClick?.() }
+  const acesso = acessoDiretoNaLanding(l)
+  if (acesso && !previa) return <a href={acesso} className={className} onClick={onClick}>{children}</a>
   if (l.startsWith('/') && !previa) return <Link to={l} className={className} onClick={onClick}>{children}</Link>
   const externo = /^https?:\/\//i.test(l)
   return <a href={l} className={className} onClick={bloquear} {...(externo ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>
@@ -97,18 +114,19 @@ function destinoCompra(link: string, dias: number) {
 
 function BotaoPrincipal({ link, children, className, previa }: { link: string; children: ReactNode; className?: string; previa?: boolean }) {
   const dias = useDiasTeste()
-  return (
-    <Destino
-      link={destinoCompra(link, dias)}
-      previa={previa}
-      className={cn('group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-black/30 transition hover:brightness-110', className)}
-    >
-      <span className="absolute inset-0 rounded-full" style={GRAD_BOTAO} />
-      <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
-      <span className="relative">{children}</span>
-      <ArrowRight className="relative h-4 w-4 transition-transform group-hover:translate-x-1" />
-    </Destino>
-  )
+  const { user } = useAuth()
+  const destino = destinoCompra(link, dias)
+  const abrirPainel = oferecerPainelNaLanding(destino, !!user, previa)
+  const classes = cn('group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-black/30 transition hover:brightness-110', className)
+  const conteudo = <>
+    <span className="absolute inset-0 rounded-full" style={GRAD_BOTAO} />
+    <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-1" />
+    <span className="relative">{abrirPainel ? 'Ir para o painel' : children}</span>
+    <ArrowRight className="relative h-4 w-4 transition-transform group-hover:translate-x-1" />
+  </>
+  return abrirPainel
+    ? <LinkAcessoLanding painel className={classes}>{conteudo}</LinkAcessoLanding>
+    : <Destino link={destino} previa={previa} className={classes}>{conteudo}</Destino>
 }
 
 function Logo({ c, className }: { c: ConteudoSite; className?: string }) {
@@ -151,10 +169,10 @@ function Navbar({ c, previa }: { c: ConteudoSite; previa?: boolean }) {
         </nav>
         <div className="ml-auto hidden items-center gap-3 md:flex">
           {logado ? (
-            <Link to="/app" className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-slate-200">{c.menu.painel}</Link>
+            <LinkAcessoLanding painel className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-slate-200">{c.menu.painel}</LinkAcessoLanding>
           ) : (
             <>
-              {c.menu.entrar && <Destino link="/entrar" previa={previa} className="text-sm text-slate-300 hover:text-white">{c.menu.entrar}</Destino>}
+              {c.menu.entrar && <LinkAcessoLanding previa={previa} className="text-sm text-slate-300 hover:text-white">{c.menu.entrar}</LinkAcessoLanding>}
               {cadastro && <Destino link={destinoCompra(c.menu.cadastro.link, dias)} previa={previa} className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-slate-200">{cadastro}</Destino>}
             </>
           )}
@@ -171,13 +189,14 @@ function Navbar({ c, previa }: { c: ConteudoSite; previa?: boolean }) {
                 <Destino key={i} link={l.link} previa={previa} onClick={() => setAberto(false)} className="rounded-lg px-3 py-2.5 text-slate-200 hover:bg-white/5">{comDias(l.texto, dias)}</Destino>
               ))}
               {logado ? (
-                <Link to="/app" className="mt-2 rounded-full bg-white px-4 py-3 text-center font-semibold text-slate-950">{c.menu.painel}</Link>
+                <LinkAcessoLanding painel className="mt-2 rounded-full bg-white px-4 py-3 text-center font-semibold text-slate-950">{c.menu.painel}</LinkAcessoLanding>
               ) : (
                 <>
                   {cadastro && <Destino link={destinoCompra(c.menu.cadastro.link, dias)} previa={previa} className="mt-2 rounded-full bg-white px-4 py-3 text-center font-semibold text-slate-950">{cadastro}</Destino>}
-                  {c.menu.entrar && <Destino link="/entrar" previa={previa} className="px-4 py-2 text-center text-sm text-slate-300">{c.menu.entrar}</Destino>}
+                  {c.menu.entrar && <LinkAcessoLanding previa={previa} className="px-4 py-2 text-center text-sm text-slate-300">{c.menu.entrar}</LinkAcessoLanding>}
                 </>
               )}
+              {!previa && <AvisoNavegadorInstagram />}
             </div>
           </motion.nav>
         )}
@@ -266,7 +285,7 @@ function Cartoes({ s, dias }: { s: SecaoSite; dias: number }) {
                 <div className="h-full rounded-3xl border border-red-400/10 bg-gradient-to-b from-red-500/[0.06] to-transparent p-7">
                   <div className="mb-4 flex items-center justify-between">
                     {it.icone && <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/10 text-red-300"><I className="h-5 w-5" /></div>}
-                    <SeloItem texto={comDias(it.selo, dias)} cor={it.cor} />
+                    <SeloItem texto={comDias(it.selo, dias)} cor={corEtiquetaItem(it, s.estilo)} />
                   </div>
                   <h3 className="text-lg font-semibold text-white">{comDias(it.titulo, dias)}</h3>
                   <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-400">{comDias(it.texto, dias)}</p>
@@ -283,7 +302,7 @@ function Cartoes({ s, dias }: { s: SecaoSite; dias: number }) {
                     <motion.div className={cn('flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-lg', gradiente)} animate={{ y: [0, -4, 0] }} transition={{ duration: 3, repeat: Infinity, delay: i * 0.3, ease: 'easeInOut' }}>
                       <I className="h-6 w-6" />
                     </motion.div>
-                    <SeloItem texto={comDias(it.selo, dias)} cor={it.selo.toLowerCase().includes('dispon') ? 'verde' : 'amarelo'} />
+                    <SeloItem texto={comDias(it.selo, dias)} cor={corEtiquetaItem(it, s.estilo)} />
                   </div>
                   <h3 className="mt-6 text-lg font-semibold text-white">{comDias(it.titulo, dias)}</h3>
                   <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-400">{comDias(it.texto, dias)}</p>
@@ -300,7 +319,7 @@ function Cartoes({ s, dias }: { s: SecaoSite; dias: number }) {
                       <I className="h-5 w-5" />
                     </div>
                   ) : <span />}
-                  <SeloItem texto={comDias(it.selo, dias)} cor={it.cor} />
+                  <SeloItem texto={comDias(it.selo, dias)} cor={corEtiquetaItem(it, s.estilo)} />
                 </div>
                 <h3 className="mt-5 font-semibold text-white">{comDias(it.titulo, dias)}</h3>
                 <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-400">{comDias(it.texto, dias)}</p>
@@ -573,6 +592,7 @@ export function PaginaLanding({ conteudo: c, previa, secaoAtiva }: { conteudo: C
           <div className="flex items-center gap-2 font-semibold text-slate-300"><Logo c={c} className="h-6 w-6" /></div>
           <nav className="flex flex-wrap justify-center gap-6">
             {c.rodape.links.map((l, i) => <Destino key={i} link={l.link} previa={previa} className="hover:text-slate-300">{comDias(l.texto, dias)}</Destino>)}
+            {!previa && <a href="/guias/encontrar-editais-pncp" className="hover:text-slate-300">Como encontrar editais no PNCP</a>}
             {c.rodape.contato && <a href={`mailto:${c.rodape.contato}`} onClick={(e) => previa && e.preventDefault()} className="hover:text-slate-300">Contato</a>}
           </nav>
           {c.rodape.copyright && <p>© {new Date().getFullYear()} {c.rodape.copyright}</p>}

@@ -44,10 +44,11 @@ describe('endpoint de análise de empresa', () => {
   it('consulta a fonte oficial pelo CNPJ e devolve o resumo', async () => {
     const fetch = vi.fn(async (url: string) => url.includes('/auth/v1/user')
       ? new Response('{"id":"u"}')
-      : new Response(JSON.stringify({ resultado: [r({})], totalPaginas: 1 })))
+      : url.endsWith('/rpc/modulos_da_org') ? Response.json({'analise-empresas':'liberado'})
+      : new Response(JSON.stringify({ resultado: [r({ niFornecedor: '81243735000903' })], totalPaginas: 1 })))
     vi.stubGlobal('fetch', fetch)
     const res = resposta()
-    await handler({ method: 'GET', headers: { authorization: 'Bearer t' }, query: { cnpj: '81.243.735/0009-03', de: '2025-11-20', ate: '2026-11-20' } }, res)
+    await handler({ method: 'GET', headers: { authorization: 'Bearer t' }, query: { org: '11111111-1111-4111-8111-111111111111', cnpj: '81.243.735/0009-03', de: '2025-11-20', ate: '2026-11-20' } }, res)
     const url = fetch.mock.calls.map((c) => String(c[0])).find((u) => u.includes('dadosabertos.compras.gov.br'))!
     expect(url).toContain('niFornecedor=81243735000903')
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ itensVencidos: 1, valorHomologado: 1000, sancoes: null, sancoesDisponiveis: false }))
