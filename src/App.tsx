@@ -103,6 +103,7 @@ const SugestoesCliente = lazy(() => import('@/pages/relacionamento/SugestoesClie
 const MasterSomAviso = lazy(() => import('@/pages/master/SomAviso'))
 const MasterNotificacoes = lazy(() => import('@/pages/master/Notificacoes'))
 const MasterMensagensIA = lazy(() => import('@/pages/master/MensagensIA'))
+const MasterEngajamento = lazy(() => import('@/pages/master/Engajamento'))
 const NaoEncontrada = lazy(() => import('@/pages/NaoEncontrada'))
 
 function ExigeLogin({ children }: { children: ReactNode }) {
@@ -305,6 +306,7 @@ export default function App() {
             <Route path="som-aviso" element={<MasterSomAviso />} />
             <Route path="notificacoes" element={<MasterNotificacoes />} />
             <Route path="mensagens-ia" element={<MasterMensagensIA />} />
+            <Route path="engajamento" element={<MasterEngajamento />} />
           </Route>
 
           <Route path="*" element={<NaoEncontrada />} />

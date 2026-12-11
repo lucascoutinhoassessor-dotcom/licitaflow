@@ -7,12 +7,15 @@
 // POST {acao:'agendados'}  → (pg_cron, sem login) manda os pushes agendados que já venceram
 // POST {acao:'ia_previa'}  → (só master) a IA redige, para cada cliente escolhido, a mensagem pedida na instrução
 // POST {acao:'mensagens-ia'} → (agendador, token) a IA personaliza e publica as mensagens da rotina do horário
+// POST {acao:'engajamento'} → (agendador, token) a IA reescreve e publica as mensagens de engajamento do turno
+// POST {acao:'engajamento_previa'} → (só master) prévia com a IA do que cada turno mandaria hoje a um cliente
 // As chaves VAPID são geradas no primeiro uso e guardadas em push_vapid (só a chave de serviço lê).
 import webpushPadrao from 'web-push'
 import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notificacoes.js'
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
 import { previaMensagens, publicarMensagensIA } from './mensagensIA.js'
+import { previaEngajamentoIA, publicarEngajamento } from './engajamentoIA.js'
 import { publicarRascunhos } from './mentoriaAgente.js'
 import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
 
@@ -34,7 +37,7 @@ export function inscricaoValida(s) {
     && typeof s.keys?.auth === 'string' && s.keys.auth.length > 0 && s.keys.auth.length <= 100
 }
 
-export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null, redigirMentoria = undefined, redigirRotina = undefined } = {}) {
+export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null, redigirMentoria = undefined, redigirRotina = undefined, redigirEngajamento = undefined } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     const env = process.env
@@ -174,6 +177,16 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens da IA' })
         }
       }
+      // IA de engajamento: o agendador manda os rascunhos do turno para a IA reescrever e publica cada um.
+      if (corpo.acao === 'engajamento') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await publicarEngajamento({ token: coleta, chamar, ...(redigirEngajamento ? { redigir: redigirEngajamento } : {}) }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens de engajamento' })
+        }
+      }
       // Fila dos grupos de WhatsApp da mentoria (Z-API): o banco chama quando entra mensagem nova.
       if (corpo.acao === 'mentoria-whatsapp') {
         const coleta = String(req.headers['x-coleta'] ?? '')
@@ -283,6 +296,24 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         const analises = await chamar('/rest/v1/rpc/admin_mensagens_ia_analises', { method: 'POST', body: JSON.stringify({ p_orgs: orgs }) }, false)
         try {
           return res.status(200).json(await (redigir ?? previaMensagens)({ instrucao, analises: analises ?? [] }))
+        } catch (e) {
+          return res.status(e?.status === 503 ? 503 : 500).json({ error: e?.status === 503 ? e.message : 'Não foi possível gerar a prévia agora' })
+        }
+      }
+
+      // IA de engajamento: prévia com a IA do que cada turno mandaria hoje a um cliente (nada é gravado nem enviado).
+      if (body.acao === 'engajamento_previa') {
+        const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
+        if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
+        if (!UUID.test(String(body.org ?? ''))) return res.status(400).json({ error: 'Cliente inválido' })
+        if (!process.env.ANTHROPIC_API_KEY && !redigirEngajamento) return res.status(503).json({ error: 'A IA ainda não foi ativada no servidor (chave ANTHROPIC_API_KEY ausente). As mensagens saem com o texto dos modelos.' })
+        try {
+          const previa = await chamar('/rest/v1/rpc/admin_engajamento_previa', { method: 'POST', body: JSON.stringify({ p_org: body.org }) }, false)
+          const [config] = await chamar('/rest/v1/engajamento_config?select=tom,orientacao&id=eq.true', {}, false)
+          const [regra] = await chamar(`/rest/v1/engajamento_clientes?select=orientacao&org_id=eq.${body.org}`, {}, false)
+          const [org] = await chamar(`/rest/v1/organizations?select=nome&id=eq.${body.org}`)
+          return res.status(200).json(await previaEngajamentoIA({ previa, cliente: org?.nome ?? '', config: { ...config, orientacao_cliente: regra?.orientacao ?? null },
+            ...(redigirEngajamento ? { redigir: redigirEngajamento } : {}) }))
         } catch (e) {
           return res.status(e?.status === 503 ? 503 : 500).json({ error: e?.status === 503 ? e.message : 'Não foi possível gerar a prévia agora' })
         }

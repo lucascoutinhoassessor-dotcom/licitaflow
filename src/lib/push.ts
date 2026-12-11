@@ -228,3 +228,7 @@ export const testarWhatsapp = (telefone: string) => chamar({ acao: 'whatsapp_tes
 export interface PreviaMensagemIA { org_id: string; nome: string; enviar: boolean; titulo?: string; texto?: string; link?: string; motivo?: string }
 export const previaMensagensIA = (instrucao: string, orgs: string[] | null) =>
   chamar({ acao: 'ia_previa', instrucao, orgs }) as Promise<{ itens: PreviaMensagemIA[]; custo_usd: number }>
+
+/** Master: prévia com a IA do que cada turno da IA de engajamento mandaria hoje a um cliente (nada é enviado). */
+export const previaEngajamentoIA = (org: string) =>
+  chamar({ acao: 'engajamento_previa', org }) as Promise<import('./iaEngajamento').PreviaEngajamento>
