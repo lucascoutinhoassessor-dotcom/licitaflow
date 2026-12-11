@@ -42,8 +42,8 @@ export function AssinaturaPainel({ org, master = false, planoInicial }: { org: s
         toast.success(f.cupom.trim() && r.valor_centavos ? `Assinatura criada com o cupom: ${formatarMoeda(r.valor_centavos / 100)} por cobrança.` : 'Assinatura criada no Asaas.')
         setCheckout({id:r.id})
       } else {
-        await pagamentoAPI({ acao: 'trocar_plano', id: q.data?.assinatura?.id, plano: f.plano, ciclo: f.ciclo })
-        toast.success('Plano alterado. As próximas cobranças já vêm com o novo valor.')
+        const r = await pagamentoAPI({ acao: 'trocar_plano', id: q.data?.assinatura?.id, plano: f.plano, ciclo: f.ciclo })
+        toast.success(r.apos_pagamento ? 'Plano alterado. O novo plano é liberado assim que a próxima cobrança, já com o novo valor, for paga.' : 'Plano alterado. As próximas cobranças já vêm com o novo valor.')
       }
       await recarregar(); setModal(null)
     } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado('') }

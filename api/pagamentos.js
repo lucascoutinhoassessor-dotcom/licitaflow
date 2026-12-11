@@ -202,14 +202,18 @@ export default async function handler(req,res) {
     // ------------------------------------------------------------------ Cupons
     if(body.acao==='conferir_cupom') {
       if(!UUID.test(body.org ?? '')) return res.status(400).json({error:'Organização inválida'})
-      try { return res.json(await rpc('conferir_cupom',{p_codigo:String(body.codigo ?? ''),p_org:body.org,p_plano:body.plano?String(body.plano):null})) }
+      let c
+      try { c=await rpc('conferir_cupom',{p_codigo:String(body.codigo ?? ''),p_org:body.org,p_plano:body.plano?String(body.plano):null}) }
       catch(e) { return res.status(400).json({error:e.message}) }
+      if(c?.erro) return res.status(400).json({error:c.erro})
+      return res.json(c)
     }
     if(body.acao==='resgatar_cupom') {
       if(!UUID.test(body.org ?? '')) return res.status(400).json({error:'Organização inválida'})
       let r
       try { r=await rpc('resgatar_cupom_dias',{p_codigo:String(body.codigo ?? ''),p_org:body.org}) }
       catch(e) { return res.status(400).json({error:e.message}) }
+      if(r?.erro) return res.status(400).json({error:r.erro})
       // Conta bloqueada por falta de contratação (teste encerrado, sem teste ou checkout sem pagamento): o cupom libera.
       const motivos=BLOQUEIOS_DE_CONTRATACAO.map(m=>`"${m}"`).join(',')
       await patchSv(`/rest/v1/organizations?id=eq.${body.org}&suspensa=eq.true&motivo_suspensao=in.(${encodeURIComponent(motivos)})`,{suspensa:false,motivo_suspensao:null}).catch(()=>{})
@@ -353,6 +357,7 @@ export default async function handler(req,res) {
       if(String(body.cupom ?? '').trim()) {
         try { cupom=await rpc('conferir_cupom',{p_codigo:String(body.cupom),p_org:body.org,p_plano:String(body.plano ?? '')}) }
         catch(e) { return res.status(400).json({error:e.message}) }
+        if(cupom?.erro) return res.status(400).json({error:cupom.erro})
         if(cupom.tipo==='dias') return res.status(400).json({error:'Este cupom é de dias de acesso: use-o em “Tenho um cupom”.'})
       }
       const id=await rpc('preparar_assinatura',{p_org:body.org,p_plano:String(body.plano ?? ''),p_ciclo:String(body.ciclo ?? ''),p_forma:String(body.forma ?? 'UNDEFINED'),p_documento:String(body.documento ?? '')})
@@ -421,8 +426,11 @@ export default async function handler(req,res) {
         if(valor<100) return res.status(400).json({error:'Plano sem valor para cobrança'})
         await asaas(cfg,`/subscriptions/${gid}`,{method:'PUT',body:{value:valor/100,cycle:ciclo==='anual'?'YEARLY':'MONTHLY',description:`LicitaForce · Plano ${p.nome} (${ciclo})`,updatePendingPayments:true}})
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{plano_id:p.id,ciclo,valor_centavos:valor})
-        if(a.status==='ativa') await patchSv(`/rest/v1/organizations?id=eq.${a.org_id}`,{plano:p.id})
-        return res.json({ok:true,valor_centavos:valor})
+        // Plano mais caro só vale depois que a fatura com o valor novo for paga (o webhook aplica o plano).
+        // Assim ninguém paga o plano barato, troca para o caro e usa o caro sem pagar a diferença.
+        const upgrade=!admin && valor>Number(a.valor_centavos ?? 0)
+        if(a.status==='ativa' && !upgrade) await patchSv(`/rest/v1/organizations?id=eq.${a.org_id}`,{plano:p.id})
+        return res.json({ok:true,valor_centavos:valor,apos_pagamento:a.status==='ativa' && upgrade})
       }
       // sincronizar (somente master): reprocessa as cobranças direto do Asaas, útil se um webhook se perdeu.
       if(!gid) return res.status(409).json({error:'Assinatura ainda não criada no gateway'})

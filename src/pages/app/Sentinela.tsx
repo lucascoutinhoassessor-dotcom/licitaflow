@@ -11,6 +11,7 @@ import { haQuanto } from '@/lib/agentesProcesso'
 import { cn } from '@/lib/utils'
 import { Abas, Aviso, Badge, Card, Carregando, Vazio } from '@/components/ui'
 import { AcompanhamentoSentinela, type Vigiado } from '@/components/AcompanhamentoSentinela'
+import { TriadeVigia } from '@/components/TriadeVigia'
 
 interface Resumo { liberado: boolean; limite: LimiteIA; vigiados: Vigiado[]; fora_do_limite: number; sem_controle: number; desligados?: number }
 interface Detalhe { contexto?: string; antes?: string | null; depois?: string | null; texto?:string;autor?:string;quando?:string;orientacao?: string; categoria?: string; documento?: string; publicado_em?: string; url?: string; de?: string; para?: string }
@@ -123,12 +124,13 @@ export default function Sentinela() {
         </div>
         <div className="mt-4 space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-sm">
           <h2 className="font-semibold">Chat e convocações sem deixar a sala aberta</h2>
-          <p className="max-w-2xl text-muted-foreground">No Compras.gov.br, o Vigia consulta as participações que o portal disponibiliza enquanto o programa do Windows está rodando e o login está ativo. Você pode minimizar e deixar o programa na bandeja. Se o computador desligar ou a sessão expirar, confira o portal por outro aparelho.</p>
+          <p className="max-w-2xl text-muted-foreground">No Compras.gov.br, o vigia lê o chat, o quadro informativo e os itens com o login do próprio aparelho: o Pregão ao Vivo no computador ou o app LicitaForce no Android. O computador tem a preferência; se ele desligar, o celular assume, e o LicitaForce avisa no celular (inclusive no iPhone) quando o vigia muda ou fica sem ninguém.</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             <Link to="/app/pregao-ao-vivo" className="font-semibold text-primary underline">Ver conexão do programa</Link>
             <Link to="/app/avisos" className="font-semibold text-primary underline">Receber avisos no celular</Link>
           </div>
         </div>
+        <TriadeVigia />
         <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Processos vigiados</p><p className="mt-1 text-2xl font-semibold">{r.vigiados.length}</p></div>
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Verificações em dia</p><p className="mt-1 text-2xl font-semibold">{verificados}<span className="text-sm font-normal text-muted-foreground"> / {r.vigiados.length}</span></p></div>

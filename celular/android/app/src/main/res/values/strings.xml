@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LicitaForce</string>
+    <string name="portal_dica">Entre com a sua conta gov.br na tela do governo. O LicitaForce não vê a sua senha.</string>
+    <string name="concluir">Concluir</string>
+    <string name="recarregar">Recarregar</string>
+</resources>

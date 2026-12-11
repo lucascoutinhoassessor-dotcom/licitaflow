@@ -21,11 +21,17 @@ function desenhar(s) {
   const logado = !!s.conta
   $('entrar').classList.toggle('oculto', logado)
   $('painel').classList.toggle('oculto', !logado)
-  $('ponto').className = 'ponto ' + (logado && s.status.conectado ? 'ok' : logado ? 'alerta' : '')
+  const estado = logado && s.status.conectado ? 'ok' : logado ? 'alerta' : ''
+  $('ponto').className = 'ponto ' + estado
+  $('aoVivo').className = 'aovivo ' + estado
+  $('textoAoVivo').textContent = estado === 'ok' ? 'Ao vivo' : estado === 'alerta' ? 'Conectando…' : 'Desconectado'
+  $('aoVivo').title = estado === 'ok' ? 'Programa ativo e conectado ao LicitaForce' : estado === 'alerta' ? 'Programa ativo, reconectando ao LicitaForce' : 'Entre com a sua conta do LicitaForce'
+  $('versaoTopo').textContent = s.versao ? `versão ${s.versao}` : ''
 
   const topo = $('topoDir'); topo.replaceChildren()
   if (logado) {
-    topo.append(el('span', 'mudo', s.conta.org.nome), botao('Sair', 'link', () => agir(() => window.pav.sair())))
+    const nome = el('span', 'mudo', s.conta.org.nome); nome.title = s.conta.org.nome
+    topo.append(nome, botao('Sair', 'secundario', () => agir(() => window.pav.sair())))
   }
   if (!logado) return
   mostrarErro(s.status.erro)
