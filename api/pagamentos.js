@@ -33,13 +33,13 @@ export default async function handler(req,res) {
   }
   if(!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({error:'Entre na sua conta'})
   const headers={apikey:anon,Authorization:token,'Content-Type':'application/json'}
-  async function banco(path,options={},service=false) {
+  async function banco(path,options={},service=false,repassarErro=false) {
     if(service && !env.SUPABASE_SERVICE_ROLE_KEY) { const e=new Error('Chave de serviço do Supabase ausente no servidor'); e.status=503; throw e }
     const h=service?{apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,'Content-Type':'application/json'}:headers
     const r=await fetch(base+path,{...options,headers:{...h,...options.headers},signal:AbortSignal.timeout(15000)})
     if(!r.ok) {
       let msg='Falha ao consultar ou gravar no banco'
-      try { const j=await r.json(); if(j?.message && !service) msg=j.message } catch { /* resposta sem JSON */ }
+      try { const j=await r.json(); if(j?.message && (!service || repassarErro)) msg=j.message } catch { /* resposta sem JSON */ }
       const erro=new Error(msg); erro.status=r.status; throw erro
     }
     return r.status===204?null:r.json()
@@ -47,6 +47,18 @@ export default async function handler(req,res) {
   const rpc=(nome,args={},service=false)=>banco('/rest/v1/rpc/'+nome,{method:'POST',body:JSON.stringify(args)},service)
   const sv=(path,options={})=>banco(path,options,true)
   const patchSv=(path,dados)=>sv(path,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(dados)})
+  // Limite de tentativas (tentativa e erro de cupom, teste de cartões roubados). Vercel sobrescreve o x-forwarded-for.
+  const ipCliente=String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim().slice(0,60) || 'sem-ip'
+  const dentroDoLimite=async(chave,limite,minutos=60)=>(await rpc('registrar_pedido_email',{p_chave:chave,p_limite:limite,p_minutos:minutos},true))===true
+  const muitas=msg=>Object.assign(new Error(msg),{status:429})
+  let euCache=null
+  const eu=async()=>{ if(!euCache) euCache=await banco('/auth/v1/user'); if(!euCache?.id) throw Object.assign(new Error('Entre na sua conta'),{status:401}); return euCache }
+  // Cupom em nome do usuário logado: o banco aplica as regras (dono/admin, uma vez por organização, limite de usos).
+  async function cupomDoUsuario(acao,codigo,org,plano=null) {
+    const {id}=await eu()
+    if(!await dentroDoLimite('cupom-usuario:'+id,15) || !await dentroDoLimite('cupom-conta-ip:'+ipCliente,40)) throw muitas('Muitas tentativas de cupom. Aguarde uma hora e tente de novo.')
+    return banco('/rest/v1/rpc/cupom_como_usuario',{method:'POST',body:JSON.stringify({p_usuario:id,p_acao:acao,p_codigo:codigo,p_org:org,p_plano:plano})},true,true)
+  }
   async function carregarAsaas() {
     const [linha]=await sv('/rest/v1/plataforma_gateways?select=*&id=eq.asaas')
     return {linha,cfg:montarConfig(linha,env)}
@@ -202,14 +214,14 @@ export default async function handler(req,res) {
     // ------------------------------------------------------------------ Cupons
     if(body.acao==='conferir_cupom') {
       if(!UUID.test(body.org ?? '')) return res.status(400).json({error:'Organização inválida'})
-      try { return res.json(await rpc('conferir_cupom',{p_codigo:String(body.codigo ?? ''),p_org:body.org,p_plano:body.plano?String(body.plano):null})) }
-      catch(e) { return res.status(400).json({error:e.message}) }
+      try { return res.json(await cupomDoUsuario('conferir',String(body.codigo ?? ''),body.org,body.plano?String(body.plano):null)) }
+      catch(e) { return res.status(e.status===429||e.status===401?e.status:400).json({error:e.message}) }
     }
     if(body.acao==='resgatar_cupom') {
       if(!UUID.test(body.org ?? '')) return res.status(400).json({error:'Organização inválida'})
       let r
-      try { r=await rpc('resgatar_cupom_dias',{p_codigo:String(body.codigo ?? ''),p_org:body.org}) }
-      catch(e) { return res.status(400).json({error:e.message}) }
+      try { r=await cupomDoUsuario('resgatar',String(body.codigo ?? ''),body.org) }
+      catch(e) { return res.status(e.status===429||e.status===401?e.status:400).json({error:e.message}) }
       // Conta bloqueada por falta de contratação (teste encerrado, sem teste ou checkout sem pagamento): o cupom libera.
       const motivos=BLOQUEIOS_DE_CONTRATACAO.map(m=>`"${m}"`).join(',')
       await patchSv(`/rest/v1/organizations?id=eq.${body.org}&suspensa=eq.true&motivo_suspensao=in.(${encodeURIComponent(motivos)})`,{suspensa:false,motivo_suspensao:null}).catch(()=>{})
@@ -261,6 +273,9 @@ export default async function handler(req,res) {
         if(!cfg?.ativo) return res.status(503).json({error:'Pagamentos estão desativados pela plataforma'})
         if(!ABERTOS.includes(pagamento.status) || !['UNDEFINED','CREDIT_CARD'].includes(pagamento.billingType)) return res.status(409).json({error:'Esta fatura não aceita pagamento por cartão'})
         const cartao=dadosCartao(body,req)
+        const {id:pagador}=await eu()
+        if(!await dentroDoLimite('cartao-usuario:'+pagador,6) || !await dentroDoLimite('cartao-ip:'+cartao.remoteIp,10))
+          return res.status(429).json({error:'Muitas tentativas de pagamento com cartão. Aguarde uma hora ou pague por Pix ou boleto.'})
         const [f]=await patchSv('/rest/v1/assinatura_faturas?gateway_pagamento_id=eq.'+encodeURIComponent(pagamento.id)+'&pagamento_iniciado_em=is.null',{pagamento_iniciado_em:new Date().toISOString()})
         if(!f) return res.status(409).json({error:'Já existe uma tentativa em processamento. Atualize para conferir o pagamento antes de tentar novamente.'})
         try {
@@ -342,23 +357,24 @@ export default async function handler(req,res) {
         await asaas(cfg,`/subscriptions/${gidE}`,{method:'DELETE'}).catch(e=>{ if(e.status!==404) throw e })
         await patchSv(`/rest/v1/assinaturas?id=eq.${existente.id}`,{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:'Substituída por outro plano ou ciclo no checkout'})
         // O cupom do pedido descartado (nunca pago) volta a valer para o pedido novo.
-        const soltos=await sv(`/rest/v1/cupom_resgates?assinatura_id=eq.${existente.id}`,{method:'DELETE',headers:{Prefer:'return=representation'}}).catch(()=>[])
-        for(const r of soltos ?? []) {
-          const [c]=await sv(`/rest/v1/cupons?select=usos&codigo=eq.${encodeURIComponent(r.cupom)}`).catch(()=>[])
-          if(c?.usos>0) await patchSv(`/rest/v1/cupons?codigo=eq.${encodeURIComponent(r.cupom)}&usos=eq.${c.usos}`,{usos:c.usos-1}).catch(()=>{})
-        }
+        await rpc('liberar_cupons_assinatura',{p_assinatura:existente.id},true).catch(()=>{})
       }
       // Cupom de desconto: confere antes de preparar o pedido (código errado não deixa pedido pela metade).
       let cupom=null
       if(String(body.cupom ?? '').trim()) {
-        try { cupom=await rpc('conferir_cupom',{p_codigo:String(body.cupom),p_org:body.org,p_plano:String(body.plano ?? '')}) }
-        catch(e) { return res.status(400).json({error:e.message}) }
+        try { cupom=await cupomDoUsuario('conferir',String(body.cupom),body.org,String(body.plano ?? '')) }
+        catch(e) { return res.status(e.status===429||e.status===401?e.status:400).json({error:e.message}) }
         if(cupom.tipo==='dias') return res.status(400).json({error:'Este cupom é de dias de acesso: use-o em “Tenho um cupom”.'})
       }
       const id=await rpc('preparar_assinatura',{p_org:body.org,p_plano:String(body.plano ?? ''),p_ciclo:String(body.ciclo ?? ''),p_forma:String(body.forma ?? 'UNDEFINED'),p_documento:String(body.documento ?? '')})
       let [a]=await patchSv(`/rest/v1/assinaturas?id=eq.${id}&reservado_em=is.null`,{reservado_em:new Date().toISOString()})
       if(!a) return res.status(409).json({error:'Pedido em processamento em outra sessão'})
       if(cupom) {
+        // Reserva o uso antes do desconto: dois pedidos ao mesmo tempo não passam do limite do cupom.
+        if((await rpc('reservar_cupom_desconto',{p_codigo:cupom.codigo,p_org:a.org_id,p_usuario:(await eu()).id,p_assinatura:a.id},true))!==true) {
+          await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:'Cupom esgotado no checkout'}).catch(()=>{})
+          return res.status(400).json({error:'Este cupom já atingiu o limite de usos'})
+        }
         const desconto=cupom.tipo==='percentual'?Math.round(a.valor_centavos*cupom.valor/100):cupom.valor
         ;[a]=await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{valor_centavos:Math.max(100,a.valor_centavos-desconto)})
       }
@@ -390,11 +406,11 @@ export default async function handler(req,res) {
         const primeiro=(pagamentos.data ?? []).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))[0]
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,proximo_vencimento:criada.nextDueDate ?? hojeSP(),link_pagamento:primeiro?.invoiceUrl?.startsWith('https://')?primeiro.invoiceUrl:null,erro:null})
         for(const p of pagamentos.data ?? []) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:p},true)
-        if(cupom) await rpc('registrar_cupom_desconto',{p_codigo:cupom.codigo,p_org:a.org_id,p_usuario:usuario?.id ?? null,p_assinatura:a.id},true).catch(()=>{})
         return res.json({id:a.id,url:primeiro?.invoiceUrl ?? null,valor_centavos:a.valor_centavos})
       } catch(e) {
         // Sem assinatura criada no Asaas, o pedido é descartado e pode ser refeito; com assinatura criada fica para revisão.
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,criada?{gateway_assinatura_id:criada.id,erro:String(e.message).slice(0,300)}:{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:'Falha ao criar no gateway',erro:String(e.message).slice(0,300)}).catch(()=>{})
+        if(!criada && cupom) await rpc('liberar_cupons_assinatura',{p_assinatura:a.id},true).catch(()=>{})
         throw e
       }
     }
@@ -470,7 +486,7 @@ export default async function handler(req,res) {
     await patch({verificado_em:new Date().toISOString(),...(pago?{status:'paga',confirmado_em:new Date().toISOString()}:{})})
     return res.json({pago})
   } catch(e) {
-    const status=[400,401,403,404,409].includes(e.status)?e.status:e instanceof ErroAsaas?(e.status===503?503:502):e.status===400||e.status===409?400:e.status===503?503:502
+    const status=[400,401,403,404,409,429].includes(e.status)?e.status:e instanceof ErroAsaas?(e.status===503?503:502):e.status===400||e.status===409?400:e.status===503?503:502
     return res.status(status).json({error:e instanceof ErroAsaas?`Asaas: ${e.message}`:(e.message || 'Falha na integração de pagamentos')})
   }
 }

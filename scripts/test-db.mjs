@@ -12,7 +12,7 @@ const stubs = `
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create schema storage;
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);
-create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
+create function auth.uid() returns uuid language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), nullif(current_setting('request.jwt.sub', true), ''))::uuid $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
 alter table storage.objects enable row level security;
@@ -471,19 +471,42 @@ expect((await as(U1, `select count(*)::int n from public.cupons`)).rows[0].n ===
 blocked=false;try{await as(U1, `select public.admin_salvar_cupom('HACK', 'dias', 365)`);}catch{blocked=true;}
 expect(blocked, 'cliente não cria cupom');
 const antes = (await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t;
-const r = (await as(U1, `select public.resgatar_cupom_dias('Teste30', '${o1}') r`)).rows[0].r;
+const cupomApi = (uid, acao, codigo, org) => db.query(`select public.cupom_como_usuario('${uid}', '${acao}', '${codigo}', '${org}') r`);
+const r = (await cupomApi(U1, 'resgatar', 'Teste30', o1)).rows[0].r;
 const depois = (await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t;
 expect(r.tipo === 'dias' && r.ate === depois && (new Date(depois) - new Date(antes)) / 86400000 === 30, 'cupom de dias soma os dias ao acesso');
 await as(U1, `update public.organizations set trial_ate = '2099-01-01' where id = '${o1}'`);
 expect((await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t === depois, 'cliente continua sem mudar o prazo do teste direto');
-blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('TESTE30', '${o1}')`);}catch{blocked=true;}
+blocked=false;try{await cupomApi(U1, 'resgatar', 'TESTE30', o1);}catch{blocked=true;}
 expect(blocked, 'a mesma organização não usa o cupom duas vezes');
-blocked=false;try{await as(U2, `select public.resgatar_cupom_dias('TESTE30', '${o2}')`);}catch{blocked=true;}
+blocked=false;try{await cupomApi(U2, 'resgatar', 'TESTE30', o2);}catch{blocked=true;}
 expect(blocked, 'cupom respeita o limite de usos');
-blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('DEZ', '${o1}')`);}catch{blocked=true;}
+blocked=false;try{await cupomApi(U1, 'resgatar', 'DEZ', o1);}catch{blocked=true;}
 expect(blocked, 'cupom de desconto não vira dias de acesso');
 blocked=false;try{await as(U1, `select public.registrar_cupom_desconto('DEZ', '${o1}', '${U1}', null)`);}catch{blocked=true;}
 expect(blocked, 'cliente não consome cupom de desconto direto');
+blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('TESTE30', '${o1}')`);}catch{blocked=true;}
+expect(blocked, 'cliente não chama o resgate direto pela API do banco (sem limite de tentativas)');
+blocked=false;try{await as(U1, `select public.conferir_cupom('DEZ', '${o1}')`);}catch{blocked=true;}
+expect(blocked, 'cliente não confere cupom direto pela API do banco (tentativa e erro)');
+blocked=false;try{await as(U1, `select public.cupom_como_usuario('${U1}', 'conferir', 'DEZ', '${o1}')`);}catch{blocked=true;}
+expect(blocked, 'cliente não usa a chamada em nome de usuário');
+await db.exec(`delete from public.platform_admins where user_id='${U2}'`);
+blocked=false;try{await cupomApi(U2, 'conferir', 'DEZ', o1);}catch{blocked=true;}
+await db.exec(`insert into public.platform_admins(user_id) values('${U2}')`);
+expect(blocked, 'cupom em nome de quem não administra a organização é recusado');
+expect((await cupomApi(U1, 'conferir', 'DEZ', o1)).rows[0].r.tipo === 'percentual', 'API confere cupom em nome do dono');
+await as(U2, `select public.admin_salvar_cupom('UMUSO', 'percentual', 20, null, null, null, 1, true)`);
+const subA = '44444444-4444-4444-4444-444444444444', subB = '55555555-5555-5555-5555-555555555555';
+expect((await db.query(`select public.reservar_cupom_desconto('umuso', '${o1}', '${U1}', '${subA}') r`)).rows[0].r === true, 'reserva o cupom de desconto');
+expect((await db.query(`select public.reservar_cupom_desconto('UMUSO', '${o2}', '${U2}', '${subB}') r`)).rows[0].r === false, 'cupom de 1 uso não passa do limite em pedidos simultâneos');
+expect((await db.query(`select public.reservar_cupom_desconto('UMUSO', '${o1}', '${U1}', '${subB}') r`)).rows[0].r === false, 'mesma organização não reserva o cupom duas vezes');
+expect((await db.query(`select usos from public.cupons where codigo='UMUSO'`)).rows[0].usos === 1, 'contador do cupom fica certo');
+await db.query(`select public.liberar_cupons_assinatura('${subA}')`);
+expect((await db.query(`select usos from public.cupons where codigo='UMUSO'`)).rows[0].usos === 0, 'pedido descartado devolve o uso');
+expect((await db.query(`select public.reservar_cupom_desconto('UMUSO', '${o2}', '${U2}', '${subB}') r`)).rows[0].r === true, 'cupom devolvido volta a valer');
+blocked=false;try{await as(U1, `select public.reservar_cupom_desconto('DEZ', '${o1}', '${U1}', null)`);}catch{blocked=true;}
+expect(blocked, 'cliente não reserva cupom direto');
 
 // logs
 await as(U2, `insert into public.plataforma_logs(titulo, texto, publico) values ('Log interno', 'x', false), ('Novidade', 'y', true)`);

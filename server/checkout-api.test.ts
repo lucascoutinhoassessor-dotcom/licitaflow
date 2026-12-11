@@ -10,12 +10,14 @@ const cartao=()=>({nome:'Teste Pagador',numero:'5162306219378829',mes:'12',ano:S
 const titular={nome:'Teste Pagador',email:'teste@example.com',documento:'24971563792',cep:'89223005',numero:'277',telefone:'47998781877'}
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 
-function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean}={}) {
+function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;limite?:boolean}={}) {
   vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','anon');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','service')
   vi.stubEnv('ASAAS_API_KEY','asaas-teste');vi.stubEnv('ASAAS_ENV','sandbox');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','asaas');vi.stubEnv('VERCEL','1')
   const fetch=vi.fn(async (url:string,options:RequestInit={})=>{
     const u=String(url)
     if(u.includes('/rpc/is_platform_admin'))return Response.json(false)
+    if(u.endsWith('/auth/v1/user'))return Response.json({id:'99999999-9999-9999-9999-999999999999',email:'cliente@example.com'})
+    if(u.includes('/rpc/registrar_pedido_email'))return Response.json(op.limite!==true)
     if(u.includes('/rpc/pode_gerir_cobranca'))return Response.json(op.permissao!==false)
     if(u.includes('/rpc/processar_pagamento_asaas'))return Response.json('fatura registrada')
     if(u.includes('/rest/v1/assinaturas?'))return Response.json([a])
@@ -98,5 +100,28 @@ describe('cartão sem duplicação nem vazamento',()=>{
     const fetch=montar({falha:'timeout'}),r=await chamar({acao:'pagar_cartao',cartao:cartao(),titular})
     expect(r.status).toHaveBeenCalledWith(502)
     expect(fetch.mock.calls.some(([u,o])=>String(u).includes('assinatura_faturas')&&String(o.body).includes('"pagamento_iniciado_em":null'))).toBe(false)
+  })
+})
+describe('limites contra tentativa e erro',()=>{
+  it('cartão: depois do limite de tentativas não chega ao Asaas nem trava a fatura',async()=>{
+    const fetch=montar({limite:true}),r=await chamar({acao:'pagar_cartao',cartao:cartao(),titular})
+    expect(r.status).toHaveBeenCalledWith(429)
+    expect(fetch.mock.calls.some(([u])=>String(u).includes('payWithCreditCard'))).toBe(false)
+    expect(fetch.mock.calls.some(([u,o])=>String(u).includes('assinatura_faturas')&&o?.method==='PATCH')).toBe(false)
+  })
+  it('cupom: depois do limite não consulta o cupom',async()=>{
+    const fetch=montar({limite:true}),r=await chamar({acao:'conferir_cupom',org:a.org_id,codigo:'CHUTE'})
+    expect(r.status).toHaveBeenCalledWith(429)
+    expect(fetch.mock.calls.some(([u])=>String(u).includes('cupom'))).toBe(false)
+  })
+  it('cupom: a consulta vai pela chave de serviço em nome do usuário logado',async()=>{
+    const fetch=montar()
+    const original=fetch.getMockImplementation()!
+    fetch.mockImplementation(async(url:string,o:RequestInit={})=>String(url).includes('/rpc/cupom_como_usuario')?Response.json({codigo:'DEZ',tipo:'percentual',valor:10}):original(url,o))
+    const r=await chamar({acao:'conferir_cupom',org:a.org_id,codigo:'dez'})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({codigo:'DEZ'}))
+    const [,o]=fetch.mock.calls.find(([u])=>String(u).includes('/rpc/cupom_como_usuario'))!
+    expect((o.headers as Record<string,string>).Authorization).toBe('Bearer service')
+    expect(JSON.parse(String(o.body))).toMatchObject({p_usuario:'99999999-9999-9999-9999-999999999999',p_acao:'conferir',p_org:a.org_id})
   })
 })
