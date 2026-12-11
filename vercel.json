@@ -22,6 +22,10 @@
   ],
   "rewrites": [
     {
+      "source": "/sb/:caminho*",
+      "destination": "https://tbsjasyvnuylnjrqrtba.supabase.co/:caminho*"
+    },
+    {
       "source": "/pncp-arquivos/:caminho*",
       "destination": "https://pncp.gov.br/pncp-api/v1/:caminho*"
     },
@@ -30,7 +34,7 @@
       "destination": "/guias/encontrar-editais-pncp.html"
     },
     {
-      "source": "/((?!assets/|api/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|robots\\.txt$|sitemap\\.xml$).*)",
+      "source": "/((?!assets/|api/|sb/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|robots\\.txt$|sitemap\\.xml$).*)",
       "destination": "/index.html"
     }
   ],
