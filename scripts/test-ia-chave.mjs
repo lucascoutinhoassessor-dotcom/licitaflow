@@ -61,6 +61,8 @@ ok((await como(U1, 'select * from public.ia_chaves_plataforma')).length === 0, '
 ok(await falha(U2, 'select public.ia_conexoes_resumo($1)', [o1]), 'resumo de conexões não atravessa organizações')
 ok(await falha(U3, `select public.ia_escolher_plataforma($1,'google','gemini-a')`, [o1]), 'membro não escolhe conexão custeada pela plataforma')
 ok(await falha(U1, `select public.ia_escolher_plataforma($1,'google','gemini-c')`, [o1]), 'modelo listado mas não liberado pelo master é recusado')
+ok(await falha(U1, `select public.ia_escolher_plataforma($1,'google','gemini-b')`, [o1]), 'Gemini sem liberação do master para a organização é recusado')
+await db.query(`insert into public.ia_gemini_clientes(org_id,destino) values ($1,'agentes'),($1,'assistente')`, [o1])
 const compartilhada = (await como(U1, `select public.ia_escolher_plataforma($1,'google','gemini-b') r`, [o1]))[0].r
 ok(compartilhada.filter(c => c.ativa).length === 1 && compartilhada.find(c => c.ativa).origem === 'plataforma', 'escolher plataforma desativa chave própria')
 ok(!JSON.stringify(compartilhada).includes('cifrada') && compartilhada.find(c => c.origem === 'plataforma').modelos.length === 2, 'cliente recebe somente metadados e modelos liberados')

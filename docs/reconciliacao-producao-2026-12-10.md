@@ -31,8 +31,17 @@ mentoria, checkout, cotador, jurídico, leitor (tela principal) etc.
 ## Mantido como na main, de propósito
 - `.gitignore`, `.env.example`, `.github/workflows/*`, `.claude/launch.json`, `desktop/.gitignore`: não vão no
   upload da CLI, por isso apareciam como apagados na referência.
-- `supabase/migrations/20261206120000_mensagens_ia_engajamento.sql`: a referência reescrevia uma migração já
-  aplicada; o arquivo fica como foi aplicado.
+
+## Migração reescrita pelo dot
+`supabase/migrations/20261206120000_mensagens_ia_engajamento.sql` foi reescrita na referência. O banco de
+produção tem a versão do dot (coluna `engajamento_somente_previa`, padrão 0, rotina em `7 * * * *`), então o
+repositório passa a ter essa versão, que é a aplicada.
+
+## Testes ajustados
+- `scripts/test-ia-chave.mjs`: com o Gemini liberado por cliente (migração 20261210112000), o teste libera a
+  organização antes de escolher a IA da plataforma e confere a recusa sem liberação. Falhava também no código
+  publicado.
+- Dois testes de tela simulam a nova linha `PedidoConcorrentesApp`.
 
 ## Pontos para decisão
 - `src/lib/pilotoPlanilhasEngenharia.ts` traz fixo o id da organização interna do piloto. Não é segredo
