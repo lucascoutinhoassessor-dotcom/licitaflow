@@ -115,9 +115,12 @@ self.addEventListener('push', event => {
       timestamp: Date.now(),
       data: { url: d.url || '/app/avisos', aviso: /^[0-9a-f-]{36}$/i.test(String(d.id || '')) ? d.id : null },
     }),
-    // Com o app aberto na tela, ele mesmo toca o som escolhido no aviso (src/lib/ping.ts, chamado em src/main.tsx).
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      .then(lista => lista.forEach(c => c.postMessage({ tipo: 'push-ping', som: d.som || 'principal' }))).catch(() => undefined),
+    // Com o app aberto, mesmo minimizado ou em segundo plano, ele toca o som escolhido no aviso
+    // (src/lib/ping.ts, chamado em src/main.tsx). Só uma janela toca: a focada, senão a visível, senão a primeira.
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(lista => {
+      const tocadora = lista.find(c => c.focused) || lista.find(c => c.visibilityState === 'visible') || lista[0]
+      lista.forEach(c => c.postMessage({ tipo: 'push-ping', som: d.som || 'principal', tocar: c === tocadora }))
+    }).catch(() => undefined),
     ])
     // Confirmações e testes não são itens não lidos do sino.
     if (!String(d.tag || '').startsWith('licitaforce-teste-')) await atualizarBadge(undefined, d.tag || d.id)
