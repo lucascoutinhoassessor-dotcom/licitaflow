@@ -7,12 +7,27 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 /** true quando as variáveis do Supabase não foram configuradas (mostra tela de configuração). */
 export const supabaseNaoConfigurado = !url || !anonKey
 
+/**
+ * Repasse pelo próprio domínio (/sb, rewrite do vercel.json e proxy do vite.config.ts): no Inspecionar do
+ * navegador as chamadas aparecem como licitaforce.com.br/sb/... e não como o endereço do Supabase.
+ * O cliente continua criado com a URL real para manter o nome da sessão salva (ninguém é deslogado) e
+ * o tempo real (WebSocket), que a Vercel não repassa. Envio grande recusado pelo repasse (413) vai direto.
+ */
+const origemSupabase = url?.replace(/\/+$/, '')
+const repassar = typeof window !== 'undefined' && !!origemSupabase && /^https?:$/.test(window.location.protocol)
+function fetchPeloDominio(entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const alvo = typeof entrada === 'string' ? entrada : entrada instanceof URL ? entrada.href : entrada.url
+  if (!repassar || !alvo.startsWith(`${origemSupabase}/`) || typeof entrada !== 'string' && !(entrada instanceof URL)) return fetch(entrada, init)
+  const local = `${window.location.origin}/sb${alvo.slice(origemSupabase!.length)}`
+  return fetch(local, init).then(r => (r.status === 413 ? fetch(alvo, init) : r))
+}
+
 export const supabase = createClient(url ?? 'http://localhost:54321', anonKey ?? 'sem-chave', {
   global: {
     // Uma renovação pendurada bloqueia também as demais consultas que aguardam o token.
     fetch: (input, init) => String(input).includes('/auth/v1/')
-      ? consultarComLimite(signal => fetch(input, { ...init, signal }), init?.signal ?? undefined)
-      : fetch(input, init),
+      ? consultarComLimite(signal => fetchPeloDominio(input, { ...init, signal }), init?.signal ?? undefined)
+      : fetchPeloDominio(input, init),
   },
   auth: {
     persistSession: true,
