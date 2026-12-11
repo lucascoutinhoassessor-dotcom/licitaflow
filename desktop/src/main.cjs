@@ -173,12 +173,15 @@ const atualizarUi = () => enviarUi('estado', estadoUi())
 
 function criarPrincipal() {
   principal = new BrowserWindow({
-    width: 1040, height: 760, minWidth: 720, minHeight: 560, title: `LicitaForce Pregão ao Vivo ${app.getVersion()}`, icon: icone,
-    // Barra de título do Windows, com o logo do LicitaForce, como na 0.2.18 (a barra escondida da 0.2.19 tirava o logo).
+    width: 1040, height: 760, minWidth: 720, minHeight: 560, title: `LicitaForce Pregão ao Vivo · versão ${app.getVersion()}`, icon: icone,
+    // Barra de título do Windows, com o logo do LicitaForce e a versão escrita ao lado do nome, como na 0.2.18
+    // (a barra escondida da 0.2.19 tirava o logo).
     backgroundColor: '#0b1220', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload-ui.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   })
   principal.loadFile(path.join(__dirname, 'ui', 'index.html'))
+  // Sem isto, o <title> da página troca o título da janela e a versão some da barra.
+  principal.on('page-title-updated', (e) => e.preventDefault())
   principal.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' } })
   principal.webContents.on('will-navigate', (e) => e.preventDefault())
   // Fechar a janela deixa o programa acompanhando na bandeja; sair só pelo menu.
