@@ -115,7 +115,7 @@ let msgs2 = await q('select id, org_id, status from public.engajamento_mensagens
 ok(msgs2.length === 2 && msgs2.every((m) => m.status === 'rascunho'), 'com a IA, a mensagem fica como rascunho')
 const rasc = (await q('select public.engajamento_rascunhos($1) r', [token]))[0].r
 const rB = rasc.find((r) => r.cliente === 'Org B')
-ok(rasc.length === 2 && rB.orientacao_geral === 'Destaque a Sentinela esta semana' && rB.orientacao_cliente === 'Cliente do ramo de papelaria' && rB.tom === 'animado' && rB.sinais.empresa === 'B Comércio', 'rascunhos levam sinais, tom e orientações para a IA')
+ok(rasc.length === 2 && rB.orientacao_geral === 'Destaque a Sentinela esta semana' && rB.orientacao_cliente === 'Cliente do ramo de papelaria' && rB.tom === 'animado' && rB.sinais.empresa === 'B Comércio' && rB.org_id === orgB, 'rascunhos levam o cliente, sinais, tom e orientações para a IA')
 ok((await q('select public.engajamento_publicar($1, $2, $3, $4) r', [token, rB.id, 'Bruna, sua semana', 'Texto reescrito pela IA para a Bruna.']))[0].r === true, 'servidor publica o texto da IA')
 const pub = (await q('select status, titulo, redigida_por_ia from public.engajamento_mensagens where id = $1', [rB.id]))[0]
 ok(pub.status === 'enviada' && pub.titulo === 'Bruna, sua semana' && pub.redigida_por_ia, 'mensagem sai com o texto da IA')

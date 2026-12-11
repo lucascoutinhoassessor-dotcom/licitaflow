@@ -20,8 +20,10 @@ inspirada na IA de engajamento do CallBot AI, adaptada às licitações.
    (padrão 4 dias) nem a mesma situação duas vezes no dia. Urgentes (prioridade 70+) saem no turno em que aparecem;
    as dicas se espalham pelos turnos até o limite do dia (padrão 2 por cliente).
 5. **IA (opcional, ligada por padrão)**: a mensagem fica como rascunho e o banco chama `/api/push
-   {acao:'engajamento'}` com o token do agendador. A IA (Haiku) reescreve com o tom, a orientação geral e a do
-   cliente, sem inventar fatos (`server/engajamentoIA.js`). Sem chave, com erro ou após 20 min, sai o texto do modelo.
+   {acao:'engajamento'}` com o token do agendador. A IA reescreve com o tom, a orientação geral e a do cliente, sem
+   inventar fatos (`server/engajamentoIA.js`). Qual IA: o Haiku, se houver `ANTHROPIC_API_KEY` na Vercel; senão, a IA
+   de Master → IA dos agentes (o Gemini só para os clientes liberados lá). Sem IA para o cliente, com erro ou após
+   20 min, sai o texto do modelo.
 6. **Revisão (opcional)**: com "Revisar antes de enviar", as mensagens esperam o OK do master no topo da aba
    (aprovar com ajuste ou descartar). O que não for revisado no dia expira.
 7. **Entrega**: sino de cada pessoa (tipo `engajamento`) e fila `notificacoes_envios` (origem `ia`, chave
