@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { arrumarTexto, classificarDocumento, coletarPagina, criarHandler, dataDoPortal, lerChat, linhaLegivel, nomeDoArquivo, pecasDoProcesso } from './juridico.js'
 import { limparProtecoes } from './protecao.js'
+import { tursoLocal } from './turso-local.fixture'
 
 const ARQ = (n: number) => `https://arquivos.portaldecompraspublicas.com.br/v1/download/${String(n).padStart(2, '0').repeat(32)}`
 const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
@@ -151,21 +152,56 @@ describe('função /api/juridico', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
-  it('coleta grava a página e para quando não há mais trabalho', async () => {
+  it('coleta grava a página no Turso, avança a fila no Supabase e para quando não há mais trabalho', async () => {
     configurar()
     const corpos: Record<string, unknown>[] = []
     let proximos = 0
+    const processo = { codigoLicitacao: 7, razaoSocial: 'Prefeitura de Varginha', unidadeCompradora: { cidade: 'Varginha', uf: 'MG' }, tipoLicitacao: { tipoLicitacao: 'Pregão' }, numero: '1/2026', resumo: 'Material de limpeza' }
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/rpc/pecas_coleta_proximo')) return json(proximos++ === 0 ? { dia: '2026-07-24', passada: 1, pagina: 1 } : null)
-      if (url.endsWith('/rpc/pecas_coleta_gravar')) { corpos.push(JSON.parse(String(init?.body))); return json({ pecas: 0 }) }
-      if (url.includes('/processos?')) return json({ pageCount: 1, result: [] })
+      if (url.endsWith('/rpc/pecas_coleta_proximo')) return json(proximos++ === 0 ? { dia: '2026-07-24', passada: 1, pagina: 1, janela: 365, chars: 2000 } : null)
+      if (url.endsWith('/rpc/pecas_coleta_avancar')) { corpos.push(JSON.parse(String(init?.body))); return json({ ok: true }) }
+      if (url.includes('/processos?')) return json({ pageCount: 1, result: [processo] })
+      if (url.endsWith('/documentos/processo')) return json([{ nome: 'Pedidos de Impugnação - x.pdf', tipo: 'Documento Anexo', url: ARQ(3) }])
       return json(null, 404)
     })
+    const turso = tursoLocal()
     const res = resposta()
-    await criarHandler({ fetcher: fetcher as unknown as typeof fetch })({ method: 'GET', query: { acao: 'coletar' }, headers: { 'x-coleta': 'ab'.repeat(32) } }, res)
+    await criarHandler({ fetcher: fetcher as unknown as typeof fetch, turso })({ method: 'GET', query: { acao: 'coletar' }, headers: { 'x-coleta': 'ab'.repeat(32) } }, res)
     expect(res.status).toHaveBeenCalledWith(200)
-    expect(corpos[0]).toMatchObject({ p_token: 'ab'.repeat(32), p_dia: '2026-07-24', p_passada: 1, p_pagina: 1, p_paginas: 1, p_lidos: 0, p_processos: [] })
-    expect(res.json.mock.calls[0][0].feitos).toHaveLength(1)
+    expect(corpos[0]).toEqual({ p_token: 'ab'.repeat(32), p_dia: '2026-07-24', p_passada: 1, p_pagina: 1, p_paginas: 1, p_lidos: 1, p_com: 1 })
+    expect(res.json.mock.calls[0][0].feitos).toEqual([expect.objectContaining({ comPecas: 1, pecas: 1 })])
+    expect(turso.db.prepare('select codigo, orgao, sessao from pecas_processos').all()).toEqual([{ codigo: 7, orgao: 'Prefeitura de Varginha', sessao: '2026-07-24' }])
+    expect(fetcher).not.toHaveBeenCalledWith(expect.stringContaining('pecas_coleta_gravar'), expect.anything())
+  })
+
+  it('pesquisa e status pedem login e, depois da cópia, leem do Turso', async () => {
+    configurar()
+    vi.stubGlobal('fetch', vi.fn(async () => json({ id: 'u1' })))
+    const turso = tursoLocal()
+    const fetcher = vi.fn(async (url: string) => url.endsWith('/rpc/pecas_fila_status') ? json({ diasPendentes: 3, diasConcluidos: 9, ultimaColeta: '2026-12-11T10:00:00Z' }) : json({ total: 99, porTipo: {}, data: [] }))
+    const h = criarHandler({ fetcher: fetcher as unknown as typeof fetch, turso })
+    let res = resposta()
+    await h({ method: 'POST', query: { acao: 'buscar' }, headers: {}, body: {} }, res)
+    expect(res.status).toHaveBeenCalledWith(401)
+    // Antes de a cópia terminar, a pesquisa continua no Postgres.
+    res = resposta()
+    await h({ method: 'POST', query: { acao: 'buscar' }, headers: { authorization: 'Bearer x' }, body: { filtros: {}, pagina: 1 } }, res)
+    expect(res.json.mock.calls[0][0].total).toBe(99)
+    expect(fetcher).toHaveBeenCalledWith('https://db.exemplo/rest/v1/rpc/buscar_pecas', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer x' }) }))
+    const { copiarDoPostgres } = await import('./pecasTurso.js')
+    await copiarDoPostgres(turso, async () => [])
+    limparProtecoes()
+    const h2 = criarHandler({ fetcher: fetcher as unknown as typeof fetch, turso })
+    res = resposta()
+    await h2({ method: 'POST', query: { acao: 'buscar' }, headers: { authorization: 'Bearer x' }, body: { filtros: { busca: 'de da' }, pagina: 1 } }, res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    res = resposta()
+    await h2({ method: 'POST', query: { acao: 'buscar' }, headers: { authorization: 'Bearer x' }, body: JSON.stringify({ filtros: {}, pagina: 1 }) }, res)
+    expect(res.json.mock.calls[0][0]).toEqual({ total: 0, porTipo: {}, data: [] })
+    res = resposta()
+    await h2({ method: 'GET', query: { acao: 'status' }, headers: { authorization: 'Bearer x' } }, res)
+    expect(res.json.mock.calls[0][0]).toMatchObject({ pecas: 0, processos: 0, diasPendentes: 3, diasConcluidos: 9, ultimaColeta: '2026-12-11T10:00:00Z' })
+    vi.unstubAllGlobals()
   })
 
   it('leitura só aceita arquivos do portal e exige login', async () => {
@@ -192,7 +228,7 @@ describe('função /api/juridico', () => {
   })
   it('coleta federal passa pelo mesmo token privado e não permite coleta anônima',async()=>{
     configurar();const fetcher=vi.fn(async()=>json(null)),res=resposta()
-    await criarHandler({fetcher})({method:'GET',query:{acao:'coletar-federal'},headers:{'x-coleta':'ab'.repeat(32)}},res)
+    await criarHandler({fetcher,turso:tursoLocal()})({method:'GET',query:{acao:'coletar-federal'},headers:{'x-coleta':'ab'.repeat(32)}},res)
     expect(fetcher).toHaveBeenCalledWith('https://db.exemplo/rest/v1/rpc/pecas_federais_proximo',expect.objectContaining({body:JSON.stringify({p_token:'ab'.repeat(32)})}))
     expect(res.status).toHaveBeenCalledWith(200)
   })
