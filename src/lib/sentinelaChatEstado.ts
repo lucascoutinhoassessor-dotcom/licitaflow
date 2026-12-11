@@ -3,6 +3,10 @@ import { formatarDataHora } from './format'
 export type CanalChatSentinela = {
   publico?: { estado?: string; ultima_leitura?: string; parcial?: boolean } | null
   conector?: { online: boolean; sinal_em: string; ultima_mensagem?: string | null; vigia?: boolean } | null
+  /** Código da compra no Compras.gov.br (link de origem do PNCP), quando a disputa é lá. */
+  compra?: string | null
+  /** Última leitura do chat público pela extensão do Chrome. */
+  extensao_lida_em?: string | null
 }
 type Selo = { titulo: string; descricao: string; cor: 'verde' | 'azul' | 'amarelo' }
 
