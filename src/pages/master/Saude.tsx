@@ -7,6 +7,7 @@ import { acaoSaude, descreverObjeto, impactoDaMigracao, nomeMigracao, type Confi
 import { formatarDataHora } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { GUIAS_SAUDE } from './guiasSaude'
+import RotinasEBases from '@/components/master/RotinasEBases'
 import { Aviso, Badge, Button, CabecalhoPagina, Card, Carregando, Input } from '@/components/ui'
 
 const ICONE: Record<EstadoItem, typeof CheckCircle2> = { ok: CheckCircle2, atencao: AlertTriangle, falha: XCircle }
@@ -90,6 +91,7 @@ export default function Saude() {
           </li>)}</ul>}
       </Card>
     </div>}
+    <div className="mt-5"><RotinasEBases /></div>
   </>
 }
 

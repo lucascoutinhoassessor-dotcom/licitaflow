@@ -6,6 +6,7 @@ import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaph
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { acaoSaude } from '@/lib/saude'
+import { contarProblemas, lerRotinas } from '@/lib/rotinas'
 import { useFinanceiro } from './Financeiro'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/providers/AuthProvider'
@@ -91,11 +92,13 @@ export default function MasterLayout() {
   })
   // Saúde do sistema: resumo guardado (refeito a cada 30 min no servidor, que corrige sozinho se o master ligou).
   const saude = useQuery({ queryKey: ['saude-resumo'], queryFn: () => acaoSaude('saude_resumo'), refetchInterval: 10 * 60_000, retry: false, staleTime: 5 * 60_000 })
+  // Rotinas paradas (Sentinela, coletores...) também acendem o selo da Saúde do sistema.
+  const rotinas = useQuery({ queryKey: ['master-rotinas'], queryFn: lerRotinas, refetchInterval: 10 * 60_000, retry: false, staleTime: 5 * 60_000 })
   // Contadores de pendência ao lado dos itens do menu.
   const pendencias: Record<string, number> = {
     '/master/assinaturas': (fin.data?.assinaturas.atrasadas ?? 0),
     '/master/suporte': chamados.data ?? 0,
-    '/master/saude': saude.data?.diagnostico?.resumo.falhas ?? 0,
+    '/master/saude': (saude.data?.diagnostico?.resumo.falhas ?? 0) + contarProblemas(rotinas.data),
     '/master/sugestoes': (quadro.data?.recomendacoes ?? 0) + (quadro.data?.usuarios ?? 0),
     '/master/integracoes': fin.data?.gateway && !fin.data.gateway.ativo ? 1 : 0,
   }
