@@ -26,6 +26,8 @@ import { mensagemErro, supabase } from '@/lib/supabase'
 import { alternarSelecao, alternarTodos, dadosDoLote, idsAplicaveis, type AcaoLote } from '@/lib/processosLote'
 import type { Processo, ProcessoColuna } from '@/types/db'
 import { ProcessoForm } from './ProcessoForm'
+import { LixeiraProcessos } from './LixeiraProcessos'
+import { useAcoesLixeira } from '@/hooks/useLixeira'
 
 function lerVisao(): 'kanban' | 'lista' {
   try {
@@ -396,7 +398,8 @@ export default function Processos() {
   const fantasmaRef = useRef<HTMLDivElement>(null)
   const fimDoArraste = useRef(0)
   const q = useLista<Processo>('processos', { ordem: ['data_abertura', true] })
-  const { salvar, excluir } = useSalvar('processos', ['processo_eventos'])
+  const { salvar } = useSalvar('processos', ['processo_eventos'])
+  const lixeira = useAcoesLixeira()
   const colunasQ = useLista<ProcessoColuna>('processo_colunas', { porEmpresa: false, ordem: ['ordem', true] })
   const { salvar: salvarColuna, excluir: excluirColuna } = useSalvar('processo_colunas', ['processos'])
   const mostrarEmpresa = !empresa && empresas.length > 1
@@ -588,13 +591,7 @@ export default function Processos() {
   }
 
   async function apagar(p: Processo) {
-    if (!confirm(`Excluir o processo "${p.objeto.slice(0, 80)}"? Itens, prazos, documentos anexados e histórico serão apagados. Esta ação não pode ser desfeita.`)) return
-    try {
-      await excluir.mutateAsync(p.id)
-      toast.success('Processo excluído.')
-    } catch {
-      /* useSalvar mostra o erro */
-    }
+    await lixeira.excluir([p.id], `o processo "${p.objeto.slice(0, 80)}"`)
   }
 
   // Só conta o que está visível: filtros e busca tiram da seleção o que saiu da tela.
@@ -714,6 +711,7 @@ export default function Processos() {
                 <CheckSquare className="h-4 w-4" /> Selecionar vários
               </button>
             )}
+            <LixeiraProcessos />
             {arquivados > 0 && (
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={mostrarArquivados} onChange={(e) => setMostrarArquivados(e.target.checked)} /> Mostrar arquivados ({arquivados})
@@ -886,6 +884,9 @@ export default function Processos() {
                       <ArchiveRestore className="h-4 w-4" /> Desarquivar
                     </Button>
                   )}
+                  <Button variante="contorno" className="text-destructive hover:bg-destructive/10" disabled={!selecionados.length || aplicandoLote} onClick={async () => { if (await lixeira.excluir(selecionados.map((p) => p.id), 'o processo selecionado')) setSelecao(new Set()) }}>
+                    <Trash2 className="h-4 w-4" /> Excluir
+                  </Button>
                 </div>
               </div>
             )}

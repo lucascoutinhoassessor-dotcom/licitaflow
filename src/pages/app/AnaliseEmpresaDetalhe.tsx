@@ -227,7 +227,7 @@ function ParticipacaoEmpresa({ cnpj, nome, compras }: { cnpj: string; nome: stri
   const [entradaCompra,setEntradaCompra]=useState('')
   const [compraConsultada,setCompraConsultada]=useState<string | null>(null)
   const [erroCompra,setErroCompra]=useState(false)
-  const lista = [...new Set([...(compraConsultada ? [compraConsultada] : []),...compras.filter(c=>/^\d{14}-1-\d+\/\d{4}$/.test(c))])].slice(0,15)
+  const lista = [...new Set([...(compraConsultada ? [compraConsultada] : []),...(compras ?? []).filter(c=>/^\d{14}-1-\d+\/\d{4}$/.test(c))])].slice(0,15)
   const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista], staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
   const cobertura = 'Marcas indicam propostas registradas, não desclassificações. As importações podem incluir compras fora do período selecionado.'
   const reconsultar = <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button>
@@ -275,7 +275,7 @@ export function MotivosDaEmpresa({ cnpj, ocorrencias }: { cnpj: string; ocorrenc
   const [tipo, setTipo] = useState<(typeof TIPOS_MOTIVO)[number]['tipo']>('desclassificacao')
   const normalizar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
   const texto = normalizar(busca)
-  const daEmpresa = ocorrencias.filter(o => o.cnpj?.replace(/\D/g, '') === cnpj)
+  const daEmpresa = (ocorrencias ?? []).filter(o => o.cnpj?.replace(/\D/g, '') === cnpj)
   const atual = TIPOS_MOTIVO.find(t => t.tipo === tipo)!
   const numeroCompra = (o: OcorrenciaEmpresa) => o.idCompra && /^\d{17}$/.test(o.idCompra)
     ? o.idCompra.slice(8, 13) + '/' + o.idCompra.slice(-4) : null

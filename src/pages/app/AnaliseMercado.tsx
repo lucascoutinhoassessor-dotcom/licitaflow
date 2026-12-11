@@ -361,7 +361,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
     </div>
     {fonte === 'coleta' && carga.isFetching && <p role="status" className="text-xs text-muted-foreground">Consultando a atualização da base.</p>}
     {fonte === 'coleta' && !carga.isFetching && !carga.data && <p className="text-xs text-muted-foreground">Sem carga mais recente confirmada. Exibindo o recorte publicado.</p>}
-    <div className="grid items-stretch gap-4 lg:grid-cols-5">
+    <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-5">
       <Card className="min-w-0 p-4 sm:p-5 lg:col-span-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-semibold"><MapPin className="h-4 w-4 text-emerald-500" />Valor homologado por estado</h2>
@@ -468,7 +468,7 @@ export function GraficoMensalPanorama({ porMes, de, ate }: { porMes: MesMapaAmos
       <ul aria-label="Subtotais mensais verificados" className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {porMes.map(m => {
           const rotulo = mesLegenda.format(new Date(`${m.mes}-15T12:00:00Z`)).replace('.', '').replace(' de ', '/')
-          return <li key={m.mes} className="flex min-w-[6.5rem] max-w-[9rem] flex-1 flex-col gap-1 py-1 text-center">
+          return <li key={m.mes} className="relative flex min-w-[6.5rem] max-w-[9rem] flex-1 flex-col gap-1 py-1 text-center">
             <span className="truncate text-xs font-medium tabular-nums" title={formatarMoeda(m.valor)}><span aria-hidden="true">{moedaCurta(m.valor)}</span><span className="sr-only">{formatarMoeda(m.valor)}</span></span>
             <span aria-hidden="true" className="flex h-24 items-end rounded bg-muted/50 p-1">
               <span className="w-full rounded-t-sm bg-emerald-500" style={{ height: `${m.valor > 0 ? Math.max(3, m.valor / max * 100) : 0}%` }} />

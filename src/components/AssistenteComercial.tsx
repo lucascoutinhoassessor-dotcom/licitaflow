@@ -5,10 +5,11 @@ import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { formatarMoeda } from '@/lib/format'
 import { Aviso, Button, Campo, Card, Input } from '@/components/ui'
+import { lerNumeroBR } from '@/lib/numero'
 
 interface Politica { ativo: boolean; franquia_ativa: boolean; pacotes_ativos: boolean; custo_credito_centavos: number | null }
 interface Pacote { id: string; nome: string; creditos: number; preco_centavos: number; ativo: boolean }
-const dinheiro = (s: string) => Math.round(Number(s.replace(',', '.')) * 100)
+const dinheiro = (s: string) => Math.round((lerNumeroBR(s) ?? NaN) * 100)
 
 export function AssistenteComercialMaster() {
   const qc = useQueryClient()
@@ -47,7 +48,7 @@ function FormPolitica({ inicial, aoSalvar }: { inicial: Politica; aoSalvar: () =
   async function enviar(e: FormEvent) {
     e.preventDefault(); setOcupado(true)
     try {
-      const v = custo.trim() ? Number(custo.replace(',', '.')) * 100 : null
+      const v = custo.trim() ? (lerNumeroBR(custo) ?? NaN) * 100 : null
       if (v != null && (!Number.isFinite(v) || v < 0)) throw new Error('Custo estimado inválido.')
       const { error } = await supabase.from('ia_assistente_politica').update({ ...p, custo_credito_centavos: v, updated_at: new Date().toISOString() }).eq('id', true)
       if (error) throw error; await aoSalvar(); toast.success('Condições do assistente atualizadas.')

@@ -14,7 +14,8 @@ mentoria, checkout, cotador, jurídico, leitor (tela principal) etc.
 - Histórico de participações por empresa (`server/dados-empresas-historico/`, `HistoricoParticipacoesEmpresa`).
 - Contratações futuras / PCA (`ContratacoesFuturas`, `server/dados-pca/`, `server/pca-*`).
 - Planilhas de engenharia com Curva ABC e BDI, restritas ao piloto do Ambiente interno
-  (`PlanilhasEngenharia`, `orcamentoEngenhariaExport`, `pilotoPlanilhasEngenharia`).
+  (`PlanilhasEngenharia`, `orcamentoEngenhariaExport`, `pilotoPlanilhasEngenharia`). Em 11/12/2026 saíram do
+  Cotador para a tela Planilhas e passaram a ser liberadas pelo master (ver [cotador.md](cotador.md#curva-abc-11122026)).
 - Relatório de disputas por CNPJ e vínculos (`VinculosRelatorioDisputas`, `Relatorios`).
 - Conferência de certidões, identidade de documentos, início do Leitor, preferências dos assistentes.
 - Gemini do LicitaForce por cliente, coleta manual de editais (migrações já aplicadas no banco).

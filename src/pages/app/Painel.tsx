@@ -178,7 +178,7 @@ export default function Painel() {
               <div className="text-sm text-muted-foreground">Consulte publicações oficiais por período, modalidade e UF e importe para seus processos.</div>
             </div>
             <Badge>Consultar</Badge>
-            <Link to="/app/oportunidades"><ArrowRight className="h-4 w-4 text-muted-foreground" /></Link>
+            <Link to="/app/oportunidades" aria-label="Abrir oportunidades" title="Abrir oportunidades"><ArrowRight className="h-4 w-4 text-muted-foreground" /></Link>
           </div>
         </Card>
       </div>

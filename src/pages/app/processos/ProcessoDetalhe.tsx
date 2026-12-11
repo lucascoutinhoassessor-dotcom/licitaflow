@@ -30,15 +30,17 @@ import { useOrg } from '@/providers/OrgProvider'
 import type { Documento, Prazo, Processo, ProcessoEvento, ProcessoItem } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { ProcessoForm } from './ProcessoForm'
+import { useAcoesLixeira } from '@/hooks/useLixeira'
 import { PuxarDadosEdital, SeletorEtapa } from './ProcessoExtras'
 import { partesControle } from '@/lib/importarOportunidade'
 import { TarefasProcesso } from '@/components/TarefasProcesso'
 import { TextoIA } from '@/components/TextoIA'
 import { precoMinimo, temParametros, type ParametrosCotacao } from '@/lib/cotador'
+import { lerNumeroBR } from '@/lib/numero'
 
 type Aba = 'resumo' | 'itens' | 'prazos' | 'tarefas' | 'documentos' | 'historico' | 'sessao'
 
-const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
+const num = lerNumeroBR
 const str = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','))
 
 function ItemForm({ processoId, item, aoSalvar, cotacao }: { processoId: string; item?: ProcessoItem; aoSalvar: () => void; cotacao?: ParametrosCotacao | null }) {
@@ -364,7 +366,8 @@ export default function ProcessoDetalhe() {
   const sessaoLiberada = estadoModulo('/app/pregao-ao-vivo') === 'liberado'
   const nomeEmpresa = useNomeEmpresa()
   const q = useRegistro<Processo>('processos', id)
-  const { salvar, excluir } = useSalvar('processos', ['processo_eventos'])
+  const { salvar } = useSalvar('processos', ['processo_eventos'])
+  const lixeira = useAcoesLixeira()
   const [abaEscolhida, setAba] = useState<Aba>('resumo')
   const aba = abaEscolhida === 'sessao' && !sessaoLiberada ? 'resumo' : abaEscolhida
   const [params] = useSearchParams()
@@ -493,10 +496,7 @@ export default function ProcessoDetalhe() {
                 tamanho="sm"
                 className="mt-6 text-destructive hover:bg-destructive/10"
                 onClick={async () => {
-                  if (!confirm('Excluir este processo? Itens, prazos, documentos anexados e histórico serão apagados. Esta ação não pode ser desfeita.')) return
-                  await excluir.mutateAsync(p.id)
-                  toast.success('Processo excluído.')
-                  navigate('/app/processos')
+                  if (await lixeira.excluir([p.id], 'este processo')) navigate('/app/processos')
                 }}
               >
                 <Trash2 className="h-4 w-4" /> Excluir processo

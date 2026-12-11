@@ -8,6 +8,7 @@ import { supabase, mensagemErro } from '@/lib/supabase'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { useCatalogoPlanos } from '@/hooks/useCatalogoPlanos'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select, Vazio } from '@/components/ui'
+import { lerNumeroBR } from '@/lib/numero'
 
 interface Cupom { codigo: string; tipo: 'percentual' | 'valor' | 'dias'; valor: number; plano_id: string | null; descricao: string | null; valido_ate: string | null; max_usos: number | null; usos: number; ativo: boolean; created_at: string }
 const VAZIO = { codigo: '', tipo: 'dias' as Cupom['tipo'], valor: '7', plano: '', descricao: '', valido_ate: '', max_usos: '', ativo: true }
@@ -35,7 +36,7 @@ export default function Cupons() {
   }
   async function salvar(e: FormEvent) {
     e.preventDefault()
-    const valor = f.tipo === 'valor' ? Math.round(Number(f.valor.replace(',', '.')) * 100) : Math.round(Number(f.valor))
+    const valor = f.tipo === 'valor' ? Math.round((lerNumeroBR(f.valor) ?? 0) * 100) : Math.round(Number(f.valor))
     if (!(valor > 0)) return toast.error('Informe um valor maior que zero.')
     setSalvando(true)
     try {

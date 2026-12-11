@@ -15,9 +15,10 @@ import { useRecursos } from '@/hooks/useModulos'
 import type { Contrato, Empenho, Fatura } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { BadgeVigencia, ContratoForm } from './Contratos'
+import { lerNumeroBR } from '@/lib/numero'
 
 type Aba = 'empenhos' | 'faturas'
-const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(/\./g, '').replace(',', '.')))
+const num = lerNumeroBR
 const hojeISO = hojeBrasilia
 
 function EmpenhoForm({ contrato, empenho, aoSalvar }: { contrato: Contrato; empenho?: Empenho; aoSalvar: () => void }) {
@@ -230,6 +231,8 @@ export default function ContratoDetalhe() {
             <RecursoLiberado id="recurso-excluir-contrato"><Button
               variante="fantasma"
               tamanho="sm"
+              aria-label="Excluir contrato"
+              title="Excluir contrato"
               className="text-destructive hover:bg-destructive/10"
               onClick={async () => {
                 if (!confirm('Excluir este contrato? Empenhos e o prazo de vigência também serão apagados. Esta ação não pode ser desfeita.')) return

@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { salvarWhatsapp, testarWhatsapp } from '@/lib/push'
+import { ehFaltaNoBanco } from '@/lib/faltaBanco'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, InputSenha, Select, Textarea } from '@/components/ui'
 
 type Canal = 'email' | 'whatsapp' | 'email_whatsapp'
@@ -131,6 +132,7 @@ export default function Notificacoes() {
         </>}
       </Card>
       {config.data && <WhatsappConfig config={config.data} aoSalvar={() => void qc.invalidateQueries({ queryKey: ['master-notif-config'] })} />}
+      <SentinelaEmail smtp={!!smtp.data} hora={config.data?.hora} />
     </div>
 
     <h2 className="mb-1 text-lg font-semibold">Lembretes automáticos de pendências</h2>
@@ -261,4 +263,41 @@ function HistoricoLista({ dados, carregando, erro }: { dados?: Historico[]; carr
       {h.tipo === 'envio' && <><Badge>{NOME_CANAL[h.canal ?? ''] ?? h.canal}</Badge><Badge cor={STATUS[h.status ?? '']?.[1] ?? 'neutro'}>{STATUS[h.status ?? '']?.[0] ?? h.status}</Badge></>}
     </div>)}{!lista.length && <p className="p-6 text-center text-sm text-muted-foreground">Nada registrado ainda.</p>}</Card>}
   </section>
+}
+
+type FrequenciaSentinela = 'na_hora' | 'diario'
+/** E-mail da Sentinela: o master liga e escolhe o padrão; cada cliente pode trocar para si em Configurações. */
+function SentinelaEmail({ smtp, hora }: { smtp: boolean; hora?: number }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['master-notif-sentinela'], retry: false, queryFn: async () => {
+    const { data, error } = await supabase.from('notificacoes_config').select('sentinela_email_ativo,sentinela_email_padrao').eq('id', true).single()
+    if (error) throw error
+    return data as { sentinela_email_ativo: boolean; sentinela_email_padrao: FrequenciaSentinela }
+  } })
+  const [salvando, setSalvando] = useState(false)
+  async function salvar(dados: Partial<{ sentinela_email_ativo: boolean; sentinela_email_padrao: FrequenciaSentinela }>) {
+    setSalvando(true)
+    try {
+      const { error } = await supabase.from('notificacoes_config').update(dados).eq('id', true)
+      if (error) throw error
+      await qc.invalidateQueries({ queryKey: ['master-notif-sentinela'] }); toast.success('E-mail da Sentinela atualizado.')
+    } catch (e) { toast.error(mensagemErro(e)) } finally { setSalvando(false) }
+  }
+  const h = String(hora ?? 9).padStart(2, '0')
+  return <Card className="space-y-4 p-5 lg:col-span-2">
+    <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 font-semibold">E-mail da Sentinela</h2>
+      {q.data && <Badge cor={q.data.sentinela_email_ativo ? 'verde' : 'neutro'}>{q.data.sentinela_email_ativo ? 'Ligado' : 'Desligado'}</Badge>}</div>
+    <p className="text-sm text-muted-foreground">Avisa por e-mail as mudanças nos editais vigiados (errata, esclarecimento, impugnação, nova data, suspensão, resultado). Vai para os membros da organização do processo, só para mudanças importantes e só de processos com monitoramento ligado. Você escolhe o padrão; cada usuário pode trocar para si ou deixar de receber em Configurações → Lembretes e avisos.</p>
+    {q.isLoading ? <Carregando /> : q.isError ? <Aviso tipo={ehFaltaNoBanco(q.error) ? 'info' : 'erro'}>{ehFaltaNoBanco(q.error) ? 'Falta aplicar a atualização do banco. Abra Saúde do sistema e use "Corrigir agora".' : mensagemErro(q.error)}</Aviso> : q.data && <>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={q.data.sentinela_email_ativo} disabled={salvando} onChange={e => void salvar({ sentinela_email_ativo: e.target.checked })} />Enviar e-mails da Sentinela</label>
+      <fieldset className="grid gap-2 sm:grid-cols-2" disabled={salvando || !q.data.sentinela_email_ativo}>
+        <legend className="mb-1 text-sm font-medium">Padrão para quem não escolheu</legend>
+        {([['diario', 'Resumo diário', `Um e-mail por dia, às ${h}h (horário dos lembretes), com tudo o que mudou.`], ['na_hora', 'Na hora', 'Um e-mail a cada rodada da Sentinela (até a cada 10 minutos) juntando as mudanças.']] as const).map(([id, rotulo, texto]) =>
+          <label key={id} className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm">
+            <input type="radio" name="sentinela-padrao" className="mt-1" checked={q.data!.sentinela_email_padrao === id} onChange={() => void salvar({ sentinela_email_padrao: id })} />
+            <span><span className="font-medium">{rotulo}</span><span className="block text-xs text-muted-foreground">{texto}</span></span></label>)}
+      </fieldset>
+      {!smtp && <Aviso tipo="info">O e-mail da plataforma (SMTP) ainda não está configurado em Integrações: os e-mails ficam na fila até ele ser configurado.</Aviso>}
+    </>}
+  </Card>
 }

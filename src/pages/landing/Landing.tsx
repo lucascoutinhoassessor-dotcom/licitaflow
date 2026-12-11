@@ -9,6 +9,7 @@ import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion'
 import { ArrowRight, Check, ChevronDown, Menu, X } from 'lucide-react'
 import { useAuth } from '@/providers/AuthProvider'
 import { cn } from '@/lib/utils'
+import { PLANOS, textoEmpresas, textoProcessos, textoUsuarios } from '@/lib/planos'
 import { useDiasTeste } from '@/hooks/useDiasTeste'
 import { HeroMockup } from './HeroMockup'
 import { LinkAcessoLanding, AvisoNavegadorInstagram, oferecerPainelNaLanding } from './AcessoLanding'
@@ -403,7 +404,7 @@ function Precos({ s, dias, previa }: { s: SecaoSite; dias: number; previa?: bool
   const planos = catalogo.data
     ? catalogo.data.filter((p) => !['trial', 'cancelado'].includes(p.id)).map((p) => ({
         id: p.id, nome: p.nome, mensal: p.mensal_centavos / 100, anual: p.anual_centavos / 1200, publico: comDias(s.destaque, dias), destaque: p.id === destaqueId,
-        itens: [`${p.limite_empresas ?? 'Ilimitado'} empresa(s)`, `${p.limite_usuarios ?? 'Ilimitado'} usuário(s)`, `${p.limite_processos ?? 'Ilimitado'} processo(s) cadastrado(s)`, ...s.marcadores.map((m) => comDias(m, dias))],
+        itens: [textoEmpresas(p.limite_empresas), textoUsuarios(p.limite_usuarios), textoProcessos(p.limite_processos), ...s.marcadores.map((m) => comDias(m, dias))],
       }))
     : []
   return (
@@ -590,10 +591,10 @@ export function PaginaLanding({ conteudo: c, previa, secaoAtiva }: { conteudo: C
       <footer className="relative border-t border-white/5 px-4 py-12">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 text-sm text-slate-500 sm:flex-row">
           <div className="flex items-center gap-2 font-semibold text-slate-300"><Logo c={c} className="h-6 w-6" /></div>
-          <nav className="flex flex-wrap justify-center gap-6">
-            {c.rodape.links.map((l, i) => <Destino key={i} link={l.link} previa={previa} className="hover:text-slate-300">{comDias(l.texto, dias)}</Destino>)}
-            {!previa && <a href="/guias/encontrar-editais-pncp" className="hover:text-slate-300">Como encontrar editais no PNCP</a>}
-            {c.rodape.contato && <a href={`mailto:${c.rodape.contato}`} onClick={(e) => previa && e.preventDefault()} className="hover:text-slate-300">Contato</a>}
+          <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1 sm:gap-6">
+            {c.rodape.links.map((l, i) => <Destino key={i} link={l.link} previa={previa} className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">{comDias(l.texto, dias)}</Destino>)}
+            {!previa && <a href="/guias/encontrar-editais-pncp" className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Como encontrar editais no PNCP</a>}
+            {c.rodape.contato && <a href={`mailto:${c.rodape.contato}`} onClick={(e) => previa && e.preventDefault()} className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Contato</a>}
           </nav>
           {c.rodape.copyright && <p>© {new Date().getFullYear()} {c.rodape.copyright}</p>}
         </div>
