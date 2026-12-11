@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Wallet } from 'lucide-react'
+import { toast } from 'sonner'
 import { Aviso, Button, CabecalhoPagina, Card, Carregando, Input, Select, Vazio } from '@/components/ui'
 import { BaixarRelatorioContratual } from '@/components/BaixarRelatorioContratual'
 import { formatarData, formatarMoeda } from '@/lib/format'
@@ -139,7 +140,7 @@ export default function Financeiro() {
                     <span className="font-semibold tabular-nums">{formatarMoeda(f.valor)}</span>
                     <BadgeFatura f={f} />
                     {podeEditar && f.status !== 'paga' && f.status !== 'cancelada' && (
-                      <RecursoLiberado id="recurso-marcar-fatura-paga"><button disabled={salvar.isPending} onClick={() => salvar.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hoje } })} className="text-xs text-primary hover:underline">Marcar paga</button></RecursoLiberado>
+                      <RecursoLiberado id="recurso-marcar-fatura-paga"><button disabled={salvar.isPending} onClick={() => salvar.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hoje } }, { onSuccess: () => toast.success(`NF ${f.numero_nf || 'sem número'} marcada como paga.`) })} className="text-xs text-primary hover:underline">Marcar paga</button></RecursoLiberado>
                     )}
                   </div>
                 </div>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { CircleDot, FileSignature, Plus, Search } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
 import { toast } from 'sonner'
+import { useQueryClient } from '@tanstack/react-query'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import { STATUS_CONTRATO, TIPOS_CONTRATO } from '@/lib/dominio'
@@ -19,6 +20,39 @@ import type { Contrato, Empenho, Processo } from '@/types/db'
 import { lerNumeroBR } from '@/lib/numero'
 
 const num = lerNumeroBR
+
+/** Mantém um único prazo de fim de vigência por contrato: cria, atualiza a data ou conclui quando o contrato deixa de estar ativo. */
+async function sincronizarPrazoVigencia(c: Contrato, edicao: boolean): Promise<string | null> {
+  const titulo = `Fim de vigência · ${TIPOS_CONTRATO[c.tipo]} ${c.numero ?? ''}`.trim()
+  const dataHora = c.fim_vigencia ? new Date(`${c.fim_vigencia}T09:00:00-03:00`).toISOString() : null
+  const ativo = c.status === 'ativo'
+  let existentes: { id: string; concluido: boolean; data_hora: string }[] = []
+  if (edicao) {
+    const { data, error } = await supabase.from('prazos').select('id, concluido, data_hora').eq('org_id', c.org_id).eq('contrato_id', c.id).eq('tipo', 'vigencia')
+    if (error) return 'O contrato foi salvo, mas o prazo de fim de vigência não pôde ser atualizado.'
+    existentes = data ?? []
+  }
+  let erro = null
+  if (!existentes.length) {
+    if (dataHora && ativo) {
+      ({ error: erro } = await supabase.from('prazos').insert({
+        org_id: c.org_id, empresa_id: c.empresa_id, contrato_id: c.id, tipo: 'vigencia', titulo, data_hora: dataHora, origem: 'sistema',
+      }))
+    }
+  } else {
+    const ids = existentes.map(p => p.id)
+    if (!dataHora) ({ error: erro } = await supabase.from('prazos').delete().eq('org_id', c.org_id).in('id', ids))
+    else {
+      // Contrato encerrado, suspenso ou rescindido não deve mais disparar alerta; nova data reabre o prazo.
+      const mudouData = existentes.some(p => Date.parse(p.data_hora) !== Date.parse(dataHora))
+      const conclusao = !ativo ? (existentes.every(p => p.concluido) ? {} : { concluido: true, concluido_em: new Date().toISOString() })
+        : mudouData ? { concluido: false, concluido_em: null } : {}
+      ;({ error: erro } = await supabase.from('prazos').update({ titulo, data_hora: dataHora, empresa_id: c.empresa_id, ...conclusao })
+        .eq('org_id', c.org_id).in('id', ids))
+    }
+  }
+  return erro ? 'O contrato foi salvo, mas o prazo de fim de vigência não pôde ser atualizado.' : null
+}
 
 export function ContratoForm({ contrato, processo, aoSalvar }: { contrato?: Contrato; processo?: Processo | null; aoSalvar: (c: Contrato) => void }) {
   const padrao = useEmpresaPadrao()
@@ -42,24 +76,21 @@ export function ContratoForm({ contrato, processo, aoSalvar }: { contrato?: Cont
   })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
   const { salvar } = useSalvar('contratos', ['prazos'])
+  const qc = useQueryClient()
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
     if (!f.empresa_id) return toast.error('Selecione a empresa.')
-    const c = (await salvar.mutateAsync({ id: contrato?.id, dados: { ...f, valor_total: num(f.valor_total) } })) as Contrato
-    // Fim de vigência vira prazo automático (uma vez, ao criar)
-    if (!contrato && c.fim_vigencia) {
-      await supabase.from('prazos').insert({
-        org_id: c.org_id,
-        empresa_id: c.empresa_id,
-        contrato_id: c.id,
-        tipo: 'vigencia',
-        titulo: `Fim de vigência · ${TIPOS_CONTRATO[c.tipo]} ${c.numero ?? ''}`.trim(),
-        data_hora: new Date(`${c.fim_vigencia}T09:00:00`).toISOString(),
-        origem: 'sistema',
-      })
-    }
+    const valor = num(f.valor_total)
+    if (valor != null && (Number.isNaN(valor) || valor < 0)) return toast.error('Informe um valor total válido, como 10.000,00.')
+    if (f.inicio_vigencia && f.fim_vigencia && f.fim_vigencia < f.inicio_vigencia) return toast.error('O fim da vigência não pode ser anterior ao início.')
+    let c: Contrato
+    try { c = (await salvar.mutateAsync({ id: contrato?.id, dados: { ...f, valor_total: valor } })) as Contrato } catch { return }
+    // Fim de vigência vira prazo automático e acompanha as mudanças do contrato.
+    const avisoPrazo = await sincronizarPrazoVigencia(c, !!contrato)
+    qc.invalidateQueries({ queryKey: ['prazos'] })
     toast.success(contrato ? 'Contrato atualizado.' : 'Contrato cadastrado.')
+    if (avisoPrazo) toast.warning(avisoPrazo)
     aoSalvar(c)
   }
 
@@ -129,7 +160,7 @@ export default function Contratos() {
   const podeCriar = podeEditar && estado('recurso-criar-contrato') === 'liberado'
   const nomeEmpresa = useNomeEmpresa()
   const [busca, setBusca] = useState('')
-  const [status, setStatus] = useState('ativo')
+  const [status, setStatus] = useState('')
   const [novo, setNovo] = useState(false)
   const [processo, setProcesso] = useState<Processo | null>(null)
   const q = useContratosDoFluxo()
