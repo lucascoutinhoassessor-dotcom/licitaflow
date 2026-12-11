@@ -23,6 +23,7 @@ function desenhar(s) {
   $('painel').classList.toggle('oculto', !logado)
   $('ponto').className = 'ponto ' + (logado && s.status.conectado ? 'ok' : logado ? 'alerta' : '')
 
+  $('versaoTopo').textContent = s.versao ? `versão ${s.versao}` : ''
   const topo = $('topoDir'); topo.replaceChildren()
   if (logado) {
     topo.append(el('span', 'mudo', s.conta.org.nome), botao('Sair', 'link', () => agir(() => window.pav.sair())))
@@ -36,7 +37,14 @@ function desenhar(s) {
     if (p.acesso === 'oculto') continue
     const c = el('div', 'portal' + (p.disponivel ? '' : ' desligado'))
     c.append(el('strong', null, p.nome))
-    if (!p.disponivel) { c.append(el('span', 'selo', p.acesso === 'indisponivel' ? 'não verificado' : 'em breve')); portais.append(c); continue }
+    if (!p.disponivel) {
+      // Em breve: aparece destacado, sem nenhum botão (não abre o portal nem o login).
+      const breve = p.acesso !== 'indisponivel'
+      if (breve) c.classList.add('breve')
+      c.append(el('span', breve ? 'selo breve' : 'selo', breve ? 'Em breve' : 'não verificado'))
+      if (breve) c.append(el('span', 'mudo nota-portal', 'Disponível em breve. Ainda não abre por aqui.'))
+      portais.append(c); continue
+    }
     c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? (p.oculto ? 'logado · escondido' : 'logado') : p.aberto ? 'aguardando login' : 'fechado'))
     const acoes = el('div', 'acoes')
     acoes.append(botao(p.aberto ? 'Mostrar janela' : 'Abrir portal', '', (e) => agir(() => window.pav.abrirPortal(p.id, 'producao'), e.target)))
