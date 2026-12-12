@@ -169,4 +169,18 @@ async function confirmarLeitura({ novos, confirmar, registrar }) {
   registrar()
 }
 
-module.exports = { confirmarLeitura, CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }
+/**
+ * Motivo legível de uma leitura do chat que não trouxe mensagens (vai para o registro da conta no Master).
+ * Só status e quantidade: nunca o token nem o corpo da resposta.
+ */
+function motivoFalha(respostas) {
+  const lista = Array.isArray(respostas) ? respostas.filter(Boolean) : []
+  if (!lista.length) return 'nenhum endereço do chat foi tentado'
+  const ok = lista.filter((r) => r.ok)
+  if (ok.length) return `o portal respondeu, mas não no formato de chat (${ok.length} resposta(s))`
+  const porStatus = {}
+  for (const r of lista) { const k = r.status ? 'HTTP ' + r.status : 'sem resposta (rede)'; porStatus[k] = (porStatus[k] ?? 0) + 1 }
+  return Object.entries(porStatus).map(([k, n]) => `${k} em ${n} endereço(s)`).join(', ')
+}
+
+module.exports = { motivoFalha, confirmarLeitura, CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }

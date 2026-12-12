@@ -556,7 +556,7 @@ async function vigiar() {
       if (await lerQuadro(p, conta, chaveCursor, estado[p.chave], wc, reg, agora) === 'sessao') return
       if (await lerItensMonitorados(p, conta, chaveCursor, estado[p.chave], wc, reg, agora) === 'sessao') return
       const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
-      let lidas = null, modeloUsado = null
+      let lidas = null, modeloUsado = null, respostas = []
       for (const modelo of vigia.modelos()) {
         const urls = vigiaChat.urlsDe(modelo, p.origem, p.chave, itens)
         if (!urls.length) continue
@@ -569,6 +569,7 @@ async function vigiar() {
           if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
           return
         }
+        respostas = respostas.concat(r ?? [])
         const boas = (r ?? []).filter((x) => x.ok && vigiaChat.pareceChat(x.corpo))
         if (boas.length) { lidas = boas; modeloUsado = modelo; break }
       }
@@ -576,7 +577,10 @@ async function vigiar() {
       const anterior = estado[p.chave]
       if (!lidas) {
         vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
-        if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) vigia.esquecerModelo()
+        // Falha não fica calada: vai para o registro da conta no Master (no máximo 1 vez a cada 5 min por compra).
+        vigiaStatus.erro = 'O vigia não conseguiu ler o chat de uma compra. Ele tenta de novo sozinho.'
+        registrar('vigia', `não leu o chat da compra ${p.chave} (${vigia.fonteModelo === 'portal' ? 'endereço aprendido' : 'endereço de teste'}): ${vigiaChat.motivoFalha(respostas)}`)
+        if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) { vigia.esquecerModelo(); registrar('vigia', 'endereço de teste do chat descartado após 3 falhas') }
         continue
       }
       if (!vigia.modelo || vigia.fonteModelo !== 'portal') vigia.confirmar(modeloUsado)
