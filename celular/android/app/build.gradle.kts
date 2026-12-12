@@ -39,8 +39,8 @@ android {
         create("licitaforce") {
             dimension = "app"
             applicationId = "br.com.licitaforce.app"
-            versionCode = 2
-            versionName = "1.0.1"
+            versionCode = 3
+            versionName = "1.0.2"
             if (firebase.getProperty("app_id").orEmpty().isNotBlank()) {
                 resValue("string", "google_app_id", firebase.getProperty("app_id"))
                 resValue("string", "google_api_key", firebase.getProperty("api_key"))

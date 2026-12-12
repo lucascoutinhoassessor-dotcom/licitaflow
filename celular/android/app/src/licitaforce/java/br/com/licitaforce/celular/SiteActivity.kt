@@ -79,7 +79,6 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
             pedido != null && doSite(pedido) -> site.loadUrl(pedido)
             else -> site.loadUrl(INICIO)
         }
-        Versoes.conferir(this)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -137,6 +136,12 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         /** Token do Firebase deste aparelho ("" enquanto não chegou ou sem Firebase). */
         @JavascriptInterface fun tokenPush(): String = if (doSite(urlAtual)) Avisos.token else ""
 
+        /** Não lidas do sino: a bandeja (e o número do ícone) fica só com essa quantidade, as mais novas. */
+        @JavascriptInterface fun naoLidas(n: Int) {
+            if (!doSite(urlAtual) || n < 0) return
+            principal.post { Avisos.ajustarBandeja(this@SiteActivity, n) }
+        }
+
         @JavascriptInterface fun salvar(nome: String, mime: String, base64: String) {
             principal.post {
                 if (!doSite(site.url)) return@post
@@ -191,6 +196,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     override fun onResume() {
         super.onResume()
         site.onResume()
+        Versoes.conferir(this)
     }
 
     override fun onPause() {

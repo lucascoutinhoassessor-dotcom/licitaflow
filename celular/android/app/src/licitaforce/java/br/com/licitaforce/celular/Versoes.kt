@@ -11,18 +11,18 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Versão nova do app LicitaForce: confere (no máximo 1 vez a cada 6 h) o versoes.json publicado junto com os
+ * Versão nova do app LicitaForce: confere ao abrir o app (no máximo 1 vez a cada 15 min) o versoes.json publicado junto com os
  * APKs e, se houver, pergunta se o cliente quer atualizar. O Android ainda pede a confirmação da instalação.
  */
 object Versoes {
     private const val URL_VERSOES = "https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/versoes.json"
-    private const val INTERVALO = 6L * 60 * 60 * 1000
+    private const val INTERVALO = 15L * 60 * 1000
 
     fun conferir(tela: Activity) {
         val prefs = tela.getSharedPreferences("lf", Activity.MODE_PRIVATE)
         val agora = System.currentTimeMillis()
-        if (agora - prefs.getLong("versao_vista", 0) < INTERVALO) return
-        prefs.edit().putLong("versao_vista", agora).apply()
+        if (agora - prefs.getLong("versao_vista2", 0) < INTERVALO) return
+        prefs.edit().putLong("versao_vista2", agora).apply()
         val atual = runCatching {
             val i = tela.packageManager.getPackageInfo(tela.packageName, 0)
             if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else @Suppress("DEPRECATION") i.versionCode.toLong()

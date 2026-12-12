@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cancelarAppNativo, esquecerRegistroApp, registrarAppNativo, tokenDoApp } from './appNativo'
+import { avisarNaoLidasAoApp, cancelarAppNativo, esquecerRegistroApp, registrarAppNativo, tokenDoApp } from './appNativo'
 
 const nav: Record<string, unknown> = {}
 const janela: Record<string, unknown> = {}
@@ -46,5 +46,14 @@ describe('avisos no app Android', () => {
     const f = ok()
     expect(await cancelarAppNativo('acesso', f)).toBe(true)
     expect(JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body)).acao).toBe('cancelar-app')
+  })
+
+  it('o número do ícone segue o sino', () => {
+    const naoLidas = vi.fn()
+    janela.LFSite = { naoLidas }
+    avisarNaoLidasAoApp(1)
+    avisarNaoLidasAoApp(-1)
+    expect(naoLidas).toHaveBeenCalledTimes(1)
+    expect(naoLidas).toHaveBeenCalledWith(1)
   })
 })
