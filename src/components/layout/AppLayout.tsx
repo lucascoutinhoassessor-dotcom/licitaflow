@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
+import { versaoAppNativo } from '@/lib/pwa'
 import { Building, Check, ChevronDown, ChevronsUpDown, CircleHelp, Download, LayoutDashboard, MonitorDown, LogOut, Menu as IconeMais, Moon, Sun, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { IA, rotaAtiva, type GrupoNav, type ItemNav } from '@/lib/navegacao'
@@ -132,6 +133,7 @@ function MenuUsuario() {
             <LogOut className="h-4 w-4 text-sidebar-muted" />
             Sair
           </Menu.Item>
+          {versaoAppNativo() && <p className="px-3 pb-1 pt-2 text-xs text-sidebar-muted">App LicitaForce · versão {versaoAppNativo()}</p>}
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
@@ -218,6 +220,7 @@ function BarraInferior() {
           <button type="button" onClick={() => { void sairDoPainel(sair) }} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-sidebar-foreground/90 active:bg-white/10">
             <LogOut className="h-4 w-4" />Sair
           </button>
+          {versaoAppNativo() && <p className="col-span-2 text-center text-xs text-sidebar-muted">App LicitaForce · versão {versaoAppNativo()}</p>}
         </div>} />
     </>
   )
