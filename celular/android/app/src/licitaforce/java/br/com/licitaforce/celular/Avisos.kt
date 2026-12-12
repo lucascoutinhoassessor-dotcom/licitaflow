@@ -19,7 +19,7 @@ import com.google.firebase.messaging.RemoteMessage
  */
 class Avisos : FirebaseMessagingService() {
     companion object {
-        const val CANAL = "avisos_licitaforce"
+        const val CANAL = "avisos_lf"
         @Volatile var token: String = ""
             private set
         /** A tela do site avisa a página quando o token chega (para ela registrar o aparelho na conta). */
@@ -39,9 +39,10 @@ class Avisos : FirebaseMessagingService() {
 
         fun criarCanal(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(Som.aplicar(ctx, NotificationChannel(CANAL, "Avisos do LicitaForce", NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL, "Avisos do LicitaForce", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Licitações, prazos, sessões e avisos da sua conta."
             }))
+            runCatching { nm.deleteNotificationChannel("avisos_licitaforce") } // canal da 1.0.0, com o som fixo
         }
     }
 
@@ -69,5 +70,7 @@ class Avisos : FirebaseMessagingService() {
             .setNumber(1)
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(tag, 1, n) }
+        // O som que o aviso escolheu (o do master, por padrão), como no site.
+        Som.tocar(this, d["som"])
     }
 }

@@ -71,9 +71,9 @@ export function linkAbrirNoApp(caminho: string, origem = location.origin) {
   return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=${PACOTE_ANDROID};S.browser_fallback_url=${encodeURIComponent(url.href)};end`
 }
 
-const CHAVE_ADIADO = 'lf-app-android-adiado'
-const ADIAR_MS = 7 * 24 * 60 * 60 * 1000
-/** O cliente fechou o aviso do app: volta a aparecer em uma semana. */
+const CHAVE_ADIADO = 'lf-app-android-adiado-v2'
+const ADIAR_MS = 24 * 60 * 60 * 1000
+/** O cliente fechou o aviso do app: volta a aparecer no dia seguinte (chave nova: o app de verdade chegou). */
 export function avisoNativoAdiado(agora = Date.now()) {
   try {
     const em = Number(localStorage.getItem(CHAVE_ADIADO))

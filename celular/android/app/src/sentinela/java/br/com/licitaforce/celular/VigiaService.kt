@@ -50,7 +50,7 @@ if(/iniciar-sessao|cnetmobile|comprasnet-web/i.test(h)&&h.indexOf('https://')===
 if(!menu&&(a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='compras')menu=a}}
 if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.removeAttribute('target');menu.click();return 'clicou'}return ''})()"""
         private const val CANAL_VIGIA = "vigia"
-        private const val CANAL_AVISOS = "avisos_som"
+        private const val CANAL_AVISOS = "avisos_lf"
         private const val ID_FIXA = 1
         private const val CICLO_MS = 60_000L
         private const val CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
@@ -340,10 +340,10 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             description = "Mostra que o celular está acompanhando os seus pregões."
             setShowBadge(false)
         })
-        nm.createNotificationChannel(Som.aplicar(this, NotificationChannel(CANAL_AVISOS, "Avisos do Sentinela", NotificationManager.IMPORTANCE_HIGH).apply {
+        nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL_AVISOS, "Avisos do Sentinela", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Convocações, mensagens do pregoeiro, quadro informativo e itens monitorados."
         }))
-        runCatching { nm.deleteNotificationChannel("avisos") } // canal da 1.x, com o som padrão do celular
+        for (antigo in listOf("avisos", "avisos_som")) runCatching { nm.deleteNotificationChannel(antigo) } // canais da 1.x
     }
 
     private fun abrirApp(): PendingIntent = PendingIntent.getActivity(
@@ -377,6 +377,8 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             .setContentIntent(abrirApp())
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(tag, 0, n) }
+        // O som principal do LicitaForce (o áudio do master); baixa fora da thread principal.
+        Thread { Som.tocar(this, "principal") }.start()
     }
 
     // ---------- CPU acordada enquanto o vigia está ligado (renovada a cada ciclo) ----------

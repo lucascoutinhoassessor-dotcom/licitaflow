@@ -33,11 +33,11 @@ describe('app LicitaForce para Android', () => {
     expect(await appNativoInstalado()).toBe(false)
   })
 
-  it('aviso fechado volta depois de uma semana', () => {
+  it('aviso fechado volta no dia seguinte', () => {
     expect(avisoNativoAdiado(1_000)).toBe(false)
     adiarAvisoNativo(1_000)
-    expect(avisoNativoAdiado(1_000 + 6 * 86_400_000)).toBe(true)
-    expect(avisoNativoAdiado(1_000 + 8 * 86_400_000)).toBe(false)
+    expect(avisoNativoAdiado(1_000 + 20 * 3_600_000)).toBe(true)
+    expect(avisoNativoAdiado(1_000 + 25 * 3_600_000)).toBe(false)
   })
 
   it('reconhece a página aberta dentro do app', () => {
