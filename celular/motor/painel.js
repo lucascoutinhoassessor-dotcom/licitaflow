@@ -228,7 +228,7 @@ function desenhar() {
   if (!nativo || !logadoLF) return
   const versao = nativo.versao?.() ?? ''
   $('atualizar').hidden = !(CFG.versaoApp && versao && maior(CFG.versaoApp, versao))
-  $('empresa').textContent = st.org?.nome ?? ''
+  $('empresa').textContent = st.org?.nome ?? ''; $('empresa').title = st.org?.nome ?? ''
   $('versao').textContent = versao ? `app ${versao}` : ''
   const ligado = !!nativo.vigiaLigado?.()
   const portal = !!nativo.portalLogado?.()
