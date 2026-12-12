@@ -17,7 +17,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.webkit.CookieManager
+import android.os.Message
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -196,8 +198,72 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
                 seguirCaminho(url)
             }
         }
+        // A área antiga abre o Compras.gov.br novo numa janela nova ("Você está sendo redirecionado ao módulo…").
+        // Sem isto a janela era bloqueada e a tela ficava parada ali.
+        portal.settings.setSupportMultipleWindows(true)
+        portal.settings.javaScriptCanOpenWindowsAutomatically = true
+        portal.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                val filha = criarJanelaFilha()
+                (resultMsg.obj as? WebView.WebViewTransport ?: return false).webView = filha
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
         portal.addJavascriptInterface(PontePortal(), "LFPortal")
         portal.loadUrl(ENTRADA)
+    }
+
+    /**
+     * Janela nova aberta pelo portal: fica invisível, passa pelas páginas intermediárias do Comprasnet e, quando
+     * chega ao Compras.gov.br novo (ou a qualquer outra página do governo depois delas), leva o endereço para a tela
+     * do portal e some. Endereço de fora do governo abre no navegador. Some sozinha em 30 s se não chegar a lugar algum.
+     */
+    private var filhaAberta: WebView? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun criarJanelaFilha(): WebView {
+        filhaAberta?.let { runCatching { it.destroy() } }
+        val filha = WebView(contextoPortal.value)
+        configurar(filha)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(filha, true)
+        filhaAberta = filha
+        var feita = false
+        fun encerrar() {
+            if (filhaAberta === filha) filhaAberta = null
+            principal.post { runCatching { filha.stopLoading(); filha.destroy() } }
+        }
+        fun levar(url: String): Boolean {
+            if (feita) return true
+            val u = runCatching { Uri.parse(url) }.getOrNull()
+            val host = u?.host ?: ""
+            if (!doGoverno(url)) {
+                if (url.startsWith("https://") || url.startsWith("http://")) { feita = true; abrirFora(url); encerrar(); return true }
+                return false // about:blank e afins: deixa seguir
+            }
+            val novo = host.endsWith("estaleiro.serpro.gov.br")
+            val antigaIntermediaria = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br"))
+            if (novo || !antigaIntermediaria) {
+                feita = true
+                passoEm = System.currentTimeMillis()
+                portal.loadUrl(url)
+                encerrar()
+                return true
+            }
+            return false
+        }
+        filha.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && levar(request.url.toString())
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (url != null && levar(url)) view.stopLoading()
+            }
+        }
+        filha.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView) { if (!feita) { feita = true; encerrar() } }
+        }
+        principal.postDelayed({ if (!feita) { feita = true; encerrar() } }, 30_000)
+        return filha
     }
 
     fun conferirLogin() {
@@ -213,6 +279,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
      * Cada passo no máximo a cada 20 s, para nunca entrar em vaivém. A tela do portal mostra "Entrando…" enquanto isso.
      */
     private var passoEm = 0L
+    private var repeteMarcado = false
     @Volatile var aoPasso: ((Boolean) -> Unit)? = null
 
     private fun seguirCaminho(url: String?) {
@@ -223,7 +290,14 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         val semSessao = host.endsWith("estaleiro.serpro.gov.br") && Regex("acesso-nao-autorizado|sessao-encerrada").containsMatchIn(caminho)
         aoPasso?.invoke(antiga)
         if (!antiga && !semSessao) return
-        if (System.currentTimeMillis() - passoEm < 20_000) return
+        if (System.currentTimeMillis() - passoEm < 20_000) {
+            // Ainda dentro do passo anterior: tenta de novo quando ele vencer, se a tela continuar parada aqui.
+            if (!repeteMarcado) {
+                repeteMarcado = true
+                principal.postDelayed({ repeteMarcado = false; if (portal.url == url) seguirCaminho(url) }, 20_500 - (System.currentTimeMillis() - passoEm))
+            }
+            return
+        }
         passoEm = System.currentTimeMillis()
         if (semSessao) { portal.loadUrl(ENTRADA); return }
         // A área antiga monta o menu depois de carregar: espera um pouco antes de procurar o caminho.
