@@ -44,3 +44,25 @@ export function avisarNaoLidasAoApp(n: number) {
   if (!noAppNativo() || !Number.isSafeInteger(n) || n < 0) return
   try { ponte()?.naoLidas?.(n) } catch { /* app antigo, sem a ponte */ }
 }
+
+let ultimoEnviado: number | null = null
+let espera: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * Fora do app (computador, navegador): avisa o app do celular desta conta quantas não lidas o sino tem, para a barra
+ * e o número do ícone de lá seguirem o sino. O número é sempre o espelho do sino, nunca a soma dos aparelhos.
+ * Só manda quando o número muda (e espera 2 s para juntar leituras seguidas).
+ */
+export function sincronizarCelular(n: number, acesso: () => Promise<string | null>, fetcher: typeof fetch = fetch, atraso = 2000) {
+  if (noAppNativo() || !Number.isSafeInteger(n) || n < 0) return
+  if (espera) clearTimeout(espera)
+  espera = setTimeout(() => {
+    espera = null
+    if (ultimoEnviado === n) return
+    void acesso().then(async (token) => {
+      if (!token) return
+      await postar({ acao: 'sincronizar-app', naoLidas: n }, token, fetcher)
+      ultimoEnviado = n
+    }).catch(() => { /* sem rede: na próxima mudança vai de novo */ })
+  }, atraso)
+}

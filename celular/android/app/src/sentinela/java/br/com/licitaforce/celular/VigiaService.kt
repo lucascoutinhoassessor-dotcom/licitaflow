@@ -116,6 +116,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         super.onCreate()
         instancia = this
         criarCanais()
+        limparCopiasDoSino()
         val n = notificacaoFixa()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_FIXA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID_FIXA, n)
@@ -326,7 +327,11 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     private fun mudarLogin(logado: Boolean) {
         if (logado == portalLogado) return
         portalLogado = logado
-        if (logado) aoLogar?.invoke()
+        if (logado) {
+            // Login de volta: o aviso de "login caiu" já não vale; some da barra e do ícone.
+            runCatching { getSystemService(NotificationManager::class.java).cancel("lf-portal", 0) }
+            aoLogar?.invoke()
+        }
         painel.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou($logado)", null)
     }
 
@@ -448,6 +453,20 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
 
     private fun atualizarFixa() {
         getSystemService(NotificationManager::class.java).notify(ID_FIXA, notificacaoFixa())
+    }
+
+    /**
+     * Até a 1.2.3 o Sentinela repetia os avisos do sino (tag "lf-<id>"). Eles ficavam na barra e somavam no ícone: agora o
+     * sino é do app LicitaForce, então essas cópias saem. Fica só o que é do Sentinela (login, versão nova).
+     */
+    private fun limparCopiasDoSino() {
+        val nm = getSystemService(NotificationManager::class.java)
+        runCatching {
+            for (a in nm.activeNotifications) {
+                val t = a.tag ?: continue
+                if (t.startsWith("lf-") && t != "lf-portal" && t != "lf-versao") nm.cancel(t, a.id)
+            }
+        }
     }
 
     // ---------- versão nova do Sentinela ----------

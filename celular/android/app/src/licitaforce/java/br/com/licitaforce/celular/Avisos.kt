@@ -57,6 +57,8 @@ class Avisos : FirebaseMessagingService() {
 
     override fun onMessageReceived(m: RemoteMessage) {
         val d = m.data
+        // Leitura em outro aparelho (computador): a barra e o número do ícone seguem o sino, sem notificação nova.
+        if (d["tipo"] == "sincronizar") { d["nao_lidas"]?.toIntOrNull()?.let { ajustarBandeja(this, it) }; return }
         val titulo = d["titulo"]?.trim().orEmpty()
         val texto = d["texto"]?.trim().orEmpty()
         if (titulo.isEmpty() && texto.isEmpty()) return

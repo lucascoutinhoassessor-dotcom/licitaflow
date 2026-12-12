@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { avisarNaoLidasAoApp, cancelarAppNativo, esquecerRegistroApp, registrarAppNativo, tokenDoApp } from './appNativo'
+import { avisarNaoLidasAoApp, cancelarAppNativo, sincronizarCelular, esquecerRegistroApp, registrarAppNativo, tokenDoApp } from './appNativo'
 
 const nav: Record<string, unknown> = {}
 const janela: Record<string, unknown> = {}
@@ -55,5 +55,32 @@ describe('avisos no app Android', () => {
     avisarNaoLidasAoApp(-1)
     expect(naoLidas).toHaveBeenCalledTimes(1)
     expect(naoLidas).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('espelho do sino no celular', () => {
+  it('fora do app manda o número de não lidas uma vez por mudança', async () => {
+    vi.useFakeTimers()
+    nav.userAgent = 'Mozilla/5.0 (Windows NT 10.0) Chrome/131'
+    const f = ok()
+    const acesso = async () => 'tk'
+    sincronizarCelular(3, acesso, f, 10)
+    sincronizarCelular(2, acesso, f, 10)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(f).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ acao: 'sincronizar-app', naoLidas: 2 })
+    sincronizarCelular(2, acesso, f, 10)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(f).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+  })
+
+  it('dentro do app não manda (o próprio app já segue o sino)', async () => {
+    vi.useFakeTimers()
+    const f = ok()
+    sincronizarCelular(1, async () => 'tk', f, 10)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(f).not.toHaveBeenCalled()
+    vi.useRealTimers()
   })
 })
