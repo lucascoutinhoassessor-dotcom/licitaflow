@@ -61,6 +61,8 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
   const [android] = useState(ehAndroid)
   const [temNativo, setTemNativo] = useState(false)
   const [adiado, setAdiado] = useState(() => avisoNativoAdiado())
+  // Depois de tocar em "Baixar o app" o aviso só diz o próximo toque (sem janela de passo a passo).
+  const [baixando, setBaixando] = useState(false)
   const usaNativo = android && !master && !dentroDoApp
 
   const disponivel = pedidoDoMaster !== null && pedidoDoMaster === master && !!evento.current
@@ -214,8 +216,10 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
       <div className="flex items-start gap-3">
         <img src="/icons/icone-192.png" alt="" className="h-10 w-10 shrink-0 rounded-lg"/>
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold">{temNativo ? 'Abrir no app LicitaForce' : 'Baixe o app LicitaForce'}</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-300">{temNativo ? 'O app já está neste celular: continue por ele.' : 'O seu painel do LicitaForce como app no celular, sem a barra do navegador.'}</p>
+          <h2 className="text-sm font-semibold">{temNativo ? 'Abrir no app LicitaForce' : baixando ? 'Baixando o app LicitaForce…' : 'Baixe o app LicitaForce'}</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-300">{temNativo ? 'O app já está neste celular: continue por ele.'
+            : baixando ? <>Quando o download terminar, toque em <b>Abrir</b> e depois em <b>Instalar</b>.</>
+            : 'O seu painel do LicitaForce como app no celular, sem a barra do navegador.'}</p>
         </div>
         <button aria-label="Fechar aviso do app" onClick={() => { adiarAvisoNativo(); setAdiado(true); setAjuda(false) }} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"><X className="h-5 w-5"/></button>
       </div>
@@ -223,8 +227,10 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
         {temNativo
           ? <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><ExternalLink className="h-4 w-4"/>Abrir no app</a>
           : <>
-              <a href={LINK_APP_LICITAFORCE} onClick={() => setAjuda(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>Baixar o app</a>
-              <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium hover:bg-white/10">Já tenho o app</a>
+              <a href={LINK_APP_LICITAFORCE} onClick={() => setBaixando(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>{baixando ? 'Baixar de novo' : 'Baixar o app'}</a>
+              {baixando
+                ? <button onClick={() => setAjuda(true)} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium hover:bg-white/10">Não instalou?</button>
+                : <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium hover:bg-white/10">Já tenho o app</a>}
             </>}
       </div>
     </section>}
