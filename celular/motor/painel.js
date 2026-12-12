@@ -15,7 +15,7 @@ import * as L from './logica.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
-export const LINK_APK = 'https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/LicitaForce-Celular.apk'
+export const LINK_APK = 'https://licitaforce.com.br/baixar/licitaforce.apk'
 const SITE = 'https://licitaforce.com.br'
 
 const nativo = typeof window !== 'undefined' ? window.LFNativo ?? null : null
