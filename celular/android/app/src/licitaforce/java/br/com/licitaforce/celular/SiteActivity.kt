@@ -1,13 +1,10 @@
 package br.com.licitaforce.celular
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,9 +14,6 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
 import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -28,17 +22,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 
 /**
- * O app LicitaForce: duas abas embaixo.
- *  - LicitaForce: o site inteiro (licitaforce.com.br/app), com o mesmo login.
- *  - Sentinela: o painel do vigia, que mora no serviço (continua vivo com a tela fechada).
+ * O app LicitaForce: o painel do site (licitaforce.com.br/app) em tela cheia, com o mesmo login do site.
+ * O vigia do Compras.gov.br é outro app (LicitaForce Sentinela).
  */
-class MainActivity : Activity() {
+class SiteActivity : Activity() {
     companion object {
         const val SITE = "https://licitaforce.com.br"
         private const val INICIO = "$SITE/app"
@@ -48,7 +38,8 @@ class MainActivity : Activity() {
         /** Caminhos do site que abrem dentro do app (o resto, como /celular, é do painel do vigia). */
         fun doSite(url: String?): Boolean {
             val u = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-            return u.scheme == "https" && u.host == "licitaforce.com.br" && u.path?.startsWith("/celular") != true
+            return u.scheme == "https" && u.host == "licitaforce.com.br" && u.path?.startsWith("/celular") != true &&
+                u.path?.startsWith("/baixar") != true
         }
 
         /**
@@ -64,67 +55,23 @@ var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=functi
 document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href^="blob:"]');if(a&&enviar(a))e.preventDefault()},true)})();void 0"""
     }
 
-    private lateinit var caixaPainel: FrameLayout
     private lateinit var site: WebView
-    private lateinit var abaSite: TextView
-    private lateinit var abaVigia: TextView
     private val principal = Handler(Looper.getMainLooper())
-    private var anexado = false
-    private var naAbaVigia = false
     private var escolha: ValueCallback<Array<Uri>>? = null
-
-    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#0B1120")) }
-        val conteudo = FrameLayout(this)
-        site = WebView(this)
-        caixaPainel = FrameLayout(this).apply { visibility = View.GONE }
-        conteudo.addView(site, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        conteudo.addView(caixaPainel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        val barra = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0F172A"))
-        }
-        abaSite = aba("LicitaForce") { mostrar(false) }
-        abaVigia = aba("Sentinela") { mostrar(true) }
-        barra.addView(abaSite, LinearLayout.LayoutParams(0, dp(56), 1f))
-        barra.addView(abaVigia, LinearLayout.LayoutParams(0, dp(56), 1f))
-
-        raiz.addView(conteudo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        raiz.addView(View(this).apply { setBackgroundColor(Color.parseColor("#1E293B")) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
-        raiz.addView(barra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setContentView(raiz)
+        site = WebView(this).apply { setBackgroundColor(Color.parseColor("#0B1120")) }
+        setContentView(site)
 
         configurarSite()
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
-        VigiaService.iniciar(this)
-
         val pedido = intent?.data?.toString()
         when {
             savedInstanceState != null -> site.restoreState(savedInstanceState)
             pedido != null && doSite(pedido) -> site.loadUrl(pedido)
             else -> site.loadUrl(INICIO)
         }
-        mostrar(pedido?.contains("/celular") == true || intent?.getBooleanExtra("vigia", false) == true)
-    }
-
-    private fun aba(texto: String, acao: () -> Unit) = TextView(this).apply {
-        text = texto; gravity = Gravity.CENTER; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-        isClickable = true; isFocusable = true; setOnClickListener { acao() }
-    }
-
-    private fun mostrar(vigia: Boolean) {
-        naAbaVigia = vigia
-        caixaPainel.visibility = if (vigia) View.VISIBLE else View.GONE
-        site.visibility = if (vigia) View.GONE else View.VISIBLE
-        abaSite.setTextColor(Color.parseColor(if (vigia) "#94A3B8" else "#60A5FA"))
-        abaVigia.setTextColor(Color.parseColor(if (vigia) "#34D399" else "#94A3B8"))
-        if (vigia) VigiaService.instancia?.painel?.evaluateJavascript("window.lfCelular&&window.lfCelular.ciclo()", null)
+        Versoes.conferir(this)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -148,7 +95,6 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
                 if (doSite(url)) return false
-                if (VigiaService.doPainel(url)) { mostrar(true); return true }
                 abrirFora(url)
                 return true
             }
@@ -178,7 +124,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
             principal.post {
                 if (!doSite(site.url)) return@post
                 val ok = runCatching { gravar(nome, mime, base64) }.getOrDefault(false)
-                Toast.makeText(this@MainActivity, if (ok) "Salvo em Downloads: ${limpo(nome)}" else "Não deu para salvar o arquivo.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@SiteActivity, if (ok) "Salvo em Downloads: ${limpo(nome)}" else "Não deu para salvar o arquivo.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -217,8 +163,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         super.onNewIntent(intent)
         setIntent(intent)
         val pedido = intent.data?.toString()
-        if (pedido != null && doSite(pedido)) { site.loadUrl(pedido); mostrar(false) }
-        else if (pedido?.contains("/celular") == true || intent.getBooleanExtra("vigia", false)) mostrar(true)
+        if (pedido != null && doSite(pedido)) site.loadUrl(pedido)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -229,56 +174,21 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     override fun onResume() {
         super.onResume()
         site.onResume()
-        anexar()
-    }
-
-    /** O serviço pode levar um instante para nascer: tenta de novo até ele existir. */
-    private fun anexar() {
-        val s = VigiaService.instancia
-        if (s == null) { principal.postDelayed({ if (!isFinishing) anexar() }, 150); return }
-        s.telaAberta = true
-        s.aoAbrirSite = { url -> principal.post { if (!isFinishing) { site.loadUrl(url); mostrar(false) } } }
-        val w = s.painel
-        (w.parent as? ViewGroup)?.removeView(w)
-        s.contextoPainel.value.baseContext = this
-        caixaPainel.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        w.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou(${s.portalLogado})", null)
-        anexado = true
-    }
-
-    private fun soltar() {
-        principal.removeCallbacksAndMessages(null)
-        val s = VigiaService.instancia ?: return
-        s.aoAbrirSite = null
-        if (anexado) {
-            caixaPainel.removeView(s.painel)
-            s.contextoPainel.value.baseContext = applicationContext
-            anexado = false
-        }
     }
 
     override fun onPause() {
-        soltar()
         site.onPause()
         CookieManager.getInstance().flush()
         super.onPause()
     }
 
     override fun onDestroy() {
-        soltar()
-        VigiaService.instancia?.let { it.telaAberta = false; it.talvezParar() }
-        (site.parent as? ViewGroup)?.removeView(site)
         site.destroy()
         super.onDestroy()
     }
 
     @Deprecated("Volta do Android antigo.")
     override fun onBackPressed() {
-        val w = if (naAbaVigia) VigiaService.instancia?.painel else site
-        when {
-            w != null && w.canGoBack() -> w.goBack()
-            naAbaVigia -> mostrar(false)
-            else -> moveTaskToBack(true)
-        }
+        if (site.canGoBack()) site.goBack() else moveTaskToBack(true)
     }
 }

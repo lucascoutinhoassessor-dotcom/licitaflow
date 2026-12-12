@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import handler, { APK_ORIGEM } from './baixarApp.js'
+import handler, { APPS } from './baixarApp.js'
 
 function resposta() {
   const r = { cabecalhos: {}, codigo: 0, corpo: null }
@@ -16,11 +16,19 @@ describe('download do app pelo domínio', () => {
     let pedido
     const res = resposta()
     await handler({ method: 'GET' }, res, async (url) => { pedido = url; return { ok: true, arrayBuffer: async () => apk().buffer } })
-    expect(pedido).toBe(APK_ORIGEM)
+    expect(pedido).toBe(APPS.licitaforce.origem)
     expect(res.codigo).toBe(200)
     expect(res.cabecalhos['Content-Type']).toBe('application/vnd.android.package-archive')
     expect(res.cabecalhos['Content-Disposition']).toBe('attachment; filename="LicitaForce.apk"')
     expect(res.corpo.length).toBe(4096)
+  })
+
+  it('o Sentinela é outro arquivo', async () => {
+    let pedido
+    const res = resposta()
+    await handler({ method: 'GET', query: { app: 'sentinela' } }, res, async (url) => { pedido = url; return { ok: true, arrayBuffer: async () => apk().buffer } })
+    expect(pedido).toBe(APPS.sentinela.origem)
+    expect(res.cabecalhos['Content-Disposition']).toBe('attachment; filename="LicitaForce-Sentinela.apk"')
   })
 
   it('não repassa nada que não seja um APK', async () => {

@@ -35,7 +35,20 @@ import java.util.concurrent.ConcurrentHashMap
 class VigiaService : Service() {
     companion object {
         const val PAINEL = "https://licitaforce.com.br/celular/"
-        const val PORTAL = "https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/seguro/fornecedor/compras"
+        /** Entrada oficial do login do fornecedor (a mesma do Pregão ao Vivo no computador). */
+        const val ENTRADA = "https://www.comprasnet.gov.br/seguro/loginPortal.asp"
+
+        /**
+         * Na área antiga (a tela da faixa verde), acha o caminho para o Compras.gov.br novo: o próprio portal passa a
+         * sessão por um link de "iniciar sessão" com um código de uso único. Procura em todos os quadros da página.
+         * Devolve o endereço do link (para abrir aqui) ou "clicou" quando só deu para clicar no menu "Compras".
+         */
+        private const val CODIGO_IR_PARA_COMPRAS = """(function(){var docs=[];(function juntar(d){if(!d)return;docs.push(d);
+try{var q=d.querySelectorAll('iframe,frame');for(var i=0;i<q.length;i++){try{juntar(q[i].contentDocument)}catch(e){}}}catch(e){}})(document);
+var menu=null;for(var k=0;k<docs.length;k++){var as=docs[k].querySelectorAll('a[href]');for(var i=0;i<as.length;i++){var a=as[i],h=a.href||'';
+if(/iniciar-sessao|cnetmobile|comprasnet-web/i.test(h)&&h.indexOf('https://')===0)return h;
+if(!menu&&(a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='compras')menu=a}}
+if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.removeAttribute('target');menu.click();return 'clicou'}return ''})()"""
         private const val CANAL_VIGIA = "vigia"
         private const val CANAL_AVISOS = "avisos"
         private const val ID_FIXA = 1
@@ -152,8 +165,7 @@ class VigiaService : Service() {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
                 if (doPainel(url) && request.url.path?.startsWith("/celular") == true) return false
-                val aba = aoAbrirSite
-                if (aba != null && MainActivity.doSite(url)) aba(url) else abrirFora(url)
+                abrirFora(url)
                 return true
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { urlPainel = url ?: "" }
@@ -176,11 +188,16 @@ class VigiaService : Service() {
             }
             override fun onPageFinished(view: WebView, url: String?) {
                 conferirLogin()
-                sairDaAreaAntiga(url)
+                seguirCaminho(url)
+            }
+            // O Compras.gov.br novo troca de tela sem recarregar a página (ex.: "acesso não autorizado").
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                conferirLogin()
+                seguirCaminho(url)
             }
         }
         portal.addJavascriptInterface(PontePortal(), "LFPortal")
-        portal.loadUrl(PORTAL)
+        portal.loadUrl(ENTRADA)
     }
 
     fun conferirLogin() {
@@ -190,23 +207,35 @@ class VigiaService : Service() {
     }
 
     /**
-     * Depois do login, o gov.br devolve o cliente para a área antiga do Comprasnet (a tela da faixa verde), onde o
-     * vigia não lê nada. Como o desktop faz, leva o portal para "minhas compras" no Compras.gov.br novo, que já
-     * aproveita a sessão. Uma vez por minuto no máximo, para nunca entrar em vaivém.
+     * O cliente só faz o login do gov.br; o resto do caminho é do app:
+     *  - área antiga do Comprasnet (faixa verde): segue o link do próprio portal para o Compras.gov.br novo;
+     *  - "acesso não autorizado"/"sessão encerrada" do portal novo: volta para a entrada do login.
+     * Cada passo no máximo a cada 20 s, para nunca entrar em vaivém. A tela do portal mostra "Entrando…" enquanto isso.
      */
-    private var levouEm = 0L
-    private fun sairDaAreaAntiga(url: String?) {
+    private var passoEm = 0L
+    @Volatile var aoPasso: ((Boolean) -> Unit)? = null
+
+    private fun seguirCaminho(url: String?) {
         val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
         val host = u.host ?: return
-        val caminho = u.path?.lowercase() ?: ""
-        val antiga = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br")) && !caminho.contains("login")
-        if (!antiga || System.currentTimeMillis() - levouEm < 60_000) return
-        levouEm = System.currentTimeMillis()
-        principal.postDelayed({ if (portal.url == url) portal.loadUrl(PORTAL) }, 1_500)
+        val caminho = (u.path ?: "") + "#" + (u.fragment ?: "")
+        val antiga = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br")) && !caminho.contains("login", true)
+        val semSessao = host.endsWith("estaleiro.serpro.gov.br") && Regex("acesso-nao-autorizado|sessao-encerrada").containsMatchIn(caminho)
+        aoPasso?.invoke(antiga)
+        if (!antiga && !semSessao) return
+        if (System.currentTimeMillis() - passoEm < 20_000) return
+        passoEm = System.currentTimeMillis()
+        if (semSessao) { portal.loadUrl(ENTRADA); return }
+        // A área antiga monta o menu depois de carregar: espera um pouco antes de procurar o caminho.
+        principal.postDelayed({
+            if (portal.url != url) return@postDelayed
+            portal.evaluateJavascript(CODIGO_IR_PARA_COMPRAS) { r ->
+                val destino = runCatching { org.json.JSONTokener(r).nextValue() as? String }.getOrNull() ?: ""
+                if (destino.startsWith("https://") && doGoverno(destino)) portal.loadUrl(destino)
+                else if (destino != "clicou") aoPasso?.invoke(false) // não achou: mostra a página como está
+            }
+        }, 1_200)
     }
-
-    /** Com o app aberto, os links do LicitaForce vão para a aba do site em vez do navegador. */
-    @Volatile var aoAbrirSite: ((String) -> Unit)? = null
 
     /** A tela do portal se fecha sozinha quando o login dá certo. */
     @Volatile var aoLogar: (() -> Unit)? = null
@@ -218,7 +247,7 @@ class VigiaService : Service() {
         painel.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou($logado)", null)
     }
 
-    fun recarregarPortal() { portal.loadUrl(PORTAL) }
+    fun recarregarPortal() { passoEm = 0; portal.loadUrl(ENTRADA) }
 
     // ---------- ponte com o painel (só a página do LicitaForce) ----------
     inner class PontePainel {
@@ -286,8 +315,8 @@ class VigiaService : Service() {
             val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
             val permitido = u.scheme == "https" && (u.host == "licitaforce.com.br" || (u.host == "github.com" && u.path?.startsWith("/lucascoutinhoassessor-dotcom/licitaflow/releases/") == true))
             if (!permitido) return
-            val aba = aoAbrirSite
-            principal.post { if (aba != null && MainActivity.doSite(url)) aba(url) else abrirFora(url) }
+            // Com o app LicitaForce instalado, o Android abre o link nele; sem ele, no navegador.
+            principal.post { abrirFora(url) }
         }
     }
 
@@ -317,7 +346,7 @@ class VigiaService : Service() {
     }
 
     private fun abrirApp(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java).putExtra("vigia", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

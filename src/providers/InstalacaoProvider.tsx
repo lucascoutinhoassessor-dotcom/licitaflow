@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { Download, ExternalLink, MoreVertical, Share, SquarePlus, X } from 'lucide-react'
 import { adiarAvisoNativo, appAberto, appJaInstalado, appNativoInstalado, appUsuarioInstalado, avisoNativoAdiado, instalacaoLembrada, lembrarInstalacao, linkAbrirNoApp, painelAtual } from '@/lib/instalacao'
 import { emAppInstalado, noAppNativo } from '@/lib/pwa'
-import { LINK_APP_ANDROID } from '@/lib/triadeVigia'
+import { LINK_APP_LICITAFORCE } from '@/lib/triadeVigia'
 import { CtxInstalacao } from '@/hooks/useInstalacao'
 
 interface InstallEvent extends Event {
@@ -215,7 +215,7 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
         <img src="/icons/icone-192.png" alt="" className="h-10 w-10 shrink-0 rounded-lg"/>
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">{temNativo ? 'Abrir no app LicitaForce' : 'Baixe o app LicitaForce'}</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-300">{temNativo ? 'O app já está neste celular: abra por ele para receber os avisos com o som do LicitaForce.' : 'App para Android com o seu painel, os avisos com o som do LicitaForce e o Sentinela vigiando os pregões.'}</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-300">{temNativo ? 'O app já está neste celular: continue por ele.' : 'O seu painel do LicitaForce como app no celular, sem a barra do navegador.'}</p>
         </div>
         <button aria-label="Fechar aviso do app" onClick={() => { adiarAvisoNativo(); setAdiado(true); setAjuda(false) }} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"><X className="h-5 w-5"/></button>
       </div>
@@ -223,7 +223,7 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
         {temNativo
           ? <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><ExternalLink className="h-4 w-4"/>Abrir no app</a>
           : <>
-              <a href={LINK_APP_ANDROID} onClick={() => setAjuda(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>Baixar o app</a>
+              <a href={LINK_APP_LICITAFORCE} onClick={() => setAjuda(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>Baixar o app</a>
               <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium hover:bg-white/10">Já tenho o app</a>
             </>}
       </div>
@@ -247,7 +247,7 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
             <img src={icone} alt="" className="h-11 w-11 shrink-0 rounded-xl"/>
             <div className="min-w-0 flex-1">
               <Dialog.Title className="font-semibold">{usaNativo ? 'Instalar o app LicitaForce' : `Instalar ${nome}`}</Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm text-slate-300">{usaNativo ? 'O app abre direto no seu painel, com os avisos e o Sentinela.' : master ? 'App separado, com ícone próprio, que abre direto no painel master. O login é o mesmo do site.' : 'O app abre direto no seu painel.'}</Dialog.Description>
+              <Dialog.Description className="mt-1 text-sm text-slate-300">{usaNativo ? 'O app abre direto no seu painel.' : master ? 'App separado, com ícone próprio, que abre direto no painel master. O login é o mesmo do site.' : 'O app abre direto no seu painel.'}</Dialog.Description>
             </div>
             <Dialog.Close aria-label="Fechar" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"><X className="h-5 w-5"/></Dialog.Close>
           </div>
@@ -255,11 +255,11 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
             ? <>
                 <ol className="mt-4 space-y-3 text-sm">
                   {passo(1, <>Toque em <b>Baixar o app</b> e espere o download terminar.</>)}
-                  {passo(2, <>Abra o arquivo <b>LicitaForce-Celular.apk</b> (na notificação do download ou em <b>Downloads</b>).</>)}
+                  {passo(2, <>Abra o arquivo <b>LicitaForce.apk</b> (na notificação do download ou em <b>Downloads</b>).</>)}
                   {passo(3, <>Se o Android avisar, toque em <b>Configurações</b> e permita <b>instalar apps desta fonte</b>. Depois volte e toque em <b>Instalar</b>.</>)}
                   {passo(4, <>Abra o <b>LicitaForce</b> pelo ícone e entre com o mesmo e-mail e senha do site.</>)}
                 </ol>
-                <a href={LINK_APP_ANDROID} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>Baixar o app</a>
+                <a href={LINK_APP_LICITAFORCE} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>Baixar o app</a>
               </>
             : modo === 'conflito'
             ? <ol className="mt-4 space-y-3 text-sm">

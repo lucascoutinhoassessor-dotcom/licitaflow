@@ -47,8 +47,8 @@ async function appsRelacionados(): Promise<string[] | null> {
   return apps.filter(a => a.platform === 'webapp' && a.url).map(a => new URL(a.url!, location.href).pathname)
 }
 
-/** Pacote do app LicitaForce para Android (celular/android). */
-export const PACOTE_ANDROID = 'br.com.licitaforce.celular'
+/** Pacote do app LicitaForce para Android (celular/android, sabor licitaforce). O Sentinela é outro app. */
+export const PACOTE_ANDROID = 'br.com.licitaforce.app'
 const CHAVE_NATIVO = 'lf-app-android'
 
 /**

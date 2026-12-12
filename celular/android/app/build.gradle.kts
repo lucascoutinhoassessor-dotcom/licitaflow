@@ -11,11 +11,27 @@ android {
     namespace = "br.com.licitaforce.celular"
     compileSdk = 35
     defaultConfig {
-        applicationId = "br.com.licitaforce.celular"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+    }
+    // Dois apps com a mesma base e a mesma chave de assinatura:
+    //  - sentinela: o vigia do Compras.gov.br (mantém o pacote do app 1.x, que se atualiza por cima);
+    //  - licitaforce: o painel do site como app.
+    // O versionName da sentinela vem primeiro: o site (scripts/gerar-celular.mjs) lê o primeiro deste arquivo.
+    flavorDimensions += "app"
+    productFlavors {
+        create("sentinela") {
+            dimension = "app"
+            applicationId = "br.com.licitaforce.celular"
+            versionCode = 3
+            versionName = "1.2.0"
+        }
+        create("licitaforce") {
+            dimension = "app"
+            applicationId = "br.com.licitaforce.app"
+            versionCode = 1
+            versionName = "1.0.0"
+        }
     }
     signingConfigs {
         if (chave != null) create("licitaforce") {
