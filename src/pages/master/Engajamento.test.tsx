@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth
 
 const { default: Engajamento } = await import('./Engajamento')
 
-const config = { ativo: true, ia_redige: true, revisao: true, tom: 'animado', max_dia: 2, dias: [1, 2, 3, 4, 5], manha: '09:10:00', almoco: '12:25:00', tarde: null, fim: '18:05:00', descanso_dias: 4, reserva: false, orientacao: null }
+const config = { ativo: true, ia_redige: true, revisao: true, tom: 'animado', max_dia: 2, dias: [1, 2, 3, 4, 5], manha: '09:10:00', almoco: '12:25:00', tarde: null, fim: '18:05:00', descanso_dias: 4, reserva: false, orientacao: null, plano_ativo: true }
 const msg = (id: string, status: string, extra = {}) => ({ id, org_id: 'o1', cliente: 'Papelaria Ana', turno: 'manha', gatilho: 'disputa_hoje', modelo: 'manha-disputa',
   titulo: 'Bom dia! Hoje tem disputa', texto: 'Bom dia, Ana! Você tem 1 disputa(s) hoje.', link: '/app/processos', status, ia: true, lida: false, detalhe: null,
   criada_em: '2026-12-14T12:10:00Z', enviada_em: status === 'enviada' ? '2026-12-14T12:11:00Z' : null, ...extra })
@@ -30,7 +30,8 @@ function render(dados: [unknown[], unknown][]) {
 describe('Master → IA de engajamento', () => {
   it('mostra a rotina ligada, os botões, a revisão, as mensagens do dia, os modelos e os clientes', () => {
     const html = render([[['engajamento-config'], config], [['admin-orgs'], [{ id: 'o1', nome: 'Papelaria Ana' }]], [['engajamento-painel'], painel],
-      [['engajamento-modelos'], modelos], [['engajamento-clientes'], [{ org_id: 'o1', pausado: true, max_dia: null, orientacao: null }]]])
+      [['engajamento-modelos'], modelos], [['engajamento-clientes'], [{ org_id: 'o1', pausado: true, max_dia: null, orientacao: null }]],
+      [['plano-resumo'], [{ org_id: 'o1', pontos: 340, nivel: 'Competidor', sequencia: 5, hoje_feitas: 2, hoje_total: 3, metas_proprias: 1 }]]])
     expect(html).toContain('IA de engajamento')
     expect(html).toContain('Ligada')
     expect(html).toContain('Desligar rotina')
@@ -46,6 +47,7 @@ describe('Master → IA de engajamento', () => {
     expect(html).toContain('Pausado')
     expect(html).toContain('4 enviadas · 1 lidas (25%)')
     expect(html).toContain('Últimos 7 dias')
+    expect(html).toContain('Competidor · 340 pts · 5 dia(s) seguidos · hoje 2/3 · 1 meta(s) própria(s)')
   })
 
   it('desligada, explica que nada sai sozinho e oferece ligar', () => {

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Parte comum aos dois apps (LicitaForce e LicitaForce Sentinela); cada um completa no próprio manifesto. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Atualização do app pelo próprio app: baixa o APK oficial e abre a confirmação de instalação do Android. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: atualização do próprio app sem toque (a partir da segunda). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/sem_backup"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/rede"
+        android:supportsRtl="false"
+        android:theme="@style/Tema"
+        android:usesCleartextTraffic="false">
+
+        <receiver
+            android:name=".RetornoInstalacao"
+            android:exported="false" />
+    </application>
+</manifest>

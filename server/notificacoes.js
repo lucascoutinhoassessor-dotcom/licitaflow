@@ -1,7 +1,7 @@
 // Entrega da fila de lembretes e avisos (public.notificacoes_envios), reservada pelo banco com o token privado do agendador.
 // Canal "push": aparelhos inscritos (se todos falharem, cai no canal de reserva escolhido no master).
 // Canais de reserva: e-mail (SMTP de Master → Integrações) e WhatsApp (API oficial da Meta, modelo aprovado).
-import webpushPadrao from 'web-push'
+import webpushPadrao from './pushNativo.js'
 import { decifrar } from './asaas.js'
 import { emailNotificacao, enviarEmail as enviarEmailPadrao, montarSmtp } from './email.js'
 

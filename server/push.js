@@ -10,12 +10,13 @@
 // POST {acao:'engajamento'} → (agendador, token) a IA reescreve e publica as mensagens de engajamento do turno
 // POST {acao:'engajamento_previa'} → (só master) prévia com a IA do que cada turno mandaria hoje a um cliente
 // As chaves VAPID são geradas no primeiro uso e guardadas em push_vapid (só a chave de serviço lê).
-import webpushPadrao from 'web-push'
+import webpushPadrao, { PREFIXO_APP, tokenAppValido } from './pushNativo.js'
 import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notificacoes.js'
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
 import { previaMensagens, publicarMensagensIA } from './mensagensIA.js'
-import { previaEngajamentoIA, publicarEngajamento } from './engajamentoIA.js'
+import { previaEngajamentoIA, publicarEngajamento, redigirComChave } from './engajamentoIA.js'
+import { chaveDosAgentes } from './iaPlataforma.js'
 import { publicarRascunhos } from './mentoriaAgente.js'
 import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
 
@@ -54,6 +55,17 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
       try { json = await r.json() } catch { /* resposta sem corpo */ }
       if (!r.ok) { const e = new Error(json?.message || json?.msg || 'Falha no banco'); e.status = r.status; throw e }
       return json
+    }
+
+    // IA cadastrada em Master → IA dos agentes, para o cliente `org` (o Gemini só para os clientes liberados ali).
+    async function iaDosAgentes(org) {
+      const banco = async (caminho, { metodo = 'GET', corpo } = {}) => {
+        const r = await fetcher(`${base}/rest/v1/${caminho}`, { method: metodo, headers: { apikey: servico, Authorization: `Bearer ${servico}`, 'Content-Type': 'application/json' },
+          body: corpo ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(15000) })
+        if (!r.ok) throw Object.assign(new Error('Falha no banco'), { status: 502 })
+        return r
+      }
+      return chaveDosAgentes({ banco, org, segredo: servico })
     }
 
     async function chaves() {
@@ -182,7 +194,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         const coleta = String(req.headers['x-coleta'] ?? '')
         if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
         try {
-          return res.status(200).json(await publicarEngajamento({ token: coleta, chamar, ...(redigirEngajamento ? { redigir: redigirEngajamento } : {}) }))
+          return res.status(200).json(await publicarEngajamento({ token: coleta, chamar, obterChave: iaDosAgentes, ...(redigirEngajamento ? { redigir: redigirEngajamento } : {}) }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível publicar as mensagens de engajamento' })
         }
@@ -232,6 +244,33 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         await chamar('/rest/v1/push_inscricoes?on_conflict=endpoint', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify({ user_id: eu.id, endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, aparelho: String(req.headers['user-agent'] ?? '').slice(0, 300) }) })
         return res.status(200).json({ ok: true })
+      }
+
+      // App LicitaForce para Android: o token do Firebase vira uma inscrição como as do navegador (server/pushNativo.js).
+      if (body.acao === 'inscrever-app' || body.acao === 'cancelar-app') {
+        if (!tokenAppValido(body.token)) return res.status(400).json({ error: 'Aparelho inválido' })
+        const endpoint = PREFIXO_APP + body.token
+        if (body.acao === 'cancelar-app') {
+          await chamar(`/rest/v1/push_inscricoes?user_id=eq.${eu.id}&endpoint=eq.${encodeURIComponent(endpoint)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+          return res.status(200).json({ ok: true })
+        }
+        await chamar('/rest/v1/push_inscricoes?on_conflict=endpoint', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ user_id: eu.id, endpoint, p256dh: 'app', auth: 'app', aparelho: String(req.headers['user-agent'] ?? '').slice(0, 300) }) })
+        return res.status(200).json({ ok: true })
+      }
+
+      // Leu no computador (ou em outro aparelho): o app no celular deixa na barra e no ícone só o que o sino tem não lido.
+      // Cada aparelho mostra as notificações dele; o número do ícone é sempre o espelho do sino, nunca a soma.
+      if (body.acao === 'sincronizar-app') {
+        const n = Number(body.naoLidas)
+        if (!Number.isSafeInteger(n) || n < 0 || n > 9999) return res.status(400).json({ error: 'Número inválido' })
+        const apps = await chamar(`/rest/v1/push_inscricoes?user_id=eq.${eu.id}&endpoint=like.${encodeURIComponent(PREFIXO_APP + '*')}&select=endpoint`)
+        let enviados = 0
+        for (const a of Array.isArray(apps) ? apps : []) {
+          try { await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: 'app', auth: 'app' } }, JSON.stringify({ tipo: 'sincronizar', nao_lidas: n }), { TTL: 3600, silencioso: true, timeout: 10000 }); enviados++ }
+          catch { /* aparelho fora do ar: na próxima leitura vai de novo */ }
+        }
+        return res.status(200).json({ ok: true, enviados })
       }
 
       if (body.acao === 'cancelar') {
@@ -306,14 +345,20 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
         if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
         if (!UUID.test(String(body.org ?? ''))) return res.status(400).json({ error: 'Cliente inválido' })
-        if (!process.env.ANTHROPIC_API_KEY && !redigirEngajamento) return res.status(503).json({ error: 'A IA ainda não foi ativada no servidor (chave ANTHROPIC_API_KEY ausente). As mensagens saem com o texto dos modelos.' })
         try {
+          // Haiku com a chave da Vercel; senão, a IA de Master → IA dos agentes (o Gemini só para clientes liberados ali).
+          let redigir = redigirEngajamento ?? (process.env.ANTHROPIC_API_KEY ? undefined : null)
+          if (redigir === null) {
+            const ia = await iaDosAgentes(body.org).catch(() => null)
+            if (!ia) return res.status(503).json({ error: 'Nenhuma IA disponível para este cliente: cadastre uma em Master → IA dos agentes (o Gemini precisa estar liberado para o cliente). Sem IA, as mensagens saem com o texto dos modelos.' })
+            redigir = (m) => redigirComChave(m, ia, { fetcher })
+          }
           const previa = await chamar('/rest/v1/rpc/admin_engajamento_previa', { method: 'POST', body: JSON.stringify({ p_org: body.org }) }, false)
           const [config] = await chamar('/rest/v1/engajamento_config?select=tom,orientacao&id=eq.true', {}, false)
           const [regra] = await chamar(`/rest/v1/engajamento_clientes?select=orientacao&org_id=eq.${body.org}`, {}, false)
           const [org] = await chamar(`/rest/v1/organizations?select=nome&id=eq.${body.org}`)
           return res.status(200).json(await previaEngajamentoIA({ previa, cliente: org?.nome ?? '', config: { ...config, orientacao_cliente: regra?.orientacao ?? null },
-            ...(redigirEngajamento ? { redigir: redigirEngajamento } : {}) }))
+            ...(redigir ? { redigir } : {}) }))
         } catch (e) {
           return res.status(e?.status === 503 ? 503 : 500).json({ error: e?.status === 503 ? e.message : 'Não foi possível gerar a prévia agora' })
         }

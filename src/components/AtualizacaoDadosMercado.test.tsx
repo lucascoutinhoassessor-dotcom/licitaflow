@@ -12,8 +12,12 @@ describe('controles da carga independente no Master',()=>{
  it('exibe dois controles indisponíveis quando não há worker e mantém os horários',()=>{
   r.q={data:null,isError:false};r.mutacao=null
   const txt=html()
-  expect(txt).toContain('Carga separada de Oportunidades')
+  expect(txt).toContain('Este botão não mexe em Oportunidades')
+  expect(txt).toContain('Histórico de preços')
+  expect(txt).toContain('Análise de empresas')
   expect(txt).toContain('7h, 10h, 13h, 16h e 19h')
+  expect(txt).toContain('quadros do panorama')
+  expect(txt).toContain('busca por produto ou serviço')
   expect(txt.match(/disabled=""/g)).toHaveLength(2)
  })
  it('bloqueia duplicata em andamento e só anuncia automática ativa se worker responder',()=>{
@@ -33,7 +37,7 @@ describe('controles da carga independente no Master',()=>{
     pedido:{id:'ok',origem:'manual',estado:'concluida',solicitado_em:'2026-12-09T15:00:00Z'}}]},isError:false}
   r.mutacao={acao:'agendada',pedido:'ok'}
   const txt=html()
-  expect(txt).toContain('Carga validada e disponível')
+  expect(txt).toContain('Carga validada e disponível. As telas mostram a versão nova em até 3 minutos.')
   // One copy of the mutation is injected in each panel by the shared test mock.
   expect(txt.split('Atualizar base agora: Compras homologadas')[1]?.split('Contratações futuras')[0]).not.toContain('Pedido registrado')
  })

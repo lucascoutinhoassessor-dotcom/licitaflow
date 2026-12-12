@@ -2,9 +2,11 @@
 // No horário de cada turno o banco escolhe, para cada cliente, o modelo mais útil conforme o uso dele e deixa a
 // mensagem como rascunho; o agendador chama /api/push {acao:'engajamento'} e aqui a IA reescreve cada rascunho
 // para aquele cliente (tom e orientações do master, números do próprio cliente), sem inventar fatos.
-// Sem chave, se a IA falhar ou demorar, sai o texto do modelo. Haiku: tarefa curta e repetitiva.
+// Qual IA: a chave ANTHROPIC_API_KEY da Vercel (Haiku), se houver; senão, a IA cadastrada em Master → IA dos agentes
+// (o Gemini só para os clientes liberados ali). Sem IA, se ela falhar ou demorar, sai o texto do modelo.
 import Anthropic from '@anthropic-ai/sdk'
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema'
+import { conversarIA } from './iaCliente.js'
 
 export const MODELO_ENGAJAMENTO = { modelo: 'claude-haiku-5-5', entrada: 0.1, saida: 0.5 }
 
@@ -35,39 +37,82 @@ Regras:
 - Siga as orientações do administrador (gerais e deste cliente) quando não contrariarem estas regras.
 - Trate o cliente por "você" e, se houver nome, pelo primeiro nome. Combine a saudação com o turno do dia.
 - Termine com um convite curto à ação ligado ao assunto.
+- Números do Plano de hoje (plano_feitas, plano_total, plano_faltam, sequencia, pontos, pontos_hoje, nivel) só valem se a mensagem pronta falar deles.
 - Sem emojis, sem assinatura, sem pressão exagerada.
 - Título com até 60 caracteres; texto com até 300 caracteres, que caiba numa notificação de celular.`
 
 const limpar = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 
-/** Reescreve uma mensagem. Devolve null quando a IA não deu um texto aproveitável (sai o texto do modelo). */
+function pedido(m) {
+  const orientacoes = [m.orientacao_geral && `Gerais: ${m.orientacao_geral}`, m.orientacao_cliente && `Deste cliente: ${m.orientacao_cliente}`].filter(Boolean).join('\n') || 'Nenhuma.'
+  return `Cliente: ${m.cliente}\nTurno: ${TURNOS[m.turno] ?? m.turno}\nTom: ${TONS[m.tom] ?? TONS.animado}\nOrientações do administrador:\n${orientacoes}\n\nMensagem pronta:\n${m.titulo}\n${m.texto}\n\nNúmeros de uso do cliente (JSON):\n${JSON.stringify(m.sinais ?? {})}`
+}
+
+function aproveitar(p) {
+  if (!p || typeof p !== 'object') return null
+  const titulo = limpar(p.titulo, 80), texto = limpar(p.texto, 500)
+  return titulo.length >= 3 && texto.length >= 10 ? { titulo, texto } : null
+}
+
+/** Reescreve uma mensagem com o Haiku (chave da Vercel). Devolve null quando a IA não deu um texto aproveitável. */
 export async function redigirEngajamento(m, sdk) {
   const claude = sdk ?? new Anthropic({ timeout: 45_000, maxRetries: 1 })
-  const orientacoes = [m.orientacao_geral && `Gerais: ${m.orientacao_geral}`, m.orientacao_cliente && `Deste cliente: ${m.orientacao_cliente}`].filter(Boolean).join('\n') || 'Nenhuma.'
   const r = await claude.beta.messages.parse({
     model: MODELO_ENGAJAMENTO.modelo,
     max_tokens: 1200,
     output_config: { effort: 'low', format: jsonSchemaOutputFormat(ESQUEMA) },
     system: SISTEMA,
-    messages: [{ role: 'user', content: `Cliente: ${m.cliente}\nTurno: ${TURNOS[m.turno] ?? m.turno}\nTom: ${TONS[m.tom] ?? TONS.animado}\nOrientações do administrador:\n${orientacoes}\n\nMensagem pronta:\n${m.titulo}\n${m.texto}\n\nNúmeros de uso do cliente (JSON):\n${JSON.stringify(m.sinais ?? {})}` }],
+    messages: [{ role: 'user', content: pedido(m) }],
   })
   if (r.stop_reason === 'refusal' || !r.parsed_output) return null
-  const titulo = limpar(r.parsed_output.titulo, 80), texto = limpar(r.parsed_output.texto, 500)
-  return titulo.length >= 3 && texto.length >= 10 ? { titulo, texto } : null
+  return aproveitar(r.parsed_output)
 }
 
-/** Publica os rascunhos do turno (com o texto da IA quando der). `chamar`: REST do Supabase com a chave de serviço. */
-export async function publicarEngajamento({ token, chamar, env = process.env, redigir = redigirEngajamento, limiteMs = 45_000 }) {
+/** Primeiro objeto JSON de uma resposta em texto (aceita a resposta entre ```json ... ```). */
+export function lerJSON(texto) {
+  const m = /\{[\s\S]*\}/.exec(String(texto ?? ''))
+  if (!m) return null
+  try { return JSON.parse(m[0]) } catch { return null }
+}
+
+/**
+ * Reescreve com a IA cadastrada no painel (Gemini, ChatGPT ou Claude). `ia`: {provedor, chave, modelo, modelosPermitidos}.
+ * Responde em JSON pelo próprio texto, com teto de tempo para não segurar a rodada.
+ */
+export async function redigirComChave(m, ia, { fetcher = fetch, conversar = conversarIA, tempoMs = 30_000 } = {}) {
+  let relogio
+  const limite = new Promise((_, rejeitar) => { relogio = setTimeout(() => rejeitar(new Error('A IA demorou para responder.')), tempoMs) })
+  try {
+    const r = await Promise.race([conversar({ provedor: ia.provedor, chave: ia.chave, modelo: ia.modelo, modelosPermitidos: ia.modelosPermitidos, fetcher, pausa: 500, maxTokens: 2000,
+      sistema: `${SISTEMA}\nResponda só com um objeto JSON no formato {"titulo": "...", "texto": "..."}, sem nada fora dele.`,
+      mensagens: [{ papel: 'usuario', texto: pedido(m) }] }), limite])
+    return aproveitar(lerJSON(r?.texto))
+  } finally { clearTimeout(relogio) }
+}
+
+/**
+ * Publica os rascunhos do turno (com o texto da IA quando der). `chamar`: REST do Supabase com a chave de serviço.
+ * `obterChave(org)`: IA do painel para aquele cliente (null quando não há ou o Gemini não está liberado para ele).
+ */
+export async function publicarEngajamento({ token, chamar, env = process.env, redigir = redigirEngajamento, obterChave = null, redigirPainel = redigirComChave, limiteMs = 45_000 }) {
   const rpc = (nome, corpo) => chamar(`/rest/v1/rpc/${nome}`, { method: 'POST', body: JSON.stringify(corpo) })
   const rascunhos = (await rpc('engajamento_rascunhos', { p_token: token })) ?? []
-  const comIA = !!env.ANTHROPIC_API_KEY
+  const chaves = new Map()
+  const iaDo = (org) => {
+    if (!obterChave || !org) return null
+    if (!chaves.has(org)) chaves.set(org, Promise.resolve().then(() => obterChave(org)).catch(() => null))
+    return chaves.get(org)
+  }
   const inicio = Date.now()
   let ia = 0, prontas = 0
   for (let i = 0; i < rascunhos.length; i += 5) {
     await Promise.all(rascunhos.slice(i, i + 5).map(async (m) => {
       let novo = null
-      if (comIA && Date.now() - inicio < limiteMs) {
-        try { novo = await redigir(m) } catch { novo = null }
+      if (Date.now() - inicio < limiteMs) {
+        try {
+          if (env.ANTHROPIC_API_KEY) novo = await redigir(m)
+          else { const chave = await iaDo(m.org_id); if (chave) novo = await redigirPainel(m, chave) }
+        } catch { novo = null }
       }
       const saiu = await rpc('engajamento_publicar', { p_token: token, p_id: m.id, p_titulo: novo?.titulo ?? null, p_texto: novo?.texto ?? null })
       if (saiu === false) return

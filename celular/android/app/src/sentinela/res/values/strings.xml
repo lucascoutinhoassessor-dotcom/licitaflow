@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LicitaForce Sentinela</string>
+    <!-- Mesmo nome de arquivo de sempre: o app 1.x instalado se atualiza por ele. -->
+    <string name="apk_url" translatable="false">https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/LicitaForce-Celular.apk</string>
+</resources>

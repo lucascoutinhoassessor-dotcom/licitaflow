@@ -6,6 +6,7 @@ const MasterMentoria = lazy(() => import('@/pages/master/Mentoria'))
 const MasterSaude = lazy(() => import('@/pages/master/Saude'))
 const MasterFornecedores = lazy(() => import('@/pages/master/FornecedoresMaster'))
 const MentoriaCliente = lazy(() => import('@/pages/app/Mentoria'))
+const MetasCliente = lazy(() => import('@/pages/app/Metas'))
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazy, preCarregarPaginas } from '@/lib/carregarPagina'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
@@ -262,6 +263,7 @@ export default function App() {
             <Route path="avisos" element={<Avisos />} />
             <Route path="quadro" element={<QuadroInformativo />} />
             <Route path="mentoria" element={<MentoriaCliente />} />
+            <Route path="metas" element={<MetasCliente />} />
             <Route path="sugestoes" element={<SugestoesCliente />} />
             <Route path="relatorios" element={<RelatoriosCliente />} />
             <Route path="plano" element={<MeuPlano />} />

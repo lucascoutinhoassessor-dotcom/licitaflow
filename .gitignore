@@ -39,3 +39,4 @@ supabase/.branches
 /output/
 
 __pycache__/
+public/celular/motor.js

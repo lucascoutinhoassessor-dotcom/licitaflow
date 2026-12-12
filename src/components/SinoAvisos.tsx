@@ -6,17 +6,21 @@ import * as Popover from '@radix-ui/react-popover'
 import { Bell, Check, CheckCheck, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { mensagemErro } from '@/lib/supabase'
+import { mensagemErro, supabase } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { useOrg } from '@/providers/OrgProvider'
 import {useCentralNotificacoes} from '@/hooks/useCentralNotificacoes'
 import {CHAVE_NOTIFICACOES,lerNotificacoes,destinoNotificacao,type NotificacaoCentral} from '@/lib/centralNotificacoes'
 import {ativarPush,estadoPush,precisaInstalar,type EstadoPush} from '@/lib/push'
+import {avisarNaoLidasAoApp, sincronizarCelular} from '@/lib/appNativo'
 
 type ItemSino = NotificacaoCentral
 
 /** Número no ícone do app instalado e, quando tudo foi lido, limpa as notificações da bandeja do aparelho. */
 function sincronizarAparelho(n: number) {
+  // App LicitaForce para Android: o número do ícone e a bandeja seguem o sino. Lido no computador, o celular segue junto.
+  avisarNaoLidasAoApp(n)
+  sincronizarCelular(n, async () => (await supabase.auth.getSession()).data.session?.access_token ?? null)
   // O worker serializa push e leituras para uma atualização antiga não repor o badge.
   if (navigator.serviceWorker?.controller) {
     navigator.serviceWorker.controller.postMessage({ tipo: 'sincronizar-badge', naoLidas: n })

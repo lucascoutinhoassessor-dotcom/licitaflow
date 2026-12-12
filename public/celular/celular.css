@@ -1,0 +1,42 @@
+:root { --fundo: #0b1220; --cartao: #111a2e; --borda: rgba(59, 130, 246, .2); --texto: #e5e7eb; --mudo: #94a3b8; --verde: #10b981; --azul: #0ea5e9; --ambar: #f59e0b; --vermelho: #ef4444; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: var(--texto); padding-bottom: env(safe-area-inset-bottom); }
+header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; background: #000; border-bottom: 1px solid var(--borda); position: sticky; top: 0; }
+header strong { color: var(--verde); } header span { color: var(--mudo); font-size: 13px; }
+.logo { width: 24px; height: 24px; }
+main { padding: 14px; display: grid; gap: 12px; max-width: 640px; margin: 0 auto; }
+.cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 16px; padding: 16px; }
+h1 { font-size: 18px; margin: 0; } h2 { font-size: 15px; margin: 0 0 6px; }
+p { margin: 8px 0; }
+.mudo { color: var(--mudo); font-size: 13px; }
+.linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+form { display: grid; gap: 12px; margin-top: 12px; }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--mudo); }
+input { padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #0b1220; color: var(--texto); font-size: 16px; }
+button, .botao { padding: 12px 18px; border-radius: 999px; border: 1px solid rgba(16, 185, 129, .35); background: linear-gradient(135deg, var(--verde), var(--azul)); color: #fff; font-weight: 700; font-size: 15px; text-decoration: none; display: inline-block; }
+button:disabled { opacity: .6; }
+button.secundario { background: #1f2937; border-color: #334155; }
+button.link { background: none; border: 0; color: var(--azul); padding: 0; font-weight: 500; }
+.acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.rodape { justify-content: space-between; }
+.selo { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid #475569; color: var(--mudo); white-space: nowrap; text-transform: uppercase; }
+.selo.ok { border-color: #047857; color: #6ee7b7; background: rgba(16, 185, 129, .1); }
+.selo.azul { border-color: #0369a1; color: #7dd3fc; }
+.selo.alerta { border-color: #b45309; color: #fcd34d; }
+.ok { color: #6ee7b7; } .alerta { color: #fcd34d; }
+.erro { color: #fca5a5; font-size: 13px; }
+.faixa { background: rgba(14, 165, 233, .12); border: 1px solid #0369a1; border-radius: 12px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.faixa button { padding: 6px 14px; font-size: 13px; }
+ul { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
+a { color: var(--azul); }
+[hidden] { display: none !important; }
+
+/* Celular estreito: nome da empresa em até 2 linhas, botões do cartão principal na largura toda, rodapé em coluna. */
+.linha { align-items: flex-start; }
+h1 { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.selo { flex-shrink: 0; margin-top: 2px; }
+@media (max-width: 480px) {
+  .cartao .acoes > button, #botaoBateria, .cartao .botao { width: 100%; text-align: center; }
+  .rodape { flex-direction: column; align-items: stretch; text-align: center; }
+  .rodape > button.secundario { width: 100%; }
+}

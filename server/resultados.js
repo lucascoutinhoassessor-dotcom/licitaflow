@@ -7,6 +7,7 @@ import { estadosEmpresa, modalidadesEmpresaLiberadas, recursoEmpresaNosEstados }
 import { resumoHomologacoesCnpj, validarIntervaloResumo, UF_ORGAO_RESUMO, RESUMO_EMPRESA_RECURSO } from './resumo-homologacoes-cnpj.js'
 import { consultarHistoricoEmpresa } from './participacoes-historico.js'
 import { contratosEmpresaPncp } from './contratos-empresa.js'
+import { cargaDerrotas, consultarDerrotasEmpresa } from './derrotas-empresa.js'
 // Análise de empresa sob demanda: itens vencidos (resultados homologados) por CNPJ, direto da fonte oficial
 // de dados abertos do Compras.gov.br (Lei 14.133, publicados no PNCP). Nada é guardado no banco.
 // Opcional: sanções no Portal da Transparência (CEIS e CNEP), quando PORTAL_TRANSPARENCIA_CHAVE existir.
@@ -227,6 +228,7 @@ async function buscarSancoes(cnpj, chave) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
+  if (req.method === 'POST' && req.query?.perfil === 'derrotas-carga') return cargaDerrotas(req, res)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
   const env = process.env
   const base = env.SUPABASE_URL || env.VITE_SUPABASE_URL
@@ -262,6 +264,13 @@ export default async function handler(req, res) {
       }
       if (excedeuLimite('participacoes-historico', usuario, 12)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
       return res.json(await consultarHistoricoEmpresa(cnpj,de,ate))
+    }
+    if (req.query?.perfil === 'derrotas-v1') {
+      if (restrito || !recursoEmpresaNosEstados(estados, RECURSO_PARTICIPACOES)) {
+        return res.status(403).json({ error: 'A consulta de vitórias e derrotas não está liberada para esta organização.' })
+      }
+      if (excedeuLimite('derrotas-empresa', usuario, 20)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
+      try { return res.json(await consultarDerrotasEmpresa(cnpj, de, ate)) } catch (e) { return res.status(e.status ?? 503).json({ error: e.status ? e.message : 'Base de derrotas indisponível no momento.' }) }
     }
     if (req.query?.perfil === 'busca-homologacoes-v1') {
       const uf = req.query.uf ?? ''

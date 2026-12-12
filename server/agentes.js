@@ -9,6 +9,7 @@ import { atenderJuridico } from './juridicoIA.js'
 import { atenderChave, chaveAtiva, criarClienteIA } from './iaCliente.js'
 import { atenderChat } from './chatIA.js'
 import { atenderFornecedores, dadosMasterFornecedores } from './fornecedoresIA.js'
+import { atenderCotadorIA } from './cotadorIA.js'
 import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
 // Agentes de IA (Claude API). Uma rota só para todos os agentes, por causa do limite de funções da Vercel.
@@ -335,7 +336,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
     }
 
     if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
-    if (!['leitor', 'juridico', 'fornecedores', 'chave', 'chat', 'plataforma'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
+    if (!['leitor', 'juridico', 'fornecedores', 'cotador-ia', 'chave', 'chat', 'plataforma'].includes(q.agente)) return res.status(400).json({ error: 'Agente inválido' })
     const org = String(q.org ?? '')
     const controle = String(q.controle ?? '').trim()
     // Busca do master: a organização (cliente) é opcional.
@@ -407,6 +408,10 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
 
       if (q.agente === 'fornecedores') {
         return await executarComIA((resposta) => atenderFornecedores({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS['fornecedores-ia'], propria, fetcher, excedeuLimite }))
+      }
+
+      if (q.agente === 'cotador-ia') {
+        return await executarComIA((resposta) => atenderCotadorIA({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS.cotador, propria, excedeuLimite }))
       }
 
       // Limite do plano (ou exceção do cliente, definida no master) e usos novos do mês. limite null = sem limite.
