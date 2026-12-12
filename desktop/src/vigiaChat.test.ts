@@ -142,3 +142,12 @@ it('só grava o cursor ao confirmar; após falha ou reabertura o portal pode for
     expect(depois.comprasDaConta('org-a:usuario-b')).toEqual({})
   } finally { rmSync(dir, { force: true, recursive: true }) }
 })
+
+describe('motivoFalha', () => {
+  const { motivoFalha } = v
+  it('resume os status sem expor o corpo', () => {
+    expect(motivoFalha([{ ok: false, status: 404 }, { ok: false, status: 404 }, { ok: false, status: 0 }])).toBe('HTTP 404 em 2 endereço(s), sem resposta (rede) em 1 endereço(s)')
+    expect(motivoFalha([{ ok: true, status: 200, corpo: '<html>' }])).toBe('o portal respondeu, mas não no formato de chat (1 resposta(s))')
+    expect(motivoFalha([])).toBe('nenhum endereço do chat foi tentado')
+  })
+})
