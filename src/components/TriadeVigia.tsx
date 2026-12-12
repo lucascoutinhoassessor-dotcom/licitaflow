@@ -76,8 +76,8 @@ export function TriadeVigia() {
         </div>
         <div className="rounded-lg bg-muted/50 p-3">
           <p className="flex items-center gap-1.5 font-medium"><Smartphone className="h-4 w-4" />Celular Android</p>
-          <p className="mt-1 text-xs text-muted-foreground">O app LicitaForce assume a leitura quando o computador desliga, com o login do Compras.gov.br feito no próprio celular.</p>
-          <a href={LINK_APP_ANDROID} className="mt-1.5 inline-block text-xs font-semibold text-primary underline">Baixar o app Android</a>
+          <p className="mt-1 text-xs text-muted-foreground">O app LicitaForce Sentinela assume a leitura quando o computador desliga, com o login do Compras.gov.br feito no próprio celular.</p>
+          <a href={LINK_APP_ANDROID} className="mt-1.5 inline-block text-xs font-semibold text-primary underline">Baixar o LicitaForce Sentinela</a>
         </div>
         <div className="rounded-lg bg-muted/50 p-3 sm:col-span-2 xl:col-span-1">
           <p className="flex items-center gap-1.5 font-medium"><BellRing className="h-4 w-4" />iPhone e avisos</p>
