@@ -12,11 +12,20 @@ import java.net.URL
 
 /**
  * Versão nova do app LicitaForce: confere ao abrir o app (no máximo 1 vez a cada 15 min) o versoes.json publicado junto com os
- * APKs e, se houver, pergunta se o cliente quer atualizar. O Android ainda pede a confirmação da instalação.
+ * APKs. Se o app já consegue se atualizar sem toque (Atualizador.semToque), baixa e instala sozinho quando o cliente
+ * sai do app (a troca fecha o app, então nunca no meio do uso). Senão, pergunta e o Android pede a confirmação.
  */
 object Versoes {
     private const val URL_VERSOES = "https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/versoes.json"
     private const val INTERVALO = 15L * 60 * 1000
+    @Volatile private var pendente = false
+
+    /** Chamado no onStop da tela: instala a versão nova que ficou esperando, sem toque. */
+    fun aoSair(tela: Activity) {
+        if (!pendente || !Atualizador.semToque(tela)) return
+        pendente = false
+        Atualizador.iniciar(tela) { }
+    }
 
     fun conferir(tela: Activity) {
         val prefs = tela.getSharedPreferences("lf", Activity.MODE_PRIVATE)
@@ -34,6 +43,7 @@ object Versoes {
                 finally { con.disconnect() }
             }.getOrDefault(0)
             if (nova <= atual) return@Thread
+            if (Atualizador.semToque(tela)) { pendente = true; return@Thread }
             Handler(Looper.getMainLooper()).post {
                 if (tela.isFinishing) return@post
                 AlertDialog.Builder(tela)

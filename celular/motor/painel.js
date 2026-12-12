@@ -86,9 +86,8 @@ async function ciclo() {
     st.aparelhoId = ap.id
     const { data: v } = await sb.rpc('pav_vigia', { p_org: st.org.id })
     st.vigia = v ?? null
-    await repassarAvisos()
     if (!logado) {
-      if (st.logadoAntes) nativo?.notificar?.('Login do Compras.gov.br expirou no celular', 'Abra o app LicitaForce e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
+      if (st.logadoAntes) nativo?.notificar?.('Login do Compras.gov.br expirou no celular', 'Abra o LicitaForce Sentinela e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
       st.logadoAntes = false
       mudarStatus('Entre no Compras.gov.br para o celular vigiar.')
       return
@@ -191,21 +190,12 @@ async function marcarLeitura(alvo) {
 
 function sessaoCaiu() {
   st.logadoAntes = false
-  nativo?.notificar?.('O Compras.gov.br encerrou o login no celular', 'Abra o app LicitaForce e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
+  nativo?.notificar?.('O Compras.gov.br encerrou o login no celular', 'Abra o LicitaForce Sentinela e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
   mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.')
 }
 
-/** Avisos do Sentinela (sino do LicitaForce) viram notificação do Android, venham de que aparelho vierem. */
-async function repassarAvisos() {
-  if (!nativo?.notificar) return
-  const chave = 'avisosDesde:' + st.usuario.id
-  const desde = ler(chave, null)
-  if (!desde) { gravar(chave, agoraISO()); return }
-  const { data } = await sb.from('notificacoes').select('id, titulo, mensagem, link, created_at')
-    .eq('org_id', st.org.id).eq('tipo', 'sentinela').gt('created_at', desde).order('created_at').limit(20)
-  for (const n of data ?? []) nativo.notificar(String(n.titulo ?? 'Sentinela'), String(n.mensagem ?? '').slice(0, 400), 'lf-' + n.id)
-  if (data?.length) gravar(chave, data[data.length - 1].created_at)
-}
+// Os avisos do sino chegam pelo app LicitaForce (push do Firebase). O Sentinela só avisa o que é dele, como o
+// login do Compras.gov.br que caiu: repetir o sino aqui duplicava cada notificação no celular.
 
 function mudarStatus(texto) {
   st.status = texto

@@ -193,6 +193,11 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         site.saveState(outState)
     }
 
+    override fun onStop() {
+        super.onStop()
+        Versoes.aoSair(this)
+    }
+
     override fun onResume() {
         super.onResume()
         site.onResume()
