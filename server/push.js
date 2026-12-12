@@ -259,6 +259,20 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         return res.status(200).json({ ok: true })
       }
 
+      // Leu no computador (ou em outro aparelho): o app no celular deixa na barra e no ícone só o que o sino tem não lido.
+      // Cada aparelho mostra as notificações dele; o número do ícone é sempre o espelho do sino, nunca a soma.
+      if (body.acao === 'sincronizar-app') {
+        const n = Number(body.naoLidas)
+        if (!Number.isSafeInteger(n) || n < 0 || n > 9999) return res.status(400).json({ error: 'Número inválido' })
+        const apps = await chamar(`/rest/v1/push_inscricoes?user_id=eq.${eu.id}&endpoint=like.${encodeURIComponent(PREFIXO_APP + '*')}&select=endpoint`)
+        let enviados = 0
+        for (const a of Array.isArray(apps) ? apps : []) {
+          try { await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: 'app', auth: 'app' } }, JSON.stringify({ tipo: 'sincronizar', nao_lidas: n }), { TTL: 3600, silencioso: true, timeout: 10000 }); enviados++ }
+          catch { /* aparelho fora do ar: na próxima leitura vai de novo */ }
+        }
+        return res.status(200).json({ ok: true, enviados })
+      }
+
       if (body.acao === 'cancelar') {
         if (typeof body.endpoint !== 'string' || body.endpoint.length > 1000) return res.status(400).json({ error: 'Aparelho inválido' })
         await chamar(`/rest/v1/push_inscricoes?user_id=eq.${eu.id}&endpoint=eq.${encodeURIComponent(body.endpoint)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })

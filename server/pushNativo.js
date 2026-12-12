@@ -62,8 +62,9 @@ export async function enviarApp(endpoint, payload, opcoes = {}, { env = process.
     method: 'POST',
     headers: { Authorization: `Bearer ${await tokenDeAcesso(conta, { fetcher })}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: { token, data: dadosDoPayload(payload),
-      // Sempre HIGH: o app mostra toda mensagem como notificação; NORMAL ficava parado no modo soneca do Android.
-      android: { priority: 'HIGH', ttl: `${ttl}s` } } }),
+      // HIGH: o app mostra a mensagem como notificação (NORMAL ficava parado no modo soneca do Android). A sincronização
+      // do número do ícone não mostra nada: vai NORMAL, para o Android não rebaixar o app por mensagens "invisíveis".
+      android: { priority: opcoes.silencioso ? 'NORMAL' : 'HIGH', ttl: `${ttl}s` } } }),
     signal: AbortSignal.timeout(Number(opcoes.timeout) || 10000),
   })
   if (r.ok) return { statusCode: 201 }

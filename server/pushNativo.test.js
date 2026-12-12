@@ -47,6 +47,13 @@ describe('push do app Android (Firebase)', () => {
     expect(JSON.parse(envio.op.body)).toEqual({ message: { token: 'tok123', data: { titulo: 'Oi', url: '/app' }, android: { priority: 'HIGH', ttl: '60s' } } })
   })
 
+  it('sincronização do número do ícone vai com prioridade normal', async () => {
+    const { fetcher, pedidos } = fetcherCom({ ok: true, json: async () => ({ name: 'm/2' }) })
+    await enviarApp(PREFIXO_APP + 'tok123', JSON.stringify({ tipo: 'sincronizar', nao_lidas: 2 }), { TTL: 60, silencioso: true }, { env, fetcher })
+    const envio = pedidos.find((p) => p.url.includes('fcm.googleapis.com'))
+    expect(JSON.parse(envio.op.body).message).toEqual({ token: 'tok123', data: { tipo: 'sincronizar', nao_lidas: '2' }, android: { priority: 'NORMAL', ttl: '60s' } })
+  })
+
   it('token que não vale mais volta como inscrição morta (410)', async () => {
     const { fetcher } = fetcherCom({ ok: false, status: 404, json: async () => ({ error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] } }) })
     await expect(enviarApp(PREFIXO_APP + 'tok', '{}', {}, { env, fetcher })).rejects.toMatchObject({ statusCode: 410 })
