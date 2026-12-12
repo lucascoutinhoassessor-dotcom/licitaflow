@@ -8,6 +8,7 @@ import { Play, Power, Sparkles } from 'lucide-react'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { previaEngajamentoIA } from '@/lib/push'
+import { resumoPlanos, type ResumoPlanoCliente } from '@/lib/planoHoje'
 import {
   GATILHOS, nomeTela, ORDEM_TURNOS, painelEngajamento, preencher, previaEngajamento, revisarEngajamento, rodarEngajamento, SINAIS_EXEMPLO,
   taxa, TELAS, TONS, TURNOS, URGENTE, variaveisDesconhecidas, VARIAVEIS,
@@ -26,6 +27,7 @@ const SINAIS_ROTULO: [string, string][] = [
   ['dias_sem_abrir', 'Dias sem abrir o app'], ['oportunidades_novas', 'Oportunidades novas (24 h)'], ['oportunidades_pendentes', 'Sem análise no Radar'],
   ['disputas_hoje', 'Disputas hoje'], ['disputas_amanha', 'Disputas amanhã'], ['prazos_hoje', 'Prazos hoje'], ['processos_ativos', 'Processos ativos'],
   ['documentos_vencendo', 'Documentos vencendo'], ['feitos_hoje', 'Avanços hoje'], ['feitos_ontem', 'Avanços ontem'], ['aparelhos_push', 'Aparelhos com push'],
+  ['plano_feitas', 'Metas cumpridas hoje'], ['plano_total', 'Metas do plano de hoje'], ['sequencia', 'Dias seguidos com meta'], ['pontos', 'Pontos'], ['nivel', 'Nível'],
 ]
 
 export default function Engajamento() {
@@ -56,8 +58,8 @@ export default function Engajamento() {
     if (!ORDEM_TURNOS.some((t) => cfg[t])) { toast.error('Ligue pelo menos um turno.'); return }
     setSalvando(true)
     try {
-      const { ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao } = cfg
-      await gravar({ ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao: orientacao?.trim() || null }, 'Rotina salva.')
+      const { ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao, plano_ativo } = cfg
+      await gravar({ ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao: orientacao?.trim() || null, plano_ativo }, 'Rotina salva.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setSalvando(false) }
   }
   async function ligarDesligar() {
@@ -154,6 +156,8 @@ export default function Engajamento() {
           texto="As mensagens do turno esperam o seu OK no topo desta página (dá para ajustar o texto). O que não for revisado no dia não sai." />
         <Opcao marcado={cfg.reserva} aoMudar={(v) => setCfg({ ...cfg, reserva: v })} titulo="E-mail ou WhatsApp para quem não tem push"
           texto={<>Desligado, quem não ativou as notificações vê só no sino. Ligado, recebe pelo canal de reserva de <Link to="/master/notificacoes" className="text-primary hover:underline">Notificações e lembretes</Link>.</>} />
+        <Opcao marcado={cfg.plano_ativo ?? true} aoMudar={(v) => setCfg({ ...cfg, plano_ativo: v })} titulo="Plano de hoje, metas e pontos no app do cliente"
+          texto={<>Toda manhã (6h30) o LicitaForce monta até 3 metas do dia para cada cliente, pelo que ele tem para fazer (prazos, Radar, documentos, Kanban). O cliente também cria metas próprias e vê as da Mentoria, ganha pontos, sobe de nível e mantém uma sequência de dias. As mensagens desta rotina passam a citar o plano. Desligado, o cartão e a página <i>Metas e pontos</i> somem.</>} />
         <Campo rotulo="Orientação para a IA (vale para todos)" htmlFor="eng-orientacao">
           <Textarea id="eng-orientacao" rows={3} maxLength={1000} placeholder='Ex.: "Nesta semana, incentive a Sentinela. Lembre que dezembro tem muitos pregões de fim de exercício."' value={cfg.orientacao ?? ''} onChange={(e) => setCfg({ ...cfg, orientacao: e.target.value })} />
         </Campo>
@@ -333,6 +337,7 @@ function Modelos() {
 
 function Clientes({ orgs, resumo }: { orgs: Org[]; resumo: { org_id: string; enviadas: number; lidas: number; ultima: string | null }[] }) {
   const qc = useQueryClient()
+  const planos = useQuery({ queryKey: ['plano-resumo'], queryFn: resumoPlanos, retry: 1 })
   const q = useQuery({ queryKey: ['engajamento-clientes'], queryFn: async () => {
     const { data, error } = await supabase.from('engajamento_clientes').select('*'); if (error) throw error; return data as RegraCliente[]
   } })
@@ -348,17 +353,17 @@ function Clientes({ orgs, resumo }: { orgs: Org[]; resumo: { org_id: string; env
   return (
     <Card className="mb-6 space-y-3 p-5">
       <h2 className="text-lg font-semibold">Clientes</h2>
-      <p className="text-sm text-muted-foreground">Pause um cliente, mude quantas mensagens ele recebe por dia ou diga à IA como falar com ele. Números dos últimos 7 dias.</p>
+      <p className="text-sm text-muted-foreground">Pause um cliente, mude quantas mensagens ele recebe por dia ou diga à IA como falar com ele. Números dos últimos 7 dias, com o nível, os pontos e a sequência do Plano de hoje.</p>
       <Input placeholder="Buscar cliente" value={busca} onChange={(e) => setBusca(e.target.value)} className="max-w-sm" />
       <div className="divide-y">{lista.map((o) => {
         const r = q.data?.find((x) => x.org_id === o.id), n = resumo.find((x) => x.org_id === o.id)
-        return <LinhaCliente key={o.id} nome={o.nome} regra={r} enviadas={n?.enviadas ?? 0} lidas={n?.lidas ?? 0} ultima={n?.ultima ?? null} aoSalvar={(novo) => salvar(o.id, novo)} />
+        return <LinhaCliente key={o.id} nome={o.nome} regra={r} enviadas={n?.enviadas ?? 0} lidas={n?.lidas ?? 0} ultima={n?.ultima ?? null} plano={planos.data?.find((x) => x.org_id === o.id)} aoSalvar={(novo) => salvar(o.id, novo)} />
       })}</div>
     </Card>
   )
 }
 
-function LinhaCliente({ nome, regra, enviadas, lidas, ultima, aoSalvar }: { nome: string; regra?: RegraCliente; enviadas: number; lidas: number; ultima: string | null; aoSalvar: (r: Partial<RegraCliente>) => Promise<void> }) {
+function LinhaCliente({ nome, regra, enviadas, lidas, ultima, plano, aoSalvar }: { nome: string; regra?: RegraCliente; enviadas: number; lidas: number; ultima: string | null; plano?: ResumoPlanoCliente; aoSalvar: (r: Partial<RegraCliente>) => Promise<void> }) {
   const [orientacao, setOrientacao] = useState(regra?.orientacao ?? ''), [aberta, setAberta] = useState(false)
   useEffect(() => setOrientacao(regra?.orientacao ?? ''), [regra?.orientacao])
   return (
@@ -366,6 +371,7 @@ function LinhaCliente({ nome, regra, enviadas, lidas, ultima, aoSalvar }: { nome
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 font-medium">{nome}{regra?.pausado && <Badge className="ml-2">Pausado</Badge>}</span>
         <span className="text-xs text-muted-foreground">{enviadas} enviadas · {lidas} lidas ({taxa(lidas, enviadas)}){ultima ? ` · última ${formatarDataHora(ultima)}` : ''}</span>
+        {plano && <span className="text-xs text-muted-foreground" title="Plano de hoje">{plano.nivel} · {plano.pontos} pts · {plano.sequencia} dia(s) seguidos{plano.hoje_total !== null ? ` · hoje ${plano.hoje_feitas}/${plano.hoje_total}` : ''}{plano.metas_proprias ? ` · ${plano.metas_proprias} meta(s) própria(s)` : ''}</span>}
         <Select aria-label={`Mensagens por dia para ${nome}`} className="w-36" value={regra?.max_dia ?? ''} onChange={(e) => aoSalvar({ max_dia: e.target.value === '' ? null : Number(e.target.value) })}>
           <option value="">Padrão</option>{[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? 'Nenhuma' : `Até ${n} por dia`}</option>)}</Select>
         <Button tamanho="sm" variante="contorno" onClick={() => aoSalvar({ pausado: !regra?.pausado })}>{regra?.pausado ? 'Retomar' : 'Pausar'}</Button>

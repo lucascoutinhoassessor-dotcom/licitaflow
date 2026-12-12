@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 import { GATILHOS, preencher, taxa, TELAS, variaveisDesconhecidas, VARIAVEIS } from './iaEngajamento'
 
-const migracao = readFileSync('supabase/migrations/20261212090000_ia_engajamento.sql', 'utf8')
+const migracao = ['20261212090000_ia_engajamento.sql', '20261212140000_plano_de_hoje.sql'].map((f) => readFileSync(`supabase/migrations/${f}`, 'utf8')).join('\n')
 
 describe('IA de engajamento (tela)', () => {
   it('gatilhos e prioridades iguais aos do banco', () => {
-    const bloco = /create function licitaflow_engajamento\.gatilhos\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/.exec(migracao)?.[1] ?? ''
+    // Vale a última definição (a do Plano de hoje substitui a primeira).
+    const bloco = [...migracao.matchAll(/create (?:or replace )?function licitaflow_engajamento\.gatilhos\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/g)].at(-1)?.[1] ?? ''
     const doBanco = Object.fromEntries([...bloco.matchAll(/\('(\w+)', (\d+)\)/g)].map((m) => [m[1], Number(m[2])]))
     expect(doBanco).toEqual(Object.fromEntries(Object.entries(GATILHOS).map(([k, v]) => [k, v.prioridade])))
   })

@@ -51,7 +51,33 @@ fixos) continua independente. O engajamento instalado lá em 06/12 segue só em 
   painel, expiração e permissões.
 - `server/engajamentoIA.test.ts`, `src/lib/iaEngajamento.test.ts`, `src/pages/master/Engajamento.test.tsx`.
 
-## Próximo passo
+## Plano de hoje, metas e pontos (migração `20261212140000_plano_de_hoje.sql`)
 
-"Plano de hoje" com metas (automáticas do dia, da Mentoria e definidas pelo próprio cliente), pontos, níveis e
-sequência, usando os mesmos sinais.
+Ligado por padrão; o master liga ou desliga em **Master → IA de engajamento → Plano de hoje, metas e pontos no app
+do cliente**. Desligado, o cartão do Painel e a página **Metas e pontos** (`/app/metas`) somem e as mensagens não
+falam do plano.
+
+1. **Metas automáticas do dia** (`licitaflow_plano.metas_automaticas`): às 6h30 (Brasília) o banco monta até 3 metas
+   para cada empresa que usou o app nos últimos 30 dias (sábado e domingo só para quem tem meta própria do dia), em
+   ordem: cadastrar a empresa ou configurar o Radar, cumprir os prazos de hoje, decidir as oportunidades do Radar
+   (até 5), renovar um documento vencendo, avançar um processo no Kanban, colocar um edital novo nos processos.
+   O alvo fica congelado no dia (`plano_dias`); quem abre o app antes das 6h30 recebe o plano na hora.
+2. **Metas próprias** (`plano_metas`, até 10 ativas): o cliente escolhe o indicador (oportunidades decididas,
+   editais nos processos, processos avançados, propostas enviadas, vitórias, documentos, prazos cumpridos), o alvo e
+   o período (dia, semana, mês). Leitor vê, mas não cria nem edita. As do dia entram no Plano de hoje.
+3. **Metas da Mentoria**: as mesmas de `mentoria_metas`, com o mesmo cálculo da aba Mentoria.
+4. **Medição**: tudo pelo que a empresa fez no app (`radar_sugestoes.decidido_em`, `processos.created_at`, mudanças
+   de etapa em `processo_eventos`, documentos criados ou alterados, `prazos.concluido_em`). Meta cumprida fica
+   cumprida mesmo que algo seja desfeito depois.
+5. **Pontos** (nunca diminuem): meta do dia 10; plano completo +20; meta própria batida 15 (do dia) ou 30 (semana/mês);
+   meta da Mentoria batida 30 (`plano_conquistas`, uma vez por período). **Níveis**: Iniciante 0, Em ritmo 100,
+   Competidor 300, Estrategista 700, Especialista 1500, Referência 3000, Mestre das licitações 6000.
+   **Sequência**: dias seguidos com pelo menos uma meta cumprida; sábado e domingo sem meta não quebram.
+6. **Fechamento**: às 23h45 o banco mede de novo o dia de todo mundo que tem plano, e quem cumpriu sem voltar ao
+   app também ganha os pontos. Cron `licitaflow-plano` a cada 15 min (só age às 6h30 e às 23h45).
+7. **Mensagens**: os sinais da rotina ganham `plano_feitas`, `plano_total`, `plano_faltam`, `sequencia`, `pontos`,
+   `pontos_hoje` e `nivel`, e há três gatilhos novos: `sequencia_risco` (84, sequência de 2+ dias e nenhuma meta
+   hoje), `plano_completo` (83) e `plano_pendente` (68, dica espalhada). Quatro modelos novos levam a `/app/metas`.
+8. **Master**: cada cliente mostra nível, pontos, sequência e o plano de hoje (`admin_plano_resumo`).
+
+Testes: `scripts/test-plano.mjs` (58 verificações), `src/lib/planoHoje.test.ts`, `src/pages/app/Metas.test.tsx`.
