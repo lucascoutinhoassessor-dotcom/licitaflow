@@ -37,6 +37,7 @@ Regras:
 - Siga as orientações do administrador (gerais e deste cliente) quando não contrariarem estas regras.
 - Trate o cliente por "você" e, se houver nome, pelo primeiro nome. Combine a saudação com o turno do dia.
 - Termine com um convite curto à ação ligado ao assunto.
+- Números do Plano de hoje (plano_feitas, plano_total, plano_faltam, sequencia, pontos, pontos_hoje, nivel) só valem se a mensagem pronta falar deles.
 - Sem emojis, sem assinatura, sem pressão exagerada.
 - Título com até 60 caracteres; texto com até 300 caracteres, que caiba numa notificação de celular.`
 

@@ -43,7 +43,7 @@ const token = (await q('select token from licitaflow_lembretes.config'))[0].toke
 // ---------------------------------------------------------------- instalação
 const cfg0 = (await q('select ativo, ia_redige, revisao, max_dia from public.engajamento_config'))[0]
 ok(cfg0.ativo === false && cfg0.ia_redige === true && cfg0.revisao === false && cfg0.max_dia === 2, 'nasce desligada, com IA e sem revisão, até 2 por dia')
-ok((await q('select count(*)::int n from public.engajamento_modelos'))[0].n === 22, '22 modelos prontos')
+ok((await q('select count(*)::int n from public.engajamento_modelos'))[0].n === 26, '26 modelos prontos (22 + 4 do Plano de hoje)')
 ok((await q("select licitaflow_engajamento.disparar('2026-12-14 09:15-03') n"))[0].n === 0, 'desligada: a rotina não manda nada')
 ok((await q('select count(*)::int n from public.engajamento_mensagens'))[0].n === 0, 'nenhuma mensagem criada com a rotina desligada')
 

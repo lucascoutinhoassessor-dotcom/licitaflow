@@ -1,4 +1,5 @@
 import QuadroInformativo from '@/components/QuadroInformativo'
+import PlanoDeHoje from '@/components/PlanoDeHoje'
 import RecomendadasRadar from '@/components/RecomendadasRadar'
 import { Link } from 'react-router-dom'
 import ResumoEditaisHoje from '@/components/ResumoEditaisHoje'
@@ -89,6 +90,9 @@ export default function Painel() {
           </Link>
         </div>
       </section>
+
+      {/* Plano de hoje: metas do dia, pontos, nível e sequência (some se o master desligar). */}
+      <PlanoDeHoje />
 
       {/* Panorama do dia (só para quem está logado) e agenda da equipe lado a lado. */}
       <div className="mb-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
