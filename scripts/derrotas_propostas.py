@@ -55,7 +55,8 @@ def mes_menos(mes: str, n: int) -> str:
     return f'{t // 12:04d}-{t % 12 + 1:02d}'
 
 
-def baixar(mes: str, pasta: Path, tentativas: int = 4) -> Path | None:
+def baixar(mes: str, pasta: Path, tentativas: int = 8, espera: float = 60.0) -> Path | None:
+    """Baixa o mês. O servidor do governo às vezes recusa conexões por alguns minutos: espera até ~20 min no total."""
     destino = pasta / f'propostas-{mes}.csv.zip'
     for n in range(tentativas):
         try:
@@ -72,7 +73,9 @@ def baixar(mes: str, pasta: Path, tentativas: int = 4) -> Path | None:
             erro = e
         except Exception as e:  # rede instável do repositório
             erro = e
-        time.sleep(10 * (n + 1))
+        if n < tentativas - 1:
+            print(f'{mes}: tentativa {n + 1} falhou ({erro}); nova tentativa em {min(espera * (n + 1), 300):.0f}s', flush=True)
+            time.sleep(min(espera * (n + 1), 300))
     raise RuntimeError(f'não consegui baixar {mes}: {erro}')
 
 
