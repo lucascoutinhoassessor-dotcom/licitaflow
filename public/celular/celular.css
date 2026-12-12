@@ -30,3 +30,13 @@ button.link { background: none; border: 0; color: var(--azul); padding: 0; font-
 ul { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
 a { color: var(--azul); }
 [hidden] { display: none !important; }
+
+/* Celular estreito: nome da empresa em até 2 linhas, botões do cartão principal na largura toda, rodapé em coluna. */
+.linha { align-items: flex-start; }
+h1 { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.selo { flex-shrink: 0; margin-top: 2px; }
+@media (max-width: 480px) {
+  .cartao .acoes > button, #botaoBateria, .cartao .botao { width: 100%; text-align: center; }
+  .rodape { flex-direction: column; align-items: stretch; text-align: center; }
+  .rodape > button.secundario { width: 100%; }
+}

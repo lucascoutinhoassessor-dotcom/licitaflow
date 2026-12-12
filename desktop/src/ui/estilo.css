@@ -12,15 +12,16 @@
 ::-webkit-scrollbar-corner { background: var(--fundo); }
 body { margin: 0; font: 14px/1.45 "Segoe UI", Inter, system-ui, sans-serif; background: var(--fundo); color: var(--texto); }
 /* Topo: logo, versão, "Ao vivo" com a bolinha piscando, nome da conta e Sair, sempre acima do passo a passo. */
-header { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 10px 20px; background: #000; border-bottom: 1px solid var(--borda); }
-.marca { display: flex; align-items: center; gap: 8px; font-size: 15px; min-width: 0; }
+header { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 10px 20px; background: #000; border-bottom: 1px solid var(--borda); }
+.marca { display: flex; align-items: center; gap: 8px; font-size: 15px; flex-shrink: 0; white-space: nowrap; }
 .marca strong { color: var(--verde); }
 .logo { width: 26px; height: 26px; border-radius: 6px; }
 .versao { font-size: 11px; font-weight: 600; color: var(--mudo); border: 1px solid #263248; border-radius: 999px; padding: 1px 8px; margin-left: 2px; white-space: nowrap; }
-.topo-dir { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-left: auto; }
-.topo-conta { display: flex; gap: 10px; align-items: center; }
-.topo-conta .mudo { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topo-conta button { padding: 5px 14px; font-size: 13px; }
+/* Nome comprido da empresa encolhe com reticências: o topo fica sempre em uma linha, mesmo na janela mínima. */
+.topo-dir { display: flex; flex-wrap: nowrap; gap: 12px; align-items: center; justify-content: flex-end; margin-left: auto; min-width: 0; flex: 1 1 auto; }
+.topo-conta { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.topo-conta .mudo { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topo-conta button { padding: 5px 14px; font-size: 13px; flex-shrink: 0; }
 .aovivo { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; border: 1px solid #334155; background: #0f172a; color: var(--mudo); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .aovivo.ok { border-color: rgba(16, 185, 129, .5); background: rgba(16, 185, 129, .1); color: #6ee7b7; }
 .aovivo.alerta { border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .1); color: #fcd34d; }
