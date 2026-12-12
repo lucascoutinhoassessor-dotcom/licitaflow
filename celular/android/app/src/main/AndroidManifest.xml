@@ -21,6 +21,9 @@
         android:theme="@style/Tema"
         android:usesCleartextTraffic="false">
 
+        <!-- O site confere se o app está instalado (getInstalledRelatedApps) por esta declaração. -->
+        <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
@@ -30,6 +33,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Links do painel abrem direto no app (verificado por /.well-known/assetlinks.json do site). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="licitaforce.com.br" android:pathPrefix="/app" />
+                <data android:pathPrefix="/cliente/app" />
+                <data android:pathPrefix="/celular" />
             </intent-filter>
         </activity>
 

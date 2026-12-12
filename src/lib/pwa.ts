@@ -27,6 +27,9 @@ export const emAppInstalado = () => typeof window !== 'undefined' && (
   (navigator as Navigator & { standalone?: boolean }).standalone === true
   || ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(m => window.matchMedia?.(`(display-mode: ${m})`).matches))
 
+/** Aberto dentro do app LicitaForce para Android (o app acrescenta "LicitaForceApp/<versão>" ao navegador). */
+export const noAppNativo = () => typeof navigator !== 'undefined' && /\bLicitaForceApp\//.test(navigator.userAgent)
+
 /** App instalado pelo endereço antigo (marca LicitaFlow): continua nele e pede para instalar o novo. */
 export const appAntigo = () => emAppInstalado() && [...HOSTS_SITE, ...HOSTS_MASTER].includes(location.hostname)
 
