@@ -292,6 +292,7 @@ def main(argv=None):
     p.add_argument('--arquivos', nargs='*', type=Path)
     p.add_argument('--minimo-empresas', type=int, default=20000)
     p.add_argument('--url', default='https://licitaforce.com.br')
+    p.add_argument('--pausa', type=float, default=20.0, help='segundos entre um mês e outro')
     p.add_argument('--versao', default=datetime.now(timezone.utc).strftime('%Y%m%d') + '-0')
     a = p.parse_args(argv)
     if a.acao == 'enviar':
@@ -310,6 +311,8 @@ def main(argv=None):
         mont = Montador(a.ate)
         for mes in meses_entre(a.de, a.ate):
             t = time.time()
+            if mes != a.de:
+                time.sleep(a.pausa)  # o servidor do governo bloqueia por alguns minutos quem baixa muitos meses seguidos
             arq = baixar(mes, a.pasta)
             if arq is None:
                 mont.recibo.append({'mes': mes, 'linhas': 0, 'itens': 0, 'sem_vencedor': 0})
