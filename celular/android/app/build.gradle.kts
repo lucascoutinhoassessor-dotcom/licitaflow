@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,6 +8,14 @@ plugins {
 // Assinatura do app: sempre a mesma chave, para o Android aceitar as atualizações por cima.
 // O workflow "LicitaForce no celular" passa a chave pelos secrets do GitHub (nunca fica no repositório).
 val chave = System.getenv("ANDROID_KEYSTORE_ARQUIVO")
+
+// Firebase (avisos do app LicitaForce): dados públicos do app no projeto Firebase, em celular/android/firebase.properties
+// (app_id, api_key, sender_id, project_id). Os nomes dos recursos são os que o Firebase lê sozinho ao abrir o app.
+// Sem o arquivo, o app funciona igual, só sem os avisos com o app fechado.
+val firebase = Properties().apply {
+    val f = rootProject.file("firebase.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
 
 android {
     namespace = "br.com.licitaforce.celular"
@@ -31,6 +41,12 @@ android {
             applicationId = "br.com.licitaforce.app"
             versionCode = 1
             versionName = "1.0.0"
+            if (firebase.getProperty("app_id").orEmpty().isNotBlank()) {
+                resValue("string", "google_app_id", firebase.getProperty("app_id"))
+                resValue("string", "google_api_key", firebase.getProperty("api_key"))
+                resValue("string", "gcm_defaultSenderId", firebase.getProperty("sender_id"))
+                resValue("string", "project_id", firebase.getProperty("project_id"))
+            }
         }
     }
     signingConfigs {
@@ -53,4 +69,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = true; warningsAsErrors = false }
+}
+
+dependencies {
+    // Só o app LicitaForce usa o Firebase (avisos com o app fechado).
+    add("licitaforceImplementation", "com.google.firebase:firebase-messaging:24.1.0")
 }

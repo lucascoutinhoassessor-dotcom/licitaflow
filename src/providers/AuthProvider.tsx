@@ -7,6 +7,7 @@ import { FalhaAcesso } from '@/components/FalhaAcesso'
 import { toast } from 'sonner'
 import { confirmarSaidaDaSessao } from '@/lib/saidaCliente'
 import { aoRetomarAcesso } from '@/lib/retomarAcesso'
+import { cancelarAppNativo, registrarAppNativo } from '@/lib/appNativo'
 
 interface AuthCtx {
   session: Session | null
@@ -56,10 +57,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return aoRetomarAcesso(() => setTentativa(n => n + 1))
   }, [erro])
 
+  // App LicitaForce para Android: registra o aparelho na conta para receber os avisos como notificação.
+  const usuarioId = session?.user.id ?? null
+  const acesso = session?.access_token ?? null
+  useEffect(() => {
+    if (!usuarioId || !acesso) return
+    const registrar = () => { void registrarAppNativo(usuarioId, acesso).catch(() => undefined) }
+    registrar()
+    window.addEventListener('lf-app-token', registrar)
+    return () => window.removeEventListener('lf-app-token', registrar)
+  }, [usuarioId, acesso])
+
   const sair = () => {
     if (!saidaPendente.current) {
       const aviso = toast.loading('Confirmando a saída…')
-      saidaPendente.current = confirmarSaidaDaSessao(opcoes => supabase.auth.signOut(opcoes)).then(() => {
+      // Antes de sair: o aparelho com o app deixa de receber os avisos desta conta (sem travar a saída).
+      const desligarApp = acesso ? Promise.race([cancelarAppNativo(acesso).catch(() => false), new Promise(r => setTimeout(r, 3000))]) : Promise.resolve()
+      saidaPendente.current = desligarApp.then(() => confirmarSaidaDaSessao(opcoes => supabase.auth.signOut(opcoes))).then(() => {
         toast.dismiss(aviso)
         return true
       }).catch(() => {

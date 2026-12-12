@@ -1,4 +1,4 @@
-import webpushPadrao from 'web-push'
+import webpushPadrao from './pushNativo.js'
 
 /** Preferências são por conta, em todos os aparelhos. Ausência de registro mantém os avisos ativos. */
 export async function filtrarPushAgente(inscricoes, agente, chamar) {
