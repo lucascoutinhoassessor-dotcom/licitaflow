@@ -33,8 +33,8 @@ android {
         create("sentinela") {
             dimension = "app"
             applicationId = "br.com.licitaforce.celular"
-            versionCode = 4
-            versionName = "1.2.1"
+            versionCode = 5
+            versionName = "1.2.2"
         }
         create("licitaforce") {
             dimension = "app"
