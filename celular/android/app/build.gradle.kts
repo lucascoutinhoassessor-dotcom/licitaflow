@@ -33,14 +33,14 @@ android {
         create("sentinela") {
             dimension = "app"
             applicationId = "br.com.licitaforce.celular"
-            versionCode = 6
-            versionName = "1.2.3"
+            versionCode = 7
+            versionName = "1.2.4"
         }
         create("licitaforce") {
             dimension = "app"
             applicationId = "br.com.licitaforce.app"
-            versionCode = 3
-            versionName = "1.0.2"
+            versionCode = 4
+            versionName = "1.0.3"
             if (firebase.getProperty("app_id").orEmpty().isNotBlank()) {
                 resValue("string", "google_app_id", firebase.getProperty("app_id"))
                 resValue("string", "google_api_key", firebase.getProperty("api_key"))

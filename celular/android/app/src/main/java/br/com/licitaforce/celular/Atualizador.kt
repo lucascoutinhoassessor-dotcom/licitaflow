@@ -13,12 +13,21 @@ import java.net.URL
 
 /**
  * Atualiza o app por ele mesmo: baixa o APK oficial (endereço fixo, não vem da página) e entrega ao instalador do
- * Android. O Android só aceita a troca se o APK novo tiver a mesma assinatura do instalado, e sempre pede um toque
- * de confirmação ao cliente (app fora da Play Store não pode se instalar em silêncio).
+ * Android. O Android só aceita a troca se o APK novo tiver a mesma assinatura do instalado.
+ * A primeira atualização pede um toque de confirmação (o app foi instalado pelo navegador). Dali em diante o próprio
+ * app é o instalador dele e, no Android 12 ou mais novo, as atualizações seguintes entram sem toque nenhum.
  */
 object Atualizador {
     private const val LIMITE = 60L * 1024 * 1024
     @Volatile private var baixando = false
+
+    /** Android 12+ e o app instalou a si mesmo da última vez: a atualização entra sem pedir confirmação. */
+    fun semToque(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
+        val pm = ctx.packageManager
+        if (!pm.canRequestPackageInstalls()) return false
+        return runCatching { pm.getInstallSourceInfo(ctx.packageName).installingPackageName == ctx.packageName }.getOrDefault(false)
+    }
 
     /** Devolve uma mensagem curta para a tela; o download roda numa thread própria. */
     fun iniciar(ctx: Context, aviso: (String) -> Unit) {
@@ -55,7 +64,7 @@ object Atualizador {
             val instalador = app.packageManager.packageInstaller
             val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(app.packageName)
-                if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             val id = instalador.createSession(p)
             instalador.openSession(id).use { s ->
