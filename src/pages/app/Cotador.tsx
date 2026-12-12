@@ -11,6 +11,7 @@ import { formatarMoeda } from '@/lib/format'
 import { totalItens } from '@/lib/dominio'
 import { consultarItens } from '@/lib/filtrosOportunidades'
 import { buscarCatalogo, historicoPrecos, type HistoricoPrecos, type ItemCatalogo } from '@/lib/precos'
+import { casarComIA, emLotesIA, type ResultadoIA } from '@/lib/cotadorIA'
 import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, nomeCotacao, planilhaProposta, precoMinimo, termoDeBusca, type ParametrosCotacao } from '@/lib/cotador'
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
@@ -54,13 +55,23 @@ async function casarCatalogo(descricao: string, tipo: 'M' | 'S' | null | undefin
   return null
 }
 
-function TrocarCatalogo({ item, aoEscolher }: { item: ProcessoItem; aoEscolher: (c: ItemCatalogo) => void }) {
+function TrocarCatalogo({ item, org, aoEscolher }: { item: ProcessoItem; org: string; aoEscolher: (c: ItemCatalogo) => void }) {
   const [termo, setTermo] = useState(termoDeBusca(item.descricao, 3))
   const [lista, setLista] = useState<ItemCatalogo[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const [ia, setIa] = useState<ResultadoIA | null>(null)
+  const [busyIA, setBusyIA] = useState(false)
   async function procurar() {
     setBusy(true)
     try { setLista((await buscarCatalogo(termo, item.catalogo_tipo ?? '')).data) } catch (e) { toast.error(mensagemErro(e)) } finally { setBusy(false) }
+  }
+  async function sugerirIA() {
+    setBusyIA(true)
+    try {
+      const r = (await casarComIA(org, [{ id: item.id, descricao: item.descricao, unidade: item.unidade, tipo: item.catalogo_tipo }])).resultados[0] ?? null
+      setIa(r)
+      if (r && !r.escolha) toast.info(r.motivo)
+    } catch (e) { toast.error(mensagemErro(e)) } finally { setBusyIA(false) }
   }
   return (
     <div className="space-y-3">
@@ -69,6 +80,19 @@ function TrocarCatalogo({ item, aoEscolher }: { item: ProcessoItem; aoEscolher: 
         <Input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Ex.: papel para impressão" />
         <Button type="submit" carregando={busy}><Search className="h-4 w-4" />Procurar</Button>
       </form>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" tamanho="sm" variante="contorno" carregando={busyIA} onClick={sugerirIA}><Sparkles className="h-4 w-4" />Sugerir com IA</Button>
+        <span className="text-xs text-muted-foreground">Para descrições que a busca por palavras não acha. Conta no limite do plano.</span>
+      </div>
+      {ia?.escolha && (
+        <div className="rounded-md border border-primary/40 bg-primary/5 p-3 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary">Sugestão da IA · {ia.confianca}% de confiança</p>
+          <button type="button" className="mt-1 w-full text-left hover:underline" onClick={() => aoEscolher(ia.escolha!)}>
+            <span className="font-medium">{ia.escolha.nome}</span> <Badge>{ia.escolha.tipo === 'M' ? 'Material' : 'Serviço'} {ia.escolha.codigo}</Badge>
+          </button>
+          <p className="mt-1 text-xs text-muted-foreground">{ia.motivo}</p>
+        </div>
+      )}
       {lista && (lista.length ? (
         <ul className="max-h-80 divide-y overflow-y-auto rounded-md border">
           {lista.map((c) => (
@@ -294,8 +318,9 @@ export default function Cotador() {
     try { await usar() } catch (e) { toast.error(mensagemErro(e)); return }
     const dia = (dias: number) => new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10)
     const ate = dia(0), de12 = dia(365), de24 = dia(730)
-    let feito = 0, comPreco = 0, exatos = 0
+    let feito = 0, comPreco = 0, exatos = 0, pelaIA = 0
     const total = alvo.length
+    const paraIA: ProcessoItem[] = []
     const consultas = new Map<string, HistoricoPrecos | null>()
     const consultar = async (cat: Pick<ItemCatalogo, 'tipo' | 'codigo'>, exato: boolean, de: string) => {
       const k = `${cat.tipo}${cat.codigo}|${exato ? 'x' : ''}|${de}`
@@ -335,6 +360,7 @@ export default function Cotador() {
         if (!pronto) {
           let cat: ItemCatalogo | null = i.catalogo_codigo && i.catalogo_tipo ? { tipo: i.catalogo_tipo, codigo: i.catalogo_codigo, nome: i.catalogo_nome ?? '', classe: '' } : (catSalvar?.tipo === 'M' ? catSalvar : null)
           if (!cat && !manual) cat = await casarCatalogo(i.descricao, i.catalogo_tipo)
+          if (!cat && !manual && !exato) paraIA.push(i)
           if (cat && !(exato?.tipo === 'S' && cat.tipo === 'S' && cat.codigo === exato.codigo)) {
             const h = await consultar(cat, false, de12)
             if (h) pronto = aceitar(estudarPrecos(h, { ...i, catalogo_nome: cat.nome }, { de: de12, ate }, { base: 'familia', codigo_item: exato?.codigo ?? null, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }))
@@ -347,6 +373,29 @@ export default function Cotador() {
         if (error) throw error
         if (melhor) comPreco++
       }
+      // Descrições que a busca por palavras não casou: a IA propõe os termos do catálogo e escolhe o item (limite do plano).
+      for (const lote of emLotesIA(paraIA)) {
+        setProgresso({ feito, total, texto: `Casando ${paraIA.length} descrição(ões) difícil(eis) com o catálogo (IA)…` })
+        let r
+        try { r = await casarComIA(org!.id, lote.map((i) => ({ id: i.id, descricao: i.descricao, unidade: i.unidade, tipo: i.catalogo_tipo }))) } catch (e) {
+          const status = (e as { status?: number }).status
+          if (status !== 403 && status !== 503) toast.info(mensagemErro(e))
+          break
+        }
+        for (const aviso of r.avisos) toast.info(aviso)
+        for (const res of r.resultados) {
+          const i = lote.find((x) => x.id === res.id)
+          if (!i || !res.escolha) continue
+          const h = await consultar(res.escolha, false, de12)
+          const e = h ? estudarPrecos(h, { ...i, catalogo_nome: res.escolha.nome }, { de: de12, ate }, { base: 'familia', codigo_item: null, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }) : null
+          if (e) e.avisos = [`Item do catálogo escolhido pela IA (${res.confianca}% de confiança): ${res.motivo}`, ...e.avisos]
+          const { error } = await supabase.from('processo_itens').update({ catalogo_tipo: res.escolha.tipo, catalogo_codigo: res.escolha.codigo, catalogo_nome: res.escolha.nome, ...(e ? { mercado: e } : {}) }).eq('id', i.id).eq('org_id', org!.id)
+          if (error) throw error
+          pelaIA++
+          if (e) comPreco++
+        }
+      }
+      if (pelaIA) toast.success(`A IA encontrou o item do catálogo para ${pelaIA} ${pelaIA === 1 ? 'descrição difícil' : 'descrições difíceis'}.`)
       if (comPreco) toast.success(`Estudo de preços pronto para ${comPreco} de ${alvo.length} itens${exatos ? ` (${exatos} pelo código exato do item no catálogo)` : ''}.`)
       else toast.info('Nenhuma compra comparável encontrada no Painel de Preços. Escolha o item do catálogo à mão em "Escolher item do catálogo".')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setProgresso(null); await recarregar() }
@@ -426,7 +475,7 @@ export default function Cotador() {
       )}
 
       <Modal aberto={!!trocando} aoFechar={() => setTrocando(null)} titulo="Item do catálogo para o preço de mercado" largo>
-        {trocando && <TrocarCatalogo item={trocando} aoEscolher={async (c) => {
+        {trocando && <TrocarCatalogo item={trocando} org={org!.id} aoEscolher={async (c) => {
           const alvo = trocando
           setTrocando(null)
           const {error}=await supabase.from('processo_itens').update({ catalogo_tipo: c.tipo, catalogo_codigo: c.codigo, catalogo_nome: c.nome, mercado: null }).eq('id', alvo.id).eq('org_id',org!.id)

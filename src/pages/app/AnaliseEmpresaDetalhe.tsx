@@ -18,6 +18,7 @@ import { consultarContatoFornecedor, type ContatoFornecedor } from '@/lib/compra
 import { formatarWhatsapp } from '@/lib/telefone'
 import HomologacoesPorModalidade from '@/components/HomologacoesPorModalidade'
 import HistoricoParticipacoesEmpresa from '@/components/HistoricoParticipacoesEmpresa'
+import DerrotasEmpresaCard from '@/components/DerrotasEmpresa'
 import ContratosPncpEmpresa from '@/components/ContratosPncpEmpresa'
 import { ParticipacoesIdentificadasEmpresa } from '@/components/ParticipacoesIdentificadasEmpresa'
 import { useOrg } from '@/providers/OrgProvider'
@@ -98,6 +99,7 @@ export default function AnaliseEmpresaDetalhe() {
       <div className="mb-5 space-y-5">
         {org && participacoesLiberadas && <HistoricoParticipacoesEmpresa org={org.id} cnpj={cnpj} de={periodo.de} ate={periodo.ate}
           onPeriodo={(p) => { setRascunho(p); setPeriodo(p) }} />}
+        {org && participacoesLiberadas && <DerrotasEmpresaCard org={org.id} cnpj={cnpj} de={periodo.de} ate={periodo.ate} />}
         <Secao icone={<Building2 className="h-4 w-4 text-sky-400" />} titulo="Dados cadastrais do CNPJ">
           {cadastro.isLoading ? <Carregando texto="Consultando cadastro público…" /> : cadastro.isError ? (
             <p className="text-sm">O cadastro público está indisponível. <button className="font-semibold text-primary underline" onClick={() => cadastro.refetch()}>Tentar novamente</button></p>

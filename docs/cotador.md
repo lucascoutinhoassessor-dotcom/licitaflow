@@ -1,6 +1,6 @@
 # Cotador (agente)
 
-O Cotador monta a cotação dos itens de um processo. Fica em `/app/agentes/cotador`. Dá para abrir também pelo botão "Cotar com o Cotador" na aba Itens do processo. Ele não usa IA.
+O Cotador monta a cotação dos itens de um processo. Fica em `/app/agentes/cotador`. Dá para abrir também pelo botão "Cotar com o Cotador" na aba Itens do processo. A IA só entra nas descrições difíceis (veja o fim desta página).
 
 ## O que faz
 
@@ -85,6 +85,32 @@ Fica na tela **Planilhas** (menu Negócios → Planilhas, rota `/app/planilhas`)
 
 A mesma tela traz as **planilhas de engenharia** (orçamento com e sem BDI, cronograma, Excel/PDF). As duas são funcionalidades do master, em **Master → Funcionalidades**: o módulo **Planilhas** (a tela) e o recurso **Planilhas de engenharia** (Oculto, Em breve, Plano/cliente ou Liberado). A migração `20261211122000_planilhas_funcionalidade.sql` cria as duas em Plano/cliente só com o Ambiente interno, que era o piloto; o id fixo no código saiu. Ocultar a tela esconde também as planilhas de engenharia.
 
-## Próximo passo (com a chave da IA)
+## Cotador com IA para descrições difíceis (12/12/2026)
 
-Usar o Claude Haiku para casar descrições difíceis com o catálogo, onde as palavras não batem. Para achar de quem comprar os itens, veja [Fornecedores com IA](fornecedores-ia.md).
+Quando o edital não informa o código do item e a busca por palavras não acha a família no catálogo, a IA entra
+(`server/cotadorIA.js`, `POST /api/agentes?agente=cotador-ia`, modelo leve dos agentes):
+
+1. lê a descrição e propõe até 4 termos do jeito que o catálogo nomeia ("soro fisiológico 0,9% bolsa" → "CLORETO DE SÓDIO");
+2. o servidor pesquisa esses termos no catálogo (`buscar_catalogo`, com o login do cliente) e junta até 25 candidatos;
+3. a IA escolhe o candidato que é o mesmo produto ou serviço, com confiança e motivo. Só vale código da lista;
+   abaixo de 60% de confiança, nenhum é escolhido.
+
+Onde aparece:
+
+- **Pesquisar preços**: depois da busca normal, os itens sem catálogo vão para a IA em lotes de 10. O item escolhido é
+  gravado no processo e o estudo de preços segue normalmente, com o aviso "Item do catálogo escolhido pela IA (…)".
+- **Escolher item do catálogo** (por item): botão **Sugerir com IA**, que mostra a sugestão no topo para confirmar.
+
+Limite por plano: chave `cotador-ia` em `limites_ia`, em **itens por mês** (Master → Planos, ou exceção por cliente).
+Cada item enviado à IA conta um uso (`ia_uso`); se a IA falhar, o uso é devolvido. Com a IA do próprio cliente
+("Minha IA" nos agentes), não conta. Valores iniciais (migração `20261212170000_cotador_ia.sql`):
+
+| Plano | Itens por mês |
+|---|---|
+| Teste grátis | 10 |
+| Essencial | 50 |
+| Profissional | 200 |
+| Assessoria | 500 |
+| Cancelado | 0 |
+
+Para achar de quem comprar os itens, veja [Fornecedores com IA](fornecedores-ia.md).
