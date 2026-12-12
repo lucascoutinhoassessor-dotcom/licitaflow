@@ -1,6 +1,19 @@
-# App LicitaForce para Android (vigia no celular)
+# Apps LicitaForce para Android
 
-O app faz parte da **tríade do Sentinela**: computador (Pregão ao Vivo), celular Android e LicitaForce.
+São **dois apps** com a mesma base (`celular/android`, sabores do Gradle) e a mesma chave de assinatura:
+
+| App | Pacote | Arquivo na release `celular` | Download pelo site |
+|---|---|---|---|
+| **LicitaForce** (painel do site) | `br.com.licitaforce.app` | `LicitaForce-App.apk` | `/baixar/licitaforce.apk` |
+| **LicitaForce Sentinela** (vigia) | `br.com.licitaforce.celular` | `LicitaForce-Celular.apk` | `/baixar/sentinela.apk` |
+
+`versoes.json` na mesma release guarda o `versionCode` de cada um (o app LicitaForce avisa quando há versão nova;
+o Sentinela avisa pela faixa do painel). O site reconhece o app LicitaForce instalado (`getInstalledRelatedApps`,
+`/.well-known/assetlinks.json`) e, no Android, oferece baixá-lo em vez do atalho do navegador.
+
+## Sentinela (vigia no celular)
+
+O app Sentinela faz parte da **tríade do Sentinela**: computador (Pregão ao Vivo), celular Android e LicitaForce.
 
 ## Como funciona
 
@@ -24,10 +37,11 @@ O app faz parte da **tríade do Sentinela**: computador (Pregão ao Vivo), celul
 
 ## Publicar uma versão
 
-1. Suba `versionCode` e `versionName` em `celular/android/app/build.gradle.kts`.
+1. Suba `versionCode` e `versionName` do app que mudou em `celular/android/app/build.gradle.kts`
+   (`productFlavors`: `sentinela` primeiro, `licitaforce` depois).
 2. Em GitHub → Actions → **LicitaForce no celular (Android)** → **Run workflow** na `main`.
-3. O APK vai para a release fixa `celular`, marcada como pré-lançamento para não virar a "latest" do Windows:
-   `https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/LicitaForce-Celular.apk`.
+3. Os dois APKs e o `versoes.json` vão para a release fixa `celular`, marcada como pré-lançamento para não virar a
+   "latest" do Windows.
    A tela do app oferece o download quando a versão instalada é mais antiga que a do site.
 
 ## Chave de assinatura (uma vez só)
@@ -49,7 +63,7 @@ exigem desinstalar o app para instalar de novo.
 Com Android SDK (`platforms;android-35`) e JDK 17 ou mais novo:
 
 ```
-cd celular/android && ./gradlew assembleRelease lintRelease
+cd celular/android && ./gradlew assembleRelease lintSentinelaRelease lintLicitaforceRelease
 ```
 
 O painel é gerado no build do site (`node scripts/gerar-celular.mjs`, dentro de `npm run build`), com a chave

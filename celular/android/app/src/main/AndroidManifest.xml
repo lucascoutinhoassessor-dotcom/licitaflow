@@ -1,12 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Parte comum aos dois apps (LicitaForce e LicitaForce Sentinela); cada um completa no próprio manifesto. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Atualização do app pelo próprio app: baixa o APK oficial e abre a confirmação de instalação do Android. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -21,56 +17,8 @@
         android:theme="@style/Tema"
         android:usesCleartextTraffic="false">
 
-        <!-- O site confere se o app está instalado (getInstalledRelatedApps) por esta declaração. -->
-        <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
-
-        <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="true"
-            android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <!-- Links do painel abrem direto no app (verificado por /.well-known/assetlinks.json do site). -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="licitaforce.com.br" android:pathPrefix="/app" />
-                <data android:pathPrefix="/cliente/app" />
-                <data android:pathPrefix="/celular" />
-            </intent-filter>
-        </activity>
-
-        <activity
-            android:name=".PortalActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="false" />
-
-        <service
-            android:name=".VigiaService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Acompanha o chat do pregoeiro e os avisos dos pregões eletrônicos do cliente no Compras.gov.br enquanto o computador dele está desligado." />
-        </service>
-
         <receiver
             android:name=".RetornoInstalacao"
             android:exported="false" />
-
-        <receiver
-            android:name=".Inicio"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

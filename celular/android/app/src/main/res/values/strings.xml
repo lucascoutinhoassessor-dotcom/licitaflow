@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LicitaForce</string>
-    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://licitaforce.com.br\"}}]</string>
-    <string name="portal_dica">Entre com a sua conta gov.br. O LicitaForce não vê a sua senha.</string>
-    <string name="concluir">Concluir</string>
-    <string name="recarregar">Recarregar</string>
+    <!-- app_name e apk_url ficam em cada app (src/licitaforce e src/sentinela). -->
 </resources>

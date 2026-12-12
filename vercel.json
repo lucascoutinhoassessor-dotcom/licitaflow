@@ -26,6 +26,10 @@
       "destination": "/api/baixar-app"
     },
     {
+      "source": "/baixar/sentinela.apk",
+      "destination": "/api/baixar-app?app=sentinela"
+    },
+    {
       "source": "/sb/:caminho*",
       "destination": "https://tbsjasyvnuylnjrqrtba.supabase.co/:caminho*"
     },

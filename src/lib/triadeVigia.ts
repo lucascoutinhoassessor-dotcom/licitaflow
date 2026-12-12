@@ -12,8 +12,10 @@ export interface ResumoVigia {
 }
 
 /** App do celular: publicado pelo workflow "LicitaForce no celular" sempre no mesmo endereço. */
-/** Download do app pelo próprio domínio (vercel.json leva ao arquivo publicado na release "celular"). */
-export const LINK_APP_ANDROID = '/baixar/licitaforce.apk'
+/** Download do app LicitaForce Sentinela (o vigia) pelo próprio domínio (vercel.json -> api/baixar-app). */
+export const LINK_APP_ANDROID = '/baixar/sentinela.apk'
+/** Download do app LicitaForce (o painel do site) pelo próprio domínio. */
+export const LINK_APP_LICITAFORCE = '/baixar/licitaforce.apk'
 
 export function textoSituacao(r: ResumoVigia): { cor: 'verde' | 'azul' | 'amarelo' | 'vermelho'; titulo: string; detalhe: string } {
   if (r.situacao === 'computador') return { cor: 'verde', titulo: 'Computador vigiando', detalhe: `O ${r.eleito?.nome ?? 'computador'} está lendo o chat, o quadro informativo e os itens no Compras.gov.br.` }

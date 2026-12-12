@@ -17,7 +17,6 @@ import java.net.URL
  * de confirmação ao cliente (app fora da Play Store não pode se instalar em silêncio).
  */
 object Atualizador {
-    private const val APK = "https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/LicitaForce-Celular.apk"
     private const val LIMITE = 60L * 1024 * 1024
     @Volatile private var baixando = false
 
@@ -44,7 +43,8 @@ object Atualizador {
     }
 
     private fun instalar(app: Context) {
-        val con = (URL(APK).openConnection() as HttpURLConnection).apply {
+        // Cada app baixa o próprio arquivo (res/values de src/licitaforce e src/sentinela): endereço fixo no app.
+        val con = (URL(app.getString(R.string.apk_url)).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000; readTimeout = 60_000; instanceFollowRedirects = true
         }
         try {
