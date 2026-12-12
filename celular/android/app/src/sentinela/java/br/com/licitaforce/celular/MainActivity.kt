@@ -1,10 +1,7 @@
 package br.com.licitaforce.celular
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,18 +20,6 @@ class MainActivity : Activity() {
         Atualizador.iniciar(this) { m -> runOnUiThread { Toast.makeText(applicationContext, m, Toast.LENGTH_LONG).show() } }
     }
 
-    /** Ao abrir o app: versão nova começa a atualizar sozinha (no máximo a cada 15 min). */
-    private var conferidaEm = 0L
-    private fun conferirVersao() {
-        val agora = System.currentTimeMillis()
-        if (agora - conferidaEm < 15 * 60 * 1000L) return
-        conferidaEm = agora
-        Thread {
-            if (Atualizador.versaoPublicada("sentinela") <= Atualizador.versaoInstalada(this)) return@Thread
-            runOnUiThread { if (!isFinishing) Atualizador.iniciar(this) { m -> runOnUiThread { Toast.makeText(applicationContext, m, Toast.LENGTH_LONG).show() } } }
-        }.start()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         talvezAtualizar(intent)
@@ -48,16 +33,13 @@ class MainActivity : Activity() {
         talvezAtualizar(intent)
         caixa = FrameLayout(this)
         setContentView(caixa)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
         VigiaService.iniciar(this)
     }
 
     override fun onResume() {
         super.onResume()
         anexar()
-        conferirVersao()
+        Preparo.conferir(this, "sentinela", "LicitaForce Sentinela")
     }
 
     /** O serviço pode levar um instante para nascer: tenta de novo até ele existir. */

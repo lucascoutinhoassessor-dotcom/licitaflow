@@ -66,10 +66,8 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         setContentView(site)
 
         configurarSite()
-        // Avisos com o app fechado: permissão (Android 13+), canal com o som do LicitaForce e o token do aparelho.
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        // Avisos com o app fechado: canal com o som do LicitaForce e o token do aparelho. As permissões (notificações e
+        // bateria) e a atualização obrigatória ficam no Preparo, a cada vez que o app abre.
         Avisos.criarCanal(this)
         Avisos.aoToken = { principal.post { if (!isFinishing) avisarToken() } }
         Avisos.pedirToken(this)
@@ -193,15 +191,11 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         site.saveState(outState)
     }
 
-    override fun onStop() {
-        super.onStop()
-        Versoes.aoSair(this)
-    }
 
     override fun onResume() {
         super.onResume()
         site.onResume()
-        Versoes.conferir(this)
+        Preparo.conferir(this, "licitaforce", "LicitaForce")
     }
 
     override fun onPause() {
