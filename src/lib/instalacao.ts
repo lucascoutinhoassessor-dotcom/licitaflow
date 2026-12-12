@@ -35,13 +35,53 @@ export function lembrarInstalacao(instalado: boolean, painel: Painel = painelAtu
   } catch { /* armazenamento indisponível */ }
 }
 
+type AppRelacionado = { platform: string; url?: string; id?: string }
+async function listaRelacionados(): Promise<AppRelacionado[] | null> {
+  const nav = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<AppRelacionado[]> }
+  try { return (await nav.getInstalledRelatedApps?.()) ?? null } catch { return null }
+}
+
 async function appsRelacionados(): Promise<string[] | null> {
-  const nav = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<{ platform: string; url?: string; id?: string }[]> }
+  const apps = await listaRelacionados()
+  if (!apps) return null
+  return apps.filter(a => a.platform === 'webapp' && a.url).map(a => new URL(a.url!, location.href).pathname)
+}
+
+/** Pacote do app LicitaForce para Android (celular/android). */
+export const PACOTE_ANDROID = 'br.com.licitaforce.celular'
+const CHAVE_NATIVO = 'lf-app-android'
+
+/**
+ * O app Android está instalado neste aparelho? O Chrome responde pelo manifesto (related_applications) e pela
+ * declaração do próprio app (asset_statements); sem a API, vale a última resposta guardada.
+ */
+export async function appNativoInstalado(): Promise<boolean> {
+  const apps = await listaRelacionados()
+  if (apps) {
+    const tem = apps.some(a => a.platform === 'play' && a.id === PACOTE_ANDROID)
+    try { if (tem) localStorage.setItem(CHAVE_NATIVO, '1'); else localStorage.removeItem(CHAVE_NATIVO) } catch { /* sem armazenamento */ }
+    return tem
+  }
+  try { return localStorage.getItem(CHAVE_NATIVO) === '1' } catch { return false }
+}
+
+/** Abre o app pelo link do Android; sem o app, o Chrome segue para o endereço no navegador. */
+export function linkAbrirNoApp(caminho: string, origem = location.origin) {
+  const url = new URL(caminho, origem)
+  return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=${PACOTE_ANDROID};S.browser_fallback_url=${encodeURIComponent(url.href)};end`
+}
+
+const CHAVE_ADIADO = 'lf-app-android-adiado'
+const ADIAR_MS = 7 * 24 * 60 * 60 * 1000
+/** O cliente fechou o aviso do app: volta a aparecer em uma semana. */
+export function avisoNativoAdiado(agora = Date.now()) {
   try {
-    const apps = await nav.getInstalledRelatedApps?.()
-    if (!apps) return null
-    return apps.filter(a => a.platform === 'webapp' && a.url).map(a => new URL(a.url!, location.href).pathname)
-  } catch { return null }
+    const em = Number(localStorage.getItem(CHAVE_ADIADO))
+    return em > 0 && agora - em < ADIAR_MS
+  } catch { return false }
+}
+export function adiarAvisoNativo(agora = Date.now()) {
+  try { localStorage.setItem(CHAVE_ADIADO, String(agora)) } catch { /* sem armazenamento */ }
 }
 
 export async function appJaInstalado(painel: Painel = painelAtual()) {

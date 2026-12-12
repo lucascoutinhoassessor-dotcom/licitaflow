@@ -152,7 +152,8 @@ class VigiaService : Service() {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
                 if (doPainel(url) && request.url.path?.startsWith("/celular") == true) return false
-                abrirFora(url)
+                val aba = aoAbrirSite
+                if (aba != null && MainActivity.doSite(url)) aba(url) else abrirFora(url)
                 return true
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { urlPainel = url ?: "" }
@@ -203,6 +204,9 @@ class VigiaService : Service() {
         levouEm = System.currentTimeMillis()
         principal.postDelayed({ if (portal.url == url) portal.loadUrl(PORTAL) }, 1_500)
     }
+
+    /** Com o app aberto, os links do LicitaForce vão para a aba do site em vez do navegador. */
+    @Volatile var aoAbrirSite: ((String) -> Unit)? = null
 
     /** A tela do portal se fecha sozinha quando o login dá certo. */
     @Volatile var aoLogar: (() -> Unit)? = null
@@ -281,7 +285,9 @@ class VigiaService : Service() {
             if (!ok()) return
             val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
             val permitido = u.scheme == "https" && (u.host == "licitaforce.com.br" || (u.host == "github.com" && u.path?.startsWith("/lucascoutinhoassessor-dotcom/licitaflow/releases/") == true))
-            if (permitido) principal.post { abrirFora(url) }
+            if (!permitido) return
+            val aba = aoAbrirSite
+            principal.post { if (aba != null && MainActivity.doSite(url)) aba(url) else abrirFora(url) }
         }
     }
 
@@ -311,7 +317,7 @@ class VigiaService : Service() {
     }
 
     private fun abrirApp(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        this, 0, Intent(this, MainActivity::class.java).putExtra("vigia", true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
