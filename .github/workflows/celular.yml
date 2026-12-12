@@ -27,8 +27,21 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Guarda as dependências do Gradle entre execuções: menos downloads do Maven Central, que às vezes
+          # responde 429 (muitas requisições) e derruba o build.
+          cache: gradle
+      - name: Conferir a chave de assinatura
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CHAVE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        run: |
+          # Antes da compilação (que leva minutos): falta de secret aparece logo.
+          [ -n "$CHAVE" ] || { echo '::error::Falta o secret ANDROID_KEYSTORE_BASE64 (ver docs/app-android.md).'; exit 1; }
+          [ -n "$SENHA" ] || { echo '::error::Falta o secret ANDROID_KEYSTORE_SENHA (ver docs/app-android.md).'; exit 1; }
       - name: Compilar e conferir (lint)
-        run: ./gradlew --no-daemon assembleRelease lintRelease
+        # Uma segunda tentativa se o repositório de dependências recusar por excesso de requisições.
+        run: ./gradlew --no-daemon assembleRelease lintRelease || { sleep 60; ./gradlew --no-daemon assembleRelease lintRelease; }
       - name: Preparar a chave de assinatura
         if: github.event_name == 'workflow_dispatch'
         env:
