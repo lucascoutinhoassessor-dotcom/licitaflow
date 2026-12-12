@@ -3,7 +3,7 @@
 // daí em diante os avisos chegam como notificação do Android, com o app fechado e com o som do LicitaForce.
 import { noAppNativo } from './pwa'
 
-type PonteSite = { tokenPush?: () => string }
+type PonteSite = { tokenPush?: () => string; naoLidas?: (n: number) => void }
 const ponte = () => (typeof window === 'undefined' ? undefined : (window as Window & { LFSite?: PonteSite }).LFSite)
 
 /** Token do aparelho ('' fora do app ou enquanto o Firebase não respondeu). */
@@ -38,3 +38,9 @@ export async function cancelarAppNativo(acesso: string, fetcher: typeof fetch = 
 }
 
 export const esquecerRegistroApp = () => { registrado = '' }
+
+/** Não lidas do sino: o app deixa na bandeja (e no número do ícone) só essa quantidade de notificações. */
+export function avisarNaoLidasAoApp(n: number) {
+  if (!noAppNativo() || !Number.isSafeInteger(n) || n < 0) return
+  try { ponte()?.naoLidas?.(n) } catch { /* app antigo, sem a ponte */ }
+}

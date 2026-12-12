@@ -37,6 +37,13 @@ class Avisos : FirebaseMessagingService() {
 
         private fun novo(t: String) { token = t; aoToken?.invoke(t) }
 
+        /** Deixa na bandeja só as `n` notificações mais novas do app (o número do ícone vem delas). */
+        fun ajustarBandeja(ctx: Context, n: Int) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            val ativas = runCatching { nm.activeNotifications.sortedByDescending { it.postTime } }.getOrDefault(emptyList())
+            ativas.drop(n).forEach { runCatching { nm.cancel(it.tag, it.id) } }
+        }
+
         fun criarCanal(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL, "Avisos do LicitaForce", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -67,7 +74,6 @@ class Avisos : FirebaseMessagingService() {
             .setStyle(Notification.BigTextStyle().bigText(texto))
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .setNumber(1)
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(tag, 1, n) }
         // O som que o aviso escolheu (o do master, por padrão), como no site.
