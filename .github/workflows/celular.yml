@@ -3,7 +3,7 @@
 #   - LicitaForce (br.com.licitaforce.app): o painel do site                       -> LicitaForce-App.apk
 # versoes.json (na mesma release) diz o versionCode de cada um, para o app avisar que há versão nova.
 # - Pull request que mexe no app: compila e roda o lint do Android (sem publicar).
-# - "Run workflow" em Actions: compila, assina e publica o APK na release fixa "celular"
+# - Merge no main que mexe no app, ou "Run workflow" em Actions: compila, assina e publica o APK na release fixa "celular"
 #   (o site baixa de releases/download/celular/LicitaForce-Celular.apk). A release é marcada como pré-lançamento
 #   para nunca virar a "latest" do instalador do Windows.
 # A assinatura usa SEMPRE a mesma chave (o Android só aceita atualizar por cima com a mesma assinatura), guardada
@@ -12,6 +12,10 @@ name: LicitaForce no celular (Android)
 
 on:
   pull_request:
+    paths: ['celular/android/**', '.github/workflows/celular.yml']
+  # Merge no main que mexe no app: publica sozinho (sem precisar do "Run workflow").
+  push:
+    branches: [main]
     paths: ['celular/android/**', '.github/workflows/celular.yml']
   workflow_dispatch:
 
@@ -34,7 +38,7 @@ jobs:
           # responde 429 (muitas requisições) e derruba o build.
           cache: gradle
       - name: Conferir a chave de assinatura
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
           CHAVE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
@@ -48,7 +52,7 @@ jobs:
           tarefas="assembleRelease lintSentinelaRelease lintLicitaforceRelease"
           ./gradlew --no-daemon $tarefas || { sleep 60; ./gradlew --no-daemon $tarefas; }
       - name: Preparar a chave de assinatura
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
           CHAVE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
@@ -60,7 +64,7 @@ jobs:
           echo "$CHAVE" | base64 -d > "$RUNNER_TEMP/licitaforce.jks"
           echo "ANDROID_KEYSTORE_ARQUIVO=$RUNNER_TEMP/licitaforce.jks" >> "$GITHUB_ENV"
       - name: Compilar assinado
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
           ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
         run: |
@@ -76,7 +80,7 @@ jobs:
           cat "$RUNNER_TEMP/versoes.json"
           rm -f "$ANDROID_KEYSTORE_ARQUIVO"
       - name: Publicar o APK
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
