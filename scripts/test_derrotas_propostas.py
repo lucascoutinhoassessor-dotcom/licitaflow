@@ -114,6 +114,32 @@ class Montagem(unittest.TestCase):
             d.conferir({'meses': [{'mes': '2025-01', 'linhas': 0}, {'mes': '2025-02', 'linhas': 9}], 'total': {'empresas': 50}}, 1)
         d.conferir({'meses': [{'mes': '2025-01', 'linhas': 9}, {'mes': '2025-02', 'linhas': 0}], 'total': {'empresas': 50}}, 1)
 
+    def test_baixar_insiste_quando_o_servidor_recusa(self):
+        conteudo = (zipar(self.tmp, '2025-06', [linha('i1', A, 'A', '1', '1')])).read_bytes()
+        tentativas = []
+
+        class Resposta(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def falso(req, timeout=0):
+            tentativas.append(req.full_url)
+            if len(tentativas) < 3:
+                raise ConnectionRefusedError('recusada')
+            return Resposta(conteudo)
+        original = d.urllib.request.urlopen
+        d.urllib.request.urlopen = falso
+        try:
+            pasta = self.tmp / 'baixados'
+            pasta.mkdir()
+            self.assertTrue(d.baixar('2025-06', pasta, espera=0).exists())
+            self.assertEqual(len(tentativas), 3)
+            tentativas.clear()
+            with self.assertRaises(RuntimeError):
+                d.baixar('2025-06', pasta, tentativas=2, espera=0)
+        finally:
+            d.urllib.request.urlopen = original
+
     def test_meses(self):
         self.assertEqual(d.meses_entre('2025-11', '2026-02'), ['2025-11', '2025-12', '2026-01', '2026-02'])
         self.assertEqual(d.mes_menos('2026-01', 1), '2025-12')
