@@ -15,6 +15,10 @@ const CHAVE = ['master-dados-mercado-carga']
 const CHAVE_HISTORICO = ['master-dados-mercado-historico']
 const NOMES:Record<Base,string> = {homologadas:'Compras homologadas',pca:'Contratações futuras'}
 const HORARIOS = '7h, 10h, 13h, 16h e 19h, horário de Brasília'
+const ALCANCE:Record<Base,string> = {
+  homologadas:'Atualiza os quadros do panorama na abertura da Análise de mercado. A análise por item já consulta o Compras.gov na hora.',
+  pca:'Atualiza a busca por produto ou serviço em Contratações futuras. A busca por órgão já consulta o PNCP na hora.',
+}
 const MENSAGENS:Record<Pedido['estado'],string> = {
   na_fila:'Pedido na fila.', em_andamento:'Carga em andamento.', concluida:'Carga validada e disponível.',
   falhou:'A rodada não foi concluída. A última versão válida foi mantida.',
@@ -73,6 +77,7 @@ function CargaMercadoLinha({ base,status,historico }: {base:Base;status?:Status;
         {!status ? 'Agenda não confirmada' : !status.automatico ? 'Automática pausada' : status.worker_disponivel ? 'Automática ativa' : 'Agenda ligada · coletor sem sinal recente'}
       </Badge>
     </div>
+    <p className="text-xs">{ALCANCE[base]}</p>
     <p className="text-xs text-muted-foreground">{status?.ultimo_sucesso
       ? `Última versão publicada pelo coletor: ${formatarDataHora(status.ultimo_sucesso)}.${status.atualizado_ate ? ` Dados até ${status.atualizado_ate.split('-').reverse().join('/')}.` : ''}`
       : 'Ainda não houve publicação de uma nova versão por este coletor. O recorte já publicado continua disponível. Uma consulta sem dados novos não muda a versão.'}</p>
@@ -82,7 +87,8 @@ function CargaMercadoLinha({ base,status,historico }: {base:Base;status?:Status;
     </Button>
     <div role="status" className="space-y-1 text-xs text-muted-foreground">
       {!status && <p>Indisponível até que o coletor separado esteja conectado.</p>}
-      {p && <p>{p.estado==='concluida' && p.motivo==='sem_alteracao' ? 'Consulta concluída, sem dados novos. A base foi mantida.' : MENSAGENS[p.estado]} {p.origem==='manual'?'Manual':'Automática'} · {formatarDataHora(p.solicitado_em)}</p>}
+      {p && <p>{p.estado==='concluida' && p.motivo==='sem_alteracao' ? 'Consulta concluída: a fonte não tinha nada novo desde a última rodada. A base foi mantida.'
+        : p.estado==='concluida' ? 'Carga validada e disponível. As telas mostram a versão nova em até 3 minutos.' : MENSAGENS[p.estado]} {p.origem==='manual'?'Manual':'Automática'} · {formatarDataHora(p.solicitado_em)}</p>}
       {status?.linhas != null && <p>Registros na versão ativa: {status.linhas.toLocaleString('pt-BR')}.</p>}
       {a==='ocupada_outra' && <p>A outra base está sendo atualizada. Tente novamente em instantes.</p>}
       {a==='ja_na_fila' && <p>Já existe uma atualização em curso. Nenhum pedido duplicado foi criado.</p>}
@@ -116,7 +122,11 @@ export default function AtualizacaoDadosMercado() {
   return <Card className="mb-6 space-y-3 p-5">
     <h2 className="font-semibold">Base da Análise de mercado</h2>
     <p className="text-sm text-muted-foreground">
-      Carga separada de Oportunidades. Horários previstos: {HORARIOS}. Use a atualização manual apenas para antecipar uma rodada.
+      Rodadas automáticas: {HORARIOS}. O botão só antecipa a próxima rodada; se a fonte não publicou nada novo, a base fica igual.
+    </p>
+    <p className="text-xs text-muted-foreground">
+      Este botão não mexe em Oportunidades (coletor próprio, de hora em hora, no card “Catálogo de oportunidades”), no Histórico de preços
+      (consulta ao vivo) nem na Análise de empresas (arquivo publicado com o site e derrotas carregadas aos domingos).
     </p>
     {q.isError && <p className="text-xs text-muted-foreground" role="alert">{q.error.message} <button type="button" className="underline" onClick={()=>q.refetch()}>Tentar novamente</button></p>}
     {h.data?.hoje && <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
