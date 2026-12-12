@@ -133,7 +133,7 @@ Continua pendente, por depender de algo fora do código ou de uma decisão do ti
 - WhatsApp automático (Z-API em espera).
 - Cotador com IA para casar descrições difíceis (depende da chave da plataforma e de definir o custo por plano).
 - Colaboradores do master com permissão por área, afiliados/promoções e pró-rata: funcionalidades novas de segurança e cobrança, a especificar.
-- Derrotas na análise de empresas: sem fonte pública (PNCP só publica vencedores; Compras.gov.br exige hCaptcha).
+- Derrotas na análise de empresas: resolvido com o repositório oficial de propostas do Compras.gov (`docs/derrotas-empresas.md`).
 
 ## Anotações no master e saúde do sistema — 06/12/2026
 

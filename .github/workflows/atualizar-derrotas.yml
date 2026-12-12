@@ -1,0 +1,35 @@
+name: Atualizar vitórias e derrotas (Análise de empresas)
+
+# Carga semanal das propostas oficiais do Compras.gov (repositorio.dados.gov.br, atualizado aos domingos às 8h).
+# Monta o resumo por empresa e envia para o Storage do Supabase pelo /api/resultados, sem senha guardada no GitHub:
+# o servidor confere o token OIDC que o GitHub assina para este workflow. Detalhes em docs/derrotas-empresas.md.
+on:
+  schedule:
+    - cron: '17 18 * * 0' # domingo, 15:17 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: atualizar-derrotas
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testes da carga
+        run: python3 scripts/test_derrotas_propostas.py
+      - name: Baixar as propostas e montar o resumo
+        run: python3 scripts/derrotas_propostas.py montar "$RUNNER_TEMP/derrotas" --pasta "$RUNNER_TEMP/propostas" --de 2022-01
+      - name: Enviar para o LicitaForce
+        run: python3 scripts/derrotas_propostas.py enviar "$RUNNER_TEMP/derrotas" --versao "$(date -u +%Y%m%d)-${{ github.run_id }}"
