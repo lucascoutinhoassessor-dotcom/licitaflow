@@ -13,6 +13,11 @@
 #  3. se ainda falhar, segue sem caixa de mensagem: a instalação grava os arquivos novos por cima dos antigos
 #     (a cópia do instalador já tenta de novo sozinha e, no fim, sobrescreve) e o programa abre na versão nova.
 
+# Ao definir customCheckAppRunning, o electron-builder deixa de incluir a biblioteca do ${GetProcessInfo} que a
+# checagem padrão (_CHECK_APP_RUNNING, usada abaixo) precisa, nem declara a variável $pid: os dois vêm daqui.
+!include "getProcessInfo.nsh"
+Var pid
+
 !macro lfFecharProcessosDaPasta
   # A pasta e o processo atual vão por variável de ambiente: nada de aspas montadas na linha de comando
   # (uma pasta com apóstrofo quebraria o comando). O próprio processo fica de fora porque o desinstalador
@@ -52,7 +57,10 @@
       !insertmacro lfFecharProcessosDaPasta
       Sleep 3000
       ClearErrors
-      ExecWait '"$uninstallerFileNameTemp" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
+      # $uninstallerFileNameTemp e $installationDir do electron-builder só são declarados mais abaixo no arquivo
+      # dele (dentro de uninstallOldVersion), então aqui não existem: usa o mesmo caminho fixo da cópia do
+      # desinstalador antigo e a pasta do programa ($INSTDIR). $0 ainda tem os parâmetros montados por ele.
+      ExecWait '"$PLUGINSDIR\old-uninstaller.exe" /S /KEEP_APP_DATA $0 _?=$INSTDIR' $R0
       ${if} ${Errors}
         ${Break}
       ${endif}
