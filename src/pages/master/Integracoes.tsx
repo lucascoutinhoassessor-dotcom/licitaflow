@@ -11,6 +11,7 @@ import { EmailConfig } from '@/components/EmailConfig'
 import TursoStatus from '@/components/TursoStatus'
 import PreviaCargaMercado from '@/components/PreviaCargaMercado'
 import AtualizacaoDadosMercado from '@/components/AtualizacaoDadosMercado'
+import VigiaCargas from '@/components/VigiaCargas'
 
 export default function Integracoes() {
   const { hash } = useLocation()
@@ -21,6 +22,7 @@ export default function Integracoes() {
   return <><CabecalhoPagina titulo="Integrações e aplicativo" descricao="Gateway de assinaturas, links avulsos, coletor de editais e aplicativo. Credenciais ficam só no servidor."/>
     <TursoStatus/>
     {import.meta.env.VITE_MERCADO_CARGA_DINAMICA==='1' ? <AtualizacaoDadosMercado/> : <PreviaCargaMercado/>}
+    <VigiaCargas/>
     <div id="asaas" className="mb-6 scroll-mt-24"><AsaasConfig/></div>
     <div id="smtp" className="mb-6 scroll-mt-24"><EmailConfig/></div>
     <CoberturaOportunidades/>

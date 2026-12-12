@@ -14,6 +14,7 @@ import webpushPadrao, { PREFIXO_APP, tokenAppValido } from './pushNativo.js'
 import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notificacoes.js'
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
+import { vigiarCargas } from './vigiaCargas.js'
 import { previaMensagens, publicarMensagensIA } from './mensagensIA.js'
 import { previaEngajamentoIA, publicarEngajamento, redigirComChave } from './engajamentoIA.js'
 import { chaveDosAgentes } from './iaPlataforma.js'
@@ -207,6 +208,16 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           return res.status(200).json(await entregarFilaWhatsapp({ token: coleta, chamar, fetcher }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível entregar as mensagens nos grupos' })
+        }
+      }
+      // Vigia das cargas do GitHub (pg_cron de hora em hora): dispara a carga atrasada e avisa os masters.
+      if (corpo.acao === 'vigia-cargas') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await vigiarCargas({ token: coleta, chamar, env, fetcher }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível conferir as cargas' })
         }
       }
       if (corpo.acao === 'resumo-agentes') {
