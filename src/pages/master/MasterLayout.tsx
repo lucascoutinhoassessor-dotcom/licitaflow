@@ -14,6 +14,7 @@ import { MenuLateral } from '@/components/layout/MenuLateral'
 import { useInstalacao } from '@/hooks/useInstalacao'
 import { usarAppDoPainel } from '@/lib/pwa'
 import AvisoAppAntigo from '@/components/AvisoAppAntigo'
+import SinoVigiaMaster from '@/components/SinoVigiaMaster'
 import { notificacoesPermitidas, sincronizarPush } from '@/lib/push'
 
 const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typeof Settings; end?: boolean }[] }[] = [
@@ -138,6 +139,7 @@ export default function MasterLayout() {
         <MenuLateral titulo="LicitaForce Console" console>{menu}</MenuLateral>
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 xl:hidden"><ShieldCheck className="h-5 w-5 text-amber-400"/></div>
         <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">Administração da plataforma</div><p className="truncate text-xs text-zinc-500">{user?.email}</p></div>
+        <SinoVigiaMaster/>
         {!instalacao.ocultar && <button onClick={() => { void instalacao.instalar() }} aria-label="Instalar aplicativo" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 text-sm font-medium text-amber-300 hover:bg-amber-500/20"><Download className="h-4 w-4"/><span className="hidden sm:inline">Instalar app</span></button>}
       </header>
       <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
