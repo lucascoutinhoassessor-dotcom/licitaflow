@@ -14,6 +14,22 @@
       <span class="versao" id="versaoTopo"></span>
     </div>
     <div class="topo-dir">
+      <div class="sino oculto" id="sino">
+        <button type="button" class="botao-sino" id="botaoSino" aria-haspopup="dialog" aria-expanded="false" aria-controls="painelSino" aria-label="Notificações">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="contador-sino oculto" id="contadorSino" aria-hidden="true"></span>
+        </button>
+        <div class="painel-sino oculto" id="painelSino" role="dialog" aria-labelledby="tituloSino">
+          <div class="cab-sino">
+            <p id="tituloSino"><strong>Avisos do vigia</strong> <span class="mudo" id="resumoSino"></span></p>
+            <button type="button" class="link" id="marcarTodasSino">Marcar todas como lidas</button>
+          </div>
+          <p class="mudo nota-sino">Os mesmos avisos do sino do site: lido aqui, fica lido lá.</p>
+          <p class="erro erro-sino oculto" id="erroSino"></p>
+          <ul class="lista-sino" id="listaSino"></ul>
+          <button type="button" class="link rodape-sino" id="verTodasSino">Ver todas as notificações no site</button>
+        </div>
+      </div>
       <span class="aovivo" id="aoVivo"><span class="ponto" id="ponto"></span><span id="textoAoVivo">Desconectado</span></span>
       <span class="topo-conta" id="topoDir"></span>
     </div>
@@ -111,6 +127,7 @@
 
   <script src="disputa.js"></script>
   <script src="propostas.js"></script>
+  <script src="sino.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>
