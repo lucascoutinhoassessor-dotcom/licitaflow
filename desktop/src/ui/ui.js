@@ -33,7 +33,7 @@ function desenhar(s) {
     const nome = el('span', 'mudo', s.conta.org.nome); nome.title = s.conta.org.nome
     topo.append(nome, botao('Sair', 'secundario', () => agir(() => window.pav.sair())))
   }
-  if (!logado) return
+  if (!logado) { window.desenharSino?.(s); return }
   mostrarErro(s.status.erro)
 
   const portais = $('portais'); portais.replaceChildren()
@@ -102,6 +102,7 @@ function desenhar(s) {
         : `Versão ${a.versao ?? 'nova'} baixada. O programa reinicia em instantes para atualizar.`
   $('botaoAtualizar').classList.toggle('oculto', a.estado !== 'pronta')
   window.desenharPropostas?.(s)
+  window.desenharSino?.(s)
   window.desenharDisputa?.(s)
 
   $('rodape').textContent = `Computador ${s.computador} · versão ${s.versao}` + (s.pendentes ? ` · ${s.pendentes} evento(s) aguardando envio` : '') +

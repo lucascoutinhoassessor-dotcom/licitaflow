@@ -21,7 +21,9 @@ const vigiaChat = require('./vigiaChat.cjs')
 const vigiaQuadro = require('./vigiaQuadro.cjs')
 const vigiaItens = require('./vigiaItens.cjs')
 const coletaPropostas = require('./coletaPropostas.cjs')
+const { criarSino } = require('./sino.cjs')
 let som = null
+let sino = null // sino do app: avisos do vigia dos pregões, os mesmos do sino do site
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
 const CONECTORES = { comprasgov, bll, bnc, licitanet, pcp, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
@@ -101,6 +103,7 @@ function estadoUi() {
     ocultarPortal: estrategias?.ocultarPortal ?? true,
     propostas: propostasUi(),
     vigia: vigiaUi(),
+    sino: nuvem?.org && sino ? sino.estado : null,
   }
 }
 
@@ -184,6 +187,8 @@ function criarPrincipal() {
   principal.loadFile(path.join(__dirname, 'ui', 'index.html'))
   // Sem isto, o <title> da página troca o título da janela e a versão some da barra.
   principal.on('page-title-updated', (e) => e.preventDefault())
+  // Voltar à janela relê o sino: o que foi lido no site aparece lido aqui.
+  principal.on('focus', () => void sino?.atualizar())
   principal.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' } })
   principal.webContents.on('will-navigate', (e) => e.preventDefault())
   // Fechar a janela deixa o programa acompanhando na bandeja; sair só pelo menu.
@@ -192,6 +197,13 @@ function criarPrincipal() {
     e.preventDefault(); principal.hide()
     if (portais.size && Notification.isSupported()) new Notification({ silent: true, title: 'Pregão ao Vivo continua acompanhando', body: 'O programa segue na bandeja, ao lado do relógio.', silent: true }).show()
   })
+}
+
+/** Número de avisos não lidos do sino na dica da bandeja e no título da janela (barra de tarefas). */
+function mostrarSinoNaBandeja(n) {
+  const texto = n > 0 ? ` · ${n} ${n === 1 ? 'aviso não lido' : 'avisos não lidos'}` : ''
+  try { bandeja?.setToolTip('LicitaForce Pregão ao Vivo' + texto) } catch { /* bandeja fechada */ }
+  try { if (principal && !principal.isDestroyed()) principal.setTitle(`LicitaForce Pregão ao Vivo · versão ${app.getVersion()}` + texto) } catch { /* janela fechada */ }
 }
 
 function criarBandeja() {
@@ -791,6 +803,7 @@ function registrarIpc() {
     anotarConta({ tipo: 'programa_aberto', nivel: 'info', texto: `Programa conectado à conta (versão ${app.getVersion()}).` })
     status.conectado = true; status.erro = ''
     atualizarUi()
+    void sino.atualizar()
     return conta
   })
   ipcMain.handle('sair', async () => {
@@ -798,6 +811,7 @@ function registrarIpc() {
     anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: 'Máquina parada ao sair da conta.' })
     for (const p of portais.values()) if (!p.janela.isDestroyed()) p.janela.close()
     await nuvem.sair(); estrategias.definirConta(null); recentes.length = 0; historico.length = 0; status.conectado = false
+    sino.limpar()
     atualizarUi()
   })
   ipcMain.handle('trocarOrg', async (_e, orgId) => {
@@ -806,7 +820,7 @@ function registrarIpc() {
     for (const p of portais.values()) if (!p.janela.isDestroyed()) p.janela.close()
     const c = await nuvem.prepararConta(String(orgId))
     estrategias.definirConta(nuvem.org?.id); recentes.length = 0; historico.length = 0
-    await atualizarAjuste(); atualizarUi(); return c
+    await atualizarAjuste(); atualizarUi(); void sino.atualizar(); return c
   })
   ipcMain.handle('contas', async () => nuvem.prepararConta(nuvem.org?.id))
   ipcMain.handle('abrirPortal', async (_e, { id, ambiente }) => {
@@ -882,6 +896,8 @@ function registrarIpc() {
     const ligados = estrategias.ligados().filter((k) => !k.startsWith('demo:'))
     if (ligados.length) anotarConta({ tipo: 'parar_tudo', nivel: 'info', texto: `Cliente clicou em "Parar tudo" (${ligados.length} item(ns) ligado(s)).`, dados: { itens: ligados.slice(0, 30) } })
     estrategias.pararTudo(); for (const id of portais.keys()) avaliar(id); atualizarUi(); void ciclo() })
+  ipcMain.handle('sinoAtualizar', () => sino.atualizar())
+  ipcMain.handle('sinoMarcar', async (_e, { ids, todas } = {}) => { await sino.marcar(Array.isArray(ids) ? ids.slice(0, 1000) : [], todas === true); return sino.estado })
   ipcMain.handle('abrirSite', (_e, rota) => shell.openExternal(config.siteUrl + (typeof rota === 'string' && rota.startsWith('/') ? rota : '/app/pregao-ao-vivo')))
 }
 
@@ -991,6 +1007,7 @@ app.whenReady().then(async () => {
     arquivoSessao: path.join(app.getPath('userData'), 'conta.bin'),
   })
   estrategias = criarEstrategias(app.getPath('userData'))
+  sino = criarSino({ sb: nuvem.cliente, conta: () => nuvem.contaAberta(), aoMudar: (e) => { atualizarUi(); mostrarSinoNaBandeja(e.naoLidas) } })
   vigia = vigiaChat.criarVigia(path.join(app.getPath('userData'), 'vigia-chat.json'))
   // Som do aviso igual ao do site (o áudio enviado no master), conferido a cada 10 minutos.
   som = criarSom({ supabaseUrl: config.supabaseUrl, pasta: app.getPath('userData'), aoMudar: (url) => enviarUi('som', url) })
@@ -1075,11 +1092,17 @@ app.whenReady().then(async () => {
             { item: '1', descricao: 'Papel A4 75 g/m²', fase: 'Em disputa', melhor: 5, meu: 18.59, posicao: null, proposta: 21.5, estimado: 24.9, fimContagem: Date.now() + 95_000, estrategia: { ligado: true, minimo: 3.99, desconto: 0.5, tipoDesconto: 'valor', casas4: false, soNoFim: false, reacaoMs: 350, intervaloMs: 0, faltandoMs: 1500 }, decisao: { motivo: 'Lance programado para quando faltar 1,5 s para o fim da contagem.' } },
             { item: '2', descricao: 'Caneta esferográfica azul', fase: 'Aguardando disputa', melhor: null, meu: null, posicao: null, estrategia: { ligado: false, minimo: null, desconto: 0.01, tipoDesconto: 'valor', casas4: true, soNoFim: true, intervaloSeg: 20 }, decisao: null },
           ] }] }
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'sino') exemplo.sino = { naoLidas: 2, erro: '', atualizadoEm: agora, itens: [
+          { id: '1', titulo: 'O celular assumiu o vigia', texto: 'O computador não está lendo o Compras.gov.br. O celular Moto G continua acompanhando o chat dos seus pregões.', data: agora, link: '/app/agentes/sentinela', lida: false },
+          { id: '2', titulo: 'Sentinela: mensagem do pregoeiro', texto: 'Pregão 90012/2026 · item 3: Senhores licitantes, a sessão será retomada às 14h.', data: agora, link: '/app/agentes/sentinela', lida: false },
+          { id: '3', titulo: 'Vigia de volta no computador', texto: 'O computador ESCRITORIO voltou a ler o Compras.gov.br. O Sentinela segue avisando aqui.', data: agora, link: '/app/agentes/sentinela', lida: true },
+        ] }
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'instalando') exemplo.atualizacao = { estado: 'pronta', versao: '0.2.14', progresso: 100, instalando: true, reiniciarEm: Date.now() - 1000, adiadoAte: null, aguardandoMaquina: false }
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'bloqueada') exemplo.atualizacao = { estado: 'bloqueada', versao: '0.2.13', progresso: 100, link: linkInstalador('0.2.13'), reiniciarEm: null, adiadoAte: null, aguardandoMaquina: false }
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'atualizacao') exemplo.atualizacao = { estado: 'pronta', versao: '0.2.9', progresso: 100, reiniciarEm: Date.now() + 42_000, adiadoAte: null, aguardandoMaquina: false }
         telaCongelada = true
         await principal.webContents.executeJavaScript(`desenhar(${JSON.stringify(exemplo)})`)
+        if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'sino') await principal.webContents.executeJavaScript("document.getElementById('botaoSino').click()")
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'disputa') await principal.webContents.executeJavaScript("document.getElementById('disputa').scrollIntoView()")
         if (process.env.LICITAFORCE_AUTOTESTE_PAINEL === 'propostas') await principal.webContents.executeJavaScript("document.getElementById('cartaoPropostas').scrollIntoView()")
         await new Promise((r) => setTimeout(r, 300))
@@ -1094,6 +1117,9 @@ app.whenReady().then(async () => {
     }, 1500))
   }
   setInterval(ciclo, 60_000)
+  // Sino: os avisos do vigia chegam aqui em até 30 s (e na hora ao voltar para a janela).
+  void sino.atualizar()
+  setInterval(() => void sino.atualizar(), 30_000)
   setInterval(() => void vigiar(), 20_000)
   setInterval(() => void coletarConcorrentes(), 15_000)
   setInterval(enviarEventos, 3_000)

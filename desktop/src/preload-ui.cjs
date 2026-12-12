@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('pav', {
   abrirPortal: (id, ambiente) => ipcRenderer.invoke('abrirPortal', { id, ambiente }),
   situacao: (sessaoId, situacao) => ipcRenderer.invoke('situacao', { sessaoId, situacao }),
   abrirSite: (rota) => ipcRenderer.invoke('abrirSite', rota),
+  sinoAtualizar: () => ipcRenderer.invoke('sinoAtualizar'),
+  sinoMarcar: (ids, todas) => ipcRenderer.invoke('sinoMarcar', { ids, todas }),
   estrategia: (portal, chave, item, parcial) => ipcRenderer.invoke('estrategia', { portal, chave, item, parcial }),
   classificacao: (portal, chave, item) => ipcRenderer.invoke('classificacao', { portal, chave, item }),
   simulacao: (ligada) => ipcRenderer.invoke('simulacao', ligada),

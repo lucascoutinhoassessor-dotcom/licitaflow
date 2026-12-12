@@ -325,6 +325,8 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   return {
     proximoPedidoPropostas, concluirPedidoPropostas, tokenAcesso,
+    // Sino do app (sino.cjs): o mesmo cliente e a conta aberta agora.
+    cliente: sb, contaAberta: () => (org?.id && usuarioId ? { orgId: org.id, userId: usuarioId } : null),
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
     atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
