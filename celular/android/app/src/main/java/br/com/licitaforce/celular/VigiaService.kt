@@ -173,7 +173,10 @@ class VigiaService : Service() {
                 abrirFora(url)
                 return true
             }
-            override fun onPageFinished(view: WebView, url: String?) { conferirLogin() }
+            override fun onPageFinished(view: WebView, url: String?) {
+                conferirLogin()
+                sairDaAreaAntiga(url)
+            }
         }
         portal.addJavascriptInterface(PontePortal(), "LFPortal")
         portal.loadUrl(PORTAL)
@@ -185,9 +188,29 @@ class VigiaService : Service() {
         portal.evaluateJavascript(CODIGO_LOGADO) { v -> mudarLogin(v == "true") }
     }
 
+    /**
+     * Depois do login, o gov.br devolve o cliente para a área antiga do Comprasnet (a tela da faixa verde), onde o
+     * vigia não lê nada. Como o desktop faz, leva o portal para "minhas compras" no Compras.gov.br novo, que já
+     * aproveita a sessão. Uma vez por minuto no máximo, para nunca entrar em vaivém.
+     */
+    private var levouEm = 0L
+    private fun sairDaAreaAntiga(url: String?) {
+        val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
+        val host = u.host ?: return
+        val caminho = u.path?.lowercase() ?: ""
+        val antiga = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br")) && !caminho.contains("login")
+        if (!antiga || System.currentTimeMillis() - levouEm < 60_000) return
+        levouEm = System.currentTimeMillis()
+        principal.postDelayed({ if (portal.url == url) portal.loadUrl(PORTAL) }, 1_500)
+    }
+
+    /** A tela do portal se fecha sozinha quando o login dá certo. */
+    @Volatile var aoLogar: (() -> Unit)? = null
+
     private fun mudarLogin(logado: Boolean) {
         if (logado == portalLogado) return
         portalLogado = logado
+        if (logado) aoLogar?.invoke()
         painel.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou($logado)", null)
     }
 
@@ -243,6 +266,15 @@ class VigiaService : Service() {
         @JavascriptInterface fun notificar(titulo: String, texto: String, tag: String) {
             if (!ok()) return
             principal.post { avisar(titulo.take(120), texto.take(600), tag.take(80)) }
+        }
+
+        @JavascriptInterface fun atualizarApp() {
+            if (!ok()) return
+            principal.post {
+                Atualizador.iniciar(this@VigiaService) { m ->
+                    principal.post { painel.evaluateJavascript("window.lfCelular&&window.lfCelular.avisoAtualizacao(${JSONObject.quote(m)})", null) }
+                }
+            }
         }
 
         @JavascriptInterface fun abrirSite(url: String) {

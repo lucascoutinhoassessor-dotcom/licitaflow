@@ -31,8 +31,12 @@ class PortalActivity : Activity() {
             setText(R.string.portal_dica)
             setTextColor(Color.parseColor("#E5E7EB")); textSize = 13f
         }
-        val concluir = Button(this).apply { setText(R.string.concluir); setOnClickListener { finish() } }
-        val recarregar = Button(this).apply { setText(R.string.recarregar); setOnClickListener { VigiaService.instancia?.recarregarPortal() } }
+        val botao = { t: Int, acao: () -> Unit -> Button(this).apply {
+            setText(t); isAllCaps = false; textSize = 13f; minWidth = 0; minimumWidth = 0
+            setPadding(dp(12), 0, dp(12), 0); setOnClickListener { acao() }
+        } }
+        val concluir = botao(R.string.concluir) { finish() }
+        val recarregar = botao(R.string.recarregar) { VigiaService.instancia?.recarregarPortal() }
         barra.addView(texto, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         barra.addView(recarregar)
         barra.addView(concluir)
@@ -50,10 +54,12 @@ class PortalActivity : Activity() {
         s.contextoPortal.value.baseContext = this
         caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         anexado = true
+        s.aoLogar = { runOnUiThread { if (!isFinishing) finish() } }
     }
 
     override fun onPause() {
         val s = VigiaService.instancia
+        s?.aoLogar = null
         if (s != null && anexado) {
             caixa.removeView(s.portal)
             s.contextoPortal.value.baseContext = applicationContext

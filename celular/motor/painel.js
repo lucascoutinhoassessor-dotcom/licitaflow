@@ -276,7 +276,9 @@ async function sair() {
 }
 
 function iniciar() {
-  window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou: () => desenhar() }
+  window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou: () => desenhar(),
+    // Mensagem do app durante a atualização (baixando, confirme a instalação, permissão pendente).
+    avisoAtualizacao: (m) => { const b = $('botaoAtualizar'); b.textContent = 'Atualizar'; b.title = String(m); $('atualizarMsg').textContent = String(m) } }
   if (!sb) { $('semApp').hidden = false; $('semApp').textContent = 'Configuração do LicitaForce ausente nesta página.'; return }
   $('formEntrar').addEventListener('submit', (e) => void entrar(e))
   $('botaoPortal').addEventListener('click', () => nativo?.abrirPortal?.())
@@ -284,7 +286,8 @@ function iniciar() {
   $('botaoBateria').addEventListener('click', () => nativo?.pedirBateria?.())
   $('botaoSite').addEventListener('click', () => nativo?.abrirSite?.(SITE + '/app/agentes/sentinela'))
   $('botaoSair').addEventListener('click', () => void sair())
-  $('botaoAtualizar').addEventListener('click', () => nativo?.abrirSite?.(LINK_APK))
+  // App 1.0.1+ baixa e instala por ele mesmo; o 1.0.0 só sabe abrir o link no navegador.
+  $('botaoAtualizar').addEventListener('click', () => (nativo?.atualizarApp ? nativo.atualizarApp() : nativo?.abrirSite?.(LINK_APK)))
   for (const a of document.querySelectorAll('[data-apk]')) a.setAttribute('href', LINK_APK)
   sb.auth.onAuthStateChange(() => { desenhar() })
   desenhar()
