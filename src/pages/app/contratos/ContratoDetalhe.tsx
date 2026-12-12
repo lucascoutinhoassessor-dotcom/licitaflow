@@ -10,9 +10,10 @@ import { useDadosDoFluxo } from '@/hooks/useFluxoContratual'
 import { STATUS_ENTREGA, faturaAtrasada, hojeBrasilia, resumoDoFluxo, vincularFluxo } from '@/lib/fluxoContratual'
 import { BaixarRelatorioContratual } from '@/components/BaixarRelatorioContratual'
 import { useOrg } from '@/providers/OrgProvider'
+import { supabase } from '@/lib/supabase'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { useRecursos } from '@/hooks/useModulos'
-import type { Contrato, Empenho, Fatura } from '@/types/db'
+import type { Contrato, Empenho, Entrega, Fatura } from '@/types/db'
 import NaoEncontrada from '@/pages/NaoEncontrada'
 import { BadgeVigencia, ContratoForm } from './Contratos'
 import { lerNumeroBR } from '@/lib/numero'
@@ -20,12 +21,19 @@ import { lerNumeroBR } from '@/lib/numero'
 type Aba = 'empenhos' | 'faturas'
 const num = lerNumeroBR
 const hojeISO = hojeBrasilia
+/** Valor em reais digitado: vazio → null; inválido ou negativo → undefined (o formulário avisa). */
+function lerValor(texto: string): number | null | undefined {
+  const v = num(texto)
+  if (v == null) return null
+  return Number.isNaN(v) || v < 0 ? undefined : v
+}
+const valorEditavel = (v: number | null | undefined) => v == null ? '' : String(v).replace('.', ',')
 
 function EmpenhoForm({ contrato, empenho, aoSalvar }: { contrato: Contrato; empenho?: Empenho; aoSalvar: () => void }) {
   const [f, setF] = useState({
     numero: empenho?.numero ?? '',
     data_emissao: empenho?.data_emissao ?? hojeISO(),
-    valor: empenho ? String(empenho.valor).replace('.', ',') : '',
+    valor: valorEditavel(empenho?.valor),
     prazo_entrega: empenho?.prazo_entrega ?? '',
     status: empenho?.status ?? 'recebido',
     observacoes: empenho?.observacoes ?? '',
@@ -34,7 +42,12 @@ function EmpenhoForm({ contrato, empenho, aoSalvar }: { contrato: Contrato; empe
   const { salvar } = useSalvar('empenhos')
   async function enviar(e: FormEvent) {
     e.preventDefault()
-    await salvar.mutateAsync({ id: empenho?.id, dados: { ...f, valor: num(f.valor) ?? 0, contrato_id: contrato.id, processo_id: contrato.processo_id } })
+    const valor = lerValor(f.valor)
+    if (valor == null) return toast.error('Informe um valor válido para o empenho, como 1.500,00.')
+    if (!f.numero.trim()) return toast.error('Informe o número da nota de empenho.')
+    try {
+      await salvar.mutateAsync({ id: empenho?.id, dados: { ...f, numero: f.numero.trim(), valor, contrato_id: contrato.id, processo_id: contrato.processo_id } })
+    } catch { return }
     toast.success(empenho ? 'Empenho atualizado.' : 'Empenho registrado.')
     aoSalvar()
   }
@@ -55,14 +68,23 @@ function EmpenhoForm({ contrato, empenho, aoSalvar }: { contrato: Contrato; empe
   )
 }
 
-function EntregaForm({ empenho, aoSalvar }: { empenho: Empenho; aoSalvar: () => void }) {
-  const [f, setF] = useState({ data_entrega: hojeISO(), descricao: '', valor: '', status: 'entregue' })
+function EntregaForm({ empenho, entrega, aoSalvar }: { empenho: Empenho; entrega?: Entrega; aoSalvar: () => void }) {
+  const [f, setF] = useState({
+    data_entrega: entrega?.data_entrega ?? hojeISO(),
+    descricao: entrega?.descricao ?? '',
+    valor: valorEditavel(entrega?.valor),
+    status: entrega?.status ?? 'entregue',
+  })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
   const { salvar } = useSalvar('entregas')
   async function enviar(e: FormEvent) {
     e.preventDefault()
-    await salvar.mutateAsync({ dados: { ...f, valor: num(f.valor), empenho_id: empenho.id } })
-    toast.success('Entrega registrada.')
+    const valor = lerValor(f.valor)
+    if (valor === undefined) return toast.error('Informe um valor válido para a entrega, como 750,00, ou deixe em branco.')
+    try {
+      await salvar.mutateAsync({ id: entrega?.id, dados: { ...f, valor, empenho_id: empenho.id } })
+    } catch { return }
+    toast.success(entrega ? 'Entrega atualizada.' : 'Entrega registrada.')
     aoSalvar()
   }
   return (
@@ -77,7 +99,7 @@ function EntregaForm({ empenho, aoSalvar }: { empenho: Empenho; aoSalvar: () => 
           <option value="agendada">Agendada</option><option value="entregue">Entregue</option><option value="aceita">Aceita pelo órgão</option><option value="recusada">Recusada</option>
         </Select>
       </Campo>
-      <Button type="submit" className="w-full" carregando={salvar.isPending}>Registrar entrega</Button>
+      <Button type="submit" className="w-full" carregando={salvar.isPending}>{entrega ? 'Salvar entrega' : 'Registrar entrega'}</Button>
     </form>
   )
 }
@@ -87,7 +109,7 @@ export function FaturaForm({ contrato, empenhos, fatura, aoSalvar }: { contrato:
     numero_nf: fatura?.numero_nf ?? '',
     empenho_id: fatura?.empenho_id ?? '',
     data_emissao: fatura?.data_emissao ?? hojeISO(),
-    valor: fatura ? String(fatura.valor).replace('.', ',') : '',
+    valor: valorEditavel(fatura?.valor),
     vencimento: fatura?.vencimento ?? '',
     data_pagamento: fatura?.data_pagamento ?? '',
     status: fatura?.status ?? 'emitida',
@@ -96,11 +118,18 @@ export function FaturaForm({ contrato, empenhos, fatura, aoSalvar }: { contrato:
   const { salvar } = useSalvar('faturas')
   async function enviar(e: FormEvent) {
     e.preventDefault()
+    const valor = lerValor(f.valor)
+    if (valor == null) return toast.error('Informe um valor válido para a fatura, como 1.500,00.')
+    if (f.vencimento && f.data_emissao && f.vencimento < f.data_emissao) return toast.error('O vencimento não pode ser anterior à emissão.')
+    if (f.data_pagamento && f.data_emissao && f.data_pagamento < f.data_emissao) return toast.error('A data do pagamento não pode ser anterior à emissão.')
     const paga = f.status === 'paga'
-    await salvar.mutateAsync({
-      id: fatura?.id,
-      dados: { ...f, valor: num(f.valor) ?? 0, contrato_id: contrato.id, orgao_cnpj: contrato.orgao_cnpj, data_pagamento: paga ? f.data_pagamento || hojeISO() : f.data_pagamento },
-    })
+    try {
+      await salvar.mutateAsync({
+        id: fatura?.id,
+        // Só fatura paga tem data de pagamento; voltar a situação apaga a data para não distorcer o prazo médio do órgão.
+        dados: { ...f, valor, contrato_id: contrato.id, orgao_cnpj: contrato.orgao_cnpj, data_pagamento: paga ? f.data_pagamento || hojeISO() : null },
+      })
+    } catch { return }
     toast.success(fatura ? 'Fatura atualizada.' : 'Fatura registrada.')
     aoSalvar()
   }
@@ -122,7 +151,7 @@ export function FaturaForm({ contrato, empenhos, fatura, aoSalvar }: { contrato:
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo rotulo="Situação" htmlFor="nf-status"><Select id="nf-status" value={f.status} onChange={set('status')}>{Object.entries(STATUS_FATURA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Campo>
-        <Campo rotulo="Data do pagamento" htmlFor="nf-pag"><Input id="nf-pag" type="date" value={f.data_pagamento} onChange={set('data_pagamento')} /></Campo>
+        <Campo rotulo="Data do pagamento" htmlFor="nf-pag"><Input id="nf-pag" type="date" disabled={f.status !== 'paga'} value={f.status === 'paga' ? f.data_pagamento : ''} onChange={set('data_pagamento')} /></Campo>
       </div>
       <Button type="submit" className="w-full" carregando={salvar.isPending}>{fatura ? 'Salvar fatura' : 'Registrar fatura'}</Button>
     </form>
@@ -147,9 +176,10 @@ export default function ContratoDetalhe() {
   const dados = useDadosDoFluxo(q.data ? [q.data] : [])
   const { excluir } = useSalvar('contratos')
   const exclEmp = useSalvar('empenhos').excluir
-  const salvarFat = useSalvar('faturas').salvar
+  const { salvar: salvarFat, excluir: excluirFat } = useSalvar('faturas')
+  const exclEntrega = useSalvar('entregas').excluir
   const [aba, setAba] = useState<Aba>('empenhos')
-  const [modal, setModal] = useState<null | { tipo: 'editar' } | { tipo: 'empenho'; e?: Empenho } | { tipo: 'entrega'; e: Empenho } | { tipo: 'fatura'; f?: Fatura }>(null)
+  const [modal, setModal] = useState<null | { tipo: 'editar' } | { tipo: 'empenho'; e?: Empenho } | { tipo: 'entrega'; e: Empenho; x?: Entrega } | { tipo: 'fatura'; f?: Fatura }>(null)
 
   const recursoModal = modal?.tipo === 'editar' ? 'recurso-editar-contrato'
     : modal?.tipo === 'entrega' ? 'recurso-registrar-entrega'
@@ -235,8 +265,14 @@ export default function ContratoDetalhe() {
               title="Excluir contrato"
               className="text-destructive hover:bg-destructive/10"
               onClick={async () => {
-                if (!confirm('Excluir este contrato? Empenhos e o prazo de vigência também serão apagados. Esta ação não pode ser desfeita.')) return
-                await excluir.mutateAsync(c.id)
+                if (!confirm('Excluir este contrato? Empenhos, entregas, faturas e o prazo de vigência também serão apagados. Esta ação não pode ser desfeita.')) return
+                // Faturas apontam para o contrato com "set null": sem apagá-las, ficariam soltas e sumiriam do Financeiro.
+                const idsFaturas = faturas.map(f => f.id)
+                try { await excluir.mutateAsync(c.id) } catch { return }
+                if (idsFaturas.length) {
+                  const { error } = await supabase.from('faturas').delete().eq('org_id', c.org_id).in('id', idsFaturas)
+                  if (error) toast.error('O contrato foi excluído, mas as faturas dele não puderam ser apagadas.')
+                }
                 toast.success('Contrato excluído.')
                 navigate('/app/contratos')
               }}
@@ -282,7 +318,7 @@ export default function ContratoDetalhe() {
                           <>
                             <RecursoLiberado id="recurso-registrar-entrega"><Button tamanho="sm" variante="contorno" onClick={() => setModal({ tipo: 'entrega', e })}><Truck className="h-3.5 w-3.5" /> Entrega</Button></RecursoLiberado>
                             <RecursoLiberado id="recurso-editar-empenho"><button onClick={() => setModal({ tipo: 'empenho', e })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar empenho"><Pencil className="h-4 w-4" /></button></RecursoLiberado>
-                            <RecursoLiberado id="recurso-excluir-empenho"><button onClick={() => confirm('Excluir este empenho e suas entregas?') && exclEmp.mutate(e.id)} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir empenho"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>
+                            <RecursoLiberado id="recurso-excluir-empenho"><button disabled={exclEmp.isPending} onClick={() => confirm('Excluir este empenho e suas entregas? As faturas ligadas a ele continuam no contrato, sem o vínculo com o empenho.') && exclEmp.mutate(e.id, { onSuccess: () => toast.success('Empenho excluído.') })} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir empenho"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>
                           </>
                         )}
                       </div>
@@ -291,8 +327,12 @@ export default function ContratoDetalhe() {
                       <ul className="mt-3 space-y-1 border-t pt-3 text-sm">
                         {entregasDoEmpenho.map((x) => (
                           <li key={x.id} className="flex items-center gap-2 text-muted-foreground">
-                            <CheckCircle2 className={`h-4 w-4 ${x.status === 'recusada' ? 'text-destructive' : 'text-success'}`} />
-                            {formatarData(x.data_entrega)} · {x.descricao || 'Entrega'} {x.valor != null && `· ${formatarMoeda(x.valor)}`} · {STATUS_ENTREGA[x.status]}
+                            <CheckCircle2 className={`h-4 w-4 shrink-0 ${x.status === 'recusada' ? 'text-destructive' : x.status === 'agendada' ? 'text-muted-foreground' : 'text-success'}`} />
+                            <span className="min-w-0 flex-1">{formatarData(x.data_entrega)} · {x.descricao || 'Entrega'} {x.valor != null && `· ${formatarMoeda(x.valor)}`} · {STATUS_ENTREGA[x.status]}</span>
+                            {podeEditar && <RecursoLiberado id="recurso-registrar-entrega">
+                              <button onClick={() => setModal({ tipo: 'entrega', e, x })} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label="Editar entrega"><Pencil className="h-3.5 w-3.5" /></button>
+                              <button disabled={exclEntrega.isPending} onClick={() => confirm('Excluir esta entrega?') && exclEntrega.mutate(x.id, { onSuccess: () => toast.success('Entrega excluída.') })} className="rounded p-1 text-muted-foreground hover:text-destructive" aria-label="Excluir entrega"><Trash2 className="h-3.5 w-3.5" /></button>
+                            </RecursoLiberado>}
                           </li>
                         ))}
                       </ul>
@@ -322,9 +362,10 @@ export default function ContratoDetalhe() {
                     <span className="font-semibold tabular-nums">{formatarMoeda(f.valor)}</span>
                     <BadgeFatura f={f} />
                     {podeEditar && f.status !== 'paga' && f.status !== 'cancelada' && (
-                      <RecursoLiberado id="recurso-marcar-fatura-paga"><Button tamanho="sm" variante="contorno" disabled={salvarFat.isPending} onClick={() => salvarFat.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hojeISO() } })}>Marcar paga</Button></RecursoLiberado>
+                      <RecursoLiberado id="recurso-marcar-fatura-paga"><Button tamanho="sm" variante="contorno" disabled={salvarFat.isPending} onClick={() => salvarFat.mutate({ id: f.id, dados: { status: 'paga', data_pagamento: hojeISO() } }, { onSuccess: () => toast.success('Fatura marcada como paga.') })}>Marcar paga</Button></RecursoLiberado>
                     )}
-                    {podeEditar && <RecursoLiberado id="recurso-editar-fatura"><button onClick={() => setModal({ tipo: 'fatura', f })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar fatura"><Pencil className="h-4 w-4" /></button></RecursoLiberado>}
+                    {podeEditar && <RecursoLiberado id="recurso-editar-fatura"><button onClick={() => setModal({ tipo: 'fatura', f })} className="rounded p-1.5 text-muted-foreground hover:bg-muted" aria-label="Editar fatura"><Pencil className="h-4 w-4" /></button>
+                      <button disabled={excluirFat.isPending} onClick={() => confirm(`Excluir a fatura ${f.numero_nf ? `NF ${f.numero_nf}` : 'sem número'}?`) && excluirFat.mutate(f.id, { onSuccess: () => toast.success('Fatura excluída.') })} className="rounded p-1.5 text-muted-foreground hover:text-destructive" aria-label="Excluir fatura"><Trash2 className="h-4 w-4" /></button></RecursoLiberado>}
                   </div>
                 </div>
               ))}
@@ -333,10 +374,10 @@ export default function ContratoDetalhe() {
         </>
       )}
 
-      <Modal aberto={!!modal && modalPermitido} aoFechar={() => setModal(null)} titulo={modal?.tipo === 'editar' ? 'Editar contrato' : modal?.tipo === 'empenho' ? 'Empenho' : modal?.tipo === 'entrega' ? 'Registrar entrega' : 'Fatura'}>
+      <Modal aberto={!!modal && modalPermitido} aoFechar={() => setModal(null)} titulo={modal?.tipo === 'editar' ? 'Editar contrato' : modal?.tipo === 'empenho' ? 'Empenho' : modal?.tipo === 'entrega' ? (modal.x ? 'Editar entrega' : 'Registrar entrega') : 'Fatura'}>
         {modalPermitido && modal?.tipo === 'editar' && <ContratoForm contrato={c} aoSalvar={() => setModal(null)} />}
         {modalPermitido && modal?.tipo === 'empenho' && <EmpenhoForm contrato={c} empenho={modal.e} aoSalvar={() => setModal(null)} />}
-        {modalPermitido && modal?.tipo === 'entrega' && <EntregaForm empenho={modal.e} aoSalvar={() => setModal(null)} />}
+        {modalPermitido && modal?.tipo === 'entrega' && <EntregaForm empenho={modal.e} entrega={modal.x} aoSalvar={() => setModal(null)} />}
         {modalPermitido && modal?.tipo === 'fatura' && <FaturaForm contrato={c} empenhos={empenhos} fatura={modal.f} aoSalvar={() => setModal(null)} />}
       </Modal>
     </>
