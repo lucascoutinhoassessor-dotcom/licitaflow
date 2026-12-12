@@ -101,6 +101,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     private val ciclo = object : Runnable {
         override fun run() {
             conferirLogin()
+            conferirVersao()
             if (ligado(this@VigiaService)) {
                 manterAcordado()
                 painel.evaluateJavascript("window.lfCelular&&window.lfCelular.ciclo()", null)
@@ -447,6 +448,35 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
 
     private fun atualizarFixa() {
         getSystemService(NotificationManager::class.java).notify(ID_FIXA, notificacaoFixa())
+    }
+
+    // ---------- versão nova do Sentinela ----------
+    private var versaoConferidaEm = 0L
+
+    /**
+     * A cada 3 h confere o versoes.json. Quando o app já se instala sem toque (Android 12+, da segunda atualização em
+     * diante), atualiza sozinho: o Android reinicia o app e o vigia volta (Inicio, MY_PACKAGE_REPLACED). Senão mostra
+     * uma notificação: um toque abre o app e começa a atualização.
+     */
+    private fun conferirVersao() {
+        val agora = System.currentTimeMillis()
+        if (agora - versaoConferidaEm < 3 * 60 * 60 * 1000L) return
+        versaoConferidaEm = agora
+        Thread {
+            if (Atualizador.versaoPublicada("sentinela") <= Atualizador.versaoInstalada(this)) return@Thread
+            if (Atualizador.semToque(this)) { Atualizador.iniciar(this) { }; return@Thread }
+            val abrir = PendingIntent.getActivity(this, 1,
+                Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ATUALIZAR, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = Notification.Builder(this, CANAL_AVISOS)
+                .setSmallIcon(R.drawable.ic_notificacao)
+                .setContentTitle("Versão nova do LicitaForce Sentinela")
+                .setContentText("Toque para atualizar.")
+                .setAutoCancel(true)
+                .setContentIntent(abrir)
+                .build()
+            runCatching { getSystemService(NotificationManager::class.java).notify("lf-versao", 0, n) }
+        }.start()
     }
 
     private fun avisar(titulo: String, texto: String, tag: String) {

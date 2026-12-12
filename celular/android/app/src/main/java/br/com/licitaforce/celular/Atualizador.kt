@@ -21,6 +21,20 @@ object Atualizador {
     private const val LIMITE = 60L * 1024 * 1024
     @Volatile private var baixando = false
 
+    private const val URL_VERSOES = "https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/versoes.json"
+
+    /** versionCode publicado deste app no versoes.json ("licitaforce" ou "sentinela"); 0 se não deu para ler. */
+    fun versaoPublicada(chave: String): Long = runCatching {
+        val con = (URL(URL_VERSOES).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 10_000 }
+        try { org.json.JSONObject(con.inputStream.bufferedReader().use { it.readText().take(10_000) }).optLong(chave, 0) }
+        finally { con.disconnect() }
+    }.getOrDefault(0)
+
+    fun versaoInstalada(ctx: Context): Long = runCatching {
+        val i = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else @Suppress("DEPRECATION") i.versionCode.toLong()
+    }.getOrDefault(Long.MAX_VALUE)
+
     /** Android 12+ e o app instalou a si mesmo da última vez: a atualização entra sem pedir confirmação. */
     fun semToque(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT < 31) return false
