@@ -201,6 +201,14 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         // A área antiga abre o Compras.gov.br novo numa janela nova ("Você está sendo redirecionado ao módulo…").
         // Sem isto a janela era bloqueada e a tela ficava parada ali.
         portal.settings.setSupportMultipleWindows(true)
+        // A área antiga do Comprasnet tem layout fixo de computador: com a fonte grande do celular os nomes se
+        // sobrepõem. Mostra a página inteira na largura da tela, com a fonte no tamanho dela e zoom de pinça.
+        portal.settings.textZoom = 100
+        portal.settings.useWideViewPort = true
+        portal.settings.loadWithOverviewMode = true
+        portal.settings.setSupportZoom(true)
+        portal.settings.builtInZoomControls = true
+        portal.settings.displayZoomControls = false
         portal.settings.javaScriptCanOpenWindowsAutomatically = true
         portal.webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
