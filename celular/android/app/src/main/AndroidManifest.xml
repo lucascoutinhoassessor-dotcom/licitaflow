@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Atualização do app pelo próprio app: baixa o APK oficial e abre a confirmação de instalação do Android. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -22,6 +24,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -33,6 +36,7 @@
         <activity
             android:name=".PortalActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false" />
 
         <service
@@ -43,6 +47,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Acompanha o chat do pregoeiro e os avisos dos pregões eletrônicos do cliente no Compras.gov.br enquanto o computador dele está desligado." />
         </service>
+
+        <receiver
+            android:name=".RetornoInstalacao"
+            android:exported="false" />
 
         <receiver
             android:name=".Inicio"
