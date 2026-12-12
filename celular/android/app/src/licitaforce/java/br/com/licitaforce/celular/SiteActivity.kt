@@ -57,6 +57,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
 
     private lateinit var site: WebView
     private val principal = Handler(Looper.getMainLooper())
+    @Volatile private var urlAtual = ""
     private var escolha: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +66,13 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         setContentView(site)
 
         configurarSite()
+        // Avisos com o app fechado: permissão (Android 13+), canal com o som do LicitaForce e o token do aparelho.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        Avisos.criarCanal(this)
+        Avisos.aoToken = { principal.post { if (!isFinishing) avisarToken() } }
+        Avisos.pedirToken(this)
         val pedido = intent?.data?.toString()
         when {
             savedInstanceState != null -> site.restoreState(savedInstanceState)
@@ -99,7 +107,8 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
                 return true
             }
             override fun onPageFinished(view: WebView, url: String?) {
-                if (doSite(url)) view.evaluateJavascript(BAIXAR_BLOB, null)
+                urlAtual = url ?: ""
+                if (doSite(url)) { view.evaluateJavascript(BAIXAR_BLOB, null); avisarToken() }
             }
         }
         site.webChromeClient = object : WebChromeClient() {
@@ -118,8 +127,16 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         site.addJavascriptInterface(PonteSite(), "LFSite")
     }
 
+    /** A página registra o aparelho na conta logada (src/lib/appNativo.ts) quando recebe este evento. */
+    private fun avisarToken() {
+        if (doSite(site.url)) site.evaluateJavascript("window.dispatchEvent(new Event('lf-app-token'))", null)
+    }
+
     /** Só a página do LicitaForce grava arquivo, e só em Downloads. */
     inner class PonteSite {
+        /** Token do Firebase deste aparelho ("" enquanto não chegou ou sem Firebase). */
+        @JavascriptInterface fun tokenPush(): String = if (doSite(urlAtual)) Avisos.token else ""
+
         @JavascriptInterface fun salvar(nome: String, mime: String, base64: String) {
             principal.post {
                 if (!doSite(site.url)) return@post
@@ -183,6 +200,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     }
 
     override fun onDestroy() {
+        Avisos.aoToken = null
         site.destroy()
         super.onDestroy()
     }

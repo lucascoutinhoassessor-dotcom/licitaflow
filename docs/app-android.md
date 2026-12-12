@@ -68,3 +68,29 @@ cd celular/android && ./gradlew assembleRelease lintSentinelaRelease lintLicitaf
 
 O painel é gerado no build do site (`node scripts/gerar-celular.mjs`, dentro de `npm run build`), com a chave
 pública do Supabase. Os testes da lógica ficam em `celular/motor/logica.test.ts` (rodam no `vitest`).
+
+## Avisos no app LicitaForce (Firebase)
+
+O app LicitaForce recebe os avisos da conta como notificação do Android, com o app fechado, com o som do
+LicitaForce (`res/raw/licitaforce.mp3`) e no número do ícone. O caminho:
+
+1. O app pega o token do Firebase do aparelho (`Avisos.kt`) e entrega à página (`window.LFSite.tokenPush`).
+2. A página logada registra o token na conta (`src/lib/appNativo.ts` → `api/push` `inscrever-app`); ele fica em
+   `push_inscricoes` com o endereço `https://licitaforce.com.br/push-app/<token>`. Ao sair da conta, sai também.
+3. Todo envio de push do servidor passa por `server/pushNativo.js`: endereços do app vão pelo Firebase
+   (HTTP v1), os de navegador continuam pelo Web Push. Token que morreu é apagado como inscrição morta.
+
+Configuração (uma vez só):
+
+1. Em https://console.firebase.google.com crie o projeto **LicitaForce** (sem Google Analytics).
+2. Adicione um app **Android** com o pacote `br.com.licitaforce.app`. Baixe o `google-services.json` e copie
+   para `celular/android/firebase.properties` (são dados públicos do app, podem ir para o repositório):
+   ```
+   app_id=<client[0].client_info.mobilesdk_app_id>
+   api_key=<client[0].api_key[0].current_key>
+   sender_id=<project_info.project_number>
+   project_id=<project_info.project_id>
+   ```
+3. Configurações do projeto → **Contas de serviço** → **Gerar nova chave privada**. O JSON baixado vai inteiro
+   na variável `FIREBASE_CONTA_SERVICO` da Vercel (produção). Este é secreto: nunca vai para o repositório.
+4. Publique o app de novo (Actions → **LicitaForce no celular (Android)** → **Run workflow**).
