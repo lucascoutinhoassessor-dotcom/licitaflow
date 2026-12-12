@@ -15,6 +15,11 @@
   },
   "redirects": [
     {
+      "source": "/baixar/licitaforce.apk",
+      "destination": "https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/LicitaForce-Celular.apk",
+      "permanent": false
+    },
+    {
       "source": "/guias/encontrar-editais-pncp.html",
       "destination": "/guias/encontrar-editais-pncp",
       "permanent": true
