@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Saber quando a internet volta e recarregar na hora o que ficou sem rede. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- "Aparecer sobre outros apps": o app pode voltar para a frente e reabrir o vigia sozinho. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Despertador do vigia em economia de bateria (Despertador.kt). Sem o alarme exato liberado, usa o alarme
