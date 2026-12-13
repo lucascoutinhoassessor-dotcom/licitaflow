@@ -28,6 +28,15 @@ class Avisos : FirebaseMessagingService() {
         /** Firebase configurado neste app (firebase.properties na compilação)? Sem ele, nada de push. */
         fun ativo(ctx: Context) = FirebaseApp.getApps(ctx).isNotEmpty()
 
+        /** Estado local, não confirma entrega pelo Firebase. Não devolve identificador do aparelho. */
+        fun estadoNoAndroid(ctx: Context): String {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (!nm.areNotificationsEnabled() ||
+                nm.getNotificationChannel(CANAL)?.importance == NotificationManager.IMPORTANCE_NONE) return "bloqueado"
+            if (!ativo(ctx)) return "indisponivel"
+            return if (token.isEmpty()) "aguardando" else "permitido"
+        }
+
         fun pedirToken(ctx: Context) {
             if (!ativo(ctx)) return
             runCatching {

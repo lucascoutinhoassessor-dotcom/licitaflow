@@ -12,7 +12,7 @@ import { useOrg } from '@/providers/OrgProvider'
 import {useCentralNotificacoes} from '@/hooks/useCentralNotificacoes'
 import {CHAVE_NOTIFICACOES,lerNotificacoes,destinoNotificacao,type NotificacaoCentral} from '@/lib/centralNotificacoes'
 import {ativarPush,estadoPush,precisaInstalar,type EstadoPush} from '@/lib/push'
-import {avisarNaoLidasAoApp, sincronizarCelular} from '@/lib/appNativo'
+import {abrirAjustesNotificacoesDoApp, avisarNaoLidasAoApp, estadoNotificacoesDoApp, sincronizarCelular, type EstadoNotificacoesAndroid} from '@/lib/appNativo'
 
 type ItemSino = NotificacaoCentral
 
@@ -42,6 +42,13 @@ const fecharNaBarra=fecharNotificacoesLidas
 
 const linkInterno = destinoNotificacao
 const botaoIcone = 'relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-sidebar-foreground/85 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40 data-[state=open]:bg-white/10'
+const avisoAndroid: Record<EstadoNotificacoesAndroid, string> = {
+  bloqueado: 'As notificações do LicitaForce estão bloqueadas nas configurações do Android. Os avisos continuam no sino.',
+  indisponivel: 'O serviço de notificações do app está indisponível. Seus avisos continuam no sino.',
+  aguardando: 'O app ainda não conseguiu se conectar ao serviço de notificações. Confira a internet e abra o app novamente.',
+  permitido: 'Notificações do Android permitidas. O número no ícone depende das configurações do aparelho.',
+  'app-antigo': 'Para conferir o estado das notificações neste app, atualize o LicitaForce. Você também pode conferir as permissões em Configurações → Apps → LicitaForce → Notificações.',
+}
 const botaoAcao = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/15 px-2.5 text-xs font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 disabled:opacity-50'
 
 /** Sino da barra superior: avisos do LicitaForce e mensagens das IAs, com "Marcar como lido". */
@@ -55,7 +62,25 @@ export default function SinoAvisos() {
   // Sem push neste aparelho, o aviso chega no sino mas nunca na barra nem no ícone: o sino mostra e deixa ativar.
   const [push, setPush] = useState<EstadoPush | null>(null)
   const [ativando, setAtivando] = useState(false)
-  useEffect(() => { if (aberto) void estadoPush().then(setPush).catch(() => setPush(null)) }, [aberto])
+  const [android, setAndroid] = useState<EstadoNotificacoesAndroid | null>(null)
+  useEffect(() => {
+    if (!aberto) return
+    let atual = true
+    const conferir = () => {
+      const estado = estadoNotificacoesDoApp()
+      setAndroid(estado)
+      if (estado) setPush(null)
+      else void estadoPush().then((p) => { if (atual) setPush(p) }).catch(() => { if (atual) setPush(null) })
+    }
+    conferir()
+    window.addEventListener('lf-app-token', conferir)
+    window.addEventListener('focus', conferir)
+    return () => {
+      atual = false
+      window.removeEventListener('lf-app-token', conferir)
+      window.removeEventListener('focus', conferir)
+    }
+  }, [aberto])
   async function ativar() {
     setAtivando(true)
     try {
@@ -127,11 +152,17 @@ export default function SinoAvisos() {
               <CheckCheck className="h-4 w-4" />Marcar todas
             </button>}
           </div>
-          {(push === 'inativo' || push === 'negado') && <div className="flex items-center gap-2 border-b border-white/10 bg-amber-500/10 px-4 py-2.5">
+          {android && <div className={cn('flex items-center gap-2 border-b border-white/10 px-4 py-2.5', android === 'permitido' ? 'bg-white/5' : 'bg-amber-500/10')}>
+            <p className={cn('min-w-0 flex-1 text-xs', android === 'permitido' ? 'text-sidebar-foreground/85' : 'text-amber-100')}>{avisoAndroid[android]}</p>
+            {android === 'bloqueado' && <button type="button" className={botaoAcao} onClick={() => {
+              if (!abrirAjustesNotificacoesDoApp()) toast.info('Abra Configurações → Apps → LicitaForce → Notificações no Android.')
+            }}>Abrir ajustes</button>}
+          </div>}
+          {!android && (push === 'inativo' || push === 'negado') && <div className="flex items-center gap-2 border-b border-white/10 bg-amber-500/10 px-4 py-2.5">
             <p className="min-w-0 flex-1 text-xs text-amber-100">{push === 'negado' ? 'Notificações bloqueadas neste aparelho: os avisos não chegam na barra nem no ícone.' : 'Este aparelho não está recebendo as notificações: os avisos não chegam na barra nem no ícone.'}</p>
             <button type="button" disabled={ativando} onClick={() => void ativar()} className={botaoAcao}>{ativando ? 'Ativando…' : 'Ativar'}</button>
           </div>}
-          {push === 'sem-suporte' && precisaInstalar() && <p className="border-b border-white/10 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">No iPhone, as notificações só chegam com o LicitaForce instalado: Compartilhar → Adicionar à Tela de Início.</p>}
+          {!android && push === 'sem-suporte' && precisaInstalar() && <p className="border-b border-white/10 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">No iPhone, as notificações só chegam com o LicitaForce instalado: Compartilhar → Adicionar à Tela de Início.</p>}
           <div className="min-h-0 flex-1 overflow-y-auto">
             {q.isLoading && <p className="px-4 py-6 text-center text-sm text-sidebar-muted">Carregando…</p>}
             {q.isError && <p className="px-4 py-6 text-center text-sm text-sidebar-muted">Não foi possível consultar as notificações.</p>}
