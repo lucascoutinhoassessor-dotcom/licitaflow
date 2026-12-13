@@ -13,11 +13,12 @@ import sqlite3
 import os
 import stat
 import tempfile
+from urllib.parse import urlencode
 from pathlib import Path
 from datetime import date, timedelta
 from decimal import Decimal
 
-from mercado_api import ativo, resultados_do_dia
+from mercado_api import API, ativo, baixar_json
 
 CONTROLE = re.compile(r'[A-Z0-9]{12}[0-9]{2}-[0-9]-[0-9]{6}/[0-9]{4}')
 PJ = re.compile(r'[A-Z0-9]{12}[0-9]{2}')
@@ -87,7 +88,50 @@ def selecionar(dia, linhas):
                decimal_opcional('valorUnitarioHomologado'), format(valor, 'f'))
 
 
-def inserir(db, dia, consultar=resultados_do_dia):
+def ler_dia_completo(dia, carregar=baixar_json, tamanho=500):
+    """Exige metadados estáveis e resultados distintos antes de aceitar um lote."""
+    pagina = 1
+    total = None
+    linhas, vistos = [], set()
+    while True:
+        qs = urlencode(dict(pagina=pagina, tamanhoPagina=tamanho,
+                            dataResultadoPncpInicial=str(dia), dataResultadoPncpFinal=str(dia)))
+        dados = carregar(API+'?'+qs)
+        if not isinstance(dados, dict) or not isinstance(dados.get('resultado'), list):
+            raise ValueError('Página indisponível ou inválida.')
+        declarado, paginas = dados.get('totalRegistros'), dados.get('totalPaginas')
+        if type(declarado) is not int or declarado < 0 or type(paginas) is not int:
+            raise ValueError('Total ou paginação não informados.')
+        esperadas = (declarado+tamanho-1)//tamanho
+        if total is not None and declarado != total:
+            raise ValueError('Total declarado mudou durante a paginação.')
+        if esperadas > 400 or paginas not in ((0,1) if declarado == 0 else (esperadas,)):
+            raise ValueError('Metadados incompatíveis.')
+        total = declarado
+        lote = dados['resultado']
+        if (dados.get('paginasRestantes') != max(0, paginas-pagina)
+                or len(lote) != min(tamanho, max(0, total-(pagina-1)*tamanho))):
+            raise ValueError('Tamanho da página diverge do declarado.')
+        for r in lote:
+            if not isinstance(r, dict) or str(r.get('dataResultadoPncp') or '')[:10] != str(dia):
+                raise ValueError('Resultado fora da data solicitada.')
+            chave = (str(r.get('numeroControlePNCPCompra') or '').upper(),
+                     r.get('numeroItemPncp'), r.get('sequencialResultado'))
+            if (not CONTROLE.fullmatch(chave[0]) or type(chave[1]) is not int
+                    or type(chave[2]) is not int or min(chave[1:]) < 1):
+                raise ValueError('Resultado sem chave canônica válida.')
+            if chave in vistos:
+                # Pode haver revisão legítima na fonte. Nesta consulta paginada,
+                # porém, não prova que todas as chaves esperadas foram cobertas.
+                raise ValueError('Chave canônica repetida; cobertura diária não comprovada.')
+            vistos.add(chave)
+        linhas.extend(lote)
+        if pagina >= paginas:
+            return linhas, total
+        pagina += 1
+
+
+def inserir(db, dia, consultar=ler_dia_completo):
     linhas, quantidade = consultar(dia)
     if quantidade != len(linhas):
         raise ValueError('Paginação incompleta; dia não será carregado.')
@@ -176,6 +220,26 @@ def testar(teste_estagio=None):
         pass
     else:
         raise AssertionError('Deveria recusar uma página parcial.')
+    assert resumo(db)['resultados'] == 2
+
+    def duas_paginas(fim, total2=2):
+        respostas = iter([
+            dict(totalRegistros=2, totalPaginas=2, paginasRestantes=1, resultado=[base]),
+            dict(totalRegistros=total2, totalPaginas=2, paginasRestantes=0, resultado=[fim]),
+        ])
+        return lambda _: next(respostas)
+
+    assert len(ler_dia_completo(dia, duas_paginas(pf), 1)[0]) == 2
+    for fake, msg in [
+        (duas_paginas(dict(base, dataAtualizacaoPncp='2026-08-01T13:00')), 'repetida'),
+        (duas_paginas(pf, total2=1), 'mudou'),
+    ]:
+        try:
+            inserir(db, dia, lambda d: ler_dia_completo(d, fake, 1))
+        except ValueError as erro:
+            assert msg in str(erro), str(erro)
+        else:
+            raise AssertionError('Uma paginação incompatível não pode ser gravada.')
     assert resumo(db)['resultados'] == 2
     print('Autoteste OK: versão mais recente, idempotência, consultas, CPF excluído e paginação incompleta recusada.')
     if teste_estagio:
