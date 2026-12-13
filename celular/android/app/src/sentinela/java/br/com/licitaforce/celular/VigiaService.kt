@@ -122,9 +122,27 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         else startForeground(ID_FIXA, n)
         criarWebViews()
         principal.postDelayed(ciclo, 5_000)
+        if (ligado(this)) Despertador.agendar(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    /**
+     * O cliente tirou o app da lista de recentes: várias marcas encerram o serviço junto. Com o vigia ligado,
+     * o despertador reabre o serviço em 1 minuto.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (ligado(this)) Despertador.agendar(this, 60_000L)
+        super.onTaskRemoved(rootIntent)
+    }
+
+    /** Ciclo fora do relógio (despertador em economia de bateria): sinal de vida e leitura na hora. */
+    fun cicloAgora() {
+        principal.post {
+            principal.removeCallbacks(ciclo)
+            ciclo.run()
+        }
+    }
 
     override fun onDestroy() {
         principal.removeCallbacks(ciclo)
@@ -366,17 +384,26 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         @JavascriptInterface fun ligarVigia(sim: Boolean) {
             if (!ok()) return
             getSharedPreferences("lf", MODE_PRIVATE).edit().putBoolean("vigia", sim).apply()
+            if (sim) Despertador.agendar(this@VigiaService) else Despertador.cancelar(this@VigiaService)
             principal.post { if (sim) manterAcordado() else soltarTrava(); atualizarFixa() }
         }
 
         @JavascriptInterface fun pedirBateria() {
             if (!ok()) return
-            principal.post {
-                @SuppressLint("BatteryLife")
-                val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-                runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }
+            principal.post { Ajustes.abrir(this@VigiaService, "bateria") }
         }
+
+        /** Ajustes do Android para o vigia viver em segundo plano (JSON: notificacoes, bateria, sobrepor, inicio, marca). */
+        @JavascriptInterface fun permissoes(): String = if (ok()) Ajustes.estado(this@VigiaService) else "{}"
+
+        /** Abre a tela do Android do ajuste: notificacoes, bateria, sobrepor ou inicio. */
+        @JavascriptInterface fun abrirAjuste(qual: String) {
+            if (!ok() || qual !in setOf("notificacoes", "bateria", "sobrepor", "inicio")) return
+            principal.post { Ajustes.abrir(this@VigiaService, qual) }
+        }
+
+        /** Com o app LicitaForce no celular, o sino chega por ele; sem ele, o Sentinela repassa os avisos. */
+        @JavascriptInterface fun temAppLicitaforce(): Boolean = ok() && Ajustes.temAppLicitaforce(this@VigiaService)
 
         @JavascriptInterface fun status(texto: String) {
             if (!ok()) return
@@ -440,12 +467,16 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     )
 
     private fun notificacaoFixa(): Notification {
-        val titulo = if (ligado(this)) "LicitaForce acompanhando" else "LicitaForce (vigia desligado)"
+        val vigiando = ligado(this)
+        val titulo = if (vigiando) "LicitaForce acompanhando" else "LicitaForce (vigia desligado)"
+        // Com a bateria restrita o Android para o vigia com a tela apagada: a notificação fixa diz o que fazer.
+        val texto = if (vigiando && !Ajustes.bateria(this)) "Bateria com restrição: o Android pode parar o vigia com a tela apagada. Toque e conclua \"Configurar o celular\"."
+            else textoStatus
         return Notification.Builder(this, CANAL_VIGIA)
             .setSmallIcon(R.drawable.ic_notificacao)
             .setContentTitle(titulo)
-            .setContentText(textoStatus)
-            .setStyle(Notification.BigTextStyle().bigText(textoStatus))
+            .setContentText(texto)
+            .setStyle(Notification.BigTextStyle().bigText(texto))
             .setOngoing(true)
             .setContentIntent(abrirApp())
             .build()

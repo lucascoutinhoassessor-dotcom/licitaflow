@@ -6,6 +6,27 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- "Aparecer sobre outros apps": o app pode voltar para a frente e reabrir o vigia sozinho. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Despertador do vigia em economia de bateria (Despertador.kt). Sem o alarme exato liberado, usa o alarme
+         comum em economia, que também serve quando a bateria está sem restrição. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+    <!-- Android 11+: só enxerga outros apps declarados aqui. O app LicitaForce (o sino chega por ele) e as telas de
+         início automático das marcas que encerram apps em segundo plano. -->
+    <queries>
+        <package android:name="br.com.licitaforce.app" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.asus.mobilemanager" />
+        <package android:name="com.letv.android.letvsafe" />
+        <package android:name="com.transsion.phonemaster" />
+    </queries>
 
     <application>
         <activity
@@ -34,6 +55,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Acompanha o chat do pregoeiro e os avisos dos pregões eletrônicos do cliente no Compras.gov.br enquanto o computador dele está desligado." />
         </service>
+
+        <receiver
+            android:name=".Despertador"
+            android:exported="false" />
 
         <receiver
             android:name=".Inicio"

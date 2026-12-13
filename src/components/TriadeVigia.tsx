@@ -60,6 +60,7 @@ export function TriadeVigia() {
                   <div className="min-w-0 flex-1">
                     <p className="font-medium [overflow-wrap:anywhere]">{a.nome}</p>
                     <p className="text-xs text-muted-foreground">{a.tipo === 'android' ? 'celular' : 'computador'}{a.versao ? ` · v${a.versao}` : ''} · sinal {haQuanto(a.sinal_em)}</p>
+                    {a.tipo === 'android' && !a.vivo && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">O sinal do celular parou. Em geral é o Android economizando bateria: abra o LicitaForce Sentinela e conclua “Configurar o celular” (bateria sem restrição, aparecer sobre outros apps e início automático).</p>}
                   </div>
                   <Badge cor={e.cor} className="self-start sm:self-center sm:shrink-0">{e.texto}</Badge>
                 </div>
