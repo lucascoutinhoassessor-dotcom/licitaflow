@@ -33,6 +33,7 @@ class SiteActivity : Activity() {
         const val SITE = "https://licitaforce.com.br"
         private const val INICIO = "$SITE/app"
         private const val ESCOLHER_ARQUIVO = 7
+        private const val CRIAR_ARQUIVO = 8
         private const val LIMITE_ARQUIVO = 40 * 1024 * 1024
 
         /** Caminhos do site que abrem dentro do app (o resto, como /celular, é do painel do vigia). */
@@ -59,6 +60,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     private val principal = Handler(Looper.getMainLooper())
     @Volatile private var urlAtual = ""
     private var escolha: ValueCallback<Array<Uri>>? = null
+    private var arquivoPendente: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -145,30 +147,84 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         @JavascriptInterface fun salvar(nome: String, mime: String, base64: String) {
             principal.post {
                 if (!doSite(site.url)) return@post
-                val ok = runCatching { gravar(nome, mime, base64) }.getOrDefault(false)
-                Toast.makeText(this@SiteActivity, if (ok) "Salvo em Downloads: ${limpo(nome)}" else "Não deu para salvar o arquivo.", Toast.LENGTH_LONG).show()
+                val ok = runCatching {
+                    if (base64.length > LIMITE_ARQUIVO * 4 / 3 + 16) return@runCatching false
+                    val bytes = Base64.decode(base64, Base64.DEFAULT)
+                    if (bytes.isEmpty() || bytes.size > LIMITE_ARQUIVO) return@runCatching false
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        gravarEmDownloads(nome, mime, bytes)
+                    } else {
+                        escolherDestino(nome, mime, bytes)
+                        return@post
+                    }
+                }.getOrDefault(false)
+                avisarDownload(if (ok) "Salvo em Downloads: ${limpo(nome)}" else "Não deu para salvar o arquivo.")
             }
         }
     }
 
+    private fun avisoFalha() = avisarDownload("Não deu para salvar o arquivo.")
+
+    private fun avisarDownload(mensagem: String) =
+        Toast.makeText(this, mensagem, Toast.LENGTH_LONG).show()
+
     private fun limpo(nome: String) = nome.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").take(120).ifBlank { "arquivo" }
 
-    private fun gravar(nome: String, mime: String, base64: String): Boolean {
-        if (base64.length > LIMITE_ARQUIVO * 4 / 3 + 16) return false
-        val bytes = Base64.decode(base64, Base64.DEFAULT)
-        if (Build.VERSION.SDK_INT < 29) return false
+    /** Android 8 e 9 não têm MediaStore.Downloads; o seletor não pede acesso amplo ao armazenamento. */
+    private fun escolherDestino(nome: String, mime: String, bytes: ByteArray) {
+        if (arquivoPendente != null) {
+            avisarDownload("Termine de salvar o outro arquivo primeiro.")
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime.take(100)
+            putExtra(Intent.EXTRA_TITLE, limpo(nome))
+        }
+        arquivoPendente = bytes
+        try {
+            startActivityForResult(intent, CRIAR_ARQUIVO)
+        } catch (e: Exception) {
+            arquivoPendente = null
+            throw e
+        }
+    }
+
+    @android.annotation.TargetApi(29)
+    private fun gravarEmDownloads(nome: String, mime: String, bytes: ByteArray): Boolean {
         val v = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, limpo(nome))
             put(MediaStore.MediaColumns.MIME_TYPE, mime.take(100))
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return false
-        contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
-        return true
+        var concluido = false
+        try {
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+            concluido = contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null) == 1
+            return concluido
+        } finally {
+            if (!concluido) runCatching { contentResolver.delete(uri, null, null) }
+        }
     }
 
     @Deprecated("API antiga, mas é a que funciona sem androidx.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == CRIAR_ARQUIVO) {
+            val bytes = arquivoPendente
+            arquivoPendente = null
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null && bytes != null) {
+                val ok = runCatching {
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null
+                }.getOrDefault(false)
+                if (ok) avisarDownload("Arquivo salvo.") else avisoFalha()
+            }
+            return
+        }
         if (requestCode == ESCOLHER_ARQUIVO) {
             escolha?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             escolha = null

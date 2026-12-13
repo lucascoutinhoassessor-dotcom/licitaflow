@@ -1,6 +1,6 @@
 import { extractText, getDocumentProxy } from 'unpdf'
-import { expect, it } from 'vitest'
-import { gerarRelatorioContratual } from './relatorioContratualPdf'
+import { afterEach, expect, it, vi } from 'vitest'
+import { baixarRelatorioContratual, gerarRelatorioContratual } from './relatorioContratualPdf'
 
 it('gera PDF financeiro paginado e com o recorte visível, sem perder detalhes de linhas longas', async () => {
   const linhas = Array.from({ length: 90 }, (_, n) => `NF ${n + 1} · Órgão de exemplo · A receber · R$ 1.500,00\nEmissão e vencimento no período selecionado.`)
@@ -68,4 +68,45 @@ it('mantém indicadores separados, repete colunas na paginação e conserva os v
     const titulo = first.find(i => 'str' in i && i.str === 'Relatório Financeiro')
     expect(marca && 'transform' in marca && titulo && 'transform' in titulo && (marca.transform[5] - titulo.transform[5] > titulo.height)).toBe(true)
   } finally { await doc.destroy() }
+})
+
+const deExemplo = { titulo: 'Relatório Financeiro', escopo: 'Empresa de teste', secoes: [] }
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
+
+it('entrega os bytes reais ao app Android sem precisar de um clique em blob', async () => {
+  const salvar = vi.fn()
+  const criar = vi.spyOn(URL, 'createObjectURL')
+  vi.stubGlobal('navigator', { userAgent: 'Android LicitaForceApp/1.0.5' })
+  vi.stubGlobal('window', { LFSite: { salvar } })
+  await baixarRelatorioContratual(deExemplo, 'contrato-ação/008')
+  expect(salvar).toHaveBeenCalledTimes(1)
+  const [nome, mime, base64] = salvar.mock.calls[0]
+  expect(nome).toBe('contrato-acao-008.pdf')
+  expect(mime).toBe('application/pdf')
+  expect(atob(base64).slice(0, 5)).toBe('%PDF-')
+  expect(criar).not.toHaveBeenCalled()
+})
+
+it('falha de forma visível quando o WebView não fornece a ponte nativa', async () => {
+  vi.stubGlobal('navigator', { userAgent: 'Android LicitaForceApp/1.0.5' })
+  vi.stubGlobal('window', {})
+  await expect(baixarRelatorioContratual(deExemplo, 'financeiro')).rejects.toThrow('PDF indisponível')
+})
+
+it('mantém o download por link no Chrome Android, fora do aplicativo', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 Android Chrome/130' })
+  const link = { href: '', download: '', click: vi.fn(), remove: vi.fn() }
+  const criar = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pdf-teste')
+  const revogar = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.stubGlobal('document', { createElement: () => link, body: { append: vi.fn() } })
+  await baixarRelatorioContratual(deExemplo, 'financeiro-2026-12')
+  expect(criar).toHaveBeenCalledWith(expect.objectContaining({ type: 'application/pdf' }))
+  expect(link.href).toBe('blob:pdf-teste')
+  expect(link.download).toBe('financeiro-2026-12.pdf')
+  expect(link.click).toHaveBeenCalledOnce()
+  expect(link.remove).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(revogar).toHaveBeenCalledWith('blob:pdf-teste')
 })

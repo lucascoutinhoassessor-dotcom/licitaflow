@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFPage, type RGB } from 'pdf-lib'
+import { noAppNativo } from './pwa'
 
 type Campo = { rotulo: string; valor: string }
 type Indicador = Campo & { detalhe: string; destaque?: 'alerta' | 'recebido' }
@@ -230,10 +231,24 @@ export async function gerarRelatorioContratual(relatorio: RelatorioContratual): 
 
 export async function baixarRelatorioContratual(relatorio: RelatorioContratual, nome: string) {
   const bytes = await gerarRelatorioContratual(relatorio)
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+  const arquivo = (nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 110) || 'relatorio') + '.pdf'
+  const tipo = 'application/pdf'
+
+  // A ponte já existe no app. Entrega o PDF diretamente, sem depender de o WebView
+  // interceptar um clique sintético e voltar a ler um endereço blob:.
+  if (noAppNativo()) {
+    const ponte = (window as Window & { LFSite?: { salvar?: (nome: string, mime: string, base64: string) => void } }).LFSite
+    if (typeof ponte?.salvar !== 'function' || bytes.length > 40 * 1024 * 1024) throw new Error('PDF indisponível para salvar no app')
+    let binario = ''
+    for (let i = 0; i < bytes.length; i += 8192) binario += String.fromCharCode(...bytes.subarray(i, i + 8192))
+    ponte.salvar(arquivo, tipo, btoa(binario))
+    return
+  }
+
+  const url = URL.createObjectURL(new Blob([bytes], { type: tipo }))
   const a = document.createElement('a')
   a.href = url
-  a.download = (nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 110) || 'relatorio') + '.pdf'
+  a.download = arquivo
   document.body.append(a)
   try { a.click() } finally {
     a.remove()
