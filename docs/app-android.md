@@ -52,6 +52,7 @@ encerra apps em segundo plano. A 1.2.7 junta tudo o que mantém o vigia vivo:
   LicitaForce no celular, o Sentinela passa a mostrar os avisos do sino da pessoa (os da organização e os dela).
 - O sinal de vida grava em `pav_computadores.estado.ajustes` o que está liberado (bateria, notificações, sobrepor).
 - No site, o aparelho Android sem sinal mostra a dica para concluir "Configurar o celular".
+- **Sem internet ao abrir (1.2.8):** o app não fica mais preso na página "Página da Web não disponível" (ex.: `net::ERR_NAME_NOT_RESOLVED`). Mostra "Sem conexão com o LicitaForce" e tenta de novo sozinho (10 s, 20 s… até 1 min, e na hora em que a internet volta). O portal sem rede recarrega em 30 s.
 
 ## Publicar uma versão
 
