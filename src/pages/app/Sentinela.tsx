@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { Abas, Aviso, Badge, Card, Carregando, Vazio } from '@/components/ui'
 import { AcompanhamentoSentinela, type Vigiado } from '@/components/AcompanhamentoSentinela'
 import { TriadeVigia } from '@/components/TriadeVigia'
+import { linkTutorialAjuda, TUTORIAL_SENTINELA } from '@/lib/centralAjuda'
 
 interface Resumo { liberado: boolean; limite: LimiteIA; vigiados: Vigiado[]; fora_do_limite: number; sem_controle: number; desligados?: number }
 interface Detalhe { contexto?: string; antes?: string | null; depois?: string | null; texto?:string;autor?:string;quando?:string;orientacao?: string; categoria?: string; documento?: string; publicado_em?: string; url?: string; de?: string; para?: string }
@@ -101,8 +102,9 @@ export default function Sentinela() {
   }, [lista])
 
   const voltar = <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
+  const ajudaConexao = <Link to={linkTutorialAjuda(TUTORIAL_SENTINELA.conexao)} className="font-semibold text-primary underline">Ajuda: vigia desconectado ou sem leitura</Link>
   if (resumo.isLoading) return <Carregando />
-  if (resumo.isError) return <>{voltar}<Aviso>Não foi possível abrir a Sentinela agora. <button type="button" className="font-semibold underline" onClick={() => resumo.refetch()}>Tentar de novo</button></Aviso></>
+  if (resumo.isError) return <>{voltar}<Aviso>Não foi possível abrir a Sentinela agora. <button type="button" className="font-semibold underline" onClick={() => resumo.refetch()}>Tentar de novo</button></Aviso><p className="mt-3 text-sm">{ajudaConexao}</p></>
   const r = resumo.data!
   const semana = (eventos.data ?? []).filter((e) => Date.now() - Date.parse(e.created_at) < 7 * 864e5)
   const atencaoSemana = semana.filter((e) => e.nivel === 'alto').length
@@ -128,6 +130,11 @@ export default function Sentinela() {
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             <Link to="/app/pregao-ao-vivo" className="font-semibold text-primary underline">Ver conexão do programa</Link>
             <Link to="/app/avisos" className="font-semibold text-primary underline">Receber avisos no celular</Link>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-primary/15 pt-2">
+            <Link to={linkTutorialAjuda(TUTORIAL_SENTINELA.instalar)} className="font-semibold text-primary underline">Instalar ou atualizar no Android</Link>
+            <Link to={linkTutorialAjuda(TUTORIAL_SENTINELA.permissoes)} className="font-semibold text-primary underline">Configurar avisos e bateria</Link>
+            {ajudaConexao}
           </div>
         </div>
         <TriadeVigia />
