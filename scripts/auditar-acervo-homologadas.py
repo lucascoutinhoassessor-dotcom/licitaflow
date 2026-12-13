@@ -1,0 +1,170 @@
+"""Piloto isolado do acervo de resultados homologados, sem conexão com a produção.
+
+python3 scripts/auditar-acervo-homologadas.py --de 2026-08-01 --ate 2026-08-02
+python3 scripts/auditar-acervo-homologadas.py --autoteste
+
+O banco do piloto existe só na memória; o terminal não recebe CNPJ ou linhas brutas.
+Não carrega catálogo, marcas, contratos, propostas ou dados de pessoa física.
+"""
+import argparse
+import json
+import re
+import sqlite3
+from datetime import date, timedelta
+from decimal import Decimal
+
+from mercado_api import ativo, resultados_do_dia
+
+CONTROLE = re.compile(r'[A-Z0-9]{12}[0-9]{2}-[0-9]-[0-9]{6}/[0-9]{4}')
+PJ = re.compile(r'[A-Z0-9]{12}[0-9]{2}')
+DDL = """
+CREATE TABLE homologadas(
+    compra TEXT NOT NULL, item INTEGER NOT NULL, resultado INTEGER NOT NULL,
+    dia TEXT NOT NULL, uf TEXT NOT NULL, orgao TEXT, fornecedor_pj TEXT,
+    item_ref TEXT, quantidade TEXT, valor_unitario TEXT, valor_total TEXT NOT NULL,
+    PRIMARY KEY (compra, item, resultado)
+);
+CREATE INDEX homologadas_dia_uf ON homologadas(dia, uf);
+CREATE INDEX homologadas_pj_dia ON homologadas(fornecedor_pj, dia)
+    WHERE fornecedor_pj IS NOT NULL;
+CREATE INDEX homologadas_item_ref ON homologadas(item_ref)
+    WHERE item_ref IS NOT NULL;
+"""
+UPSERT = """
+INSERT INTO homologadas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(compra, item, resultado) DO UPDATE SET
+    dia=excluded.dia, uf=excluded.uf, orgao=excluded.orgao,
+    fornecedor_pj=excluded.fornecedor_pj, item_ref=excluded.item_ref,
+    quantidade=excluded.quantidade, valor_unitario=excluded.valor_unitario,
+    valor_total=excluded.valor_total
+"""
+
+
+def cnpj(valor):
+    texto = re.sub(r'[./-]', '', str(valor or '').strip().upper())
+    return texto if PJ.fullmatch(texto) else None
+
+
+def selecionar(dia, linhas):
+    versoes = {}
+    for r in linhas:
+        compra = str(r.get('numeroControlePNCPCompra') or '').upper()
+        item, resultado = r.get('numeroItemPncp'), r.get('sequencialResultado')
+        if ((r.get('dataResultadoPncp') or '')[:10] != str(dia)
+                or not CONTROLE.fullmatch(compra)
+                or type(item) is not int or item < 1
+                or type(resultado) is not int or resultado < 1):
+            continue
+        chave = (compra, item, resultado)
+        quando = r.get('dataAtualizacaoPncp') or r.get('dataInclusaoPncp') or ''
+        if chave not in versoes or quando > versoes[chave][0]:
+            versoes[chave] = (quando, r)
+    for chave, (_, r) in versoes.items():
+        if not ativo(r):
+            continue
+        valor = Decimal(str(r['valorTotalHomologado']))
+        if not valor.is_finite() or valor < 0:
+            raise ValueError('Valor oficial inválido; dia não será carregado.')
+        pj = cnpj(r.get('niFornecedor')) if r.get('tipoPessoa') == 'PJ' else None
+        item_ref = r.get('idCompraItem')
+        def decimal_opcional(campo):
+            if r.get(campo) is None:
+                return None
+            num = Decimal(str(r[campo]))
+            if not num.is_finite() or num < 0:
+                raise ValueError('Valor oficial inválido; dia não será carregado.')
+            return format(num, 'f')
+
+        yield (*chave, str(dia), r['unidadeOrgaoUfSigla'],
+               cnpj(r.get('orgaoEntidadeCnpj')), pj, str(item_ref) if item_ref else None,
+               decimal_opcional('quantidadeHomologada'),
+               decimal_opcional('valorUnitarioHomologado'), format(valor, 'f'))
+
+
+def inserir(db, dia, consultar=resultados_do_dia):
+    linhas, quantidade = consultar(dia)
+    if quantidade != len(linhas):
+        raise ValueError('Paginação incompleta; dia não será carregado.')
+    novas = list(selecionar(dia, linhas))
+    with db:
+        db.executemany(UPSERT, novas)
+    return quantidade
+
+
+def resumo(db):
+    campos = ('resultados', 'compras', 'orgaos', 'ufs', 'fornecedores_pj', 'com_ref_item')
+    grupos = db.execute('''
+        SELECT count(*), count(DISTINCT compra), count(DISTINCT orgao),
+               count(DISTINCT uf), count(DISTINCT fornecedor_pj), count(item_ref)
+        FROM homologadas
+    ''').fetchone()
+    valor = sum((Decimal(x[0]) for x in db.execute('SELECT valor_total FROM homologadas')), Decimal(0))
+    return dict(zip(campos, grupos), valor_homologado=format(valor, 'f'))
+
+
+def comprovar_indices(db):
+    r = db.execute('SELECT compra,item,fornecedor_pj,dia FROM homologadas WHERE fornecedor_pj IS NOT NULL LIMIT 1').fetchone()
+    if not r:
+        return False
+    compra,item,pj,dia = r
+    assert db.execute('SELECT count(*) FROM homologadas WHERE compra=? AND item=?',(compra,item)).fetchone()[0] > 0
+    assert db.execute('SELECT count(*) FROM homologadas WHERE fornecedor_pj=? AND dia=?',(pj,dia)).fetchone()[0] > 0
+    return True
+
+
+def testar():
+    db = sqlite3.connect(':memory:')
+    db.executescript(DDL)
+    dia = date(2026, 8, 1)
+    base = dict(numeroControlePNCPCompra='12ABC34501DE35-1-000123/2026', numeroItemPncp=1,
+                sequencialResultado=1, dataResultadoPncp=str(dia),
+                situacaoCompraItemResultadoId=1, unidadeOrgaoUfSigla='RJ',
+                valorTotalHomologado='123.45', niFornecedor='00.000.000/0001-91',
+                tipoPessoa='PJ', idCompraItem='S123', dataAtualizacaoPncp='2026-08-01T12:00')
+    pf = dict(base, sequencialResultado=2, tipoPessoa='PF', niFornecedor='12345678909')
+    cancelado = dict(base, sequencialResultado=3, dataCancelamentoPncp=str(dia))
+    revisao_antiga = dict(base, dataAtualizacaoPncp='2026-08-01T11:00', valorTotalHomologado='1.00')
+    insumo = [revisao_antiga, pf, base, cancelado]
+    for _ in range(2):
+        assert inserir(db, dia, lambda _: (insumo, len(insumo))) == 4
+    assert resumo(db) == dict(resultados=2, compras=1, orgaos=0, ufs=1,
+                              fornecedores_pj=1, com_ref_item=2, valor_homologado='246.90')
+    assert db.execute('SELECT fornecedor_pj FROM homologadas WHERE resultado=2').fetchone()[0] is None
+    assert comprovar_indices(db)
+    assert cnpj('12.abc.345/01de-35') == '12ABC34501DE35'
+    try:
+        inserir(db, dia, lambda _: (insumo, 5))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Deveria recusar uma página parcial.')
+    assert resumo(db)['resultados'] == 2
+    print('Autoteste OK: versão mais recente, idempotência, consultas, CPF excluído e paginação incompleta recusada.')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--de', type=date.fromisoformat)
+    p.add_argument('--ate', type=date.fromisoformat)
+    p.add_argument('--autoteste', action='store_true')
+    a = p.parse_args()
+    if a.autoteste:
+        testar()
+        return
+    if not a.de or not a.ate or not 0 <= (a.ate - a.de).days <= 30:
+        p.error('Informe intervalo inclusivo de até 31 dias.')
+    db = sqlite3.connect(':memory:')
+    db.executescript(DDL)
+    bruto = 0
+    for n in range((a.ate - a.de).days+1):
+        dia = a.de + timedelta(days=n)
+        qtd = inserir(db, dia)
+        bruto += qtd
+        print(json.dumps({'dia':str(dia), 'linhas_recebidas':qtd}), flush=True)
+    print(json.dumps(dict(resumo(db), fonte='Compras.gov Dados Abertos',
+                          de=str(a.de), ate=str(a.ate), linhas_recebidas=bruto,
+                          consulta_compra_item_e_pj_dia=comprovar_indices(db)), ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()
