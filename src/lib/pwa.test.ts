@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { enderecoCorreto } from './pwa'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enderecoCorreto, versaoAppNativo } from './pwa'
 
 describe('enderecoCorreto', () => {
   it('o master fica no domínio próprio, em /master', () => {
@@ -25,5 +25,23 @@ describe('enderecoCorreto', () => {
   it('app instalado pelo endereço antigo fica nele, para não abrir a barra do navegador', () => {
     expect(enderecoCorreto('licitaflow-prod.vercel.app', '/app/editais', '', true)).toBeNull()
     expect(enderecoCorreto('licitaforce-master.vercel.app', '/master', '', true)).toBeNull()
+  })
+})
+
+describe('versaoAppNativo', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it.each(['1.0.5', '1.0.6', '2.12.103'])('lê a versão instalada, %s, do app normal', (versao) => {
+    vi.stubGlobal('navigator', { userAgent: `Mozilla/5.0 (Linux; Android 14) Chrome/122 LicitaForceApp/${versao}` })
+    expect(versaoAppNativo()).toBe(versao)
+  })
+  it.each([
+    'Mozilla/5.0 (Linux; Android 14) Chrome/122',
+    'Mozilla/5.0 LicitaForceSentinela/1.2.7',
+    'Mozilla/5.0 LicitaForceApp/1.0',
+    'Mozilla/5.0 LicitaForceApp/1.0.6x',
+    'Mozilla/5.0 LicitaForceApp/...',
+  ])('não inventa uma versão para %s', (userAgent) => {
+    vi.stubGlobal('navigator', { userAgent })
+    expect(versaoAppNativo()).toBe('')
   })
 })

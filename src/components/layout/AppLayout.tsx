@@ -93,6 +93,7 @@ function MenuUsuario() {
   const { user, sair } = useAuth()
   const { org, organizacoes, trocarOrg } = useOrg()
   const instalacao = useInstalacao()
+  const versao = versaoAppNativo()
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger className="inline-flex h-10 items-center gap-2 rounded-lg px-1.5 text-sm font-medium text-sidebar-foreground outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 data-[state=open]:bg-white/10 sm:px-2" aria-label="Menu da conta">
@@ -105,6 +106,7 @@ function MenuUsuario() {
           <div className="px-3 py-2">
             <p className="truncate text-sm font-medium text-white">{org?.nome}</p>
             <p className="truncate text-xs text-sidebar-muted">{user?.email}</p>
+            {versao && <p className="mt-1.5 text-xs font-medium text-sidebar-foreground">LicitaForce Android · versão {versao}</p>}
           </div>
           {organizacoes.length > 1 && <>
             <Menu.Separator className="my-1 h-px bg-white/10" />
@@ -133,7 +135,6 @@ function MenuUsuario() {
             <LogOut className="h-4 w-4 text-sidebar-muted" />
             Sair
           </Menu.Item>
-          {versaoAppNativo() && <p className="px-3 pb-1 pt-2 text-xs text-sidebar-muted">App LicitaForce · versão {versaoAppNativo()}</p>}
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
@@ -143,7 +144,7 @@ function MenuUsuario() {
 const botaoIcone = 'inline-flex h-10 w-10 items-center justify-center rounded-lg text-sidebar-foreground/85 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40'
 
 /** Gaveta de baixo para cima com os itens de um grupo (celular). */
-function Gaveta({ titulo, aberto, aoMudar, itens, extra }: { titulo: string; aberto: boolean; aoMudar: (v: boolean) => void; itens: ItemNav[]; extra?: ReactNode }) {
+function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: string; descricao?: string; aberto: boolean; aoMudar: (v: boolean) => void; itens: ItemNav[]; extra?: ReactNode }) {
   const { pathname } = useLocation()
   return (
     <Dialog.Root open={aberto} onOpenChange={aoMudar}>
@@ -152,7 +153,10 @@ function Gaveta({ titulo, aberto, aoMudar, itens, extra }: { titulo: string; abe
         <Dialog.Content aria-describedby={undefined} className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-sidebar px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2 text-sidebar-foreground shadow-2xl focus:outline-none xl:hidden">
           <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-white/20" aria-hidden />
           <div className="mb-1 flex items-center justify-between px-2">
-            <Dialog.Title className="text-base font-semibold text-white">{titulo}</Dialog.Title>
+            <div className="min-w-0">
+              <Dialog.Title className="text-base font-semibold text-white">{titulo}</Dialog.Title>
+              {descricao && <p className="text-xs font-medium text-sidebar-foreground">{descricao}</p>}
+            </div>
             <Dialog.Close className={botaoIcone} aria-label="Fechar"><X className="h-5 w-5" /></Dialog.Close>
           </div>
           <nav aria-label={titulo} className="lf-gaveta space-y-1">
@@ -182,6 +186,7 @@ function BarraInferior() {
   const { pathname, search } = useLocation()
   const instalacao = useInstalacao()
   const [aberta, setAberta] = useState<string | null>(null)
+  const versao = versaoAppNativo()
   useEffect(() => setAberta(null), [pathname, search])
   const nav = useNavegacao()
   const mais: ItemNav[] = [...(nav.ia ? [nav.ia] : []), ...nav.conta]
@@ -208,7 +213,7 @@ function BarraInferior() {
       {nav.grupos.filter((g) => g.itens.length > 1).map((g) => (
         <Gaveta key={g.id} titulo={g.rotulo} itens={g.itens} aberto={aberta === g.id} aoMudar={(v) => setAberta(v ? g.id : null)} />
       ))}
-      <Gaveta titulo="Mais" itens={mais} aberto={aberta === 'mais'} aoMudar={(v) => setAberta(v ? 'mais' : null)}
+      <Gaveta titulo="Mais" descricao={versao ? `LicitaForce Android · versão ${versao}` : undefined} itens={mais} aberto={aberta === 'mais'} aoMudar={(v) => setAberta(v ? 'mais' : null)}
         extra={<div className="mt-2 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
           {!instalacao.ocultar && <button type="button" onClick={() => { setAberta(null); void instalacao.instalar() }} className="col-span-2 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent text-sm font-medium text-accent-foreground active:opacity-90">
             <Download className="h-4 w-4" />Instalar aplicativo no celular
@@ -220,7 +225,6 @@ function BarraInferior() {
           <button type="button" onClick={() => { void sairDoPainel(sair) }} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-sidebar-foreground/90 active:bg-white/10">
             <LogOut className="h-4 w-4" />Sair
           </button>
-          {versaoAppNativo() && <p className="col-span-2 text-center text-xs text-sidebar-muted">App LicitaForce · versão {versaoAppNativo()}</p>}
         </div>} />
     </>
   )

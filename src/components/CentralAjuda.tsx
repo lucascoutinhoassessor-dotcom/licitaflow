@@ -28,6 +28,7 @@ import {
 import { CATEGORIAS_AJUDA, combinaBusca, encontrarTutorialAjuda, PERGUNTAS, TUTORIAIS, VIDEOS, type CategoriaAjuda, type Tutorial, type VideoAjuda } from '@/lib/centralAjuda'
 import { Badge, Button, Card, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
+import { versaoAppNativo } from '@/lib/pwa'
 
 const ICONES: Record<CategoriaAjuda, LucideIcon> = {
   primeiros: Rocket,
@@ -108,6 +109,7 @@ function Pergunta({ pergunta, resposta, categoria }: { pergunta: string; respost
 
 /** Central de Ajuda do cliente: busca, tutoriais, vídeos, perguntas frequentes e contato com a equipe. */
 export function CentralAjuda({ aoContatar, children }: { aoContatar: (tipo: 'suporte' | 'sugestao', assunto?: string) => void; children: ReactNode }) {
+  const versao = versaoAppNativo()
   const [busca, setBusca] = useState('')
   const [categoria, setCategoria] = useState<CategoriaAjuda | ''>('')
   const [params, setParams] = useSearchParams()
@@ -160,6 +162,7 @@ export function CentralAjuda({ aoContatar, children }: { aoContatar: (tipo: 'sup
           </span>
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Como podemos ajudar?</h1>
           <p className="mt-2 text-sm text-slate-300 sm:text-base">Tutoriais passo a passo, vídeos e respostas rápidas. Se preferir, fale direto com a nossa equipe.</p>
+          {versao && <p className="mt-3 text-sm font-medium text-emerald-200">LicitaForce Android · versão instalada {versao}</p>}
           <form
             className="relative mt-6"
             onSubmit={(e) => {
