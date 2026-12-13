@@ -3,13 +3,17 @@
 python3 scripts/auditar-acervo-homologadas.py --de 2026-08-01 --ate 2026-08-02
 python3 scripts/auditar-acervo-homologadas.py --autoteste
 
-O banco do piloto existe só na memória; o terminal não recebe CNPJ ou linhas brutas.
+O padrão é banco em memória. --estagio-privado DIR grava um lote SQLite novo\nfora do repositório, apenas após todas as consultas. O terminal não lista linhas.
 Não carrega catálogo, marcas, contratos, propostas ou dados de pessoa física.
 """
 import argparse
 import json
 import re
 import sqlite3
+import os
+import stat
+import tempfile
+from pathlib import Path
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -29,6 +33,8 @@ CREATE INDEX homologadas_pj_dia ON homologadas(fornecedor_pj, dia)
     WHERE fornecedor_pj IS NOT NULL;
 CREATE INDEX homologadas_item_ref ON homologadas(item_ref)
     WHERE item_ref IS NOT NULL;
+CREATE TABLE dias_consultados (dia TEXT PRIMARY KEY, bruto INTEGER NOT NULL CHECK(bruto>=0));
+
 """
 UPSERT = """
 INSERT INTO homologadas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -88,6 +94,7 @@ def inserir(db, dia, consultar=resultados_do_dia):
     novas = list(selecionar(dia, linhas))
     with db:
         db.executemany(UPSERT, novas)
+        db.execute('INSERT OR REPLACE INTO dias_consultados VALUES (?,?)',(str(dia),quantidade))
     return quantidade
 
 
@@ -112,7 +119,38 @@ def comprovar_indices(db):
     return True
 
 
-def testar():
+def guardar_estagio(db, diretorio, de, ate):
+    """Cria cópia de estágio local com modo restrito, sem sobrescrever lote anterior."""
+    diretorio = Path(diretorio).resolve(strict=True)
+    workspace = Path(__file__).resolve().parent.parent
+    dados = diretorio.stat()
+    if (not diretorio.is_dir() or diretorio == workspace or workspace in diretorio.parents
+            or dados.st_uid != os.getuid() or stat.S_IMODE(dados.st_mode) != 0o700):
+        raise ValueError('Use um diretório dedicado fora do repositório, próprio e com modo 0700.')
+    dias_esperados = [(str(de + timedelta(days=n)),) for n in range((ate - de).days+1)]
+    if db.execute('SELECT dia FROM dias_consultados ORDER BY dia').fetchall() != dias_esperados:
+        raise ValueError('O lote não confirmou todos os dias solicitados; nenhum arquivo foi gravado.')
+    destino = diretorio / f'homologadas-{de}-a-{ate}.sqlite3'
+    fd, temporario = tempfile.mkstemp(prefix='.homologadas-', dir=diretorio)
+    os.close(fd)
+    try:
+        copia = sqlite3.connect(temporario)
+        try:
+            db.backup(copia)
+            if copia.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                raise ValueError('Banco de estágio inconsistente.')
+        finally:
+            copia.close()
+        with open(temporario, 'rb') as f:
+            os.fsync(f.fileno())
+        # Link é atômico e falha se o nome já existir, sem apagar a versão anterior.
+        os.link(temporario, destino, follow_symlinks=False)
+    finally:
+        os.unlink(temporario)
+    return destino.name
+
+
+def testar(teste_estagio=None):
     db = sqlite3.connect(':memory:')
     db.executescript(DDL)
     dia = date(2026, 8, 1)
@@ -140,6 +178,29 @@ def testar():
         raise AssertionError('Deveria recusar uma página parcial.')
     assert resumo(db)['resultados'] == 2
     print('Autoteste OK: versão mais recente, idempotência, consultas, CPF excluído e paginação incompleta recusada.')
+    if teste_estagio:
+        try:
+            guardar_estagio(db, teste_estagio, dia, dia+timedelta(1))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Uma janela incompleta não pode ser gravada.')
+        nome = guardar_estagio(db, teste_estagio, dia, dia)
+        f = Path(teste_estagio)/nome
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
+        copia = sqlite3.connect(f.as_uri()+'?mode=ro', uri=True)
+        try:
+            assert resumo(copia) == resumo(db)
+            assert comprovar_indices(copia)
+        finally:
+            copia.close()
+        try:
+            guardar_estagio(db, teste_estagio, dia, dia)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError('O lote não pode sobrescrever o anterior.')
+        print('Estágio OK: arquivo 0600 reaberto, metadados e índices válidos; publicação incompleta e sobrescrita recusadas.')
 
 
 def main():
@@ -147,9 +208,10 @@ def main():
     p.add_argument('--de', type=date.fromisoformat)
     p.add_argument('--ate', type=date.fromisoformat)
     p.add_argument('--autoteste', action='store_true')
+    p.add_argument('--estagio-privado', type=Path)
     a = p.parse_args()
     if a.autoteste:
-        testar()
+        testar(a.estagio_privado)
         return
     if not a.de or not a.ate or not 0 <= (a.ate - a.de).days <= 30:
         p.error('Informe intervalo inclusivo de até 31 dias.')
@@ -161,7 +223,8 @@ def main():
         qtd = inserir(db, dia)
         bruto += qtd
         print(json.dumps({'dia':str(dia), 'linhas_recebidas':qtd}), flush=True)
-    print(json.dumps(dict(resumo(db), fonte='Compras.gov Dados Abertos',
+    nome = guardar_estagio(db, a.estagio_privado, a.de, a.ate) if a.estagio_privado else None
+    print(json.dumps(dict(resumo(db), fonte='Compras.gov Dados Abertos', estagio_local=nome,
                           de=str(a.de), ate=str(a.ate), linhas_recebidas=bruto,
                           consulta_compra_item_e_pj_dia=comprovar_indices(db)), ensure_ascii=False))
 
