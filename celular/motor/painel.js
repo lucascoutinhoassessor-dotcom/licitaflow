@@ -8,7 +8,7 @@
 //
 // Ponte com o app (window.LFNativo): versao, nomeAparelho, portalLogado, lerPortal(id, codigo), abrirPortal,
 // notificar(titulo, texto, tag), status(texto), vigiaLigado, ligarVigia(sim), bateriaLiberada, pedirBateria,
-// abrirSite(url). O app chama de volta: lfCelular.ciclo(), lfCelular.respostaPortal(id, json),
+// abrirSite(url); a partir da 1.2.7: permissoes() (JSON), abrirAjuste(qual), temAppLicitaforce(). O app chama de volta: lfCelular.ciclo(), lfCelular.respostaPortal(id, json),
 // lfCelular.portalMudou(logado).
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
@@ -79,13 +79,15 @@ async function ciclo() {
     const logado = !!nativo?.portalLogado?.()
     const nome = String(nativo?.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
     const versao = String(nativo?.versao?.() ?? '').slice(0, 20) || null
+    const ajustes = lerAjustes()
     const { data: ap, error } = await sb.from('pav_computadores')
-      .upsert({ org_id: st.org.id, user_id: st.usuario.id, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado: { portais_logados: logado ? ['comprasgov'] : [], celular: true } }, { onConflict: 'org_id,user_id,nome' })
+      .upsert({ org_id: st.org.id, user_id: st.usuario.id, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado: { portais_logados: logado ? ['comprasgov'] : [], celular: true, ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) } }, { onConflict: 'org_id,user_id,nome' })
       .select('id').single()
     if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
     st.aparelhoId = ap.id
     const { data: v } = await sb.rpc('pav_vigia', { p_org: st.org.id })
     st.vigia = v ?? null
+    await repassarAvisos().catch(() => undefined)
     if (!logado) {
       if (st.logadoAntes) nativo?.notificar?.('Login do Compras.gov.br expirou no celular', 'Abra o LicitaForce Sentinela e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
       st.logadoAntes = false
@@ -194,8 +196,62 @@ function sessaoCaiu() {
   mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.')
 }
 
-// Os avisos do sino chegam pelo app LicitaForce (push do Firebase). O Sentinela só avisa o que é dele, como o
-// login do Compras.gov.br que caiu: repetir o sino aqui duplicava cada notificação no celular.
+/**
+ * Sino no celular. Com o app LicitaForce instalado, os avisos chegam por ele (push do Firebase) e o Sentinela só avisa
+ * o que é dele (login do portal que caiu): repetir aqui duplicava cada notificação. Sem o app LicitaForce, o Sentinela
+ * é o único app do LicitaForce no celular, então os avisos do sino viram notificação por ele.
+ * App Sentinela antigo (sem temAppLicitaforce) mantém o comportamento de antes: não repassa.
+ */
+async function repassarAvisos() {
+  if (!nativo?.notificar || typeof nativo.temAppLicitaforce !== 'function' || nativo.temAppLicitaforce()) return
+  const chave = 'avisosDesde:' + st.usuario.id + ':' + st.org.id
+  const desde = ler(chave, null)
+  // Primeira vez: começa de agora (não despeja o histórico antigo do sino).
+  if (!desde) { gravar(chave, agoraISO()); return }
+  const { data, error } = await sb.from('notificacoes').select('id, titulo, mensagem, created_at')
+    .eq('org_id', st.org.id).or(`user_id.is.null,user_id.eq.${st.usuario.id}`).gt('created_at', desde).order('created_at').limit(20)
+  if (error) return
+  for (const n of data ?? []) nativo.notificar(String(n.titulo ?? 'LicitaForce').slice(0, 120), String(n.mensagem ?? '').slice(0, 400), 'lf-' + n.id)
+  if (data?.length) gravar(chave, data[data.length - 1].created_at)
+}
+
+// ---------- ajustes do Android (Configurar o celular) ----------
+function lerAjustes() {
+  try { if (typeof nativo?.permissoes === 'function') return JSON.parse(nativo.permissoes() || '{}') } catch { /* app antigo */ }
+  return null
+}
+
+function desenharAjustes() {
+  const p = lerAjustes()
+  const itens = L.itensAjustes(p, ler('inicioConfirmado', false))
+  const lista = $('ajustes')
+  if (!itens) {
+    // App antigo (até 1.2.6): só a bateria.
+    lista.replaceChildren(); $('botaoBateria').hidden = false
+    $('bateria').hidden = !!nativo.bateriaLiberada?.()
+    return
+  }
+  $('botaoBateria').hidden = true
+  $('bateria').hidden = itens.every((i) => i.feito)
+  lista.replaceChildren()
+  for (const i of itens) {
+    const li = document.createElement('li')
+    const txt = document.createElement('div')
+    const t = document.createElement('strong'); t.textContent = i.titulo
+    const d = document.createElement('span'); d.className = 'mudo'; d.textContent = i.texto
+    txt.append(t, d); li.append(txt)
+    if (i.feito) { const f = document.createElement('span'); f.className = 'feito'; f.textContent = '✓ Liberado'; li.append(f) }
+    else {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'secundario'; b.textContent = 'Liberar'
+      b.addEventListener('click', () => nativo.abrirAjuste?.(i.id)); li.append(b)
+      if (i.confirmar) {
+        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'link'; ok.textContent = 'Já liberei'
+        ok.addEventListener('click', () => { gravar('inicioConfirmado', true); desenhar() }); li.append(ok)
+      }
+    }
+    lista.append(li)
+  }
+}
 
 function mudarStatus(texto) {
   st.status = texto
@@ -232,7 +288,7 @@ function desenhar() {
   $('botaoPortal').textContent = portal ? 'Ver o Compras.gov.br' : 'Entrar no Compras.gov.br'
   $('botaoLigar').textContent = ligado ? 'Desligar o vigia' : 'Ligar o vigia'
   $('botaoLigar').className = ligado ? 'secundario' : ''
-  $('bateria').hidden = !!nativo.bateriaLiberada?.()
+  desenharAjustes()
   $('ultima').textContent = st.ultimaLeitura ? `Última leitura pelo celular: ${new Date(st.ultimaLeitura).toLocaleString('pt-BR')}` : ''
   const lista = $('aparelhos'); lista.replaceChildren()
   for (const a of st.vigia?.dispositivos ?? []) {

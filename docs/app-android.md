@@ -35,6 +35,24 @@ O app Sentinela faz parte da **tríade do Sentinela**: computador (Pregão ao Vi
   ativas. Isso inclui os avisos da própria tríade: "o celular assumiu", "ninguém vigiando" (das 7h às 21h),
   "sem login no portal" e "computador de volta".
 
+## Segundo plano, bateria e sino (Sentinela 1.2.7)
+
+O sinal do celular parava com a tela apagada ("última comunicação" antiga no LicitaForce) porque o Android
+encerra apps em segundo plano. A 1.2.7 junta tudo o que mantém o vigia vivo:
+
+- **Configurar o celular** (cartão no painel do app): lista o que falta liberar e abre a tela certa do Android:
+  notificações, **bateria sem restrição**, **aparecer sobre outros apps** e, nas marcas que travam apps (Xiaomi,
+  Oppo, Vivo, Huawei, Samsung, Asus…), **início automático** (o Android não informa este; o cliente toca em
+  "Já liberei"). O cartão some quando tudo está liberado (`Ajustes.kt`, `itensAjustes` em `celular/motor/logica.js`).
+- **Despertador** (`Despertador.kt`): com o vigia ligado, um alarme que vale em economia de bateria acorda o app a
+  cada 10 min. Se o serviço morreu, ele nasce de novo; se está vivo, roda o ciclo na hora (sinal de vida + leitura).
+  Tirar o app dos recentes reabre o serviço em 1 min.
+- **Notificação fixa** avisa quando a bateria está com restrição.
+- **Sino**: com o app LicitaForce instalado, o sino chega por ele (Firebase) e o Sentinela não repete. Sem o app
+  LicitaForce no celular, o Sentinela passa a mostrar os avisos do sino da pessoa (os da organização e os dela).
+- O sinal de vida grava em `pav_computadores.estado.ajustes` o que está liberado (bateria, notificações, sobrepor).
+- No site, o aparelho Android sem sinal mostra a dica para concluir "Configurar o celular".
+
 ## Publicar uma versão
 
 1. Suba `versionCode` e `versionName` do app que mudou em `celular/android/app/build.gradle.kts`

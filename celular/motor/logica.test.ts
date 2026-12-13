@@ -70,3 +70,21 @@ describe('vigia do celular', () => {
     expect(Object.keys(limparEstado({ a: { lidoEm: agora.getTime() }, b: { lidoEm: 0 } }, agora))).toEqual(['a'])
   })
 })
+
+describe('Configurar o celular (ajustes do Android)', () => {
+  it('app antigo, sem a ponte de permissões: sem lista', async () => {
+    const { itensAjustes } = await import('./logica.js')
+    expect(itensAjustes(null, false)).toBeNull()
+  })
+  it('lista o que falta e marca o que já foi liberado', async () => {
+    const { itensAjustes } = await import('./logica.js')
+    const itens = itensAjustes({ notificacoes: true, bateria: false, sobrepor: false, inicio: false }, false)
+    expect(itens.map((i) => [i.id, i.feito])).toEqual([['notificacoes', true], ['bateria', false], ['sobrepor', false]])
+  })
+  it('início automático só aparece nas marcas que têm a tela, e fica feito quando o cliente confirma', async () => {
+    const { itensAjustes } = await import('./logica.js')
+    const p = { notificacoes: true, bateria: true, sobrepor: true, inicio: true }
+    expect(itensAjustes(p, false).find((i) => i.id === 'inicio')).toMatchObject({ feito: false, confirmar: true })
+    expect(itensAjustes(p, true).every((i) => i.feito)).toBe(true)
+  })
+})

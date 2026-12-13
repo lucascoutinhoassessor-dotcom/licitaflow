@@ -24,6 +24,13 @@ button.link { background: none; border: 0; color: var(--azul); padding: 0; font-
 .selo.azul { border-color: #0369a1; color: #7dd3fc; }
 .selo.alerta { border-color: #b45309; color: #fcd34d; }
 .ok { color: #6ee7b7; } .alerta { color: #fcd34d; }
+.ajustes { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.ajustes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; }
+.ajustes li > div { flex: 1 1 180px; min-width: 0; }
+.ajustes li strong { display: block; }
+.ajustes li .feito { color: #6ee7b7; font-weight: 600; font-size: 14px; }
+.ajustes li button { flex: 0 0 auto; }
+@media (max-width: 420px) { .ajustes li button { width: 100%; } }
 .erro { color: #fca5a5; font-size: 13px; }
 .faixa { background: rgba(14, 165, 233, .12); border: 1px solid #0369a1; border-radius: 12px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .faixa button { padding: 6px 14px; font-size: 13px; }

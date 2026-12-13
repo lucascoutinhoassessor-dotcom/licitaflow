@@ -102,3 +102,15 @@ export function limparEstado(estado, agora = new Date()) {
 export function tituloDaChave(chave) {
   return comprasgov.tituloDaChave ? comprasgov.tituloDaChave(chave) : `Compra ${chave}`
 }
+
+/** Itens que ainda faltam liberar, com o texto e o ajuste do Android de cada um. */
+export function itensAjustes(p, inicioConfirmado) {
+  if (!p) return null
+  const itens = [
+    { id: 'notificacoes', titulo: 'Notificações', texto: 'Para o vigia aparecer na barra e você receber os avisos.', feito: !!p.notificacoes },
+    { id: 'bateria', titulo: 'Bateria sem restrição', texto: 'Sem isso o Android corta a internet do app com a tela apagada e o sinal para.', feito: !!p.bateria },
+    { id: 'sobrepor', titulo: 'Aparecer sobre outros apps', texto: 'Deixa o app reabrir o vigia sozinho quando o Android o encerra.', feito: !!p.sobrepor },
+  ]
+  if (p.inicio) itens.push({ id: 'inicio', titulo: 'Início automático', texto: 'Na tela que abrir, ligue o LicitaForce Sentinela (início automático ou execução em segundo plano). Depois toque em "Já liberei".', feito: !!inicioConfirmado, confirmar: true })
+  return itens
+}
