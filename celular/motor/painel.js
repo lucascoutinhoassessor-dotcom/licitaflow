@@ -12,6 +12,7 @@
 // lfCelular.portalMudou(logado).
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
+import { criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
@@ -28,7 +29,7 @@ const gravar = (k, v) => { try { localStorage.setItem('lf-celular:' + k, JSON.st
 
 const st = {
   usuario: null, orgs: [], org: null, empresas: [], aparelhoId: null, vigia: null,
-  status: 'Preparando…', erro: '', alvos: 0, ultimaLeitura: ler('ultimaLeitura', null), logadoAntes: false, rodando: false,
+  status: 'Preparando…', erro: '', alvos: 0, ultimaLeitura: ler('ultimaLeitura', null), logadoAntes: false, loginRecusado: false, leituraFalhou: false, erroSinal: '',
 }
 
 // ---------- ponte com o portal ----------
@@ -70,45 +71,53 @@ async function carregarConta() {
 }
 
 // ---------- ciclo do vigia (o app chama a cada minuto) ----------
-async function ciclo() {
-  if (!sb || st.rodando) return
-  st.rodando = true
-  try {
-    await carregarConta()
-    if (!st.usuario || !st.org) { mudarStatus('Entre na sua conta do LicitaForce para o celular vigiar.'); return }
-    const logado = !!nativo?.portalLogado?.()
-    const nome = String(nativo?.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
-    const versao = String(nativo?.versao?.() ?? '').slice(0, 20) || null
-    const ajustes = lerAjustes()
-    const { data: ap, error } = await sb.from('pav_computadores')
-      .upsert({ org_id: st.org.id, user_id: st.usuario.id, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado: { portais_logados: logado ? ['comprasgov'] : [], celular: true, ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) } }, { onConflict: 'org_id,user_id,nome' })
-      .select('id').single()
-    if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
-    st.aparelhoId = ap.id
-    const { data: v } = await sb.rpc('pav_vigia', { p_org: st.org.id })
-    st.vigia = v ?? null
-    await repassarAvisos().catch(() => undefined)
-    if (!logado) {
-      if (st.logadoAntes) nativo?.notificar?.('Login do Compras.gov.br expirou no celular', 'Abra o LicitaForce Sentinela e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
-      st.logadoAntes = false
-      mudarStatus('Entre no Compras.gov.br para o celular vigiar.')
-      return
-    }
-    st.logadoAntes = true
-    if (st.vigia?.eleito && st.vigia.eleito.id !== st.aparelhoId) {
-      mudarStatus(`De reserva: ${st.vigia.eleito.tipo === 'computador' ? 'o computador' : 'o aparelho'} ${st.vigia.eleito.nome} está lendo o portal. O celular assume se ele parar.`)
-      return
-    }
-    await lerCompras()
-    st.erro = ''
-  } catch (e) {
-    st.erro = e?.message ?? String(e)
-    mudarStatus(st.erro)
-  } finally {
-    st.rodando = false
-    desenhar()
-  }
+// O portal pode demorar vários minutos. Manter o sinal separado evita expirar o aparelho por lentidão
+// de uma leitura local, sem iniciar duas leituras do portal ou publicar um sinal de leitura que não ocorreu.
+async function sinalizar() {
+  if (!sb || !nativo) return null
+  await carregarConta()
+  if (!st.usuario || !st.org) { mudarStatus('Entre na sua conta do LicitaForce para o celular vigiar.'); return null }
+  if (!nativo.vigiaLigado?.()) return null
+  const orgId = st.org.id
+  const logado = !!nativo.portalLogado?.()
+  const nome = String(nativo.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
+  const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
+  const ajustes = lerAjustes()
+  const { data: ap, error } = await sb.from('pav_computadores')
+    .upsert({ org_id: orgId, user_id: st.usuario.id, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado: { ...estadoPortal(logado, st.loginRecusado, st.leituraFalhou), celular: true, ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) } }, { onConflict: 'org_id,user_id,nome' })
+    .select('id').single()
+  if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
+  st.erroSinal = ''
+  st.aparelhoId = ap.id
+  return { orgId, logado }
 }
+
+async function acompanhar({ orgId, logado }) {
+  const { data: v, error } = await sb.rpc('pav_vigia', { p_org: orgId })
+  if (!nativo.vigiaLigado?.() || st.org?.id !== orgId) return
+  if (error) throw new Error('Não foi possível confirmar qual aparelho está vigiando.')
+  st.vigia = v ?? null
+  await repassarAvisos().catch(() => undefined)
+  if (!nativo.vigiaLigado?.() || st.org?.id !== orgId) return
+  if (!logado) {
+    if (st.logadoAntes) sessaoCaiu()
+    else mudarStatus('Entre no Compras.gov.br para o celular vigiar.')
+    return
+  }
+  st.logadoAntes = !st.loginRecusado
+  if (st.vigia?.eleito && st.vigia.eleito.id !== st.aparelhoId) {
+    mudarStatus(`De reserva: ${st.vigia.eleito.tipo === 'computador' ? 'o computador' : 'o aparelho'} ${st.vigia.eleito.nome} está lendo o portal. O celular assume se ele parar.`)
+    return
+  }
+  await lerCompras()
+  st.erro = ''
+}
+
+const ciclo = criarCicloVigia({
+  sinalizar, acompanhar, concluir: desenhar,
+  erroSinal: (e) => { st.erroSinal = e?.message ?? String(e) },
+  erroLeitura: (e) => { st.erro = e?.message ?? String(e); mudarStatus(st.erro) },
+})
 
 async function lerCompras() {
   const org = st.org.id
@@ -124,11 +133,16 @@ async function lerCompras() {
   const estado = ler('estado:' + org, { modelo: null, compras: {} })
   estado.compras = L.limparEstado(estado.compras, agora)
   const ctx = { empresas: st.empresas, agora }
+  let tentativas = 0, confirmadas = 0
+  const emVigia = () => nativo.vigiaLigado?.() && st.org?.id === org
   for (const alvo of L.devidosDe(alvos, estado.compras, agora)) {
+    if (!emVigia()) return
+    tentativas++
     const ant = { ...(estado.compras[alvo.chave] ?? {}) }
     try {
       if (L.quadroDevido(ant, agora)) {
         const r = await lerNoPortal(L.codigoQuadro(alvo))
+        if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
         const q = r && L.lerQuadro(r, ant, ctx)
         if (q?.eventos.length) await gravarEventos(alvo, q.eventos)
@@ -136,6 +150,7 @@ async function lerCompras() {
       }
       if (alvo.itens.length && L.itensDevidos(ant, agora)) {
         const r = await lerNoPortal(L.codigoItens(alvo))
+        if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
         const it = r && L.lerItens(r, ant, { ...ctx, chave: alvo.chave })
         if (it?.eventos.length) await gravarEventos(alvo, it.eventos)
@@ -144,6 +159,7 @@ async function lerCompras() {
       let lido = null
       for (const modelo of L.modelosChat(estado.modelo)) {
         const r = await lerNoPortal(L.codigoChat(modelo, alvo))
+        if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
         lido = r && L.lerChat(r, ant, ctx)
         if (lido) { estado.modelo = modelo; break }
@@ -152,6 +168,11 @@ async function lerCompras() {
         if (lido.novos.length) await gravarEventos(alvo, lido.novos)
         Object.assign(ant, { lidoEm: agora.getTime(), falhas: 0, vistos: lido.vistos })
         await marcarLeitura(alvo)
+        confirmadas++
+        st.loginRecusado = false
+        st.logadoAntes = true
+        st.leituraFalhou = false
+        st.ultimaLeitura = agoraISO(); gravar('ultimaLeitura', st.ultimaLeitura)
       } else Object.assign(ant, { lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 })
       estado.compras[alvo.chave] = ant
     } catch {
@@ -160,7 +181,9 @@ async function lerCompras() {
     }
     gravar('estado:' + org, estado)
   }
-  st.ultimaLeitura = agoraISO(); gravar('ultimaLeitura', st.ultimaLeitura)
+  if (tentativas && !confirmadas) st.leituraFalhou = true
+  if (st.loginRecusado) { mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.'); return }
+  if (st.leituraFalhou) { mudarStatus('Não foi possível confirmar a leitura do Compras.gov.br. O celular vai tentar de novo.'); return }
   mudarStatus(`Vigiando ${alvos.length} pregão(ões) do Compras.gov.br pelo celular.`)
 }
 
@@ -186,13 +209,16 @@ async function gravarEventos(alvo, eventos) {
 
 /** Sessão do vigia lida agora: o Sentinela mostra a compra como acompanhada por este aparelho. */
 async function marcarLeitura(alvo) {
-  await sb.from('pav_sessoes').update({ sinal_em: agoraISO(), computador_id: st.aparelhoId })
+  const { error } = await sb.from('pav_sessoes').update({ sinal_em: agoraISO(), computador_id: st.aparelhoId })
     .eq('org_id', st.org.id).eq('portal', 'comprasgov').eq('chave', alvo.chave).eq('situacao', 'vigia')
+  if (error) throw new Error('Não foi possível confirmar a leitura no LicitaForce.')
 }
 
 function sessaoCaiu() {
+  const novaRecusa = !st.loginRecusado
+  st.loginRecusado = true
   st.logadoAntes = false
-  nativo?.notificar?.('O Compras.gov.br encerrou o login no celular', 'Abra o LicitaForce Sentinela e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
+  if (novaRecusa) nativo?.notificar?.('O Compras.gov.br encerrou o login no celular', 'Abra o LicitaForce Sentinela e entre de novo no Compras.gov.br para o celular continuar vigiando.', 'lf-portal')
   mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.')
 }
 
@@ -277,12 +303,13 @@ function desenhar() {
   $('empresa').textContent = st.org?.nome ?? ''; $('empresa').title = st.org?.nome ?? ''
   $('versao').textContent = versao ? `app ${versao}` : ''
   const ligado = !!nativo.vigiaLigado?.()
-  const portal = !!nativo.portalLogado?.()
+  const portal = !!nativo.portalLogado?.() && !st.loginRecusado
   const eleito = st.vigia?.eleito
-  const lendo = ligado && portal && (!eleito || eleito.id === st.aparelhoId)
-  $('selo').textContent = !ligado ? 'Vigia desligado' : lendo ? 'Vigiando' : portal ? 'De reserva' : 'Sem login no portal'
-  $('selo').className = 'selo ' + (!ligado ? 'neutro' : lendo ? 'ok' : portal ? 'azul' : 'alerta')
-  $('status').textContent = ligado ? st.status : 'Ligue o vigia para o celular acompanhar o Compras.gov.br quando o computador estiver desligado.'
+  const reserva = portal && eleito && eleito.id !== st.aparelhoId
+  const leituraFalhou = st.leituraFalhou && !reserva
+  $('selo').textContent = !ligado ? 'Vigia desligado' : st.erroSinal ? 'Sem sinal confirmado' : !portal ? 'Sem login no portal' : reserva ? 'De reserva' : leituraFalhou ? 'Leitura não confirmada' : 'Vigiando'
+  $('selo').className = 'selo ' + (!ligado ? 'neutro' : st.erroSinal || !portal || leituraFalhou ? 'alerta' : reserva ? 'azul' : 'ok')
+  $('status').textContent = ligado ? (st.erroSinal || st.status) : 'Ligue o vigia para o celular acompanhar o Compras.gov.br quando o computador estiver desligado.'
   $('portal').textContent = portal ? 'Conectado ao Compras.gov.br' : 'Sem login no Compras.gov.br'
   $('portal').className = portal ? 'ok' : 'alerta'
   $('botaoPortal').textContent = portal ? 'Ver o Compras.gov.br' : 'Entrar no Compras.gov.br'
@@ -297,8 +324,8 @@ function desenhar() {
     li.textContent = `${a.tipo === 'android' ? '📱' : '💻'} ${a.nome}${a.id === st.aparelhoId ? ' (este celular)' : ''}: ${papel}`
     lista.append(li)
   }
-  $('erro').textContent = st.erro
-  $('erro').hidden = !st.erro
+  $('erro').textContent = st.erroSinal || st.erro
+  $('erro').hidden = !(st.erroSinal || st.erro)
 }
 
 async function entrar(ev) {
@@ -318,6 +345,7 @@ async function sair() {
   nativo?.ligarVigia?.(false)
   await sb.auth.signOut().catch(() => undefined)
   st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
+  st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
   desenhar()
 }
 
