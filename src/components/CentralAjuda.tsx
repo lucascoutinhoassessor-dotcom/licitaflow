@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
   ArrowRight,
@@ -19,12 +19,13 @@ import {
   Radar,
   Rocket,
   Search,
+  Smartphone,
   ThumbsDown,
   ThumbsUp,
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { CATEGORIAS_AJUDA, combinaBusca, PERGUNTAS, TUTORIAIS, VIDEOS, type CategoriaAjuda, type Tutorial, type VideoAjuda } from '@/lib/centralAjuda'
+import { CATEGORIAS_AJUDA, combinaBusca, encontrarTutorialAjuda, PERGUNTAS, TUTORIAIS, VIDEOS, type CategoriaAjuda, type Tutorial, type VideoAjuda } from '@/lib/centralAjuda'
 import { Badge, Button, Card, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +33,7 @@ const ICONES: Record<CategoriaAjuda, LucideIcon> = {
   primeiros: Rocket,
   oportunidades: Radar,
   processos: Gavel,
+  sentinela: Smartphone,
   analise: LineChart,
   ia: Bot,
   documentos: FileCheck2,
@@ -108,7 +110,15 @@ function Pergunta({ pergunta, resposta, categoria }: { pergunta: string; respost
 export function CentralAjuda({ aoContatar, children }: { aoContatar: (tipo: 'suporte' | 'sugestao', assunto?: string) => void; children: ReactNode }) {
   const [busca, setBusca] = useState('')
   const [categoria, setCategoria] = useState<CategoriaAjuda | ''>('')
-  const [tutorial, setTutorial] = useState<Tutorial | null>(null)
+  const [params, setParams] = useSearchParams()
+  const tutorial = encontrarTutorialAjuda(params.get('tutorial'))
+
+  function setTutorial(t: Tutorial | null) {
+    const proximos = new URLSearchParams(params)
+    if (t) proximos.set('tutorial', t.id)
+    else proximos.delete('tutorial')
+    setParams(proximos, { replace: true, preventScrollReset: true })
+  }
   const [video, setVideo] = useState<VideoAjuda | null>(null)
   const [avaliados, setAvaliados] = useState<Record<string, boolean>>({})
 
@@ -365,6 +375,11 @@ export function CentralAjuda({ aoContatar, children }: { aoContatar: (tipo: 'sup
                   <Button tamanho="sm" variante="contorno" onClick={() => avaliar(tutorial, true)}><ThumbsUp className="h-4 w-4" /> Sim</Button>
                   <Button tamanho="sm" variante="contorno" onClick={() => avaliar(tutorial, false)}><ThumbsDown className="h-4 w-4" /> Não, preciso de ajuda</Button>
                 </div>
+              )}
+              {tutorial.download && (
+                <a href={tutorial.download.url} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full lf-degrade px-5 py-2 text-center text-sm font-semibold text-white hover:brightness-110">
+                  {tutorial.download.rotulo} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+                </a>
               )}
               {tutorial.rota && (
                 <Link to={tutorial.rota} className="inline-flex h-10 items-center justify-center gap-2 rounded-full lf-degrade px-5 text-sm font-semibold text-white hover:brightness-110">

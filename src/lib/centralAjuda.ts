@@ -1,10 +1,13 @@
 /** Conteúdo da Central de Ajuda: categorias, tutoriais passo a passo, vídeos e perguntas frequentes. */
 
-export type CategoriaAjuda = 'primeiros' | 'oportunidades' | 'processos' | 'analise' | 'ia' | 'documentos' | 'conta'
+import { LINK_APP_ANDROID, LINK_APP_LICITAFORCE } from './triadeVigia'
+
+export type CategoriaAjuda = 'primeiros' | 'oportunidades' | 'processos' | 'analise' | 'ia' | 'documentos' | 'conta' | 'sentinela'
 
 export const CATEGORIAS_AJUDA: { id: CategoriaAjuda; rotulo: string; descricao: string }[] = [
   { id: 'primeiros', rotulo: 'Primeiros passos', descricao: 'Configure a conta, a empresa e a equipe.' },
   { id: 'oportunidades', rotulo: 'Oportunidades', descricao: 'Encontre editais e leve-os para o funil.' },
+  { id: 'sentinela', rotulo: 'Sentinela no Android', descricao: 'Instale o vigia, configure o celular e retome a leitura.' },
   { id: 'processos', rotulo: 'Processos e prazos', descricao: 'Acompanhe cada licitação até o resultado.' },
   { id: 'analise', rotulo: 'Análise e preços', descricao: 'Mercado, concorrentes e preços homologados.' },
   { id: 'ia', rotulo: 'Agentes de IA', descricao: 'Leitor de editais, jurídico e assistentes.' },
@@ -22,9 +25,85 @@ export interface Tutorial {
   dica?: string
   rota?: string
   rotuloRota?: string
+  download?: { url: string; rotulo: string }
+}
+
+export const TUTORIAL_SENTINELA = {
+  instalar: 'sentinela-instalar-android',
+  permissoes: 'sentinela-ajustes-android',
+  conexao: 'sentinela-retomar-leitura',
+} as const
+
+export function linkTutorialAjuda(id: string) {
+  return '/suporte?' + new URLSearchParams({ tutorial: id }).toString()
+}
+
+export function encontrarTutorialAjuda(id: string | null) {
+  return TUTORIAIS.find((t) => t.id === id) ?? null
 }
 
 export const TUTORIAIS: Tutorial[] = [
+  {
+    id: TUTORIAL_SENTINELA.instalar,
+    categoria: 'sentinela',
+    titulo: 'Instale ou atualize o Sentinela no Android',
+    resumo: 'Escolha o app do vigia e conecte as duas contas certas.',
+    minutos: 2,
+    passos: [
+      'No Android, abra este guia pelo site oficial do LicitaForce. Use o botão abaixo para baixar o LicitaForce Sentinela, o app que vigia o Compras.gov.br. O app LicitaForce sem “Sentinela” é o painel da conta, não o vigia.',
+      'Abra o arquivo baixado e confirme a instalação ou a atualização. Se aparecer uma faixa de atualização no Sentinela, siga o link oficial nela. Se o Android bloquear a instalação, não desative o Play Protect nem instale uma cópia recebida por mensagem.',
+      'Abra o LicitaForce Sentinela, entre na sua conta LicitaForce e confira a empresa que aparece no painel.',
+      'Toque em “Entrar no Compras.gov.br” e faça o login na página oficial do portal. Volte ao painel, toque em “Ligar o vigia” e confira os processos que serão acompanhados.',
+    ],
+    dica: 'Não envie senha nem código do gov.br ao suporte. Se a instalação continuar bloqueada, use o LicitaForce no navegador enquanto pede orientação à equipe.',
+    download: { url: LINK_APP_ANDROID, rotulo: 'Baixar o Sentinela oficial' },
+  },
+  {
+    id: TUTORIAL_SENTINELA.permissoes,
+    categoria: 'sentinela',
+    titulo: 'Configure os avisos e a bateria do Sentinela',
+    resumo: 'Entenda o que cada ajuste faz antes de ativar.',
+    minutos: 2,
+    passos: [
+      'No app LicitaForce Sentinela, abra “Configurar o celular”. Toque em “Liberar” apenas no ajuste de que precisa. Os nomes das telas variam de acordo com a versão do Android e a marca do aparelho.',
+      'Permita as notificações para ver os avisos do app. Se também usa o app LicitaForce para receber o sino da conta, confira as notificações nele.',
+      'Se o sinal parar com a tela apagada, confira “Bateria sem restrição” para o Sentinela. Isso permite que o app continue trabalhando em segundo plano e pode aumentar o consumo de bateria.',
+      'Se quiser que o Sentinela tente voltar à tela quando o Android o encerrar, avalie “Aparecer sobre outros apps”. Em celulares que oferecem “Início automático”, habilite-o apenas para o Sentinela se quiser que ele tente voltar sozinho. Só toque em “Já liberei” depois de conferir a configuração.',
+      'Volte ao painel e confira se o vigia está ligado. Se precisar manter as restrições, acompanhe pelo Pregão ao Vivo no computador ou consulte o portal oficial.',
+    ],
+    dica: 'Não é preciso ativar um serviço de acessibilidade nem escolher “Permitir configurações restritas” para seguir este guia.',
+    rota: '/app/agentes/sentinela',
+    rotuloRota: 'Abrir Sentinela',
+  },
+  {
+    id: TUTORIAL_SENTINELA.conexao,
+    categoria: 'sentinela',
+    titulo: 'O Sentinela desconectou? Confira a leitura do chat',
+    resumo: 'Veja como restaurar a conexão e distinguir sinal de leitura confirmada.',
+    minutos: 2,
+    passos: [
+      'Abra o LicitaForce Sentinela e confirme que o celular tem internet. Se estiver em “Vigia desligado”, toque em “Ligar o vigia”. Se o problema aparece com a tela apagada, confira “Configurar o celular”.',
+      'Se aparecer “Sem login no portal”, toque em “Entrar no Compras.gov.br” e conclua o login na página do governo. Estar logado no LicitaForce não substitui o login no Compras.gov.br.',
+      '“De reserva” quer dizer que outro aparelho assume a leitura. Abra “Quem está vigiando o Compras.gov.br” no Sentinela do painel para saber qual.',
+      'Quando o celular estiver responsável, confira “Última leitura pelo celular”. Sinal recente só indica que o aparelho se comunicou com o LicitaForce. Se aparecer “Leitura não confirmada” ou se o horário da última leitura não avançar, consulte o chat diretamente no Compras.gov.br; não espere um aviso durante a disputa.',
+      'Se continuar sem funcionar, anote a mensagem exibida, a versão do app, o modelo do aparelho e se aconteceu com a tela apagada. Esses dados ajudam o suporte sem precisar compartilhar sua senha.',
+    ],
+    rota: '/app/agentes/sentinela',
+    rotuloRota: 'Ver quem está vigiando',
+  },
+  {
+    id: 'pdf-contratos-financeiro',
+    categoria: 'documentos',
+    titulo: 'Baixe e encontre os PDFs de Contratos e Financeiro',
+    resumo: 'Gere o relatório e saiba em que pasta procurá-lo.',
+    minutos: 1,
+    passos: [
+      'Abra um contrato ou entre em Financeiro, confira a empresa e o período, e toque em “Baixar relatório PDF”. No Financeiro, é preciso haver contratos no recorte para gerar o relatório.',
+      'No app LicitaForce no Android, abra “Arquivos” ou “Meus arquivos” e consulte “Downloads”. Se o sistema pedir onde salvar, procure na pasta que você escolheu.',
+      'Se o app não conseguir salvar, atualize o app LicitaForce pelo botão oficial abaixo ou tente baixar pelo navegador. Se o botão não aparece, confira com o administrador da conta se a exportação está liberada.',
+    ],
+    download: { url: LINK_APP_LICITAFORCE, rotulo: 'Baixar o app LicitaForce oficial' },
+  },
   {
     id: 'configurar-empresa',
     categoria: 'primeiros',
