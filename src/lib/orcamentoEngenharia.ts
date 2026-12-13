@@ -1,0 +1,85 @@
+import { calcularMemoriaBdi, type ComponentesBdi } from './memoriaBdi'
+
+export type LinhaOrcamento = {
+  id: number
+  codigo: string
+  descricao: string
+  unidade: string
+  quantidade: string
+  materiais: string
+  maoObra: string
+  equipamentos: string
+  outros: string
+  mes: string
+}
+
+const custos = ['materiais', 'maoObra', 'equipamentos', 'outros'] as const
+export const formatarMoeda = (n: number) => new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'}).format(n)
+export const formatarPercentual = (n: number) => (n * 100).toLocaleString('pt-BR', {maximumFractionDigits: 2}) + '%'
+export const arredondar = (n: number, casas = 2) => Math.round(n * 10 ** casas + Math.abs(n * 10 ** casas) * Number.EPSILON) / 10 ** casas
+
+export function decimal(valor: string) {
+  const s = valor.trim()
+  if (!/^\d+(?:[,.]\d{1,4})?$/.test(s)) return null
+  const n = Number(s.replace(',', '.'))
+  return n <= 1_000_000 ? n : null
+}
+
+export function novaLinha(id: number): LinhaOrcamento {
+  return {id, codigo: '', descricao: '', unidade: '', quantidade: '', materiais: '', maoObra: '', equipamentos: '', outros: '', mes: '1'}
+}
+
+export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string | ComponentesBdi) {
+  const erros: string[] = []
+  const porComponente = typeof percentualBdi !== 'string'
+  const calculo = porComponente ? calcularMemoriaBdi(percentualBdi) : null
+  const percentual = typeof percentualBdi === 'string' ? decimal(percentualBdi) : null
+  const bdi = calculo?.memoria?.bdi ?? (percentual ?? 0) / 100
+  if (calculo?.erro) erros.push(calculo.erro)
+  if (!porComponente && (percentual === null || percentual > 1000)) erros.push('Informe um BDI entre 0% e 1.000%, ou selecione sem BDI.')
+  const linhas = itens.flatMap((item, indice) => {
+    const qtd = decimal(item.quantidade)
+    const valores = custos.map((key) => item[key].trim() ? decimal(item[key]) : 0)
+    const mes = decimal(item.mes)
+    if (!item.descricao.trim() || !item.unidade.trim() || qtd === null || qtd <= 0 ||
+        !custos.some((key) => item[key].trim()) || valores.some((valor) => valor === null) ||
+        mes === null || !Number.isInteger(mes) || mes < 1 || mes > 60) {
+      erros.push(`Linha ${indice + 1}: preencha serviço, unidade, quantidade, ao menos um custo e a etapa de 1 a 60.`)
+      return []
+    }
+    const [materiais, maoObra, equipamentos, outros] = valores as number[]
+    const unitario = arredondar(materiais + maoObra + equipamentos + outros, 4)
+    const direto = arredondar(qtd * unitario)
+    const total = arredondar(qtd * unitario * (1 + bdi))
+    if (total > 1_000_000_000) { erros.push(`Linha ${indice + 1}: valor acima do limite do orçamento.`); return [] }
+    return [{...item, descricao:item.descricao.trim(), unidade:item.unidade.trim(), qtd, materiais, maoObra, equipamentos, outros, mes, unitario, direto, total}]
+  })
+  const direto = arredondar(linhas.reduce((s, x) => s + x.direto, 0))
+  const total = arredondar(linhas.reduce((s, x) => s + x.total, 0))
+  if (!itens.length) erros.push('Inclua pelo menos uma linha.')
+  const porServico = new Map<string, typeof linhas[number]>()
+  for (const linha of linhas) {
+    const chave = JSON.stringify([linha.codigo.trim().toLowerCase(), linha.descricao.toLowerCase(), linha.unidade.toLowerCase()])
+    const anterior = porServico.get(chave)
+    porServico.set(chave, anterior ? {...anterior, total: arredondar(anterior.total + linha.total)} : linha)
+  }
+  let acumulado = 0
+  const abc = [...porServico.values()].sort((a,b) => b.total - a.total || a.id-b.id).map((linha) => {
+    const precedente = total ? acumulado / total : 0
+    acumulado = arredondar(acumulado + linha.total)
+    const faixa = total ? precedente < .8 ? 'A' : precedente < .95 ? 'B' : 'C' : '—'
+    return {...linha, faixa, participacao: total ? linha.total / total : 0, acumulado: total ? acumulado / total : 0}
+  })
+  let saldo = 0
+  const cronograma = Array.from({length:Math.max(0, ...linhas.map(x => x.mes))}, (_,i) => {
+    const mes = i + 1
+    const servicos = linhas.filter(x => x.mes === mes)
+    const valor = arredondar(servicos.reduce((s,x) => s + x.total,0))
+    saldo = arredondar(saldo + valor)
+    return {mes, servicos, valor, acumulado:saldo, participacao:total ? valor / total : 0}
+  })
+  return {linhas, erros, abc, cronograma, direto, total, bdi, memoriaBdi:calculo?.memoria, acrescimo:arredondar(total-direto)}
+}
+
+export type OrcamentoCalculado = ReturnType<typeof calcularOrcamento>
+export type ReferenciaOrcamento = { fonte:'SINAPI'|'SICRO'; uf:string; competencia:string; regime:'com_desoneracao'|'sem_desoneracao'; revisao:string; codigo:string; custo:number|null }

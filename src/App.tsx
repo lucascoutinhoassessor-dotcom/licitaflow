@@ -6,6 +6,7 @@ const MasterMentoria = lazy(() => import('@/pages/master/Mentoria'))
 const MasterSaude = lazy(() => import('@/pages/master/Saude'))
 const MasterFornecedores = lazy(() => import('@/pages/master/FornecedoresMaster'))
 const MentoriaCliente = lazy(() => import('@/pages/app/Mentoria'))
+const MetasCliente = lazy(() => import('@/pages/app/Metas'))
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazy, preCarregarPaginas } from '@/lib/carregarPagina'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
@@ -20,6 +21,8 @@ import { GuardaModulo } from '@/components/GuardaModulo'
 import { LimiteDeErro } from '@/components/LimiteDeErro'
 import { ConfiguracaoPendente } from '@/pages/ConfiguracaoPendente'
 import { ContaSuspensa } from '@/pages/ContaSuspensa'
+import { etapaEntrada, pulouPrimeiraEmpresa } from '@/lib/primeiraEmpresa'
+import { AvisoPrimeiraEmpresa } from '@/components/AvisoPrimeiraEmpresa'
 import { AplicarCupomPendente } from '@/components/CupomPendente'
 import { AcessoNegadoMaster } from '@/pages/master/AcessoNegado'
 
@@ -31,6 +34,7 @@ const RecuperarSenha = lazy(() => import('@/pages/auth/RecuperarSenha'))
 const RedefinirSenha = lazy(() => import('@/pages/auth/RedefinirSenha'))
 const ConfirmarEmail = lazy(() => import('@/pages/auth/ConfirmarEmail'))
 const Convite = lazy(() => import('@/pages/Convite'))
+const OportunidadePublica = lazy(() => import('@/pages/OportunidadePublica'))
 const Onboarding = lazy(() => import('@/pages/Onboarding'))
 const Painel = lazy(() => import('@/pages/app/Painel'))
 const Empresas = lazy(() => import('@/pages/app/Empresas'))
@@ -42,6 +46,7 @@ const AnaliseMercado = lazy(() => import('@/pages/app/AnaliseMercado'))
 const AnaliseEmpresas = lazy(() => import('@/pages/app/AnaliseEmpresas'))
 const AnaliseEmpresaDetalhe = lazy(() => import('@/pages/app/AnaliseEmpresaDetalhe'))
 const HistoricoPrecos = lazy(() => import('@/pages/app/HistoricoPrecos'))
+const Planilhas = lazy(() => import('@/pages/app/Planilhas'))
 const CompraDetalhe = lazy(() => import('@/pages/app/CompraDetalhe'))
 const ImportarPropostas = lazy(() => import('@/pages/app/ImportarPropostas'))
 const EmBreve = lazy(() => import('@/pages/app/EmBreve'))
@@ -54,6 +59,8 @@ const ContratoDetalhe = lazy(() => import('@/pages/app/contratos/ContratoDetalhe
 const Financeiro = lazy(() => import('@/pages/app/Financeiro'))
 const Juridico = lazy(() => import('@/pages/app/Juridico'))
 const Agentes = lazy(() => import('@/pages/app/Agentes'))
+const GuardaLeitor = lazy(() => import('@/pages/app/LeitorInicio').then(m => ({ default: m.GuardaLeitor })))
+const LeitorInicio = lazy(() => import('@/pages/app/LeitorInicio'))
 const LeitorEdital = lazy(() => import('@/pages/app/LeitorEdital'))
 const Sentinela = lazy(() => import('@/pages/app/Sentinela'))
 const RadarAgente = lazy(() => import('@/pages/app/Radar'))
@@ -97,6 +104,7 @@ const SugestoesCliente = lazy(() => import('@/pages/relacionamento/SugestoesClie
 const MasterSomAviso = lazy(() => import('@/pages/master/SomAviso'))
 const MasterNotificacoes = lazy(() => import('@/pages/master/Notificacoes'))
 const MasterMensagensIA = lazy(() => import('@/pages/master/MensagensIA'))
+const MasterEngajamento = lazy(() => import('@/pages/master/Engajamento'))
 const NaoEncontrada = lazy(() => import('@/pages/NaoEncontrada'))
 
 function ExigeLogin({ children }: { children: ReactNode }) {
@@ -104,22 +112,32 @@ function ExigeLogin({ children }: { children: ReactNode }) {
   const loc = useLocation()
   if (carregando) return <Carregando telaCheia />
   if (recuperandoSenha) return <Navigate to="/redefinir-senha" replace />
+  if (!user) {
+    // Link de oportunidade compartilhado: quem não tem conta vê a vitrine pública em vez do login.
+    const oportunidade = /^\/app\/oportunidades\/(\d{14})\/(\d{4})\/(\d+)\/?$/.exec(loc.pathname)
+    if (oportunidade) return <Navigate to={`/oportunidade/${oportunidade[1]}/${oportunidade[2]}/${oportunidade[3]}`} replace />
+  }
   if (!user) return <Navigate to={`/entrar?voltar=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
-  return <OrgProvider>{children}</OrgProvider>
+  const raizApp = loc.pathname === '/app' || loc.pathname === '/app/'
+  const entrada = raizApp || loc.pathname.startsWith('/app/') || loc.pathname === '/onboarding' || loc.pathname === '/onboarding/'
+  const solicitadas = raizApp ? new URLSearchParams(loc.search).getAll('org') : []
+  return <OrgProvider entrada={entrada} orgSolicitada={solicitadas.length === 1 ? solicitadas[0] : null}>{children}</OrgProvider>
 }
 
 function ExigeOrganizacao() {
+  const { user } = useAuth()
   const { carregando, org, empresas } = useOrg()
   if (carregando) return <Carregando telaCheia />
-  if (org?.suspensa) return <ContaSuspensa />
-  if (!org || empresas.length === 0) return <Navigate to="/onboarding" replace />
+  const etapa = etapaEntrada(org, empresas.length, !!user && !!org && pulouPrimeiraEmpresa(user.id, org.id))
+  if (etapa === 'suspensa') return <ContaSuspensa />
+  if (etapa !== 'painel') return <Navigate to="/onboarding" replace />
   return (
     <AppLayout>
       <PreCarregarPaginas />
       <AplicarCupomPendente />
       <LimiteDeErroDaRota>
         <Suspense fallback={<Carregando />}>
-          <GuardaModulo><Outlet /></GuardaModulo>
+          <GuardaModulo><AvisoPrimeiraEmpresa /><Outlet /></GuardaModulo>
         </Suspense>
       </LimiteDeErroDaRota>
     </AppLayout>
@@ -195,6 +213,7 @@ export default function App() {
           <Route path="/redefinir-senha" element={<RedefinirSenha />} />
           <Route path="/confirmar-email" element={<ConfirmarEmail />} />
           <Route path="/convite/:token" element={<Convite />} />
+          <Route path="/oportunidade/:cnpj/:ano/:seq" element={<OportunidadePublica />} />
           <Route path="/cobrancas" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Cobrancas /></div></ExigeLogin>} />
           <Route path="/suporte" element={<ExigeLogin><div className="painel-conteudo mx-auto max-w-5xl p-4 sm:p-8"><Suporte /></div></ExigeLogin>} />
           <Route path="/onboarding" element={<ExigeLogin><Onboarding /></ExigeLogin>} />
@@ -227,10 +246,12 @@ export default function App() {
             <Route path="contratos" element={<Contratos />} />
             <Route path="contratos/:id" element={<ContratoDetalhe />} />
             <Route path="financeiro" element={<Financeiro />} />
-            <Route path="juridico" element={<Navigate to="/app/juridico/impugnacao" replace />} />
+            <Route path="planilhas" element={<Planilhas />} />
+            <Route path="juridico" element={<Juridico />} />
             <Route path="juridico/:tipo" element={<Juridico />} />
             <Route path="agentes" element={<Agentes />} />
-            <Route path="agentes/leitor/:cnpj/:ano/:seq" element={<LeitorEdital />} />
+            <Route path="agentes/leitor" element={<GuardaLeitor><LeitorInicio /></GuardaLeitor>} />
+            <Route path="agentes/leitor/:cnpj/:ano/:seq" element={<GuardaLeitor><LeitorEdital /></GuardaLeitor>} />
             <Route path="agentes/sentinela" element={<Sentinela />} />
             <Route path="agentes/radar" element={<RadarAgente />} />
             <Route path="agentes/cotador" element={<CotadorInicio />} />
@@ -242,6 +263,7 @@ export default function App() {
             <Route path="avisos" element={<Avisos />} />
             <Route path="quadro" element={<QuadroInformativo />} />
             <Route path="mentoria" element={<MentoriaCliente />} />
+            <Route path="metas" element={<MetasCliente />} />
             <Route path="sugestoes" element={<SugestoesCliente />} />
             <Route path="relatorios" element={<RelatoriosCliente />} />
             <Route path="plano" element={<MeuPlano />} />
@@ -286,6 +308,7 @@ export default function App() {
             <Route path="som-aviso" element={<MasterSomAviso />} />
             <Route path="notificacoes" element={<MasterNotificacoes />} />
             <Route path="mensagens-ia" element={<MasterMensagensIA />} />
+            <Route path="engajamento" element={<MasterEngajamento />} />
           </Route>
 
           <Route path="*" element={<NaoEncontrada />} />

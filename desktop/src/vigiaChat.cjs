@@ -100,6 +100,12 @@ function codigoLerChat(urls) {
   })()`
 }
 
+/** Só uma negativa inequívoca encerra o estado autenticado; um item proibido não é um logout. */
+function sessaoRecusada(respostas) {
+  if (!Array.isArray(respostas) || !respostas.length) return false
+  return respostas.some((r) => r?.sessao === false) || respostas.every((r) => r?.status === 401)
+}
+
 /** A resposta parece um chat (lista de mensagens ou objeto com lista)? Página HTML ou erro não serve. */
 function pareceChat(corpo) {
   try {
@@ -142,6 +148,10 @@ function criarVigia(arquivo) {
     },
     confirmar(modelo) { if (dados.modelo !== modelo) { dados.modelo = modelo; dados.fonteModelo = 'teste'; sujo = true } },
     esquecerModelo() { if (dados.fonteModelo === 'teste') { dados.modelo = null; dados.fonteModelo = null; sujo = true } },
+    comprasDaConta(conta) {
+      return Object.fromEntries(Object.entries(dados.compras).filter(([k]) => k.startsWith(conta + ':'))
+        .map(([k, v]) => [k.slice(conta.length + 1), v]))
+    },
     registrar(chave, parcial) { dados.compras[chave] = { ...(dados.compras[chave] ?? {}), ...parcial }; sujo = true },
     salvar() {
       if (!sujo) return
@@ -153,4 +163,24 @@ function criarVigia(arquivo) {
   }
 }
 
-module.exports = { CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, separarNovos, criarVigia }
+/** O cursor só muda quando o lote confirmado (inclusive vazio) pertence à leitura atual. */
+async function confirmarLeitura({ novos, confirmar, registrar }) {
+  await confirmar(novos)
+  registrar()
+}
+
+/**
+ * Motivo legível de uma leitura do chat que não trouxe mensagens (vai para o registro da conta no Master).
+ * Só status e quantidade: nunca o token nem o corpo da resposta.
+ */
+function motivoFalha(respostas) {
+  const lista = Array.isArray(respostas) ? respostas.filter(Boolean) : []
+  if (!lista.length) return 'nenhum endereço do chat foi tentado'
+  const ok = lista.filter((r) => r.ok)
+  if (ok.length) return `o portal respondeu, mas não no formato de chat (${ok.length} resposta(s))`
+  const porStatus = {}
+  for (const r of lista) { const k = r.status ? 'HTTP ' + r.status : 'sem resposta (rede)'; porStatus[k] = (porStatus[k] ?? 0) + 1 }
+  return Object.entries(porStatus).map(([k, n]) => `${k} em ${n} endereço(s)`).join(', ')
+}
+
+module.exports = { motivoFalha, confirmarLeitura, CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }

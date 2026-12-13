@@ -3,7 +3,8 @@
 //   licitaforce = sempre a vinheta + voz padrão (public/sons/licitaforce.mp3)
 //   ping        = duas notas curtas geradas na hora
 //   silencio    = nada
-// Toca pelo Web Audio, então só soa se o navegador já liberou áudio (houve um toque/clique na página).
+// Toca pelo Web Audio, então só soa se o navegador já liberou áudio (houve um toque/clique na página;
+// liberarSomNoPrimeiroToque, chamado em src/main.tsx, libera logo no primeiro toque).
 // Se um arquivo não carregar, cai no "ping" de duas notas.
 import { baixarSomAviso, SOM_PADRAO, type SomAviso } from './somAviso'
 
@@ -20,6 +21,31 @@ function carregar(c: AudioContext, qual: 'principal' | 'licitaforce') {
   const buffer = dados.then(d => c.decodeAudioData(d)).catch(() => { cache.delete(qual); return null })
   cache.set(qual, { buffer, em: Date.now() })
   return buffer
+}
+
+function contexto() {
+  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctor) return null
+  ctx = ctx || new Ctor()
+  return ctx
+}
+
+/**
+ * O navegador só libera áudio depois de um toque/clique na página. Liberando já no primeiro toque,
+ * o som do aviso toca depois mesmo com o app minimizado ou em segundo plano (a página segue viva).
+ */
+export function liberarSomNoPrimeiroToque() {
+  const eventos = ['pointerdown', 'keydown', 'touchend'] as const
+  const liberar = () => {
+    const c = contexto()
+    if (!c) return
+    void c.resume().catch(() => undefined).then(() => {
+      if (c.state !== 'running') return
+      eventos.forEach(ev => window.removeEventListener(ev, liberar, true))
+      void carregar(c, 'principal')
+    })
+  }
+  eventos.forEach(ev => window.addEventListener(ev, liberar, true))
 }
 
 function tocarNotas(c: AudioContext) {
@@ -41,9 +67,8 @@ function tocarNotas(c: AudioContext) {
 export async function tocarPing(som: SomAviso | string = 'principal') {
   if (som === 'silencio') return
   try {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return
-    ctx = ctx || new Ctor()
+    ctx = contexto()
+    if (!ctx) return
     if (ctx.state === 'suspended') await ctx.resume().catch(() => undefined)
     if (ctx.state !== 'running') return
     if (som === 'ping') return tocarNotas(ctx)

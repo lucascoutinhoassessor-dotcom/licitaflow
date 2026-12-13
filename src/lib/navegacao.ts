@@ -1,4 +1,5 @@
 import {
+  FileSpreadsheet,
   Bot,
   Headphones,
   Bell,
@@ -25,6 +26,7 @@ import {
   Scale,
   FileText,
   GraduationCap,
+  Trophy,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -104,6 +106,12 @@ export const GRUPOS_NAV: GrupoNav[] = [
         icone: Wallet,
         descricao: 'Faturamento, notas fiscais, recebimentos e prazo médio de pagamento por órgão.',
       },
+      {
+        rota: '/app/planilhas',
+        rotulo: 'Planilhas',
+        icone: FileSpreadsheet,
+        descricao: 'Curva ABC dos itens de cada processo e planilhas de orçamento de engenharia (com e sem BDI, cronograma), com exportação para Excel e PDF.',
+      },
     ],
   },
   {
@@ -179,6 +187,7 @@ export const NAV_CONTA: ItemNav[] = [
   { rota: '/app/plano', rotulo: 'Meu plano e uso', icone: CreditCard },
   { rota: '/cobrancas', rotulo: 'Cobranças do LicitaForce', icone: Wallet },
   { rota: '/app/mentoria', rotulo: 'Mentoria', icone: GraduationCap, descricao: 'Oportunidades, dicas e metas do seu mentor e o seu desempenho no grupo. Aparece só para quem está num grupo de mentoria.' },
+  { rota: '/app/metas', rotulo: 'Metas e pontos', icone: Trophy, descricao: 'Plano de hoje com as metas do dia, metas que a empresa define e as da Mentoria, com pontos, níveis e sequência de dias.' },
   { rota: '/app/quadro', rotulo: 'Quadro informativo', icone: Bell },
   { rota: '/app/sugestoes', rotulo: 'Minhas sugestões', icone: Headphones },
   { rota: '/app/avisos', rotulo: 'Avisos', icone: Bell },

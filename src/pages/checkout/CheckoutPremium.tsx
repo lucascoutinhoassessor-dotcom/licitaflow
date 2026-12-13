@@ -10,7 +10,9 @@ import { supabase, mensagemErro } from '@/lib/supabase'
 import { carregarAssinatura, pagamentoAPI } from '@/lib/pagamentos'
 import { formatarData, formatarMoeda, apenasDigitos } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { CAMINHO_PAINEL_CLIENTE } from '@/lib/pwa'
 import { Logo } from '@/components/ui'
+import { textoEmpresas, textoProcessos, textoUsuarios } from '@/lib/planos'
 import {
   bandeira, cartaoValido, documentoValido, lerValidade, mascaraCartao, mascaraCep, mascaraDocumento,
   mascaraTelefone, mascaraValidade, precoCiclo, type Ciclo,
@@ -24,7 +26,6 @@ interface PagamentoAsaas {
 type Metodo = 'pix' | 'cartao'
 const CHAVE_PEDIDO = (email: string) => `lf-pedido:${email.trim().toLowerCase()}`
 const brl = (c: number) => formatarMoeda(c / 100)
-const lim = (n: number | null, um: string, varios: string) => n == null ? `${varios} ilimitados` : `${n} ${n === 1 ? um : varios}`
 
 // ---------------------------------------------------------------- peças visuais
 function Rotulo({ htmlFor, children, extra }: { htmlFor: string; children: ReactNode; extra?: ReactNode }) {
@@ -125,7 +126,7 @@ export default function CheckoutPremium() {
     if (p.toString() !== params.toString()) setParams(p, { replace: true })
   }, [plano?.id, ciclo, org]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const assinaturaAtiva = conta.data?.assinatura && ['ativa', 'atrasada'].includes(conta.data.assinatura.status)
+  const assinaturaAtiva = !!user && conta.data?.assinatura && ['ativa', 'atrasada'].includes(conta.data.assinatura.status)
   const cupomMudou = !!pedido && pedido.cupom !== cupomNoPedido && !(previa.isFetching && !!cupomCodigo)
   const desatualizado = !!pedido && !!plano && (pedido.plano !== plano.id || pedido.ciclo !== ciclo || cupomMudou)
   const desconto = plano && preco ? descontoCupom(cupomInfo, preco.cobrado, plano.id) : 0
@@ -223,7 +224,7 @@ export default function CheckoutPremium() {
     <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
     <h1 className="text-2xl font-semibold">Seu plano já está ativo</h1>
     <p className="text-muted-foreground">Para trocar de plano ou ciclo, use “Meu plano” dentro do sistema.</p>
-    <Link to="/app" className="inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">Ir para o LicitaForce</Link>
+    <a href={CAMINHO_PAINEL_CLIENTE} className="inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">Ir para o LicitaForce</a>
   </div></Moldura>
 
   const marcarInvalido = (ok: boolean) => tentouEnviar && !ok
@@ -253,7 +254,7 @@ export default function CheckoutPremium() {
                   <span className="text-2xl font-semibold tabular-nums tracking-tight">{brl(pc.porMes)}</span><span className="text-sm text-muted-foreground">/mês</span>
                 </div>
                 <p className="mt-0.5 h-4 text-xs text-muted-foreground">{ciclo === 'anual' ? `${brl(pc.cobrado)} por ano` : 'cobrado todo mês'}</p>
-                <p className="mt-3 text-xs text-muted-foreground">{lim(p.limite_empresas, 'empresa', 'empresas')} · {lim(p.limite_usuarios, 'usuário', 'usuários')}</p>
+                <p className="mt-3 text-xs text-muted-foreground">{textoEmpresas(p.limite_empresas)} · {textoUsuarios(p.limite_usuarios)}</p>
               </button>
             })}
           </div>
@@ -372,9 +373,9 @@ function SeletorCiclo({ ciclo, aoTrocar, pct }: { ciclo: Ciclo; aoTrocar: (c: Ci
 
 function Resumo({ plano, ciclo, preco, desconto, cupom, children }: { plano: PlanoCatalogo; ciclo: Ciclo; preco: ReturnType<typeof precoCiclo>; desconto: number; cupom: string | null; children?: ReactNode }) {
   const itens = [
-    lim(plano.limite_empresas, 'empresa (CNPJ)', 'empresas (CNPJs)'),
-    lim(plano.limite_usuarios, 'usuário', 'usuários'),
-    plano.limite_processos == null ? 'Processos ilimitados' : `Até ${plano.limite_processos} processos`,
+    plano.limite_empresas == null ? 'Empresas (CNPJs) ilimitadas' : textoEmpresas(plano.limite_empresas).replace(/empresas?$/, (e) => `${e} (${e === 'empresa' ? 'CNPJ' : 'CNPJs'})`),
+    textoUsuarios(plano.limite_usuarios),
+    plano.limite_processos == null ? 'Processos ilimitados' : `Até ${textoProcessos(plano.limite_processos)}`,
     'Radar de oportunidades em todos os portais', 'Alertas de prazos, certidões e disputas',
   ]
   return <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">

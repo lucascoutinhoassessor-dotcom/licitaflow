@@ -2,7 +2,7 @@ import {consultarChatPublico,eventosChatPublico,enviarAlertasChat} from './chatP
 // Agente Sentinela: compara a foto atual de cada edital no PNCP com a anterior e descreve o que mudou.
 // Chamado pelo pg_cron (POST /api/agentes?agente=sentinela&acao=verificar com o token x-coleta).
 // Não usa IA. Detalhes em docs/sentinela.md.
-import webpushPadrao from 'web-push'
+import webpushPadrao from './pushNativo.js'
 import { filtrarPushAgente, registrarNoSino } from './pushAgentes.js'
 
 const CONSULTA = 'https://pncp.gov.br/api/consulta/v1/orgaos'

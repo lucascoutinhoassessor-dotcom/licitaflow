@@ -7,6 +7,7 @@ import { formatarData, formatarMoeda, apenasDigitos } from '@/lib/format'
 import { useCatalogoPlanos } from '@/hooks/useCatalogoPlanos'
 import { carregarAssinatura, pagamentoAPI, FORMAS, STATUS_ASSINATURA, STATUS_FATURA, type Assinatura } from '@/lib/pagamentos'
 import { Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Select } from '@/components/ui'
+import { textoEmpresas, textoUsuarios } from '@/lib/planos'
 
 /** Assinatura recorrente (Asaas) da organização: contratar, trocar de plano, cancelar e faturas. */
 export function AssinaturaPainel({ org, master = false, planoInicial }: { org: string; master?: boolean; planoInicial?: string }) {
@@ -41,8 +42,8 @@ export function AssinaturaPainel({ org, master = false, planoInicial }: { org: s
         toast.success(f.cupom.trim() && r.valor_centavos ? `Assinatura criada com o cupom: ${formatarMoeda(r.valor_centavos / 100)} por cobrança.` : 'Assinatura criada no Asaas.')
         setCheckout({id:r.id})
       } else {
-        await pagamentoAPI({ acao: 'trocar_plano', id: q.data?.assinatura?.id, plano: f.plano, ciclo: f.ciclo })
-        toast.success('Plano alterado. As próximas cobranças já vêm com o novo valor.')
+        const r = await pagamentoAPI({ acao: 'trocar_plano', id: q.data?.assinatura?.id, plano: f.plano, ciclo: f.ciclo })
+        toast.success(r.apos_pagamento ? 'Plano alterado. O novo plano é liberado assim que a próxima cobrança, já com o novo valor, for paga.' : 'Plano alterado. As próximas cobranças já vêm com o novo valor.')
       }
       await recarregar(); setModal(null)
     } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado('') }
@@ -73,7 +74,7 @@ export function AssinaturaPainel({ org, master = false, planoInicial }: { org: s
     </div>
     {!a && <>
       <p className="text-sm text-muted-foreground">{master ? 'Este cliente ainda não tem assinatura recorrente.' : 'Contrate um plano com cobrança recorrente por Pix, boleto ou cartão. O acesso é liberado assim que o pagamento é confirmado.'}</p>
-      {!master && <div className="grid gap-3 sm:grid-cols-2">{planos.map(p => <div key={p.id} className="space-y-2 rounded-lg border p-4"><h3 className="font-semibold">{p.nome}</h3><p>{formatarMoeda(p.mensal_centavos / 100)}/mês</p><p className="text-xs text-muted-foreground">{p.limite_empresas ?? 'Ilimitadas'} empresa(s) · {p.limite_usuarios ?? 'Ilimitados'} usuário(s)</p><Button variante="contorno" onClick={() => { abrir('assinar'); setF(v => ({ ...v, plano: p.id })) }}>Escolher {p.nome}</Button></div>)}</div>}
+      {!master && <div className="grid gap-3 sm:grid-cols-2">{planos.map(p => <div key={p.id} className="space-y-2 rounded-lg border p-4"><h3 className="font-semibold">{p.nome}</h3><p>{formatarMoeda(p.mensal_centavos / 100)}/mês</p><p className="text-xs text-muted-foreground">{textoEmpresas(p.limite_empresas)} · {textoUsuarios(p.limite_usuarios)}</p><Button variante="contorno" onClick={() => { abrir('assinar'); setF(v => ({ ...v, plano: p.id })) }}>Escolher {p.nome}</Button></div>)}</div>}
       <Button onClick={() => abrir('assinar')} disabled={!planos.length}>{master ? 'Criar assinatura para o cliente' : 'Contratar plano'}</Button>
     </>}
     {a && <>

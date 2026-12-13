@@ -43,6 +43,7 @@ ok(await falha(U1, `select public.ia_limite_e_uso($1, 'leitor-editais')`, [o1]),
 ok(await falha(U1, `insert into public.ia_limites_org (org_id, agente, limite) values ($1, 'leitor-editais', 999)`, [o1]), 'cliente não grava a própria exceção')
 ok(await falha(U1, `select public.admin_salvar_limite_ia_org($1, 'leitor-editais', 999)`, [o1]), 'cliente não usa a função do master')
 const pj = Object.fromEntries((await db.query('select id, limites_ia from public.plataforma_planos')).rows.map((r) => [r.id, r.limites_ia]))
+ok(['trial',10,'essencial',50,'profissional',200,'assessoria',500,'cancelado',0].every((v, n, a) => n % 2 || pj[v]['cotador-ia'] === a[n + 1]), 'Cotador com IA tem limite de itens por mês em cada plano')
 ok(pj.trial?.juridico === 1 && pj.essencial?.juridico === 5 && pj.profissional?.juridico === 20 && pj.assessoria?.juridico === 60 && (pj.cancelado?.juridico ?? 0) === 0,
   'Jurídico com IA definido em todos os planos (1, 5, 20, 60, 0)')
 ok(await falha(U1, `update public.plataforma_planos set limites_ia = '{"leitor-editais":null}' where id = 'essencial'`) ||

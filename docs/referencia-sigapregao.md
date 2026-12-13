@@ -51,7 +51,7 @@ Legenda: ✅ temos · 🟡 temos parcialmente · ❌ não temos · ⛔ fora do e
 ### Negócios
 | Item | O que faz | LicitaFlow |
 |---|---|---|
-| Quadros (kanban) | Colunas Oportunidade, Qualificação, Disputa, Classificação, Contrato; filtro por empresa; ordenar; selecionar em lote; arquivados; lixeira; cartão com portal, modalidade, data, "monitorado" e progresso do checklist (0/15) | ✅ kanban com checklist e progresso, arquivados e seleção em lote na visão Lista (mover de etapa/coluna, arquivar e desarquivar, 06/12/2026); lixeira não foi criada: excluir continua definitivo e arquivar é o caminho reversível |
+| Quadros (kanban) | Colunas Oportunidade, Qualificação, Disputa, Classificação, Contrato; filtro por empresa; ordenar; selecionar em lote; arquivados; lixeira; cartão com portal, modalidade, data, "monitorado" e progresso do checklist (0/15) | ✅ kanban com checklist e progresso, arquivados e seleção em lote na visão Lista (mover de etapa/coluna, arquivar e desarquivar, 06/12/2026); lixeira de 30 dias desde 09/12/2026 (restaura itens, prazos, tarefas, documentos, linha do tempo e vínculos) |
 | Agenda | Calendário mensal com os eventos de cada negócio (participar da disputa, enviar recurso…), lista lateral de eventos | ✅ agenda com visão de semana e de mês no painel e em Prazos, com sessões e prazos por dia |
 | Modelos de tarefas | Checklists prontos para aplicar ao criar um negócio | ❌ |
 
@@ -60,7 +60,7 @@ Legenda: ✅ temos · 🟡 temos parcialmente · ❌ não temos · ⛔ fora do e
 |---|---|---|
 | Análise de mercado | Mapa do Brasil, valor comprado por mês (gráfico de barras), total contratado e seis ângulos: correspondências, catálogo, estados, órgãos, empresas, marcas | ❌ |
 | Histórico de compras | Itens de atas: descrição, situação (aceito/cancelado), abertura, quantidade, unidade, **vencedor** e **valor homologado** | ❌ (fonte: resultados de itens do PNCP) |
-| Análise de empresas | Por CNPJ e período: participações, vitórias e derrotas, valores disputados e vencidos, vitórias por modalidade, desclassificações e inabilitações, gráficos | 🟡 resumo por empresa, marcas em lista e, desde 20/11/2026, desclassificações e inabilitações lidas das atas da sessão publicadas no PNCP (`server/atas.js`); faltam derrotas: o PNCP só publica o vencedor de cada item, e as propostas perdedoras do Compras.gov.br exigem hCaptcha (ver seção 5) |
+| Análise de empresas | Por CNPJ e período: participações, vitórias e derrotas, valores disputados e vencidos, vitórias por modalidade, desclassificações e inabilitações, gráficos | 🟡 resumo por empresa, marcas em lista e, desde 20/11/2026, desclassificações e inabilitações lidas das atas da sessão publicadas no PNCP (`server/atas.js`); desde 12/2026 as derrotas vêm do repositório oficial de propostas do Compras.gov (`docs/derrotas-empresas.md`) |
 
 ### Disputa e Jurídico
 | Item | LicitaFlow |

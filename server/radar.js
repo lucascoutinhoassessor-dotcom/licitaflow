@@ -1,7 +1,7 @@
 // Agente Radar: a busca diária roda no banco (licitaflow_radar.rodada, pg_cron às 7h). Quando há sugestões
 // novas, o banco chama GET /api/agentes?agente=radar&acao=avisar (header x-coleta) para push e e-mail.
 // Os e-mails têm fila própria por empresa e membro, com tentativas nas próximas rodadas. Não usa IA.
-import webpushPadrao from 'web-push'
+import webpushPadrao from './pushNativo.js'
 
 import { emailRadar, enviarEmail, montarSmtp } from './email.js'
 

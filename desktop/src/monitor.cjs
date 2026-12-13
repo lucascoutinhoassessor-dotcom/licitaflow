@@ -28,9 +28,10 @@ function criarAmostrador(pasta) {
  *  aoEventos(chave, eventos)        — novidades lidas pelo conector
  *  aoErro(mensagem)
  *  aoResposta(url)                  — resposta de um serviço da sala (o vigia do chat aprende o endereço)
+ *  habilitado()                    — licença do portal válida (não ler o conteúdo se não estiver)
  *  ignorar(url)                     — true para respostas pedidas pelo vigia do chat
  */
-function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar }) {
+function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar, habilitado = () => true }) {
   const dbg = wc.debugger
   const respostas = new Map()
   const sockets = new Map()
@@ -51,6 +52,7 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
 
   dbg.on('message', async (_ev, metodo, p) => {
     try {
+      if (!habilitado()) { respostas.clear(); sockets.clear(); return }
       if (metodo === 'Network.requestWillBeSent') {
         chaveVista(p.request.url)
         if (!logado && conector.indicaLogin(p.request.url, p.request.headers)) { logado = true; aoLogin?.() }
@@ -66,6 +68,7 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
         respostas.delete(p.requestId)
         if (p.encodedDataLength > LIMITE_CORPO) return
         const r = await dbg.sendCommand('Network.getResponseBody', { requestId: p.requestId })
+        if (!habilitado()) return
         const corpo = r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body
         amostrar?.({ tipo: 'http', url, corpo })
         tratar(conector.chaveDaUrl(url), conector.lerResposta(url, corpo, contexto()))

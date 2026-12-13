@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DADOS_VAZIOS, PECAS, ehDiaUtil, feriadosNacionais, htmlParaWord, montarPeca, prazoDaPeca, somarDiasUteis } from './juridico'
+import { DADOS_VAZIOS, PECAS, exportacaoJuridicaPremium, ehDiaUtil, feriadosNacionais, htmlParaWord, montarPeca, prazoDaPeca, somarDiasUteis } from './juridico'
 
 const ymd = (d: Date | null) => d && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -72,5 +72,51 @@ describe('montagem das peças', () => {
     const h = htmlParaWord('I. DOS FATOS\n\nA < B', 'Teste')
     expect(h).toContain('<b>I. DOS FATOS</b>')
     expect(h).toContain('A &lt; B')
+  })
+})
+
+describe('exportação profissional das minutas jurídicas', () => {
+  const identidade = {
+    razaoSocial: 'Alfa Comércio & Serviços Ltda',
+    cnpj: '12345678000190',
+    certame: 'Pregão eletrônico nº 90007/2026',
+    orgao: 'Órgão X',
+    logo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/dV0AAAAASUVORK5CYII=',
+  }
+  for (const tipo of ['recurso', 'impugnacao', 'esclarecimento'] as const) {
+    it(`identifica empresa e certame para ${tipo} sem alterar a minuta`, () => {
+      const titulo = PECAS.find(p => p.id === tipo)!.titulo
+      const original = montarPeca(tipo, dados) + '\nEditei os pedidos: A < B & C.'
+      const html = htmlParaWord(original, titulo, identidade)
+      expect(exportacaoJuridicaPremium(tipo)).toBe(true)
+      expect(html).toContain(`<h1>${titulo}</h1>`)
+      expect(html).toContain('Alfa Comércio &amp; Serviços Ltda')
+      expect(html).toContain('12.345.678/0001-90')
+      expect(html).toContain('Pregão eletrônico nº 90007/2026')
+      expect(html).toContain('Órgão X')
+      expect(html).toContain('alt="Logotipo da empresa"')
+      expect(html).toContain('class="assinatura"')
+      const parags = html.slice(html.indexOf('</table>') + '</table>'.length, html.indexOf('</body>'))
+      const textoReconstituido = parags.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+      expect(textoReconstituido).toBe(original)
+    })
+  }
+  it('omite dados ausentes, não usa logotipo de outra empresa e escapa conteúdo editado', () => {
+    const html = htmlParaWord('<script>foo()</script>', 'Recurso', { logo: identidade.logo })
+    expect(html).not.toContain('data:image/')
+    expect(html).not.toContain('LicitaForce')
+    expect(html).not.toContain('<script>')
+    expect(html).toContain('&lt;script&gt;foo()&lt;/script&gt;')
+    const ataque = htmlParaWord('Texto original', 'Recurso', {
+      razaoSocial: '"><svg onload="x()">',
+      logo: 'https://empresa-externa.example/logo.png',
+    })
+    expect(ataque).not.toContain('<svg')
+    expect(ataque).not.toContain('https://')
+  })
+  it('preserva o exportador de contrarrazões e não cria exportação da intenção', () => {
+    expect(exportacaoJuridicaPremium('contrarrazoes')).toBe(false)
+    expect(exportacaoJuridicaPremium('intencao-recurso')).toBe(false)
+    expect(htmlParaWord('ABC', 'Contrarrazões')).not.toContain('<h1>')
   })
 })

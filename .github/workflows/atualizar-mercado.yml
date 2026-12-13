@@ -1,0 +1,47 @@
+name: Atualizar Análise de mercado
+
+# Carga diária dos resultados homologados (API de dados abertos do Compras.gov) para a Análise de mercado.
+# Roda de madrugada, confere e publica na main; a Vercel coloca no ar. Sem mudança nos dados, não publica nada.
+# Detalhes em docs/carga-mercado/carga-diaria.md.
+on:
+  schedule:
+    - cron: '23 9 * * *' # 06:23 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atualizar-mercado
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Testes da carga
+        run: python3 scripts/test_mercado_api.py
+      - name: Coletar e montar os arquivos
+        run: python3 scripts/mercado_api.py diario
+      - run: npm ci
+      - name: Conferir os arquivos novos com as telas
+        run: npx vitest run src/lib/mercadoPanorama src/lib/mercadoPanoramaIndicadores src/lib/mercadoPanoramaHistorico src/pages/app/AnaliseMercado
+      - name: Publicar
+        run: |
+          git add dados-mercado src/data/mercado-panorama-historico.json src/data/mercado-indicadores-historico.json
+          if git diff --cached --quiet; then echo "Sem mudança nos dados."; exit 0; fi
+          git -c user.name="LicitaForce dados" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Atualiza a Análise de mercado (carga diária)"
+          git pull --rebase origin main
+          git push origin HEAD:main

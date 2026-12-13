@@ -14,6 +14,9 @@ export function useModulos() {
     enabled: !!org,
     staleTime: 60_000,
     retry: 1,
+    // Sem isso, cada tela que monta depois de uma falha dispara nova consulta e volta a "carregando":
+    // o app entrava num ciclo de tentativas e nunca saía do "Carregando…". Volta a tentar ao focar a janela.
+    retryOnMount: false,
     queryFn: async ({signal}) => {
       const { data, error } = await supabase.rpc('modulos_da_org', { p_org: org!.id }).abortSignal(AbortSignal.any([signal,AbortSignal.timeout(15_000)]))
       if (error) throw error
@@ -21,8 +24,9 @@ export function useModulos() {
     },
   })
   // Falha na consulta (ex.: migração ainda não aplicada) mantém o menu como no código.
-  const estados = q.data ?? (q.isLoading ? null : undefined)
-  return { estados, carregando: q.isLoading, estado: (rota: string) => estadoDe(estados, rota) }
+  const carregando = q.data === undefined && !q.isError && q.isLoading
+  const estados = q.data ?? (carregando ? null : undefined)
+  return { estados, carregando, estado: (rota: string) => estadoDe(estados, rota) }
 }
 
 /** Estado de cada filtro (liberado, em breve ou oculto) para a organização ativa. */

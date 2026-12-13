@@ -6,6 +6,8 @@ interface Instalacao {
   instalando: boolean
   ajuda: boolean
   instalar: () => Promise<void>
+  /** Android: oferta do app LicitaForce (APK). 'instalado' quando ele já está no aparelho. */
+  nativo?: false | 'baixar' | 'instalado'
 }
 export const CtxInstalacao = createContext<Instalacao | null>(null)
 export function useInstalacao() {

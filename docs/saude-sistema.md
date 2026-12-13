@@ -38,3 +38,13 @@ A função `api/usuarios.js` leva a pasta `supabase/migrations/` no deploy (`inc
 ## Telas que quebravam com resposta vazia
 
 As telas Visão geral, Relatórios, Financeiro e Pregão ao Vivo (master), Radar, Sentinela e Análise de empresa (cliente) agora mostram uma mensagem com "Tentar de novo" quando o banco devolve vazio (função antiga ou atualização pela metade), em vez de "Esta tela teve um problema".
+
+## Rotinas automáticas e bases de dados (11/12/2026)
+
+No fim da Saúde do sistema, o painel **Rotinas automáticas e bases de dados** responde "está funcionando?" sem abrir o Supabase:
+
+- **Sentinela:** quantos editais ela vigia agora (processos em andamento, módulo liberado, limite do plano), quantos conferiu nas últimas 24 h, quantos estão atrasados (conferência vencida há mais de 1 h) ou com erro na última leitura, mudanças encontradas em 24 h e 7 dias, e o último erro.
+- **Bases de dados:** data mais recente de cada base. Oportunidades (coletor de editais), catálogo de materiais e serviços, contratos e fornecedores vêm do banco; Análise de mercado, Contratações futuras (PCA) e participações das empresas são arquivos publicados com o site, e a data é lida desses arquivos no build (`__BASES_ESTATICAS__`, em `vite.config.ts`). O histórico de preços consulta o Compras.gov ao vivo.
+- **Rotinas agendadas:** cada rotina do pg_cron (`licitaflow-*`) com a frequência, a última execução e as falhas das últimas 24 h. "Parada" = sem execução há mais de três intervalos (mínimo 20 min; 26 h para as diárias). O banco guarda só o último dia de execuções, então uma rotina semanal sem execução no dia fica neutra.
+
+Rotinas paradas e a Sentinela parada somam no selo da Saúde do sistema no menu do master. Leitura pela função `master_rotinas()` (migração `20261211130000_rotinas_status.sql`, só o master; teste em `scripts/test-rotinas.mjs`); regras em `src/lib/rotinas.ts`.

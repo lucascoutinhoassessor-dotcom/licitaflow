@@ -1,3 +1,4 @@
+import { combinarEstadoMonitor, recursosDosSelosAtivos } from '@/lib/recursosOportunidadesProcessos'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type TouchEvent as EventoToque } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
@@ -25,6 +26,8 @@ import { mensagemErro, supabase } from '@/lib/supabase'
 import { alternarSelecao, alternarTodos, dadosDoLote, idsAplicaveis, type AcaoLote } from '@/lib/processosLote'
 import type { Processo, ProcessoColuna } from '@/types/db'
 import { ProcessoForm } from './ProcessoForm'
+import { LixeiraProcessos } from './LixeiraProcessos'
+import { useAcoesLixeira } from '@/hooks/useLixeira'
 
 function lerVisao(): 'kanban' | 'lista' {
   try {
@@ -110,11 +113,13 @@ function MenuCartao({
   aoArquivar,
   aoExcluir,
   aoCriarPeca,
+  pecasDisponiveis,
 }: {
   p: Processo
   estadoMonitor: string
   /** Abre o Jurídico já preenchido com este processo; ausente = módulo Jurídico indisponível. */
   aoCriarPeca?: (tipo: string) => void
+  pecasDisponiveis: typeof PECAS
   /** Estado real da Sentinela neste processo (do banco); mostra se está mesmo ativa e, se não, por quê. */
   sentinela?: StatusAgente
   aoMonitorar: (ligar: boolean) => void
@@ -160,7 +165,7 @@ function MenuCartao({
               </Menu.ItemIndicator>
             </Menu.CheckboxItem>
           )}
-          {aoCriarPeca && (
+          {aoCriarPeca && pecasDisponiveis.length > 0 && (
             <Menu.Sub>
               <Menu.SubTrigger className={itemMenu}>
                 <Gavel className="h-4 w-4" />
@@ -169,7 +174,7 @@ function MenuCartao({
               </Menu.SubTrigger>
               <Menu.Portal>
                 <Menu.SubContent sideOffset={6} collisionPadding={8} className="z-50 min-w-[13rem] rounded-xl border bg-card p-1.5 text-card-foreground shadow-xl">
-                  {PECAS.map((peca) => (
+                  {pecasDisponiveis.map((peca) => (
                     <Menu.Item key={peca.id} className={itemMenu} onSelect={() => aoCriarPeca(peca.id)}>
                       <FileText className="h-4 w-4" /> {peca.rotulo}
                     </Menu.Item>
@@ -363,13 +368,16 @@ export default function Processos() {
   const { org, podeEditar, empresa, empresas } = useOrg()
   const nomeEmpresa = useNomeEmpresa()
   const { estado: estadoRecurso } = useRecursos()
-  const estadoMonitor = estadoRecurso('recurso-monitorar-processo')
+  const recursoSentinela = estadoRecurso('recurso-agente-sentinela')
+  const estadoMonitor = combinarEstadoMonitor(estadoRecurso('recurso-monitorar-processo'), recursoSentinela)
   // Selos dos agentes só com o módulo "agentes" liberado para a organização (senão o Kanban não fala de IA).
   const { estado: estadoModulo } = useModulos()
   const agentesLiberados = estadoModulo('/app/agentes') === 'liberado'
-  const juridicoLiberado = estadoModulo('/app/juridico/impugnacao') === 'liberado'
-  const estadosAgentes = useEstadosAgentes(agentesLiberados || estadoMonitor === 'liberado')
-  const agentesDe = (p: Processo) => (agentesLiberados ? estadosAgentes.data?.[p.id] : undefined)
+  const juridicoLiberado = estadoRecurso('recurso-agente-juridico') === 'liberado' && estadoRecurso('recurso-juridico-minuta') === 'liberado'
+  const pecasDisponiveis = juridicoLiberado ? PECAS.filter(({ id }) => estadoModulo(`/app/juridico/${id}`) === 'liberado') : []
+  const visiveis = agentesLiberados ? recursosDosSelosAtivos(estadoRecurso) : []
+  const estadosAgentes = useEstadosAgentes(visiveis.length > 0 || estadoMonitor === 'liberado')
+  const agentesDe = (p: Processo) => Object.fromEntries(Object.entries(estadosAgentes.data?.[p.id] ?? {}).filter(([agente]) => visiveis.includes(agente)))
   const qc = useQueryClient()
   const [visao, setVisao] = useState(lerVisao)
   const [novo, setNovo] = useState(false)
@@ -390,7 +398,8 @@ export default function Processos() {
   const fantasmaRef = useRef<HTMLDivElement>(null)
   const fimDoArraste = useRef(0)
   const q = useLista<Processo>('processos', { ordem: ['data_abertura', true] })
-  const { salvar, excluir } = useSalvar('processos', ['processo_eventos'])
+  const { salvar } = useSalvar('processos', ['processo_eventos'])
+  const lixeira = useAcoesLixeira()
   const colunasQ = useLista<ProcessoColuna>('processo_colunas', { porEmpresa: false, ordem: ['ordem', true] })
   const { salvar: salvarColuna, excluir: excluirColuna } = useSalvar('processo_colunas', ['processos'])
   const mostrarEmpresa = !empresa && empresas.length > 1
@@ -582,13 +591,7 @@ export default function Processos() {
   }
 
   async function apagar(p: Processo) {
-    if (!confirm(`Excluir o processo "${p.objeto.slice(0, 80)}"? Itens, prazos, documentos anexados e histórico serão apagados. Esta ação não pode ser desfeita.`)) return
-    try {
-      await excluir.mutateAsync(p.id)
-      toast.success('Processo excluído.')
-    } catch {
-      /* useSalvar mostra o erro */
-    }
+    await lixeira.excluir([p.id], `o processo "${p.objeto.slice(0, 80)}"`)
   }
 
   // Só conta o que está visível: filtros e busca tiram da seleção o que saiu da tela.
@@ -631,10 +634,11 @@ export default function Processos() {
       <MenuCartao
         p={p}
         estadoMonitor={estadoMonitor}
-        sentinela={estadosAgentes.data?.[p.id]?.sentinela}
+        sentinela={estadoMonitor === 'liberado' ? estadosAgentes.data?.[p.id]?.sentinela : undefined}
         aoMonitorar={(v) => monitorar(p, v)}
         aoArquivar={(v) => arquivar(p, v)}
         aoExcluir={() => apagar(p)}
+        pecasDisponiveis={pecasDisponiveis}
         aoCriarPeca={juridicoLiberado ? (tipo) => navigate(`/app/juridico/${tipo}?aba=minuta&processo=${p.id}`) : undefined}
       />
     ) : undefined
@@ -707,6 +711,7 @@ export default function Processos() {
                 <CheckSquare className="h-4 w-4" /> Selecionar vários
               </button>
             )}
+            <LixeiraProcessos />
             {arquivados > 0 && (
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={mostrarArquivados} onChange={(e) => setMostrarArquivados(e.target.checked)} /> Mostrar arquivados ({arquivados})
@@ -879,6 +884,9 @@ export default function Processos() {
                       <ArchiveRestore className="h-4 w-4" /> Desarquivar
                     </Button>
                   )}
+                  <Button variante="contorno" className="text-destructive hover:bg-destructive/10" disabled={!selecionados.length || aplicandoLote} onClick={async () => { if (await lixeira.excluir(selecionados.map((p) => p.id), 'o processo selecionado')) setSelecao(new Set()) }}>
+                    <Trash2 className="h-4 w-4" /> Excluir
+                  </Button>
                 </div>
               </div>
             )}

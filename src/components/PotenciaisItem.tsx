@@ -1,3 +1,5 @@
+import { useAcessoFichaEmpresa } from '@/hooks/useAcessoFichaEmpresa'
+import { useRecursos } from '@/hooks/useModulos'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -18,7 +20,15 @@ function Fontes({ fontes }: { fontes: CompraPreco[] }) {
   </details>
 }
 
-export default function PotenciaisItem({ item, tipoEdital }: { item: ItemCompra; tipoEdital?: string }) {
+type Props = { item: ItemCompra; tipoEdital?: string }
+export default function PotenciaisItem(props: Props) {
+  const { estado } = useRecursos()
+  if (estado('recurso-oportunidade-potenciais-empresa') !== 'liberado') return null
+  return <PesquisaPotenciais {...props} />
+}
+
+function PesquisaPotenciais({ item, tipoEdital }: Props) {
+  const podeAbrirFicha = useAcessoFichaEmpresa()
   const tipo = item.materialOuServico ?? tipoEdital
   const tipoCatalogo = tipo === 'M' || tipo === 'S' ? tipo : ''
   const [termo, setTermo] = useState(() => termoDoItem(item.descricao))
@@ -54,7 +64,7 @@ export default function PotenciaisItem({ item, tipoEdital }: { item: ItemCompra;
         <div><h5 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Building2 className="h-4 w-4" />Potenciais concorrentes ({dados.empresas.length})</h5>
           {!dados.empresas.length && <p className="text-sm text-muted-foreground">Nenhuma empresa com CNPJ informado encontrada nas compras consultadas.</p>}
           <ul className="max-h-96 space-y-2 overflow-y-auto">{dados.empresas.map((e) => <li key={e.cnpj} className="rounded-lg border bg-card p-3 text-sm">
-            <Link to={`/app/analise-empresas/${e.cnpj}`} className="font-semibold text-primary hover:underline">{e.nome}</Link>
+            {podeAbrirFicha ? <Link to={`/app/analise-empresas/${e.cnpj}`} className="font-semibold text-primary hover:underline">{e.nome}</Link> : <span className="font-semibold">{e.nome}</span>}
             <p className="text-xs text-muted-foreground">CNPJ {formatarCnpj(e.cnpj)}</p>
             {!!e.marcas.size && <p className="mt-1 text-xs">Marcas: {[...e.marcas].join(', ')}</p>}
             <Fontes fontes={e.fontes} />

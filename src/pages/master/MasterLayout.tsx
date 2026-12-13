@@ -2,10 +2,11 @@ import { Suspense, useEffect, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LimiteDeErro } from '@/components/LimiteDeErro'
 import { Carregando } from '@/components/ui'
-import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen, GraduationCap, HeartPulse } from 'lucide-react'
+import { Radio, Sparkles, Settings, Wallet, Plug, CreditCard, Headphones, Megaphone, BarChart3, Activity, FileText, History, LayoutDashboard, LogOut, ShieldCheck, Users, Repeat, Receipt, Trophy, ExternalLink, Download, ToggleRight, Bot, Ticket, ScrollText, Volume2, BellRing, Lightbulb, BookOpen, GraduationCap, HeartPulse, HeartHandshake } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { acaoSaude } from '@/lib/saude'
+import { contarProblemas, lerRotinas } from '@/lib/rotinas'
 import { useFinanceiro } from './Financeiro'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/providers/AuthProvider'
@@ -13,6 +14,7 @@ import { MenuLateral } from '@/components/layout/MenuLateral'
 import { useInstalacao } from '@/hooks/useInstalacao'
 import { usarAppDoPainel } from '@/lib/pwa'
 import AvisoAppAntigo from '@/components/AvisoAppAntigo'
+import SinoVigiaMaster from '@/components/SinoVigiaMaster'
 import { notificacoesPermitidas, sincronizarPush } from '@/lib/push'
 
 const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typeof Settings; end?: boolean }[] }[] = [
@@ -50,6 +52,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/avisos', rotulo: 'Avisos aos clientes', icone: Megaphone },
     { rota: '/master/notificacoes', rotulo: 'Notificações e lembretes', icone: BellRing },
     { rota: '/master/mensagens-ia', rotulo: 'Mensagens da IA', icone: Sparkles },
+    { rota: '/master/engajamento', rotulo: 'IA de engajamento', icone: HeartHandshake },
     { rota: '/master/som-aviso', rotulo: 'Som do aviso', icone: Volume2 },
     { rota: '/master/conteudo', rotulo: 'Landing page', icone: FileText },
   ] },
@@ -91,11 +94,13 @@ export default function MasterLayout() {
   })
   // Saúde do sistema: resumo guardado (refeito a cada 30 min no servidor, que corrige sozinho se o master ligou).
   const saude = useQuery({ queryKey: ['saude-resumo'], queryFn: () => acaoSaude('saude_resumo'), refetchInterval: 10 * 60_000, retry: false, staleTime: 5 * 60_000 })
+  // Rotinas paradas (Sentinela, coletores...) também acendem o selo da Saúde do sistema.
+  const rotinas = useQuery({ queryKey: ['master-rotinas'], queryFn: lerRotinas, refetchInterval: 10 * 60_000, retry: false, staleTime: 5 * 60_000 })
   // Contadores de pendência ao lado dos itens do menu.
   const pendencias: Record<string, number> = {
     '/master/assinaturas': (fin.data?.assinaturas.atrasadas ?? 0),
     '/master/suporte': chamados.data ?? 0,
-    '/master/saude': saude.data?.diagnostico?.resumo.falhas ?? 0,
+    '/master/saude': (saude.data?.diagnostico?.resumo.falhas ?? 0) + contarProblemas(rotinas.data),
     '/master/sugestoes': (quadro.data?.recomendacoes ?? 0) + (quadro.data?.usuarios ?? 0),
     '/master/integracoes': fin.data?.gateway && !fin.data.gateway.ativo ? 1 : 0,
   }
@@ -124,7 +129,7 @@ export default function MasterLayout() {
       </div>
       <div className="mt-1 grid grid-cols-2 gap-1">
         <a className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white" href="/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5"/>Site</a>
-        <button onClick={async () => { await sair(); navigate('/master/entrar', { replace: true }) }} className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white"><LogOut className="h-3.5 w-3.5"/>Sair</button>
+        <button onClick={async () => { if (await sair()) navigate('/master/entrar', { replace: true }) }} className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white"><LogOut className="h-3.5 w-3.5"/>Sair</button>
       </div>
     </div>
   </>
@@ -134,6 +139,7 @@ export default function MasterLayout() {
         <MenuLateral titulo="LicitaForce Console" console>{menu}</MenuLateral>
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 xl:hidden"><ShieldCheck className="h-5 w-5 text-amber-400"/></div>
         <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">Administração da plataforma</div><p className="truncate text-xs text-zinc-500">{user?.email}</p></div>
+        <SinoVigiaMaster/>
         {!instalacao.ocultar && <button onClick={() => { void instalacao.instalar() }} aria-label="Instalar aplicativo" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 text-sm font-medium text-amber-300 hover:bg-amber-500/20"><Download className="h-4 w-4"/><span className="hidden sm:inline">Instalar app</span></button>}
       </header>
       <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-y-auto">

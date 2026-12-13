@@ -7,6 +7,7 @@ export interface CompraPNCP {
   srp?: boolean
   numeroControlePNCP: string
   numeroCompra: string
+  processo?: string | null
   anoCompra: number
   sequencialCompra: number
   informacaoComplementar?: string | null
@@ -35,6 +36,18 @@ export function rotaOportunidade(c: Pick<CompraPNCP, 'orgaoEntidade' | 'anoCompr
 
 export function linkCompra(c: CompraPNCP) {
   return `https://pncp.gov.br/app/editais/${encodeURIComponent(c.orgaoEntidade.cnpj)}/${c.anoCompra}/${c.sequencialCompra}`
+}
+
+// A modalidade e o modo oficiais são a única evidência para distinguir uma compra sem disputa.
+export function contratacaoSemDisputa(id: number | null | undefined, nome: string | null | undefined, modo?: number | null) {
+  const modalidade = nome?.trim().toLowerCase()
+  return id === 9 || (id == null && modalidade === 'inexigibilidade')
+    || (modo === 5 && (id === 8 || (id == null && modalidade === 'dispensa')))
+}
+
+export function linkPncpPorControle(controle: string | null | undefined) {
+  const p = /^(\d{14})-1-(\d{1,6})\/(\d{4})$/.exec(controle ?? '')
+  return p && Number(p[2]) > 0 ? `https://pncp.gov.br/app/editais/${p[1]}/${p[3]}/${Number(p[2])}` : null
 }
 
 export function dadosProcesso(c: CompraPNCP, empresaId: string) {

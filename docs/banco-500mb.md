@@ -1,6 +1,41 @@
 # Trazer o Postgres do Supabase para menos de 500 MB
 
-Medição de 27/11/2026: **654 MB** (o plano grátis permite 500 MB).
+## Medição de 11/12/2026: **850 MB** (o painel do Supabase mostrava 907 MB e "Exceeding usage limits")
+
+| Tabela | 27/11 | 11/12 |
+|---|---|---|
+| `public.oportunidades_indice` | 235 MB | 310 MB |
+| `public.oportunidades_itens_indice` | 192 MB | 192 MB |
+| `public.pecas_juridicas` | 81 MB | 83 MB |
+| `licitaflow_coleta.jobs` | 29 MB | 53 MB |
+| `licitaflow_turso.itens_pausados` | 13 MB | 43 MB |
+| `public.fornecedores_resumo` | 25 MB | 27 MB |
+| `public.oportunidades_busca` | 16 MB | 23 MB |
+| `licitaflow_termometro.fed_pendente` | — | 22 MB (liquidações de 150 dias, fica) |
+| `public.admin_audit` | — | 18 MB |
+
+O que mais cresceu sem servir para nada: os jobs de itens pausados e a lista `itens_pausados` (+54 MB em duas semanas).
+A migração `20261211140000_itens_jobs_descartados.sql` para esse crescimento (o job de itens novo é descartado) e apaga
+os parados. Os passos 1 e 2 abaixo continuam valendo; o `vacuum full licitaflow_coleta.jobs` entra junto do passo 2.
+
+### Limpeza feita em 11/12/2026 (pela API de Gestão, com token de 7 dias do usuário)
+
+| Passo | Banco depois |
+|---|---|
+| Medição inicial | 851 MB |
+| Migração `20261211140000_itens_jobs_descartados.sql` (65.725 jobs de itens parados e 760.733 ids pausados) + `vacuum full licitaflow_coleta.jobs` | 765 MB |
+| `vacuum full public.oportunidades_itens_indice`: a tabela tinha só 16.481 itens; os 192 MB eram espaço morto. Nada apagado. | 577 MB |
+| `vacuum full public.oportunidades_indice` (311 → 221 MB) | 487 MB |
+| Migração `20261211150000_auditoria_sem_coleta_mercados.sql`: a coleta automática de Mercados gravava cada tentativa no `admin_audit` (15 mil linhas, 16 MB em 11 dias); agora só mudanças de configuração. + `vacuum full public.admin_audit` | **471 MB** |
+
+O truncate de `oportunidades_itens_indice` (passo 1 antigo) deixou de ser necessário. Folga ainda pequena: a tabela de
+editais cresce com a coleta (34 mil abertos e 49 mil encerrados há até 30 dias, guardados por causa dos desertos).
+As peças jurídicas foram para o Turso em 11/12/2026 (`docs/pecas-juridicas.md`), com a janela aumentada para
+1 ano. No Supabase ficou só a fila de dias.
+
+## Medição de 27/11/2026
+
+**654 MB** (o plano grátis permite 500 MB).
 
 | Tabela | Total | Composição |
 |---|---|---|

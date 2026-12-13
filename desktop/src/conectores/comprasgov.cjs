@@ -317,6 +317,9 @@ function lerResposta(url, corpo, ctx) {
     if (p?.nome) ctx.empresaPortal = { nome: limpar(p.nome, 120), cnpj: String(p.identificacao ?? '').replace(/\D/g, '').slice(0, 14) }
     return { chave, eventos: [] }
   }
+  // Quadro informativo (avisos, esclarecimentos, impugnações) tem leitura própria (vigiaQuadro.cjs): o campo
+  // "mensagem" dele não é mensagem do chat.
+  if (/\/quadro-informativo(?:\/|$)/.test(caminho)) return { chave, eventos: [] }
   const chat = /comprasnet-mensagem|\/chat|mensage/i.test(url)
   if (!ctx.apis) ctx.apis = new Map()
   const apiBase = apiBaseDe(url) ?? (chave ? ctx.apis.get(chave) : null) ?? null

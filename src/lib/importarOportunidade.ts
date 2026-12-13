@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { itemDoEdital } from './cotador'
-import { consultarItens, type ItemCompra } from './filtrosOportunidades'
+import { consultarItens, ConsultaItensIncompleta, type ItemCompra } from './filtrosOportunidades'
 import { itensDoEdital } from './itensIndice'
 import { comGrupos } from './itensEdital'
 import { gruposDaCompra, idCompraComprasnet } from './resultadosEdital'
@@ -24,13 +24,24 @@ export function partesControle(controle: string | null | undefined) {
 }
 
 /** Itens com a descrição completa direto do PNCP (se a fonte falhar, usa a cópia resumida da base), com o grupo do Compras.gov quando houver. */
-export async function itensCompletos(compra: CompraPNCP, signal?: AbortSignal): Promise<ItemCompra[]> {
+export async function consultarItensDoEdital(compra: CompraPNCP, signal?: AbortSignal): Promise<{itens:ItemCompra[]; parcial:boolean}> {
   const id = idCompraComprasnet(compra)
   const grupos = id ? gruposDaCompra(id, signal).catch(() => ({})) : Promise.resolve({})
-  let itens
-  try { itens = await consultarItens(compra, signal) } catch (e) { if (signal?.aborted) throw e; itens = await itensDoEdital(compra, signal) }
+  let itens,parcial=false
+  try { itens = await consultarItens(compra, signal, true) } catch (e) {
+    if(signal?.aborted)throw e
+    const oficiais=e instanceof ConsultaItensIncompleta?e.itens:[]
+    const copia=await itensDoEdital(compra,signal).catch(erro=>{if(signal?.aborted)throw erro;return []})
+    if(!copia.length&&!oficiais.length)throw e
+    itens=[...new Map([...copia,...oficiais].map(i=>[i.numeroItem,i])).values()].sort((a,b)=>a.numeroItem-b.numeroItem)
+    parcial=true
+  }
   const dados: Awaited<ReturnType<typeof gruposDaCompra>> = await grupos
-  return comGrupos(itens, dados.grupos, dados.numerosPortal)
+  signal?.throwIfAborted()
+  return {itens:comGrupos(itens,dados.grupos,dados.numerosPortal),parcial}
+}
+export async function itensCompletos(compra: CompraPNCP, signal?: AbortSignal): Promise<ItemCompra[]> {
+  return (await consultarItensDoEdital(compra,signal)).itens
 }
 
 /** Data da sessão pública (disputa): no PNCP é o fim do recebimento de propostas; o início dele não serve. */

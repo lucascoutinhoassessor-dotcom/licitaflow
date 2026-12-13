@@ -1,4 +1,7 @@
 import type { EstadoModulo, Estados } from './modulos'
+import { RECURSOS_INDIVIDUAIS } from './recursosIndividuais'
+import { RECURSOS_DOCUMENTAIS } from './recursosDocumentais'
+import { RECURSOS_OPORTUNIDADES_PROCESSOS } from './recursosOportunidadesProcessos'
 
 /** Um botão ou ação dentro de uma tela que o master pode liberar, testar, deixar em breve ou ocultar. */
 export interface RecursoCatalogo {
@@ -9,6 +12,8 @@ export interface RecursoCatalogo {
   descricao?: string
   /** Estado enquanto o master não salvar nenhum (recurso que já existia antes de virar controlável nasce liberado). */
   padrao?: EstadoModulo
+  /** Sem estado explícito, nem falhas de consulta liberam esta função. */
+  liberacaoExplicita?: true
 }
 
 /**
@@ -16,6 +21,12 @@ export interface RecursoCatalogo {
  * até o master liberar (igual aos módulos e filtros). Para controlar um botão: <RecursoLiberado id="recurso-...">.
  */
 export const CATALOGO_RECURSOS: RecursoCatalogo[] = [
+  { id: 'recurso-contratacoes-futuras', tela: 'Análise de mercado', rotulo: 'Contratações futuras (PCA)', descricao: 'Consulta os planos de contratações anuais publicados no PNCP por CNPJ do órgão e ano.', liberacaoExplicita: true },
+  ...RECURSOS_DOCUMENTAIS,
+  ...RECURSOS_OPORTUNIDADES_PROCESSOS,
+  ...RECURSOS_INDIVIDUAIS.map((r): RecursoCatalogo => ({ ...r, padrao: 'liberado' })),
+  { id: 'recurso-analise-participacoes-empresa', tela: 'Análise de empresas', rotulo: 'Participações identificadas na ficha', descricao: 'Mostra compras competitivas com participação confirmada, sem estimar perdas ou taxa de vitória.', liberacaoExplicita: true },
+  { id: 'recurso-oportunidade-potenciais-empresa', tela: 'Oportunidades', rotulo: 'Potenciais concorrentes e marcas', descricao: 'Dados de compras anteriores em itens de oportunidades. Não indica que as empresas já enviaram proposta neste edital.', liberacaoExplicita: true },
   { id: 'recurso-localizar-edital', tela: 'Oportunidades', rotulo: 'Localizar edital', descricao: 'Atalho que acha um edital pelo número da compra, processo, UASG, código do Compras.gov, CNPJ do órgão ou link do PNCP.' },
   { id: 'recurso-sem-vencedor', tela: 'Oportunidades', rotulo: 'Itens sem vencedor', descricao: 'Editais com itens desertos (ninguém propôs) ou fracassados (nenhuma proposta aceita) nas sessões recentes.' },
   { id: 'recurso-sem-vencedor-portal', tela: 'Oportunidades', rotulo: 'Itens sem vencedor por portal', descricao: 'Escolher o portal (Portal de Compras Públicas, Compras.gov, Compras MG...).' },
@@ -26,6 +37,7 @@ export const CATALOGO_RECURSOS: RecursoCatalogo[] = [
   { id: 'recurso-monitorar-processo', tela: 'Processos', rotulo: 'Monitorar com IA', descricao: 'Opção no cartão do Kanban para ligar ou desligar a Sentinela naquele processo.' },
   { id: 'recurso-exportar-csv', tela: 'Relatórios', rotulo: 'Exportar CSV', descricao: 'Baixar o funil de processos em planilha CSV.' },
   { id: 'recurso-fornecedores-ia', tela: 'Agentes de IA', rotulo: 'Fornecedores com IA', descricao: 'Agente que encontra quem já vendeu os itens ao governo, com aderência, contatos e pedido de cotação. Inclui os botões "Encontrar fornecedores" do Cotador e da oportunidade. As buscas por mês ficam em Planos.', padrao: 'liberado' },
+  { id: 'recurso-planilhas-engenharia', tela: 'Planilhas', rotulo: 'Planilhas de engenharia', descricao: 'Orçamento de obras e serviços com e sem BDI, curva ABC, cronograma por etapas e exportação para Excel e PDF, dentro da tela Planilhas. Sem SINAPI/SICRO e sem salvar projetos por enquanto.', liberacaoExplicita: true },
   { id: 'recurso-anotacoes', tela: 'Oportunidades e processos', rotulo: 'Anotações da equipe', descricao: 'Caderno de anotações em cada oportunidade e processo (texto, listas, tabelas e imagens). A IA usa o texto no Planejar com IA, no Acompanhar e no chat.', padrao: 'liberado' },
 ]
 
@@ -35,14 +47,17 @@ export function padraoRecurso(id: string): EstadoModulo | undefined {
 }
 
 /** Atalhos de "Itens sem vencedor" por portal, na ordem do menu (id do portal em portais.ts). */
+const EXIGEM_LIBERACAO_EXPLICITA: ReadonlySet<string> = new Set(CATALOGO_RECURSOS.filter(r => r.liberacaoExplicita).map(r => r.id))
+
 export const ATALHOS_PORTAIS = ['pcp', 'comprasnet', 'mg', 'bll', 'licitanet'] as const
 
 /**
  * Estado efetivo de um recurso para o cliente. Igual aos filtros: enquanto nenhum recurso estiver cadastrado no banco
- * (migração não aplicada) ou a consulta falhar, todos aparecem; depois disso, recurso sem cadastro nasce oculto.
+ * (migração não aplicada) ou a consulta falhar, só os recursos legados aparecem; os de liberação explícita ficam fechados.
  * "Em teste" já chega resolvido do banco (liberado para as organizações escolhidas, oculto para as demais).
  */
 export function estadoRecurso(estados: Estados, id: string): EstadoModulo {
+  if (EXIGEM_LIBERACAO_EXPLICITA.has(id)) return estados?.[id] === 'liberado' ? 'liberado' : 'oculto'
   if (estados === undefined) return 'liberado'
   if (estados === null) return 'oculto'
   if (!Object.keys(estados).some((k) => k.startsWith('recurso-'))) return 'liberado'

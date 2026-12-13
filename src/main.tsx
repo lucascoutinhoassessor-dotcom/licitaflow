@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { observarConfiguracoesSite } from './lib/configuracoesSite'
 import { createRoot } from 'react-dom/client'
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster, toast } from 'sonner'
@@ -6,7 +7,7 @@ import App from './App'
 import { AuthProvider } from './providers/AuthProvider'
 import { InstalacaoProvider } from './providers/InstalacaoProvider'
 import './index.css'
-import { tocarPing } from './lib/ping'
+import { liberarSomNoPrimeiroToque, tocarPing } from './lib/ping'
 import { iniciarRegistroUso } from './lib/registroUso'
 import { recarregarParaVersaoNova } from './components/LimiteDeErro'
 import { LimiteErro } from './components/LimiteErro'
@@ -42,6 +43,9 @@ const queryClient: QueryClient = new QueryClient({
   },
 })
 
+const pararObservacaoSite = observarConfiguracoesSite(queryClient)
+if (import.meta.hot) import.meta.hot.dispose(pararObservacaoSite)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -73,7 +77,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 if ('serviceWorker' in navigator) {
+  // O sw.js escolhe uma única janela para tocar (tocar: true), mesmo minimizada ou em segundo plano.
+  // Sem o campo (sw.js antigo ainda ativo), vale a regra anterior: só a janela visível toca.
+  liberarSomNoPrimeiroToque()
   navigator.serviceWorker.addEventListener('message', e => {
-    if (e.data?.tipo === 'push-ping' && document.visibilityState === 'visible') void tocarPing(e.data.som)
+    if (e.data?.tipo !== 'push-ping') return
+    if (e.data.tocar === true || (e.data.tocar === undefined && document.visibilityState === 'visible')) void tocarPing(e.data.som)
   })
 }

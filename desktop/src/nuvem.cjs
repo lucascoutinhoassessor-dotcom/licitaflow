@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createClient } = require('@supabase/supabase-js')
 const { criarFilaRegistros } = require('./registros.cjs')
+const { criarLiberacaoPortais, CONFIRMACAO_PORTAIS } = require('./liberacaoPortais.cjs')
 
 function armazenamento(arquivo, safeStorage) {
   let cache = {}
@@ -29,6 +30,22 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     auth: { storage: armazenamento(arquivoSessao, safeStorage), persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   })
   let org = null
+  let titularPortais = null
+  const liberacaoPortais = criarLiberacaoPortais({
+    conta: () => titularPortais,
+    ler: async (orgId) => {
+      const { data, error } = await sb.rpc('modulos_da_org', { p_org: orgId }).abortSignal(AbortSignal.timeout(10_000))
+      if (error) throw error
+      return data
+    },
+  })
+  async function atualizarPortais(forcar = false) {
+    try { return await liberacaoPortais.atualizar({ forcar }) } catch { return false }
+  }
+  function checarPortal(portal) {
+    const estado = liberacaoPortais.estado(portal)
+    if (estado !== 'liberado') throw new Error(estado === 'indisponivel' ? CONFIRMACAO_PORTAIS : 'Este portal não está liberado para a sua conta.')
+  }
   let computadorId = null
   let usuarioId = null
   let empresas = []
@@ -65,6 +82,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   async function sair() {
     await sb.auth.signOut().catch(() => {})
+    titularPortais = null; liberacaoPortais.limpar()
     org = null; usuarioId = null; computadorId = null; sessoes.clear(); fila = []; empresas = []
   }
 
@@ -77,10 +95,14 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     const orgs = (data ?? []).map((m) => ({ id: m.org_id, nome: m.organizations?.nome ?? 'Organização', papel: m.papel }))
     if (!orgs.length) throw new Error('Sua conta ainda não tem organização. Termine o cadastro no site.')
     const proxima = orgs.find((o) => o.id === orgEscolhida) ?? orgs[0]
-    if (org?.id !== proxima.id || usuarioId !== u.id) { computadorId = null; sessoes.clear(); fila = [] }
+    if (org?.id !== proxima.id || usuarioId !== u.id) {
+      computadorId = null; sessoes.clear(); fila = []
+      titularPortais = { orgId: proxima.id, userId: u.id }; liberacaoPortais.limpar()
+    }
     org = proxima; usuarioId = u.id
     const emp = await sb.from('empresas').select('cnpj, razao_social, nome_fantasia').eq('org_id', org.id)
     empresas = emp.data ?? []
+    await atualizarPortais()
     await sinalDeVida()
     await carregarSessoes()
     return { email: u.email, org, orgs }
@@ -98,8 +120,26 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     computadorId = data.id
     // Sessões do vigia do chat contam como vivas só quando o chat delas foi lido desde o último sinal.
     const vigiadas = new Set(lidasVigia); lidasVigia.clear()
-    const ativas = [...sessoes.values()].filter((s) => s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id))).map((s) => s.id)
+    const ativas = [...sessoes.values()].filter((s) => liberacaoPortais.estado(s.portal) === 'liberado' && (s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id)))).map((s) => s.id)
     if (ativas.length) await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() }).in('id', ativas)
+  }
+
+  /**
+   * Itens que o cliente marcou no LicitaForce, por compra do Compras.gov.br ({ chave: [números] }).
+   * Renovado a cada 2 minutos: a escolha feita no site chega ao vigia sem reiniciar o programa.
+   */
+  let itensCache = { em: 0, org: null, mapa: {} }
+  async function itensMonitorados() {
+    if (!org) return {}
+    if (itensCache.org === org.id && Date.now() - itensCache.em < 120_000) return itensCache.mapa
+    const orgId = org.id
+    const { data, error } = await sb.from('pav_sessoes').select('chave, itens_monitorados')
+      .eq('org_id', orgId).eq('portal', 'comprasgov').in('situacao', ['acompanhando', 'vigia']).not('itens_monitorados', 'is', null)
+    if (error) return itensCache.org === orgId ? itensCache.mapa : {}
+    const mapa = {}
+    for (const s of data ?? []) if (Array.isArray(s.itens_monitorados) && s.itens_monitorados.length) mapa[s.chave] = s.itens_monitorados
+    itensCache = { em: Date.now(), org: orgId, mapa }
+    return mapa
   }
 
   async function carregarSessoes() {
@@ -113,6 +153,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   /** Começa (ou retoma) o acompanhamento de um pregão. Respeita o módulo e o limite do plano no banco. */
   async function garantirSessao(portal, chave, titulo) {
+    checarPortal(portal)
     const k = `${portal}:${chave}`
     const atual = sessoes.get(k)
     // Sessão só do vigia do chat vira acompanhamento de sala quando o usuário abre a sala.
@@ -129,21 +170,48 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
    * Sessão do vigia do chat (não conta no limite de salas do plano e não liga a máquina de lances).
    * Respeita a decisão do usuário: sessão pausada ou encerrada no site não volta a ser lida.
    */
-  async function garantirVigia(portal, chave, titulo) {
+  const contaVigia = () => org?.id && usuarioId ? `${org.id}:${usuarioId}` : null
+
+  async function garantirVigia(portal, chave, titulo, conta) {
+    checarPortal(portal)
+    if (!conta || conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+    const orgId = org.id
     const k = `${portal}:${chave}`
     const atual = sessoes.get(k)
     if (atual) return atual.situacao === 'acompanhando' || atual.situacao === 'vigia' ? atual : null
     const { error } = await sb.from('pav_sessoes')
-      .upsert({ org_id: org.id, portal, chave, titulo, computador_id: computadorId, situacao: 'vigia', sinal_em: new Date().toISOString() }, { onConflict: 'org_id,portal,chave', ignoreDuplicates: true })
+      .upsert({ org_id: orgId, portal, chave, titulo, computador_id: computadorId, situacao: 'vigia', sinal_em: new Date().toISOString() }, { onConflict: 'org_id,portal,chave', ignoreDuplicates: true })
     if (error) throw new Error(erroAmigavel(error))
-    const { data, error: e2 } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', org.id).eq('portal', portal).eq('chave', chave).maybeSingle()
+    if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+    const { data, error: e2 } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', orgId).eq('portal', portal).eq('chave', chave).maybeSingle()
+    if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
     if (e2) throw new Error(erroAmigavel(e2))
     if (!data) return null
     sessoes.set(k, data)
     return data.situacao === 'acompanhando' || data.situacao === 'vigia' ? data : null
   }
 
+  /** Vigia só confirma a leitura depois do Supabase. Repetir o mesmo fingerprint não duplica avisos. */
+  async function confirmarEventosVigia(conta, sessao, eventos) {
+    if (!conta || conta !== contaVigia() || sessao.org_id !== org.id) throw new Error('Conta alterada durante a leitura.')
+    checarPortal(sessao.portal)
+    const orgId = org.id
+    if (eventos.length) {
+      const u = await usuario()
+      if (!u || conta !== `${orgId}:${u.id}` || conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+    }
+    for (let i = 0; i < eventos.length; i += 100) {
+      if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+      checarPortal(sessao.portal)
+      const lote = eventos.slice(i, i + 100).map(e => ({ ...e, sessao_id: sessao.id, org_id: orgId }))
+      const { error } = await sb.from('pav_eventos').upsert(lote, { onConflict: 'sessao_id,impressao', ignoreDuplicates: true })
+      if (error) throw new Error(erroAmigavel(error))
+    }
+    if (conta !== contaVigia()) throw new Error('Conta alterada durante a leitura.')
+  }
+
   async function mudarSituacao(sessaoId, situacao) {
+    if (situacao === 'acompanhando') checarPortal([...sessoes.values()].find(s => s.id === sessaoId)?.portal)
     const { data, error } = await sb.from('pav_sessoes').update({ situacao }).eq('id', sessaoId).select('*, processos(objeto, numero)').single()
     if (error) throw new Error(erroAmigavel(error))
     sessoes.set(`${data.portal}:${data.chave}`, data)
@@ -158,12 +226,15 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   async function enviarFila() {
     if (enviando || !fila.length || !org) return 0
+    const permitidas = new Set([...sessoes.values()].filter(s => liberacaoPortais.estado(s.portal) === 'liberado').map(s => s.id))
+    const lote = fila.filter(e => permitidas.has(e.sessao_id)).slice(0, 100)
+    if (!lote.length) return 0
     enviando = true
-    const lote = fila.slice(0, 100)
     try {
       const { error } = await sb.from('pav_eventos').upsert(lote, { onConflict: 'sessao_id,impressao', ignoreDuplicates: true })
       if (error) throw error
-      fila = fila.slice(lote.length)
+      const confirmados = new Set(lote)
+      fila = fila.filter(e => !confirmados.has(e))
       return lote.length
     } finally { enviando = false }
   }
@@ -218,10 +289,48 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     return data
   }
 
+  /**
+   * Próximo pedido de concorrentes da empresa (propostas_pedidos). Também retoma pedidos presos em
+   * "coletando" há mais de 10 minutos (programa fechado no meio da coleta).
+   */
+  async function proximoPedidoPropostas() {
+    if (!org) return null
+    const preso = new Date(Date.now() - 10 * 60_000).toISOString()
+    const { data, error } = await sb.from('propostas_pedidos').select('id, id_compra, itens, situacao, atualizado_em')
+      .eq('org_id', org.id).or(`situacao.eq.pendente,and(situacao.eq.coletando,atualizado_em.lt.${preso})`)
+      .order('atualizado_em', { ascending: true }).limit(1)
+    if (error) throw new Error(erroAmigavel(error))
+    const pedido = data?.[0]
+    if (!pedido) return null
+    // Reserva o pedido: só segue se ninguém mudou a linha desde a leitura (outro computador da empresa).
+    const { data: reservado, error: e2 } = await sb.from('propostas_pedidos')
+      .update({ situacao: 'coletando', computador_id: computadorId, erro: null, atualizado_em: new Date().toISOString() })
+      .eq('id', pedido.id).eq('atualizado_em', pedido.atualizado_em).select('id').maybeSingle()
+    if (e2) throw new Error(erroAmigavel(e2))
+    return reservado ? pedido : null
+  }
+
+  async function concluirPedidoPropostas(id, { itensColetados = null, erro = null }) {
+    const { error } = await sb.from('propostas_pedidos')
+      .update({ situacao: erro ? 'erro' : 'concluido', itens_coletados: itensColetados, erro: erro ? String(erro).slice(0, 400) : null, atualizado_em: new Date().toISOString() })
+      .eq('id', id)
+    if (error) throw new Error(erroAmigavel(error))
+  }
+
+  /** Token do LicitaForce para as rotas do site (/api), renovado pelo próprio cliente do Supabase. */
+  async function tokenAcesso() {
+    const { data } = await sb.auth.getSession()
+    return data.session?.access_token ?? null
+  }
+
   return {
+    proximoPedidoPropostas, concluirPedidoPropostas, tokenAcesso,
+    // Sino do app (sino.cjs): o mesmo cliente e a conta aberta agora.
+    cliente: sb, contaAberta: () => (org?.id && usuarioId ? { orgId: org.id, userId: usuarioId } : null),
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
-    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila,
+    atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
+    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, itensMonitorados, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
     marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,

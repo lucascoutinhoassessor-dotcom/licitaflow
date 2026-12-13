@@ -21,6 +21,7 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
     alvos.set(wc.id, { win, parar })
     wc.setWindowOpenHandler(({ url, disposition, features }) => {
       if (!/^https:\/\//.test(url)) return { action: 'deny' }
+      if (callbacks.habilitado && !callbacks.habilitado()) return { action: 'allow', overrideBrowserWindowOptions: { parent: janela, autoHideMenuBar: true, webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false } } }
       // Popup de verdade (window.open com tamanho, como o aviso do SICAF depois de escolher o CNPJ): abre em
       // janela própria. Carregado na janela do portal, ele tomava o lugar da página e o login ficava preso.
       const popup = disposition === 'new-window' || /(^|,)\s*(width|height|popup)\b/i.test(features ?? '')
@@ -41,10 +42,10 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
     })
     wc.on('did-create-window', (filha) => ligar(filha))
     wc.on('did-finish-load', async () => {
-      if (!conector.paginaDoPortal?.(wc.getURL())) return
+      if ((callbacks.habilitado && !callbacks.habilitado()) || !conector.paginaDoPortal?.(wc.getURL())) return
       try {
         // Só a presença, nunca o token, sai da página. Revalida também sessões já abertas.
-        if (await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))")) { ativo(); callbacks.aoLogin?.() }
+        if (await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))") && (!callbacks.habilitado || callbacks.habilitado())) { ativo(); callbacks.aoLogin?.() }
       } catch { /* navegação em andamento */ }
     })
     win.on('closed', () => { parar?.(); alvos.delete(wc.id) })

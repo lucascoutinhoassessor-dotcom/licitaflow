@@ -8,6 +8,7 @@ import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { codigoComprasnet, portalCompra, PORTAIS } from '@/lib/portais'
+import { compraEmPortalLiberado, estadoPortal, portaisLiberados } from '@/lib/portaisVisibilidade'
 import { useRecursos } from '@/hooks/useModulos'
 import { modalidadesLiberadas } from '@/lib/filtrosLiberacao'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
@@ -35,13 +36,16 @@ export default function OportunidadesDesertas({atalho}:{atalho?:AtalhoDesertas})
   useEffect(()=>{try{sessionStorage.setItem(CHAVE,JSON.stringify({f:consulta,pagina}))}catch{/* armazenamento indisponível */}},[consulta,pagina])
   const {estados,estado}=useRecursos(),porPortal=estado('recurso-sem-vencedor-portal')==='liberado'
   // Portal só entra na busca quando o master liberou o filtro de portal para o cliente.
-  const efetiva=porPortal?consulta:{...consulta,portal:''},liberadas=modalidadesLiberadas(estados)
-  const q=useQuery({queryKey:['oportunidades-desertas',efetiva,pagina,liberadas],enabled:estados!==null,retry:1,staleTime:5*60_000,queryFn:({signal})=>pesquisarDesertas(efetiva,pagina,signal,liberadas)})
+  const portaisAtivos=portaisLiberados(estados)
+  const efetiva=porPortal&&(!consulta.portal||portaisAtivos.includes(consulta.portal))?consulta:{...consulta,portal:''}
+  const liberadas=modalidadesLiberadas(estados)
+  const q=useQuery({queryKey:['oportunidades-desertas',efetiva,pagina,liberadas,portaisAtivos],enabled:estados!=null&&portaisAtivos.length>0,retry:1,staleTime:5*60_000,queryFn:({signal})=>pesquisarDesertas(efetiva,pagina,signal,liberadas)})
   const aplicar=(novo:FiltrosDesertas)=>{setF(novo);setPagina(1);setConsulta(novo)}
   // Atalho do menu (ex.: "Sem vencedor no Portal de Compras Públicas"): troca o portal e pesquisa.
   useEffect(()=>{if(atalho)aplicar(filtroDoAtalho(f,atalho))},[atalho?.vez]) // eslint-disable-line react-hooks/exhaustive-deps
   function pesquisar(e:FormEvent){e.preventDefault();if(JSON.stringify(f)===JSON.stringify(consulta)&&pagina===1)void q.refetch();else aplicar({...f})}
-  const lista=q.data?.data??[],total=q.data?.totalRegistros??0,totalPaginas=Math.max(1,q.data?.totalPaginas??1)
+  const lista=(q.data?.data??[]).filter(c=>compraEmPortalLiberado(c,estados))
+  const paginasParciais=portaisAtivos.length!==PORTAIS.length, total=paginasParciais?lista.length:q.data?.totalRegistros??0,totalPaginas=Math.max(1,q.data?.totalPaginas??1)
   const ativos=(f.tipo?1:0)+(f.uf?1:0)+(porPortal&&f.portal?1:0)
   const chip=(ativo:boolean)=>`h-9 rounded-full border px-4 text-sm font-semibold transition-colors ${ativo?'border-primary bg-primary text-primary-foreground':'bg-card text-muted-foreground hover:text-foreground'}`
   return <>
@@ -63,7 +67,7 @@ export default function OportunidadesDesertas({atalho}:{atalho?:AtalhoDesertas})
                 <ChipFiltro key={u} ativo={f.uf===u} onClick={()=>aplicar({...f,uf:u})} className="rounded-md px-1">{u}</ChipFiltro>)}</div>
             </SecaoFiltro>
             <RecursoLiberado id="recurso-sem-vencedor-portal"><SecaoFiltro icone={Globe} cor="verde" titulo="Portal" descricao="Onde a compra foi publicada">
-              <div className="grid grid-cols-2 gap-1.5"><ChipFiltro ativo={!f.portal} onClick={()=>aplicar({...f,portal:''})} className="justify-start rounded-md">Todos os portais</ChipFiltro>{PORTAIS.map(([id,nome])=>
+              <div className="grid grid-cols-2 gap-1.5"><ChipFiltro ativo={!f.portal} onClick={()=>aplicar({...f,portal:''})} className="justify-start rounded-md">Todos os portais</ChipFiltro>{PORTAIS.filter(([id])=>estadoPortal(estados,id)!=='oculto').map(([id,nome])=>estadoPortal(estados,id)==='em_breve' ? <span key={id} aria-disabled="true" className="px-2 py-2 text-xs text-muted-foreground">{nome} · Em breve</span> :
                 <ChipFiltro key={id} title={nome} ativo={f.portal===id} onClick={()=>aplicar({...f,portal:id})} className="justify-start rounded-md text-left"><IconePortal id={id} nome={nome} /><span className="line-clamp-2 min-w-0 leading-tight">{nome}</span></ChipFiltro>)}</div>
             </SecaoFiltro></RecursoLiberado>
           </MenuFiltros>
@@ -76,7 +80,7 @@ export default function OportunidadesDesertas({atalho}:{atalho?:AtalhoDesertas})
     </div>
     <div role="status" aria-live="polite" className="mb-4 space-y-1">
       {q.isFetching?<p className="text-sm text-muted-foreground">Pesquisando...</p>:q.isError?<div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><p>{q.error.message}</p><Button tamanho="sm" variante="contorno" onClick={()=>q.refetch()}>Tentar novamente</Button></div>
-        :<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{total} {total===1?'edital com itens sem vencedor':'editais com itens sem vencedor'}</p>
+        :<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{total} {total===1?'edital com itens sem vencedor':'editais com itens sem vencedor'}{paginasParciais?' nesta página':''}</p>
           <BotaoInverterOrdem invertido={consulta.inverter} aoMudar={inverter=>aplicar({...consulta,inverter})} normal="Sessões mais recentes primeiro" inverso="Sessões mais antigas primeiro" /></div>}
       <p className="text-xs text-muted-foreground">Cada edital é conferido na fonte oficial 2, 7 e 20 dias depois da sessão. O resultado depende de o órgão registrar a situação dos itens.</p>
     </div>

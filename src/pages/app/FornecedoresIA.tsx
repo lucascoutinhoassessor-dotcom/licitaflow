@@ -47,6 +47,7 @@ export default function FornecedoresIA() {
 
 function BuscaDeFornecedores() {
   const { org, podeEditar } = useOrg()
+  const cotador = useRecursos().estado('recurso-agente-cotador')
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const [origem, setOrigem] = useState<Origem>(params.get('controle') ? 'oportunidade' : params.get('processo') ? 'processo' : 'processo')
@@ -200,7 +201,8 @@ function BuscaDeFornecedores() {
                   <span className="block truncate text-sm font-medium">{b.titulo}</span>
                   <span className="text-xs text-muted-foreground">{formatarData(b.created_at)} · {b.resultado.fornecedores.length} fornecedores · {b.itens.length} itens{b.uf ? ` · ${b.uf}` : ''}</span>
                 </button>
-                {b.processo_id && <Link to={`/app/agentes/cotador/${b.processo_id}`} title="Abrir no Cotador" className="rounded-md p-2 hover:bg-muted"><ExternalLink className="h-4 w-4" /></Link>}
+                {b.processo_id && cotador === 'liberado' && <Link to={`/app/agentes/cotador/${b.processo_id}`} title="Abrir no Cotador" className="rounded-md p-2 hover:bg-muted"><ExternalLink className="h-4 w-4" /></Link>}
+                {b.processo_id && cotador === 'em_breve' && <span className="text-xs text-muted-foreground">Cotador · Em breve</span>}
                 {podeEditar && <button type="button" title="Apagar busca" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-red-600" onClick={() => b.id && apagar(b.id)}><Trash2 className="h-4 w-4" /></button>}
               </div>
             ))}

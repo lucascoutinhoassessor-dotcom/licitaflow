@@ -1,3 +1,5 @@
+import SimuladorDisputas from '@/components/SimuladorDisputas'
+import RelatorioDisputas from '@/components/RelatorioDisputas'
 import { useQuery } from '@tanstack/react-query'
 import { useOrg } from '@/providers/OrgProvider'
 import { supabase } from '@/lib/supabase'
@@ -18,5 +20,7 @@ export default function Relatorios(){
     <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">{[['Processos',r.processos],['Contratos',r.contratos],['Prazos atrasados',r.prazos_atrasados],['Documentos vencidos',r.documentos_vencidos],['Recebido nos contratos',formatarMoeda(r.recebido)],['A receber nos contratos',formatarMoeda(r.a_receber)]].map(([t,v])=><Card key={t} className="p-5"><p className="text-sm text-muted-foreground">{t}</p><p className="mt-2 text-2xl font-semibold">{v}</p></Card>)}</div>
     <Card className="p-5"><h2 className="mb-3 font-semibold">Funil de processos</h2>{linhas.map(e=><p className="flex justify-between gap-3 border-b py-3 text-sm" key={e.etapa}><span>{e.etapa}</span><strong>{e.quantidade}</strong></p>)}{!linhas.length && <p className="text-sm text-muted-foreground">Nenhum processo registrado.</p>}</Card>
     <p className="mt-4 text-xs text-muted-foreground">Os valores financeiros se referem às suas notas fiscais em contratos, não a cobranças da assinatura do LicitaForce.</p>
+    <RelatorioDisputas />
+    <SimuladorDisputas />
   </>
 }

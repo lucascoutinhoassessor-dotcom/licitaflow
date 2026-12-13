@@ -6,6 +6,7 @@ import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import { ETAPAS, MODALIDADES, PRIORIDADES, type Etapa, type Modalidade } from '@/lib/dominio'
 import { useSalvar } from '@/hooks/useDados'
 import type { Processo } from '@/types/db'
+import { lerNumeroBR } from '@/lib/numero'
 
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')
 
@@ -30,7 +31,7 @@ export function ProcessoForm({ processo, aoSalvar }: { processo?: Processo; aoSa
     municipio: processo?.municipio ?? '',
     portal: rotuloPortal(processo?.portal) ?? '',
     link_edital: processo?.link_edital ?? '',
-    valor_estimado: processo?.valor_estimado?.toString() ?? '',
+    valor_estimado: processo?.valor_estimado?.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) ?? '',
     data_abertura: local(processo?.data_abertura),
     prioridade: processo?.prioridade ?? 'media',
     observacoes: processo?.observacoes ?? '',
@@ -41,11 +42,13 @@ export function ProcessoForm({ processo, aoSalvar }: { processo?: Processo; aoSa
   async function enviar(e: FormEvent) {
     e.preventDefault()
     if (!f.empresa_id) return toast.error('Selecione a empresa.')
+    const valor = lerNumeroBR(f.valor_estimado)
+    if (Number.isNaN(valor) || (valor ?? 0) < 0) return toast.error('Valor estimado inválido. Use, por exemplo, 1.234,56.')
     const p = await salvar.mutateAsync({
       id: processo?.id,
       dados: {
         ...f,
-        valor_estimado: f.valor_estimado ? Number(f.valor_estimado.replace(',', '.')) : null,
+        valor_estimado: valor,
         data_abertura: f.data_abertura ? new Date(f.data_abertura).toISOString() : null,
       },
     })

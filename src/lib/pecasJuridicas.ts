@@ -1,5 +1,5 @@
-// Busca nas peças jurídicas publicadas nos portais (índice pecas_juridicas, RPC buscar_pecas)
-// e leitura do texto do PDF pela função /api/juridico. Fonte e cobertura: docs/pecas-juridicas.md.
+// Busca nas peças jurídicas publicadas nos portais (no Turso, pela função /api/juridico?acao=buscar)
+// e leitura do texto do PDF pela mesma função. Fonte e cobertura: docs/pecas-juridicas.md.
 import { supabase } from './supabase'
 import type { TipoPeca } from './juridico'
 
@@ -33,14 +33,32 @@ export function filtrosParaBanco(f: FiltrosPecas) {
   return { busca, tipos: f.tipos, uf: f.uf.trim().toUpperCase(), orgao: f.orgao.trim().slice(0, 120), novaLei: f.novaLei }
 }
 
+/** Chama a função /api/juridico com o login do cliente (as peças ficam no Turso desde 11/12/2026). */
+async function chamarJuridico(acao: string, init: RequestInit = {}) {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) throw new Error('Entre na sua conta para pesquisar as peças.')
+  const r = await fetch(`/api/juridico?acao=${acao}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${data.session.access_token}` } })
+  const corpo = await r.json().catch(() => null)
+  return { r, corpo }
+}
+
 export async function pesquisarPecas(f: FiltrosPecas, pagina: number, signal?: AbortSignal): Promise<ResultadoPecas> {
-  const pedido = supabase.rpc('buscar_pecas', { p_filtros: filtrosParaBanco(f), p_pagina: pagina })
-  const { data, error } = await (signal ? pedido.abortSignal(signal) : pedido)
-  if (error) {
+  const filtros = filtrosParaBanco(f)
+  let resposta: Awaited<ReturnType<typeof chamarJuridico>>
+  try {
+    resposta = await chamarJuridico('buscar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filtros, pagina }), signal })
+  } catch (e) {
     if (signal?.aborted) throw signal.reason
-    if (['PGRST202', 'PGRST205', '42883'].includes(error.code)) throw new Error('A busca de peças está sendo preparada. Tente novamente em instantes.')
-    if (error.message?.includes('palavra-chave')) throw new Error('Informe uma palavra-chave para pesquisar.')
-    if (error.message?.includes('tipo de peça')) throw new Error('Marque ao menos um tipo de peça.')
+    if (e instanceof Error && e.message.startsWith('Entre na sua conta')) throw e
+    throw new Error('Não foi possível pesquisar as peças. Tente novamente.')
+  }
+  const { r, corpo: data } = resposta
+  if (!r.ok) {
+    const msg = String(data?.error ?? '')
+    if (msg.includes('palavra-chave')) throw new Error('Informe uma palavra-chave para pesquisar.')
+    if (msg.includes('tipo de peça')) throw new Error('Marque ao menos um tipo de peça.')
+    if (r.status === 429) throw new Error(msg || 'Muitas pesquisas em pouco tempo. Aguarde um minuto.')
+    if (r.status === 401) throw new Error('Entre na sua conta para pesquisar as peças.')
     throw new Error('Não foi possível pesquisar as peças. Tente novamente.')
   }
   if (!data || !Array.isArray(data.data) || typeof data.total !== 'number') throw new Error('A pesquisa retornou uma resposta inesperada.')
@@ -48,9 +66,9 @@ export async function pesquisarPecas(f: FiltrosPecas, pagina: number, signal?: A
 }
 
 export async function statusPecas(): Promise<StatusPecas | null> {
-  const { data, error } = await supabase.rpc('pecas_status')
-  if (error || !data) return null
-  return data as StatusPecas
+  const { r, corpo } = await chamarJuridico('status').catch(() => ({ r: null, corpo: null }))
+  if (!r?.ok || !corpo) return null
+  return corpo as StatusPecas
 }
 
 /** Texto do PDF da peça, lido na hora no portal (nada fica guardado). */

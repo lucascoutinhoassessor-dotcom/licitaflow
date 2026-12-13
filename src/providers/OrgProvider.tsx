@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from './AuthProvider'
 import type { Empresa, OrganizacaoComPapel, Papel } from '@/types/db'
 import { consultarComLimite } from '@/lib/conexao'
 import { FalhaAcesso } from '@/components/FalhaAcesso'
+import { selecionarOrganizacao } from '@/lib/organizacaoAcesso'
 
 interface OrgCtx {
   carregando: boolean
@@ -39,11 +40,16 @@ function gravar(chave: string, valor: string | null) {
   }
 }
 
-export function OrgProvider({ children }: { children: ReactNode }) {
+export function OrgProvider({ children, entrada = false, orgSolicitada = null }: {
+  children: ReactNode
+  entrada?: boolean
+  orgSolicitada?: string | null
+}) {
   const { user } = useAuth()
   const qc = useQueryClient()
   const [orgId, setOrgId] = useState<string | null>(() => ler('lf-org'))
   const [empresaId, setEmpresaId] = useState<string | null>(() => ler('lf-empresa'))
+  const pedidoAplicado = useRef<string | null>(null)
 
   const orgsQ = useQuery({
     queryKey: ['organizacoes', user?.id],
@@ -58,7 +64,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   })
 
   const organizacoes = useMemo(() => orgsQ.data ?? [], [orgsQ.data])
-  const org = organizacoes.find((o) => o.id === orgId) ?? organizacoes[0] ?? null
+  const { org, explicita, preservarSelecao } = selecionarOrganizacao(
+    organizacoes, orgId, entrada, orgSolicitada !== pedidoAplicado.current ? orgSolicitada : null,
+  )
 
   const empresasQ = useQuery({
     queryKey: ['empresas', org?.id],
@@ -75,11 +83,17 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const empresa = empresas.find((e) => e.id === empresaId) ?? (empresas.length === 1 ? empresas[0] : null)
 
   useEffect(() => {
-    if (org && org.id !== orgId) {
+    if (!orgSolicitada) pedidoAplicado.current = null
+    if (explicita) pedidoAplicado.current = orgSolicitada
+    if (org && org.id !== orgId && !preservarSelecao) {
       setOrgId(org.id)
       gravar('lf-org', org.id)
+      if (explicita) {
+        setEmpresaId(null)
+        gravar('lf-empresa', null)
+      }
     }
-  }, [org, orgId])
+  }, [org, orgId, explicita, preservarSelecao, orgSolicitada])
 
   const trocarOrg = useCallback((id: string) => {
     setOrgId(id)

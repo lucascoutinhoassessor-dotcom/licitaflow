@@ -12,11 +12,11 @@ export function GuardaModulo({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const { estado, carregando } = useModulos()
   const rota = '/app/' + (pathname.split('/')[2] ?? '')
-  const e = estado(rota)
+  const e = estado(pathname)
   if (e === 'liberado' || !idModulo(rota)) return <>{children}</>
   if (carregando) return <Carregando />
   if (e === 'oculto') return <NaoEncontrada embutida />
-  const item = NAV_PRINCIPAL.find((n) => n.rota === rota)
+  const item = NAV_PRINCIPAL.find((n) => n.rota === pathname) ?? NAV_PRINCIPAL.find((n) => n.rota === rota)
   return (
     <Card className="mx-auto mt-6 max-w-xl p-8 text-center">
       {item && <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10"><item.icone className="h-7 w-7 text-primary" /></div>}

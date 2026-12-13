@@ -1,14 +1,16 @@
 import ArquivoConta from '@/components/ArquivoConta'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
+import { versaoAppNativo } from '@/lib/pwa'
 import { Building, Check, ChevronDown, ChevronsUpDown, CircleHelp, Download, LayoutDashboard, MonitorDown, LogOut, Menu as IconeMais, Moon, Sun, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { IA, rotaAtiva, type GrupoNav, type ItemNav } from '@/lib/navegacao'
 import { useModulos, useNavegacao } from '@/hooks/useModulos'
 import { Logo } from '@/components/ui'
 import { useAuth } from '@/providers/AuthProvider'
+import { sairDaAreaCliente } from '@/lib/saidaCliente'
 import { useOrg } from '@/providers/OrgProvider'
 import { useInstalacao } from '@/hooks/useInstalacao'
 import PedirNotificacoes from '@/components/PedirNotificacoes'
@@ -17,6 +19,15 @@ import RastreioAparelho from '@/components/RastreioAparelho'
 import AvisoAppAntigo from '@/components/AvisoAppAntigo'
 import AvisoAtualizacaoExtensao from '@/components/AvisoAtualizacaoExtensao'
 import MinhaIA from '@/components/MinhaIA'
+
+let saidaPainelPendente: Promise<void> | null = null
+function sairDoPainel(sair: () => Promise<boolean>) {
+  if (!saidaPainelPendente) {
+    saidaPainelPendente = sairDaAreaCliente(sair, caminho => window.location.replace(caminho))
+      .finally(() => { saidaPainelPendente = null })
+  }
+  return saidaPainelPendente
+}
 
 function alternarTema() {
   const escuro = document.documentElement.classList.toggle('dark')
@@ -82,7 +93,6 @@ function MenuUsuario() {
   const { user, sair } = useAuth()
   const { org, organizacoes, trocarOrg } = useOrg()
   const instalacao = useInstalacao()
-  const navigate = useNavigate()
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger className="inline-flex h-10 items-center gap-2 rounded-lg px-1.5 text-sm font-medium text-sidebar-foreground outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 data-[state=open]:bg-white/10 sm:px-2" aria-label="Menu da conta">
@@ -119,10 +129,11 @@ function MenuUsuario() {
             <span className="dark:hidden">Tema escuro</span>
             <span className="hidden dark:inline">Tema claro</span>
           </Menu.Item>
-          <Menu.Item className={itemMenu} onSelect={async () => { await sair(); navigate('/entrar') }}>
+          <Menu.Item className={itemMenu} onSelect={() => { void sairDoPainel(sair) }}>
             <LogOut className="h-4 w-4 text-sidebar-muted" />
             Sair
           </Menu.Item>
+          {versaoAppNativo() && <p className="px-3 pb-1 pt-2 text-xs text-sidebar-muted">App LicitaForce · versão {versaoAppNativo()}</p>}
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
@@ -167,10 +178,9 @@ function Gaveta({ titulo, aberto, aoMudar, itens, extra }: { titulo: string; abe
 
 /** Barra inferior fixa no celular: Painel, Oportunidades, Negócios, Análise e Mais. */
 function BarraInferior() {
-  const { pathname, search } = useLocation()
   const { sair } = useAuth()
+  const { pathname, search } = useLocation()
   const instalacao = useInstalacao()
-  const navigate = useNavigate()
   const [aberta, setAberta] = useState<string | null>(null)
   useEffect(() => setAberta(null), [pathname, search])
   const nav = useNavegacao()
@@ -207,9 +217,10 @@ function BarraInferior() {
             <Sun className="hidden h-4 w-4 dark:block" /><Moon className="h-4 w-4 dark:hidden" />
             <span className="dark:hidden">Tema escuro</span><span className="hidden dark:inline">Tema claro</span>
           </button>
-          <button type="button" onClick={async () => { await sair(); navigate('/entrar') }} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-sidebar-foreground/90 active:bg-white/10">
+          <button type="button" onClick={() => { void sairDoPainel(sair) }} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-sidebar-foreground/90 active:bg-white/10">
             <LogOut className="h-4 w-4" />Sair
           </button>
+          {versaoAppNativo() && <p className="col-span-2 text-center text-xs text-sidebar-muted">App LicitaForce · versão {versaoAppNativo()}</p>}
         </div>} />
     </>
   )
@@ -223,7 +234,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const instalacao = useInstalacao()
   // Instalador do Pregão ao Vivo: só no computador com Windows e com o módulo liberado.
   const { estado: estadoModulo } = useModulos()
-  const instalarPregao = estadoModulo('/app/pregao-ao-vivo') === 'liberado' && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+  const instalarPregao = estadoModulo('/app/pregao-ao-vivo/instalar') === 'liberado' && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
   return (
     <div className="lf-app flex h-dvh w-full min-w-0 flex-col">

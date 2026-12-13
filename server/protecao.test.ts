@@ -22,3 +22,12 @@ describe('proteções das funções do servidor', () => {
     expect(excedeuLimite('t', 'u2', 3)).toBe(false)
   })
 })
+
+it('não guarda resposta que ainda precisa de uma nova tentativa', async () => {
+  const gerar = vi.fn().mockResolvedValueOnce({ novaTentativa: true }).mockResolvedValueOnce({ novaTentativa: false })
+  const podeGuardar = (r: { novaTentativa: boolean }) => !r.novaTentativa
+  expect(await emCache('transitorio', 'a', 10_000, gerar, 10, podeGuardar)).toEqual({ novaTentativa: true })
+  expect(await emCache('transitorio', 'a', 10_000, gerar, 10, podeGuardar)).toEqual({ novaTentativa: false })
+  expect(await emCache('transitorio', 'a', 10_000, gerar, 10, podeGuardar)).toEqual({ novaTentativa: false })
+  expect(gerar).toHaveBeenCalledTimes(2)
+})

@@ -18,6 +18,7 @@ export interface ItemCompraFederal {
 export interface CompraFederal {
   idCompra: string | null; controle: string | null; objeto: string | null; orgao: string | null; unidade: string | null
   uf: string | null; municipio: string | null; modalidade: string | null; numero: string | null; ano: number | null; srp: boolean | null
+  modalidadeIdPncp?: number | null; modoDisputaIdPncp?: number | null
   situacao: string | null; valorEstimado: number | null; valorHomologado: number | null; abertura: string | null
   encerramento: string | null; publicacao: string | null; itens: ItemCompraFederal[]
 }
@@ -58,4 +59,13 @@ export async function controleDaCompra(idCompra: string, signal?: AbortSignal): 
   const corpo = await r.json().catch(() => null)
   if (!r.ok || !corpo?.controle) throw new Error(corpo?.error ?? 'Não foi possível abrir o edital desta compra.')
   return corpo.controle as string
+}
+
+
+/** Identificação oficial quando a URL de origem não inclui o parâmetro compra. */
+export async function idCompraPorControle(controle: string, signal?: AbortSignal): Promise<string | null> {
+  const r = await fetchComSessao(`/api/compra?so=id-por-controle&controle=${encodeURIComponent(controle)}`, { signal })
+  const corpo = await r.json().catch(() => null)
+  if (!r.ok || !corpo || !Object.prototype.hasOwnProperty.call(corpo, 'idCompra')) throw new Error(corpo?.error ?? 'Não foi possível identificar a compra agora.')
+  return typeof corpo.idCompra === 'string' && /^\d{17}$/.test(corpo.idCompra) ? corpo.idCompra : null
 }

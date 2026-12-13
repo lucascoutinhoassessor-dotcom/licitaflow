@@ -26,6 +26,7 @@ export interface ResultadoLeitor {
   ficha?: FichaCompra | null
   avaliacao?: AvaliacaoLeitor
   caracteristicas?: CaracteristicasCompra
+  cobertura?: { versao: number; trechosIdentificados: number; trechosSemCitacao: number; arquivosComLimitacao: string[]; pendentes: { documento: string; pagina: number | null; item: string; texto: string }[] }
   datas: { tipo?: TipoData; evento: string; data: string; trecho: TrechoEdital }[]
   habilitacao: { categoria: CategoriaHabilitacao; exigencia: string; detalhe: string; trecho: TrechoEdital }[]
   proposta: { exigencia: string; detalhe: string; trecho: TrechoEdital }[]
@@ -100,6 +101,9 @@ export function textoChecklist(r: ResultadoLeitor, feitos: Set<string> = new Set
   secao('Riscos', r.riscos.map((x, i) => ({ id: `riscos-${i}`, texto: `(${x.nivel}) ${x.titulo}${x.orientacao ? ` → ${x.orientacao}` : ''}` })))
   secao('Habilitação', r.habilitacao.map((x, i) => ({ id: `habilitacao-${i}`, texto: `${x.exigencia}${x.detalhe ? ` — ${x.detalhe}` : ''}` })))
   secao('Proposta', r.proposta.map((x, i) => ({ id: `proposta-${i}`, texto: `${x.exigencia}${x.detalhe ? ` — ${x.detalhe}` : ''}` })))
+  secao('Condições de participação', r.participacao.map((x, i) => ({ id: `participacao-${i}`, texto: `${NOME_TEMA[x.tema] ?? x.tema}: ${x.situacao}` })))
+  if (r.cobertura?.trechosSemCitacao) linhas.push('', `CHECAGEM: ${r.cobertura.trechosSemCitacao} trechos sem citação correspondente no checklist. Confira as referências nas fontes do Leitor.`)
+  if (r.cobertura?.arquivosComLimitacao.length) linhas.push('', 'Arquivos com conferência limitada: ' + r.cobertura.arquivosComLimitacao.join('; '))
   linhas.push('', 'Gerado pelo Leitor de editais do LicitaForce. Confira sempre no edital.')
   return linhas.join('\n')
 }
@@ -141,10 +145,10 @@ export const rotaLeitor = (controle: string) => {
   return p ? `/app/agentes/leitor/${p.cnpj}/${p.ano}/${p.seq}` : '/app/agentes'
 }
 
-async function chamar(metodo: 'GET' | 'POST', org: string, controle: string, signal?: AbortSignal): Promise<RespostaLeitor> {
+async function chamar(metodo: 'GET' | 'POST', org: string, controle: string, signal?: AbortSignal, acao?: 'conferir-cobertura'): Promise<RespostaLeitor> {
   const { data } = await supabase.auth.getSession()
   if (!data.session) throw new Error('Entre na sua conta para usar o Leitor de editais.')
-  const qs = new URLSearchParams({ agente: 'leitor', org, controle })
+  const qs = new URLSearchParams({ agente: 'leitor', org, controle, ...(acao ? {acao} : {}) })
   const r = await fetch(`/api/agentes?${qs}`, { method: metodo, headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
   const corpo = await r.json().catch(() => null)
   if (!r.ok) throw Object.assign(new Error(corpo?.error ?? 'Não foi possível ler o edital agora.'), { documentos: corpo?.documentos as DocumentoLido[] | undefined })
@@ -152,6 +156,7 @@ async function chamar(metodo: 'GET' | 'POST', org: string, controle: string, sig
 }
 
 /** Leitura já guardada deste edital (sem custo) e o consumo do mês. */
+export const conferirCoberturaGuardada = (org: string, controle: string) => chamar('GET', org, controle, undefined, 'conferir-cobertura')
 export const leituraGuardada = (org: string, controle: string, signal?: AbortSignal) => chamar('GET', org, controle, signal)
 /** Lê o edital com a IA (ou reaproveita a leitura guardada). Pode levar alguns minutos. */
 export const lerEditalIA = (org: string, controle: string) => chamar('POST', org, controle)

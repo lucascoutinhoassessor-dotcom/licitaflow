@@ -1,5 +1,7 @@
 import { MapPinned } from 'lucide-react'
 import { GRUPOS_NAV, IA, NAV_CONTA, type GrupoNav, type ItemNav } from './navegacao'
+import { estadoRecurso } from './recursos'
+import { recursoDaRota } from './recursosIndividuais'
 
 export type EstadoModulo = 'liberado' | 'teste' | 'em_breve' | 'oculto'
 
@@ -65,7 +67,12 @@ export function estadoDe(estados: Estados, rota: string): EstadoModulo {
   if (estados === undefined) return 'liberado'
   const id = idModulo(rota)!
   const e = estados[id] ?? SEM_CADASTRO[id]
-  return e === 'liberado' || e === 'em_breve' || e === 'teste' ? e : 'oculto'
+  if (e !== 'liberado' && e !== 'em_breve' && e !== 'teste') return 'oculto'
+  const recurso = recursoDaRota(rota)
+  if (!recurso) return e
+  const individual = estadoRecurso(estados, recurso)
+  if (individual === 'oculto') return 'oculto'
+  return e === 'em_breve' ? e : individual === 'em_breve' ? individual : e
 }
 
 /** Aplica os estados à navegação: oculto some, em breve ganha o selo "em breve". */

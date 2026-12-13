@@ -1,0 +1,525 @@
+package br.com.licitaforce.celular
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.MutableContextWrapper
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.webkit.CookieManager
+import android.os.Message
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Serviço em primeiro plano do vigia. Guarda os dois WebViews do app, que continuam vivos com a tela apagada:
+ *  - painel: https://licitaforce.com.br/celular/ (conta do LicitaForce, decide o que ler e grava no LicitaForce);
+ *  - portal: o Compras.gov.br logado pelo próprio cliente (o código de leitura roda ali, com o token da página).
+ * A cada minuto confere o login do portal e pede um ciclo ao painel. O token do portal nunca sai do WebView do
+ * portal: só o corpo das respostas passa para o painel.
+ */
+class VigiaService : Service() {
+    companion object {
+        const val PAINEL = "https://licitaforce.com.br/celular/"
+        /** Entrada oficial do login do fornecedor (a mesma do Pregão ao Vivo no computador). */
+        const val ENTRADA = "https://www.comprasnet.gov.br/seguro/loginPortal.asp"
+
+        /**
+         * Na área antiga (a tela da faixa verde), acha o caminho para o Compras.gov.br novo: o próprio portal passa a
+         * sessão por um link de "iniciar sessão" com um código de uso único. Procura em todos os quadros da página.
+         * Devolve o endereço do link (para abrir aqui) ou "clicou" quando só deu para clicar no menu "Compras".
+         */
+        private const val CODIGO_IR_PARA_COMPRAS = """(function(){var docs=[];(function juntar(d){if(!d)return;docs.push(d);
+try{var q=d.querySelectorAll('iframe,frame');for(var i=0;i<q.length;i++){try{juntar(q[i].contentDocument)}catch(e){}}}catch(e){}})(document);
+var menu=null;for(var k=0;k<docs.length;k++){var as=docs[k].querySelectorAll('a[href]');for(var i=0;i<as.length;i++){var a=as[i],h=a.href||'';
+if(/iniciar-sessao|cnetmobile|comprasnet-web/i.test(h)&&h.indexOf('https://')===0)return h;
+if(!menu&&(a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='compras')menu=a}}
+if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.removeAttribute('target');menu.click();return 'clicou'}return ''})()"""
+        private const val CANAL_VIGIA = "vigia"
+        private const val CANAL_AVISOS = "avisos_lf"
+        private const val ID_FIXA = 1
+        private const val CICLO_MS = 60_000L
+        private const val CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
+
+        // O serviço é o único dono dos WebViews e apaga esta referência no onDestroy.
+        @SuppressLint("StaticFieldLeak")
+        @Volatile var instancia: VigiaService? = null
+            private set
+
+        fun iniciar(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, VigiaService::class.java))
+        }
+
+        fun ligado(ctx: Context) = ctx.getSharedPreferences("lf", MODE_PRIVATE).getBoolean("vigia", false)
+
+        /** Só o site do LicitaForce fala com o app. */
+        fun doPainel(url: String?): Boolean {
+            val u = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+            return u.scheme == "https" && u.host == "licitaforce.com.br"
+        }
+
+        /** O WebView do portal só navega no governo (Compras.gov.br, SERPRO e o login gov.br). */
+        fun doGoverno(url: String?): Boolean {
+            val u = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+            val h = u.host ?: return false
+            return u.scheme == "https" && (h == "gov.br" || h.endsWith(".gov.br"))
+        }
+    }
+
+    lateinit var painel: WebView
+        private set
+    lateinit var portal: WebView
+        private set
+    val contextoPainel = lazy { MutableContextWrapper(applicationContext) }
+    val contextoPortal = lazy { MutableContextWrapper(applicationContext) }
+
+    @Volatile var portalLogado = false
+        private set
+    @Volatile private var urlPainel = ""
+    @Volatile private var textoStatus = "Preparando o vigia…"
+    var telaAberta = false
+
+    private val principal = Handler(Looper.getMainLooper())
+    private val pendentes = ConcurrentHashMap<String, Long>()
+    private var trava: PowerManager.WakeLock? = null
+    private val ciclo = object : Runnable {
+        override fun run() {
+            conferirLogin()
+            conferirVersao()
+            if (ligado(this@VigiaService)) {
+                manterAcordado()
+                painel.evaluateJavascript("window.lfCelular&&window.lfCelular.ciclo()", null)
+            }
+            principal.postDelayed(this, CICLO_MS)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instancia = this
+        criarCanais()
+        limparCopiasDoSino()
+        val n = notificacaoFixa()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(ID_FIXA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(ID_FIXA, n)
+        criarWebViews()
+        principal.postDelayed(ciclo, 5_000)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        principal.removeCallbacks(ciclo)
+        soltarTrava()
+        runCatching { painel.destroy() }
+        runCatching { portal.destroy() }
+        instancia = null
+        super.onDestroy()
+    }
+
+    /** Com o vigia desligado e a tela fechada, o serviço não tem por que continuar. */
+    fun talvezParar() {
+        if (!telaAberta && !ligado(this)) stopSelf()
+    }
+
+    // ---------- WebViews ----------
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configurar(w: WebView) {
+        w.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = true
+            setGeolocationEnabled(false)
+        }
+    }
+
+    private fun abrirFora(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    @SuppressLint("JavascriptInterface")
+    private fun criarWebViews() {
+        painel = WebView(contextoPainel.value)
+        configurar(painel)
+        painel.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val url = request.url.toString()
+                if (doPainel(url) && request.url.path?.startsWith("/celular") == true) return false
+                abrirFora(url)
+                return true
+            }
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { urlPainel = url ?: "" }
+            override fun onPageFinished(view: WebView, url: String?) { urlPainel = url ?: "" }
+        }
+        painel.addJavascriptInterface(PontePainel(), "LFNativo")
+        painel.loadUrl(PAINEL)
+
+        portal = WebView(contextoPortal.value)
+        configurar(portal)
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(portal, true)
+        portal.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val url = request.url.toString()
+                if (doGoverno(url)) return false
+                abrirFora(url)
+                return true
+            }
+            override fun onPageFinished(view: WebView, url: String?) {
+                conferirLogin()
+                seguirCaminho(url)
+            }
+            // O Compras.gov.br novo troca de tela sem recarregar a página (ex.: "acesso não autorizado").
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                conferirLogin()
+                seguirCaminho(url)
+            }
+        }
+        // A área antiga abre o Compras.gov.br novo numa janela nova ("Você está sendo redirecionado ao módulo…").
+        // Sem isto a janela era bloqueada e a tela ficava parada ali.
+        portal.settings.setSupportMultipleWindows(true)
+        // A área antiga do Comprasnet tem layout fixo de computador: com a fonte grande do celular os nomes se
+        // sobrepõem. Mostra a página inteira na largura da tela, com a fonte no tamanho dela e zoom de pinça.
+        portal.settings.textZoom = 100
+        portal.settings.useWideViewPort = true
+        portal.settings.loadWithOverviewMode = true
+        portal.settings.setSupportZoom(true)
+        portal.settings.builtInZoomControls = true
+        portal.settings.displayZoomControls = false
+        portal.settings.javaScriptCanOpenWindowsAutomatically = true
+        portal.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                val filha = criarJanelaFilha()
+                (resultMsg.obj as? WebView.WebViewTransport ?: return false).webView = filha
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+        portal.addJavascriptInterface(PontePortal(), "LFPortal")
+        portal.loadUrl(ENTRADA)
+    }
+
+    /**
+     * Janela nova aberta pelo portal: fica invisível, passa pelas páginas intermediárias do Comprasnet e, quando
+     * chega ao Compras.gov.br novo (ou a qualquer outra página do governo depois delas), leva o endereço para a tela
+     * do portal e some. Endereço de fora do governo abre no navegador. Some sozinha em 30 s se não chegar a lugar algum.
+     */
+    private var filhaAberta: WebView? = null
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun criarJanelaFilha(): WebView {
+        filhaAberta?.let { runCatching { it.destroy() } }
+        val filha = WebView(contextoPortal.value)
+        configurar(filha)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(filha, true)
+        filhaAberta = filha
+        var feita = false
+        fun encerrar() {
+            if (filhaAberta === filha) filhaAberta = null
+            principal.post { runCatching { filha.stopLoading(); filha.destroy() } }
+        }
+        fun levar(url: String): Boolean {
+            if (feita) return true
+            val u = runCatching { Uri.parse(url) }.getOrNull()
+            val host = u?.host ?: ""
+            if (!doGoverno(url)) {
+                if (url.startsWith("https://") || url.startsWith("http://")) { feita = true; abrirFora(url); encerrar(); return true }
+                return false // about:blank e afins: deixa seguir
+            }
+            val novo = host.endsWith("estaleiro.serpro.gov.br")
+            val antigaIntermediaria = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br"))
+            if (novo || !antigaIntermediaria) {
+                feita = true
+                passoEm = System.currentTimeMillis()
+                portal.loadUrl(url)
+                encerrar()
+                return true
+            }
+            return false
+        }
+        filha.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && levar(request.url.toString())
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (url != null && levar(url)) view.stopLoading()
+            }
+        }
+        filha.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView) { if (!feita) { feita = true; encerrar() } }
+        }
+        principal.postDelayed({ if (!feita) { feita = true; encerrar() } }, 30_000)
+        return filha
+    }
+
+    fun conferirLogin() {
+        val url = portal.url
+        if (!doGoverno(url)) { mudarLogin(false); return }
+        portal.evaluateJavascript(CODIGO_LOGADO) { v -> mudarLogin(v == "true") }
+    }
+
+    /**
+     * O cliente só faz o login do gov.br; o resto do caminho é do app:
+     *  - área antiga do Comprasnet (faixa verde): segue o link do próprio portal para o Compras.gov.br novo;
+     *  - "acesso não autorizado"/"sessão encerrada" do portal novo: volta para a entrada do login.
+     * Cada passo no máximo a cada 20 s, para nunca entrar em vaivém. A tela do portal mostra "Entrando…" enquanto isso.
+     */
+    private var passoEm = 0L
+    private var repeteMarcado = false
+    @Volatile var aoPasso: ((Boolean) -> Unit)? = null
+
+    private fun seguirCaminho(url: String?) {
+        val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
+        val host = u.host ?: return
+        val caminho = (u.path ?: "") + "#" + (u.fragment ?: "")
+        val antiga = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br")) && !caminho.contains("login", true)
+        val semSessao = host.endsWith("estaleiro.serpro.gov.br") && Regex("acesso-nao-autorizado|sessao-encerrada").containsMatchIn(caminho)
+        aoPasso?.invoke(antiga)
+        if (!antiga && !semSessao) return
+        if (System.currentTimeMillis() - passoEm < 20_000) {
+            // Ainda dentro do passo anterior: tenta de novo quando ele vencer, se a tela continuar parada aqui.
+            if (!repeteMarcado) {
+                repeteMarcado = true
+                principal.postDelayed({ repeteMarcado = false; if (portal.url == url) seguirCaminho(url) }, 20_500 - (System.currentTimeMillis() - passoEm))
+            }
+            return
+        }
+        passoEm = System.currentTimeMillis()
+        if (semSessao) { portal.loadUrl(ENTRADA); return }
+        // A área antiga monta o menu depois de carregar: espera um pouco antes de procurar o caminho.
+        principal.postDelayed({
+            if (portal.url != url) return@postDelayed
+            portal.evaluateJavascript(CODIGO_IR_PARA_COMPRAS) { r ->
+                val destino = runCatching { org.json.JSONTokener(r).nextValue() as? String }.getOrNull() ?: ""
+                if (destino.startsWith("https://") && doGoverno(destino)) portal.loadUrl(destino)
+                else if (destino != "clicou") aoPasso?.invoke(false) // não achou: mostra a página como está
+            }
+        }, 1_200)
+    }
+
+    /** A tela do portal se fecha sozinha quando o login dá certo. */
+    @Volatile var aoLogar: (() -> Unit)? = null
+
+    private fun mudarLogin(logado: Boolean) {
+        if (logado == portalLogado) return
+        portalLogado = logado
+        if (logado) {
+            // Login de volta: o aviso de "login caiu" já não vale; some da barra e do ícone.
+            runCatching { getSystemService(NotificationManager::class.java).cancel("lf-portal", 0) }
+            aoLogar?.invoke()
+        }
+        painel.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou($logado)", null)
+    }
+
+    fun recarregarPortal() { passoEm = 0; portal.loadUrl(ENTRADA) }
+
+    // ---------- ponte com o painel (só a página do LicitaForce) ----------
+    inner class PontePainel {
+        private fun ok() = doPainel(urlPainel)
+
+        @JavascriptInterface fun versao(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }.getOrDefault("")
+        @JavascriptInterface fun nomeAparelho(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(80)
+        @JavascriptInterface fun portalLogado(): Boolean = ok() && portalLogado
+        @JavascriptInterface fun vigiaLigado(): Boolean = ligado(this@VigiaService)
+        @JavascriptInterface fun bateriaLiberada(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+        @JavascriptInterface fun lerPortal(id: String, codigo: String) {
+            if (!ok() || !Regex("^[0-9a-f-]{36}$").matches(id) || codigo.length > 200_000) return
+            pendentes[id] = System.currentTimeMillis()
+            val js = "(async()=>{let r;try{r=await ($codigo)}catch(e){r=[{url:null,ok:false,status:0,erro:String(e&&e.message||e).slice(0,200)}]}" +
+                "try{LFPortal.resposta(${JSONObject.quote(id)},JSON.stringify(r))}catch(e){}})();void 0"
+            principal.post {
+                if (!doGoverno(portal.url)) { devolver(id, "[{\"url\":null,\"ok\":false,\"status\":0,\"sessao\":false}]"); return@post }
+                portal.evaluateJavascript(js, null)
+            }
+        }
+
+        @JavascriptInterface fun abrirPortal() {
+            if (!ok()) return
+            principal.post { startActivity(Intent(this@VigiaService, PortalActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+
+        @JavascriptInterface fun ligarVigia(sim: Boolean) {
+            if (!ok()) return
+            getSharedPreferences("lf", MODE_PRIVATE).edit().putBoolean("vigia", sim).apply()
+            principal.post { if (sim) manterAcordado() else soltarTrava(); atualizarFixa() }
+        }
+
+        @JavascriptInterface fun pedirBateria() {
+            if (!ok()) return
+            principal.post {
+                @SuppressLint("BatteryLife")
+                val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+
+        @JavascriptInterface fun status(texto: String) {
+            if (!ok()) return
+            textoStatus = texto.take(200)
+            principal.post { atualizarFixa() }
+        }
+
+        @JavascriptInterface fun notificar(titulo: String, texto: String, tag: String) {
+            if (!ok()) return
+            principal.post { avisar(titulo.take(120), texto.take(600), tag.take(80)) }
+        }
+
+        @JavascriptInterface fun atualizarApp() {
+            if (!ok()) return
+            principal.post {
+                Atualizador.iniciar(this@VigiaService) { m ->
+                    principal.post { painel.evaluateJavascript("window.lfCelular&&window.lfCelular.avisoAtualizacao(${JSONObject.quote(m)})", null) }
+                }
+            }
+        }
+
+        @JavascriptInterface fun abrirSite(url: String) {
+            if (!ok()) return
+            val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
+            val permitido = u.scheme == "https" && (u.host == "licitaforce.com.br" || (u.host == "github.com" && u.path?.startsWith("/lucascoutinhoassessor-dotcom/licitaflow/releases/") == true))
+            if (!permitido) return
+            // Com o app LicitaForce instalado, o Android abre o link nele; sem ele, no navegador.
+            principal.post { abrirFora(url) }
+        }
+    }
+
+    // ---------- ponte com o portal: só devolve respostas de pedidos feitos pelo painel ----------
+    inner class PontePortal {
+        @JavascriptInterface fun resposta(id: String, json: String) {
+            if (pendentes.remove(id) == null || json.length > 8_000_000) return
+            principal.post { devolver(id, json) }
+        }
+    }
+
+    private fun devolver(id: String, json: String) {
+        pendentes.remove(id)
+        painel.evaluateJavascript("window.lfCelular&&window.lfCelular.respostaPortal(${JSONObject.quote(id)},${JSONObject.quote(json)})", null)
+    }
+
+    // ---------- notificações ----------
+    private fun criarCanais() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CANAL_VIGIA, "Vigia do Compras.gov.br", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Mostra que o celular está acompanhando os seus pregões."
+            setShowBadge(false)
+        })
+        nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL_AVISOS, "Avisos do Sentinela", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Convocações, mensagens do pregoeiro, quadro informativo e itens monitorados."
+        }))
+        for (antigo in listOf("avisos", "avisos_som")) runCatching { nm.deleteNotificationChannel(antigo) } // canais da 1.x
+    }
+
+    private fun abrirApp(): PendingIntent = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun notificacaoFixa(): Notification {
+        val titulo = if (ligado(this)) "LicitaForce acompanhando" else "LicitaForce (vigia desligado)"
+        return Notification.Builder(this, CANAL_VIGIA)
+            .setSmallIcon(R.drawable.ic_notificacao)
+            .setContentTitle(titulo)
+            .setContentText(textoStatus)
+            .setStyle(Notification.BigTextStyle().bigText(textoStatus))
+            .setOngoing(true)
+            .setContentIntent(abrirApp())
+            .build()
+    }
+
+    private fun atualizarFixa() {
+        getSystemService(NotificationManager::class.java).notify(ID_FIXA, notificacaoFixa())
+    }
+
+    /**
+     * Até a 1.2.3 o Sentinela repetia os avisos do sino (tag "lf-<id>"). Eles ficavam na barra e somavam no ícone: agora o
+     * sino é do app LicitaForce, então essas cópias saem. Fica só o que é do Sentinela (login, versão nova).
+     */
+    private fun limparCopiasDoSino() {
+        val nm = getSystemService(NotificationManager::class.java)
+        runCatching {
+            for (a in nm.activeNotifications) {
+                val t = a.tag ?: continue
+                if (t.startsWith("lf-") && t != "lf-portal" && t != "lf-versao") nm.cancel(t, a.id)
+            }
+        }
+    }
+
+    // ---------- versão nova do Sentinela ----------
+    private var versaoConferidaEm = 0L
+
+    /**
+     * A cada 3 h confere o versoes.json. Quando o app já se instala sem toque (Android 12+, da segunda atualização em
+     * diante), atualiza sozinho: o Android reinicia o app e o vigia volta (Inicio, MY_PACKAGE_REPLACED). Senão mostra
+     * uma notificação: um toque abre o app e começa a atualização.
+     */
+    private fun conferirVersao() {
+        val agora = System.currentTimeMillis()
+        if (agora - versaoConferidaEm < 3 * 60 * 60 * 1000L) return
+        versaoConferidaEm = agora
+        Thread {
+            if (Atualizador.versaoPublicada("sentinela") <= Atualizador.versaoInstalada(this)) return@Thread
+            if (Atualizador.semToque(this)) { Atualizador.iniciar(this) { }; return@Thread }
+            val abrir = PendingIntent.getActivity(this, 1,
+                Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ATUALIZAR, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = Notification.Builder(this, CANAL_AVISOS)
+                .setSmallIcon(R.drawable.ic_notificacao)
+                .setContentTitle("Versão nova do LicitaForce Sentinela")
+                .setContentText("Toque para atualizar.")
+                .setAutoCancel(true)
+                .setContentIntent(abrir)
+                .build()
+            runCatching { getSystemService(NotificationManager::class.java).notify("lf-versao", 0, n) }
+        }.start()
+    }
+
+    private fun avisar(titulo: String, texto: String, tag: String) {
+        val n = Notification.Builder(this, CANAL_AVISOS)
+            .setSmallIcon(R.drawable.ic_notificacao)
+            .setContentTitle(titulo)
+            .setContentText(texto)
+            .setStyle(Notification.BigTextStyle().bigText(texto))
+            .setAutoCancel(true)
+            .setContentIntent(abrirApp())
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(tag, 0, n) }
+        // O som principal do LicitaForce (o áudio do master); baixa fora da thread principal.
+        Thread { Som.tocar(this, "principal") }.start()
+    }
+
+    // ---------- CPU acordada enquanto o vigia está ligado (renovada a cada ciclo) ----------
+    private fun manterAcordado() {
+        val t = trava ?: (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LicitaForce:vigia").also { it.setReferenceCounted(false); trava = it }
+        t.acquire(3 * CICLO_MS)
+    }
+
+    private fun soltarTrava() {
+        trava?.let { if (it.isHeld) it.release() }
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LicitaForce</string>
+    <string name="apk_url" translatable="false">https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/LicitaForce-App.apk</string>
+    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://licitaforce.com.br\"}}]</string>
+</resources>

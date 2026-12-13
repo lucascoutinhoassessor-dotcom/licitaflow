@@ -4,6 +4,7 @@ import { semDados, supabase } from '@/lib/supabase'
 import { formatarMoeda } from '@/lib/format'
 import { Badge, CabecalhoPagina, Card, Carregando } from '@/components/ui'
 import { AjusteFinoMaquina } from '@/components/MaquinaLancesMaster'
+import { VersoesAppsMaster } from '@/components/VersoesAppsMaster'
 
 interface ItemLigado { chave: string; item: string; minimo?: number | null; titulo?: string; descricao?: string }
 interface Computador {
@@ -60,6 +61,8 @@ export default function MasterPregaoAoVivo() {
         <Card className="p-4"><p className="text-xs text-muted-foreground">Dando lances de verdade</p><p className="text-2xl font-semibold">{dandoLances.length}</p></Card>
         <Card className="p-4"><p className="text-xs text-muted-foreground">Sessões acompanhadas agora</p><p className="text-2xl font-semibold">{ao_vivo.length}</p></Card>
       </div>
+
+      <VersoesAppsMaster />
 
       <Card className="mb-6 p-5">
         <h2 className="mb-1 font-semibold">Máquina de lances · ajuste fino padrão</h2>

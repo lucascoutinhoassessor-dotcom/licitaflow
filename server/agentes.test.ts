@@ -207,6 +207,19 @@ describe('rota do Leitor de editais', () => {
     expect(uso).toMatchObject({ org_id: ORG, user_id: USER, nova: true, tokens_entrada: 1000, tokens_saida: 500, custo_usd: 0.014 })
   })
 
+  it('revisa a cobertura de uma leitura guardada sem nova IA nem gravação', async () => {
+    ambiente()
+    const { fetcher, gravados } = banco({ guardada: { controle: CONTROLE, objeto: 'x', resultado: parsed, documentos: [], modelo: 'claude-opus-5-5', created_at: '2026-11-20T10:00:00Z' }, usadas: 2 })
+    const c = cliente()
+    const r = resposta()
+    await criarHandler({ fetcher: fetcher as unknown as typeof fetch, cliente: c })(req('GET', { acao: 'conferir-cobertura' }), r)
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(r.json.mock.calls[0][0].leitura.resultado.cobertura.versao).toBe(1)
+    expect(r.json.mock.calls[0][0].uso.usadas).toBe(2)
+    expect(gravados).toEqual([])
+    expect(c.beta.messages.parse).not.toHaveBeenCalled()
+  })
+
   it('reaproveita a leitura guardada sem chamar a IA nem contar no limite', async () => {
     ambiente()
     const { fetcher, gravados } = banco({ guardada: { controle: CONTROLE, objeto: 'x', resultado: parsed, documentos: [], modelo: 'claude-opus-5-5', created_at: '2026-11-20T10:00:00Z' }, usadas: 2 })

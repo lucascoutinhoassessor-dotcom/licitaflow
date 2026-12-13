@@ -15,6 +15,7 @@ const HOSTS_MASTER = ['licitaforce-master.vercel.app', 'licitaflow-master.vercel
  * aninhados o Android trata o /master como parte do app do usuário e não deixa instalar o Master.
  */
 export const PREFIXO_CLIENTE = '/cliente'
+export const CAMINHO_PAINEL_CLIENTE = PREFIXO_CLIENTE + '/app'
 /** Base do roteador: '/cliente' quando a página foi aberta por esse prefixo; senão as rotas de sempre. */
 export const baseDoRoteador = () => {
   const p = typeof location === 'undefined' ? '' : location.pathname
@@ -25,6 +26,11 @@ export const baseDoRoteador = () => {
 export const emAppInstalado = () => typeof window !== 'undefined' && (
   (navigator as Navigator & { standalone?: boolean }).standalone === true
   || ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(m => window.matchMedia?.(`(display-mode: ${m})`).matches))
+
+/** Aberto dentro do app LicitaForce para Android (o app acrescenta "LicitaForceApp/<versão>" ao navegador). */
+/** Versão do app LicitaForce para Android ("1.0.4"), lida do navegador do app; '' fora dele. */
+export const versaoAppNativo = () => typeof navigator === 'undefined' ? '' : (navigator.userAgent.match(/\bLicitaForceApp\/([\d.]+)/)?.[1] ?? '')
+export const noAppNativo = () => typeof navigator !== 'undefined' && /\bLicitaForceApp\//.test(navigator.userAgent)
 
 /** App instalado pelo endereço antigo (marca LicitaFlow): continua nele e pede para instalar o novo. */
 export const appAntigo = () => emAppInstalado() && [...HOSTS_SITE, ...HOSTS_MASTER].includes(location.hostname)

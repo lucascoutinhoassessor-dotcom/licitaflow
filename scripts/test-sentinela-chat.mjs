@@ -76,7 +76,8 @@ await como(U1,`update public.pav_sessoes set situacao='pausada' where id=$1`,[vi
 await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa.','vigia-003')`,[org,vig.id])
 ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n===antesN+1,'sessão pausada pelo usuário não avisa')
 const proc2=(await como(U1,`insert into public.processos(org_id,empresa_id,objeto,numero,uasg,monitorar) values($1,$2,'Cadeiras','90007/2026','777777',false) returning id`,[org,emp]))[0].id
-const vig2=(await como(U1,`insert into public.pav_sessoes(org_id,portal,chave,situacao) values($1,'comprasgov','77777705900072026','vigia') returning id,processo_id`,[org]))[0]
+const pc=(await como(U1,`insert into public.pav_computadores(org_id,nome) values($1,'Escritório') returning id`,[org]))[0].id
+const vig2=(await como(U1,`insert into public.pav_sessoes(org_id,portal,chave,situacao,computador_id) values($1,'comprasgov','77777705900072026','vigia',$2) returning id,processo_id`,[org,pc]))[0]
 ok(vig2.processo_id===proc2,'vigia liga a compra ao processo pela UASG e número')
 await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa.','vigia-004')`,[org,vig2.id])
 ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n===antesN+1,'processo com monitoramento desligado não avisa')
@@ -86,5 +87,41 @@ ok((await como(U1,`select * from public.processo_eventos where processo_id=$1 an
 const canais=(await como(U1,'select public.sentinela_canais($1) c',[org]))[0].c
 ok(canais[proc2]?.conector?.vigia===true&&canais[proc2].conector.online===true,'canais mostram o chat lido pelo vigia')
 ok(!!await falha(U1,`insert into public.pav_sessoes(org_id,portal,chave,situacao) values($1,'comprasgov','12345605900012026','qualquer')`,[org]),'situação desconhecida é recusada')
+
+// Chat público lido pela extensão do Chrome: sessão sem computador, sem "programa com sinal".
+await como(U1,`update public.processos set pncp_controle='12345678000190-1-000123/2026' where id=$1`,[proc])
+await db.query(`insert into licitaflow_sentinela.editais(controle,estado) values('12345678000190-1-000123/2026',$1) on conflict (controle) do update set estado=excluded.estado`,[{link_origem:'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=15841905900122026'}])
+await como(U1,`update public.pav_sessoes set computador_id=null, situacao='vigia', extensao_lida_em=now() where id=$1`,[sessao])
+const c2=(await como(U1,'select public.sentinela_canais($1) c',[org]))[0].c
+ok(c2[proc]?.compra==='15841905900122026','canais informam o código da compra do link de origem')
+ok(!!c2[proc]?.extensao_lida_em,'canais informam a última leitura pela extensão')
+ok(c2[proc]?.conector?.online===false,'leitura pela extensão não aparece como programa com sinal')
+const antesExt=(await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'convocacao','Pregoeiro','Convoco a empresa a enviar a proposta ajustada.','extensao-001')`,[org,sessao])
+ok((await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n>antesExt,'convocação lida pela extensão avisa no sino')
+
+// Quadro informativo lido pelo vigia: primeira leitura só entra no histórico; depois, novo informativo avisa mesmo com data antiga.
+const contar=async()=>(await db.query(`select count(*)::int n from public.notificacoes where org_id=$1`,[org])).rows[0].n
+const antesQ=await contar()
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao,quando,dados) values($1,$2,'aviso','Quadro informativo','Aviso: edital republicado.','quadro-001',now()-interval '20 days','{"fonte":"quadro","categoria":"aviso","historico":true}')`,[org,vig2.id])
+ok(await contar()===antesQ,'primeira leitura do quadro não avisa')
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao,quando,dados) values($1,$2,'aviso','Quadro informativo','Esclarecimento: prazo de entrega?
+Resposta do órgão: 30 dias.','quadro-002',now()-interval '6 days','{"fonte":"quadro","categoria":"esclarecimento","resposta":"nova"}')`,[org,vig2.id])
+ok(await contar()===antesQ+1,'resposta nova no quadro avisa mesmo com pergunta antiga')
+const tq=(await como(U1,`select titulo,dados from public.processo_eventos where processo_id=$1 and dados->>'tipo'='quadro_informativo'`,[proc2]))
+ok(tq.length===1&&tq[0].titulo==='Resposta publicada no quadro informativo'&&tq[0].dados.categoria==='esclarecimento','quadro entra na linha do tempo do processo com o título certo')
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,autor,texto,impressao) values($1,$2,'aviso','Máquina de lances','Lance simulado.','aviso-maquina-1')`,[org,vig2.id])
+ok(await contar()===antesQ+1,'aviso que não é do quadro continua sem alerta')
+
+// Itens monitorados: escolha guardada na sessão e mudança lida pelo vigia avisa com título do item.
+await como(U1,`update public.pav_sessoes set itens_monitorados='{1,3}' where id=$1`,[vig2.id])
+ok(!!await falha(U1,`update public.pav_sessoes set itens_monitorados=array(select generate_series(1,21)) where id=$1`,[vig2.id]),'no máximo 20 itens monitorados')
+ok(!!await falha(U1,`update public.pav_sessoes set itens_monitorados='{0}' where id=$1`,[vig2.id]),'número de item inválido é recusado')
+ok(!!await falha(U2,`update public.pav_sessoes set itens_monitorados='{2}' where id=$1 returning id`,[vig2.id])||(await como(U1,`select itens_monitorados from public.pav_sessoes where id=$1`,[vig2.id]))[0].itens_monitorados.join()==='1,3','outra organização não altera os itens monitorados')
+const antesI=await contar()
+await como(U1,`insert into public.pav_eventos(org_id,sessao_id,tipo,item,autor,texto,impressao,dados) values($1,$2,'aviso','3','Itens monitorados','Item 3: a proposta da sua empresa foi desclassificada.','item-001','{"fonte":"item","evento":"desclassificada","nivel":"alto"}')`,[org,vig2.id])
+ok(await contar()===antesI+1,'mudança no item monitorado avisa')
+const ti=(await como(U1,`select titulo,dados from public.processo_eventos where processo_id=$1 and dados->>'tipo'='item_monitorado'`,[proc2]))
+ok(ti.length===1&&ti[0].titulo==='Proposta desclassificada no item 3'&&ti[0].dados.nivel==='alto'&&ti[0].dados.item==='3','item entra na linha do tempo com título e nível')
 console.log(`${n} verificações de chat e alertas concluídas`)
 await db.close()

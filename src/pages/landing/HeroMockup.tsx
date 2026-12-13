@@ -56,13 +56,13 @@ export function HeroMockup() {
 
         <div className="grid grid-cols-3 gap-2 p-3 sm:gap-3 sm:p-4">
           {[
-            { r: 'Em disputa', v: 6, ic: Gavel },
-            { r: 'Em jogo (R$ mil)', v: 2380, ic: Sparkles },
-            { r: 'Prazos na semana', v: 9, ic: CalendarClock },
+            { r: 'Em disputa', c: 'Em disputa', v: 6, ic: Gavel },
+            { r: 'Em jogo (R$ mil)', c: 'R$ mil', v: 2380, ic: Sparkles },
+            { r: 'Prazos na semana', c: 'Prazos', v: 9, ic: CalendarClock },
           ].map((k) => (
             <div key={k.r} className="min-w-0 rounded-xl border border-white/5 bg-white/[0.03] p-2.5 sm:p-3">
               <div className="flex items-center gap-1.5 truncate text-[10px] text-slate-400 sm:text-[11px]">
-                <k.ic className="h-3.5 w-3.5" /> {k.r}
+                <k.ic className="h-3.5 w-3.5 shrink-0" /><span className="truncate sm:hidden">{k.c}</span><span className="hidden truncate sm:inline">{k.r}</span>
               </div>
               <div className="mt-1 truncate text-sm font-semibold text-white tabular-nums sm:text-lg">
                 <Contador valor={k.v} />

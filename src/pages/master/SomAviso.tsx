@@ -3,13 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Upload, RotateCcw, Volume2, History, Download } from 'lucide-react'
 import { formatarDataHora } from '@/lib/format'
 import { toast } from 'sonner'
-import { supabase, mensagemErro } from '@/lib/supabase'
+import { enderecoPeloDominio, supabase, mensagemErro } from '@/lib/supabase'
 import { Aviso, Badge, Button, CabecalhoPagina, Card } from '@/components/ui'
 import { CAMINHO_SOM_PERSONALIZADO, LIMITE_BYTES, LIMITE_SEGUNDOS, SOM_PADRAO, baixarSomAviso } from '@/lib/somAviso'
 
 type SomHistorico = { id: string; caminho: string; nome: string; tipo: string; bytes: number; segundos: number; enviado_em: string; usado_em: string | null }
 
-const urlHistorico = (caminho: string) => supabase.storage.from('site').getPublicUrl(caminho).data.publicUrl
+const urlHistorico = (caminho: string) => enderecoPeloDominio(supabase.storage.from('site').getPublicUrl(caminho).data.publicUrl)
 
 async function duracao(dados: ArrayBuffer) {
   const ctx = new AudioContext()

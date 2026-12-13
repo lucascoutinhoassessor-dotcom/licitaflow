@@ -1,0 +1,104 @@
+// Lógica do vigia no celular Android (sem tela e sem rede): escolhe o que ler no Compras.gov.br e transforma as
+// respostas do portal em eventos do LicitaForce. Usa os MESMOS módulos do Pregão ao Vivo (desktop/src), então a
+// impressão de cada mensagem, informativo ou mudança de item é idêntica à do computador: se os dois lerem a mesma
+// coisa, o banco grava uma vez só e o cliente recebe um aviso só.
+import vigiaChat from '../../desktop/src/vigiaChat.cjs'
+import vigiaQuadro from '../../desktop/src/vigiaQuadro.cjs'
+import vigiaItens from '../../desktop/src/vigiaItens.cjs'
+import comprasgov from '../../desktop/src/conectores/comprasgov.cjs'
+
+export const ORIGEM = 'https://cnetmobile.estaleiro.serpro.gov.br'
+/** Tela do portal onde o fornecedor entra (gov.br) e que fica aberta, escondida, para o vigia. */
+export const PORTAL = ORIGEM + '/comprasnet-web/seguro/fornecedor/compras'
+/** O portal guarda o token da sessão do fornecedor nesta chave (o mesmo que o computador confere). */
+export const CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
+
+const MIN = 60_000
+/** Chat de cada compra: no máximo a cada 3 minutos (com falhas seguidas, espaça até 1 hora). */
+export const INTERVALO_CHAT = 3 * MIN
+/** Compras lidas por ciclo (o ciclo roda a cada minuto). */
+export const POR_CICLO = 3
+
+const CHAVE = /^\d{17}$/
+
+/**
+ * Compras do Compras.gov.br a vigiar: as dos processos monitorados pelo Sentinela (canais) e as sessões do
+ * Pregão ao Vivo/vigia. Sessão pausada ou encerrada pelo cliente fica de fora.
+ */
+export function alvosDe(canais, sessoes) {
+  const mapa = new Map()
+  for (const c of Object.values(canais ?? {})) {
+    if (CHAVE.test(String(c?.compra ?? ''))) mapa.set(c.compra, { chave: c.compra, titulo: null, itens: [] })
+  }
+  for (const s of sessoes ?? []) {
+    if (s?.portal !== 'comprasgov' || !CHAVE.test(String(s.chave ?? ''))) continue
+    if (s.situacao !== 'vigia' && s.situacao !== 'acompanhando') { mapa.delete(s.chave); continue }
+    const a = mapa.get(s.chave) ?? { chave: s.chave, titulo: null, itens: [] }
+    mapa.set(s.chave, { ...a, titulo: s.titulo ?? a.titulo, itens: vigiaItens.itensValidos(s.itens_monitorados) })
+  }
+  return [...mapa.values()]
+}
+
+/** Compras cuja leitura do chat venceu, as mais atrasadas primeiro. */
+export function devidosDe(alvos, estado, agora = new Date(), max = POR_CICLO) {
+  const t = agora.getTime()
+  return alvos
+    .map((a) => {
+      const e = estado?.[a.chave] ?? {}
+      const espera = e.falhas ? Math.min(60 * MIN, INTERVALO_CHAT * 2 ** Math.min(e.falhas, 5)) : INTERVALO_CHAT
+      const vence = (e.lidoEm ?? 0) + espera
+      return t >= vence ? { a, atraso: t - vence } : null
+    })
+    .filter(Boolean)
+    .sort((x, y) => y.atraso - x.atraso)
+    .slice(0, max)
+    .map((x) => x.a)
+}
+
+/** Modelos de endereço do chat a testar (o que já deu certo primeiro). */
+export const modelosChat = (modelo) => (modelo ? [modelo, ...vigiaChat.CANDIDATOS.filter((m) => m !== modelo)] : [...vigiaChat.CANDIDATOS])
+
+export const codigoChat = (modelo, alvo) => {
+  const urls = vigiaChat.urlsDe(modelo, ORIGEM, alvo.chave, alvo.itens)
+  return urls.length ? vigiaChat.codigoLerChat(urls) : null
+}
+export const quadroDevido = (anterior, agora) => vigiaQuadro.quadroDevido(anterior, agora)
+export const codigoQuadro = (alvo) => vigiaQuadro.codigoLerQuadro(vigiaQuadro.urlsQuadro(ORIGEM, alvo.chave))
+export const itensDevidos = (anterior, agora) => vigiaItens.itensDevidos(anterior, agora)
+export const codigoItens = (alvo) => (alvo.itens.length ? vigiaItens.codigoLerItens(vigiaItens.urlsItens(ORIGEM, alvo.chave, alvo.itens)) : null)
+export const sessaoRecusada = (r) => vigiaChat.sessaoRecusada(r)
+
+/** Respostas do chat → eventos novos e o cursor a gravar. null quando nenhuma resposta parece chat. */
+export function lerChat(respostas, anterior, { empresas = [], agora = new Date() } = {}) {
+  const boas = (respostas ?? []).filter((x) => x?.ok && vigiaChat.pareceChat(x.corpo))
+  if (!boas.length) return null
+  const ctx = { empresas, agora }
+  const eventos = boas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
+  const { novos, vistos } = vigiaChat.separarNovos(eventos, anterior, agora)
+  return { novos, vistos }
+}
+
+/** Respostas do quadro informativo → eventos. null quando alguma das três listas não respondeu. */
+export function lerQuadro(respostas, anterior, { empresas = [], agora = new Date() } = {}) {
+  const lidas = (respostas ?? []).map((x) => (x?.ok ? vigiaQuadro.lerInformativos(x.url, x.corpo) : null))
+  if (!lidas.length || lidas.some((x) => x == null)) return null
+  return vigiaQuadro.eventosQuadro(lidas.flat(), anterior, { agora, empresas })
+}
+
+/** Respostas dos itens monitorados → eventos e a nova referência de cada item. */
+export function lerItens(respostas, anterior, { empresas = [], agora = new Date(), chave = '' } = {}) {
+  const atuais = vigiaItens.lerItens(respostas ?? [], empresas.map((e) => e.cnpj))
+  const anteriores = anterior?.itens ?? {}
+  return { eventos: vigiaItens.eventosItens(atuais, anteriores, { agora, chave }), itens: { ...anteriores, ...atuais } }
+}
+
+/** Compras sem leitura há mais de 90 dias saem do estado guardado no celular. */
+export function limparEstado(estado, agora = new Date()) {
+  const limite = agora.getTime() - 90 * 24 * 3600e3
+  return Object.fromEntries(Object.entries(estado ?? {}).filter(([, v]) => (v?.lidoEm ?? 0) >= limite))
+}
+
+/** Título curto de uma compra (UASG · número/ano) quando o LicitaForce ainda não tem um. */
+export function tituloDaChave(chave) {
+  return comprasgov.tituloDaChave ? comprasgov.tituloDaChave(chave) : `Compra ${chave}`
+}

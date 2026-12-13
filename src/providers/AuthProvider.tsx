@@ -4,7 +4,10 @@ import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { iniciarSessao } from '@/lib/iniciarSessao'
 import { FalhaAcesso } from '@/components/FalhaAcesso'
+import { toast } from 'sonner'
+import { confirmarSaidaDaSessao } from '@/lib/saidaCliente'
 import { aoRetomarAcesso } from '@/lib/retomarAcesso'
+import { cancelarAppNativo, registrarAppNativo } from '@/lib/appNativo'
 
 interface AuthCtx {
   session: Session | null
@@ -12,13 +15,14 @@ interface AuthCtx {
   carregando: boolean
   /** true quando o usuário chegou pelo link de recuperação de senha */
   recuperandoSenha: boolean
-  sair: () => Promise<void>
+  sair: () => Promise<boolean>
 }
 
 const Ctx = createContext<AuthCtx | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
+  const saidaPendente = useRef<Promise<boolean> | null>(null)
   const ultimoUsuario = useRef<string | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [carregando, setCarregando] = useState(true)
@@ -53,14 +57,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return aoRetomarAcesso(() => setTentativa(n => n + 1))
   }, [erro])
 
-  const sair = async () => {
-    await supabase.auth.signOut()
-    try {
-      localStorage.removeItem('lf-org')
-      localStorage.removeItem('lf-empresa')
-    } catch {
-      /* armazenamento indisponível */
+  // App LicitaForce para Android: registra o aparelho na conta para receber os avisos como notificação.
+  const usuarioId = session?.user.id ?? null
+  const acesso = session?.access_token ?? null
+  useEffect(() => {
+    if (!usuarioId || !acesso) return
+    const registrar = () => { void registrarAppNativo(usuarioId, acesso).catch(() => undefined) }
+    registrar()
+    window.addEventListener('lf-app-token', registrar)
+    return () => window.removeEventListener('lf-app-token', registrar)
+  }, [usuarioId, acesso])
+
+  const sair = () => {
+    if (!saidaPendente.current) {
+      const aviso = toast.loading('Confirmando a saída…')
+      // Antes de sair: o aparelho com o app deixa de receber os avisos desta conta (sem travar a saída).
+      const desligarApp = acesso ? Promise.race([cancelarAppNativo(acesso).catch(() => false), new Promise(r => setTimeout(r, 3000))]) : Promise.resolve()
+      saidaPendente.current = desligarApp.then(() => confirmarSaidaDaSessao(opcoes => supabase.auth.signOut(opcoes))).then(() => {
+        toast.dismiss(aviso)
+        return true
+      }).catch(() => {
+        toast.error('Não foi possível confirmar a saída. Tente novamente ou use uma janela privada para entrar em outra conta.', { id: aviso })
+        return false
+      }).finally(() => { saidaPendente.current = null })
     }
+    return saidaPendente.current
   }
 
   if (erro) return <FalhaAcesso aoTentar={() => setTentativa(n => n + 1)} />

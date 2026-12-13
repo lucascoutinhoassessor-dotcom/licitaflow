@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Download, ExternalLink, MoreVertical, Share, SquarePlus, X } from 'lucide-react'
-import { appAberto, appJaInstalado, appUsuarioInstalado, instalacaoLembrada, lembrarInstalacao, painelAtual } from '@/lib/instalacao'
-import { emAppInstalado } from '@/lib/pwa'
+import { adiarAvisoNativo, appAberto, appJaInstalado, appNativoInstalado, appUsuarioInstalado, avisoNativoAdiado, instalacaoLembrada, lembrarInstalacao, linkAbrirNoApp, painelAtual } from '@/lib/instalacao'
+import { emAppInstalado, noAppNativo } from '@/lib/pwa'
+import { LINK_APP_LICITAFORCE } from '@/lib/triadeVigia'
 import { CtxInstalacao } from '@/hooks/useInstalacao'
 
 interface InstallEvent extends Event {
@@ -55,6 +56,14 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
   const emAndamento = useRef(false)
   const aviso = useRef<HTMLElement | null>(null)
   const [ios] = useState(ehIOS)
+  // Android: o LicitaForce é um app de verdade (APK), não o atalho do navegador. Dentro dele nada se oferece.
+  const [dentroDoApp] = useState(noAppNativo)
+  const [android] = useState(ehAndroid)
+  const [temNativo, setTemNativo] = useState(false)
+  const [adiado, setAdiado] = useState(() => avisoNativoAdiado())
+  // Depois de tocar em "Baixar o app" o aviso só diz o próximo toque (sem janela de passo a passo).
+  const [baixando, setBaixando] = useState(false)
+  const usaNativo = android && !master && !dentroDoApp
 
   const disponivel = pedidoDoMaster !== null && pedidoDoMaster === master && !!evento.current
   const modo: Modo = disponivel ? 'pronto'
@@ -63,13 +72,25 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
     : master && usuarioInstalado ? 'conflito'
     : 'manual'
   // Dentro do app do usuário o /master não é o app Master: aí ele ainda pode ser instalado.
-  const instalado = (master ? aberto === 'master' : standalone) || instaladoNestaVisita || jaInstalado
+  const instaladoPwa = (master ? aberto === 'master' : standalone) || instaladoNestaVisita || jaInstalado
+  const instalado = (!master && dentroDoApp) || (usaNativo ? false : instaladoPwa)
   // Some no computador e quando o app já está instalado. No Android, o app do usuário só aparece quando o
   // navegador pode instalar na hora; o Master aparece sempre, com o caminho certo para cada caso.
-  const ocultar = conferindo || instalado || !mobile || (!master && !ios && !disponivel)
-  const mostrarAviso = mobile && !ocultar && !descartado
+  const ocultar = usaNativo ? false : conferindo || instalado || !mobile || (!master && !ios && !disponivel)
+  const mostrarAviso = usaNativo ? !adiado && !descartado : mobile && !ocultar && !descartado
   const nome = master ? 'LicitaForce Master' : 'LicitaForce'
   const icone = master ? '/icons/master-192.png' : '/icons/icone-192.png'
+
+  // Reconhece o app Android já instalado (o Chrome confirma pelo manifesto e pela declaração do app).
+  useEffect(() => {
+    if (!usaNativo) return
+    let ativo = true
+    const conferir = () => { void appNativoInstalado().then(v => { if (ativo) setTemNativo(v) }) }
+    conferir()
+    const visivel = () => { if (document.visibilityState === 'visible') conferir() }
+    document.addEventListener('visibilitychange', visivel)
+    return () => { ativo = false; document.removeEventListener('visibilitychange', visivel) }
+  }, [usaNativo])
 
   useEffect(() => {
     const elemento = aviso.current
@@ -159,6 +180,11 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
   }, [master])
 
   async function instalar() {
+    if (usaNativo) {
+      if (temNativo) location.href = linkAbrirNoApp(location.pathname + location.search)
+      else setAjuda(true)
+      return
+    }
     if (emAndamento.current) return
     const pedido = evento.current
     if (modo !== 'pronto' || !pedido) { setAjuda(true); return }
@@ -184,9 +210,31 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
     : 'Instale e abra pelo ícone da tela inicial, sem a barra de endereço do navegador.'
   const botao = master ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400' : 'bg-blue-600 hover:bg-blue-500'
 
-  return <CtxInstalacao.Provider value={{ ocultar, instalado, conferindo, instalando, ajuda, instalar }}>
+  return <CtxInstalacao.Provider value={{ ocultar, instalado, conferindo, instalando, ajuda, instalar, nativo: usaNativo ? (temNativo ? 'instalado' : 'baixar') : false }}>
     {children}
-    {mostrarAviso && <section ref={aviso} aria-label={`Instalação do ${nome}`} className={`fixed inset-x-3 bottom-[calc(var(--barra-inferior,0px)+max(.75rem,env(safe-area-inset-bottom)))] z-30 mx-auto max-w-lg rounded-xl border p-4 text-white shadow-2xl ${master ? 'border-amber-500/40 bg-zinc-950' : 'border-slate-600 bg-slate-900'}`}>
+    {mostrarAviso && usaNativo && <section ref={aviso} aria-label="App LicitaForce para Android" className="fixed inset-x-3 bottom-[calc(var(--barra-inferior,0px)+max(.75rem,env(safe-area-inset-bottom)))] z-30 mx-auto max-w-lg rounded-xl border border-slate-600 bg-slate-900 p-4 text-white shadow-2xl">
+      <div className="flex items-start gap-3">
+        <img src="/icons/icone-192.png" alt="" className="h-10 w-10 shrink-0 rounded-lg"/>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold">{temNativo ? 'Abrir no app LicitaForce' : baixando ? 'Baixando o app LicitaForce…' : 'Baixe o app LicitaForce'}</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-300">{temNativo ? 'O app já está neste celular: continue por ele.'
+            : baixando ? <>Quando o download terminar, toque em <b>Abrir</b> e depois em <b>Instalar</b>.</>
+            : 'O seu painel do LicitaForce como app no celular, sem a barra do navegador.'}</p>
+        </div>
+        <button aria-label="Fechar aviso do app" onClick={() => { adiarAvisoNativo(); setAdiado(true); setAjuda(false) }} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"><X className="h-5 w-5"/></button>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {temNativo
+          ? <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><ExternalLink className="h-4 w-4"/>Abrir no app</a>
+          : <>
+              <a href={LINK_APP_LICITAFORCE} onClick={() => setBaixando(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>{baixando ? 'Baixar de novo' : 'Baixar o app'}</a>
+              {baixando
+                ? <button onClick={() => setAjuda(true)} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium hover:bg-white/10">Não instalou?</button>
+                : <a href={linkAbrirNoApp(location.pathname + location.search)} className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium hover:bg-white/10">Já tenho o app</a>}
+            </>}
+      </div>
+    </section>}
+    {mostrarAviso && !usaNativo && <section ref={aviso} aria-label={`Instalação do ${nome}`} className={`fixed inset-x-3 bottom-[calc(var(--barra-inferior,0px)+max(.75rem,env(safe-area-inset-bottom)))] z-30 mx-auto max-w-lg rounded-xl border p-4 text-white shadow-2xl ${master ? 'border-amber-500/40 bg-zinc-950' : 'border-slate-600 bg-slate-900'}`}>
       <div className="flex items-start gap-3">
         <img src={icone} alt="" className="h-10 w-10 shrink-0 rounded-lg"/>
         <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">{master ? 'Instalar o app LicitaForce Master' : 'Use o LicitaForce como aplicativo'}</h2><p className="mt-1 text-xs leading-relaxed text-slate-300">{subtitulo}</p></div>
@@ -204,12 +252,22 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
           <div className="flex items-start gap-3">
             <img src={icone} alt="" className="h-11 w-11 shrink-0 rounded-xl"/>
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="font-semibold">Instalar {nome}</Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm text-slate-300">{master ? 'App separado, com ícone próprio, que abre direto no painel master. O login é o mesmo do site.' : 'O app abre direto no seu painel.'}</Dialog.Description>
+              <Dialog.Title className="font-semibold">{usaNativo ? 'Instalar o app LicitaForce' : `Instalar ${nome}`}</Dialog.Title>
+              <Dialog.Description className="mt-1 text-sm text-slate-300">{usaNativo ? 'O app abre direto no seu painel.' : master ? 'App separado, com ícone próprio, que abre direto no painel master. O login é o mesmo do site.' : 'O app abre direto no seu painel.'}</Dialog.Description>
             </div>
             <Dialog.Close aria-label="Fechar" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"><X className="h-5 w-5"/></Dialog.Close>
           </div>
-          {modo === 'conflito'
+          {usaNativo
+            ? <>
+                <ol className="mt-4 space-y-3 text-sm">
+                  {passo(1, <>Toque em <b>Baixar o app</b> e espere o download terminar.</>)}
+                  {passo(2, <>Abra o arquivo <b>LicitaForce.apk</b> (na notificação do download ou em <b>Downloads</b>).</>)}
+                  {passo(3, <>Se o Android avisar, toque em <b>Configurações</b> e permita <b>instalar apps desta fonte</b>. Depois volte e toque em <b>Instalar</b>.</>)}
+                  {passo(4, <>Abra o <b>LicitaForce</b> pelo ícone e entre com o mesmo e-mail e senha do site.</>)}
+                </ol>
+                <a href={LINK_APP_LICITAFORCE} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium hover:bg-blue-500"><Download className="h-4 w-4"/>Baixar o app</a>
+              </>
+            : modo === 'conflito'
             ? <ol className="mt-4 space-y-3 text-sm">
                 {passo(1, <>Abra o app <b>LicitaForce</b> (azul) uma vez pelo ícone. Ele se atualiza sozinho para não cobrir mais o master; o Chrome pode levar até um dia para isso.</>)}
                 {passo(2, <>Volte a esta página (<b>licitaforce.com.br/master</b>) no Chrome, toque no menu <MoreVertical className="inline h-4 w-4 align-[-2px]"/> e em <b>Instalar app</b>: entra o <b>LicitaForce Master</b>.</>)}
@@ -233,7 +291,8 @@ export function InstalacaoProvider({ children }: { children: ReactNode }) {
               </ol>}
           {modo === 'noApp' && <button onClick={abrirNoNavegador} className={`mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium ${botao}`}><ExternalLink className="h-4 w-4"/>Abrir no {ios ? 'navegador' : 'Chrome'}</button>}
           <p className="mt-4 text-xs leading-relaxed text-slate-400">
-            {master && modo === 'manual'
+            {usaNativo ? 'O app é o oficial do LicitaForce, assinado por nós. As versões novas aparecem dentro do próprio app: é só tocar em Atualizar e confirmar.'
+              : master && modo === 'manual'
               ? 'Se o Chrome mostrar só "Abrir no app LicitaForce", abra o app LicitaForce uma vez pelo ícone para ele se atualizar e tente de novo (pode levar até um dia), ou desinstale-o, instale o Master e depois o LicitaForce de novo.'
               : 'Depois, abra pelo ícone criado na tela inicial. Navegadores internos de outros apps (Instagram, WhatsApp) não oferecem a instalação.'}
           </p>

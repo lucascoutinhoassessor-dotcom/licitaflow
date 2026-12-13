@@ -117,9 +117,15 @@ Nada disso exige login: tudo é público no PNCP. Chat e convocações de portai
 3. O módulo **agentes** precisa estar em "teste" ou "liberado" para a organização.
 4. Para receber push, o usuário toca em "Ativar notificações" na tela de Avisos.
 
+## E-mail da Sentinela (09/12/2026)
+
+- **Quem decide:** o master liga o envio e escolhe o padrão em Master → Notificações e lembretes → E-mail da Sentinela (vem desligado). Cada usuário pode trocar para si em Configurações → Lembretes e avisos: padrão da plataforma, na hora, resumo diário ou não receber.
+- **Quem recebe:** os membros da organização do processo (o mesmo público do push), só mudanças de nível médio ou alto e só de processos com monitoramento ligado.
+- **Frequência:** "na hora" junta as mudanças a cada 10 minutos num e-mail só; o resumo diário sai uma vez por dia, no horário dos lembretes. Com o envio desligado, o acumulado é descartado (ligar não dispara uma enxurrada).
+- **Como funciona:** um gatilho em `processo_eventos` guarda as mudanças em `licitaflow_sentinela.email_fila`; o pg_cron roda `licitaflow_sentinela.enfileirar_emails()` a cada 10 minutos e põe os e-mails na fila `notificacoes_envios` (origem `sentinela`), entregue pelo SMTP de Master → Integrações. Migração `20261211121000_sentinela_email.sql`; teste `scripts/test-sentinela-email.mjs`.
+
 ## Fora do escopo por enquanto
 
-- Envio por e-mail. O SMTP já existe no master; falta definir quem recebe e com que frequência, para não virar spam.
 - Mudança item a item (item cancelado ou deserto).
 - Portais que exigem login ou captcha. Só lemos o que é público no PNCP.
 
@@ -133,3 +139,7 @@ O chat público do Portal de Compras Públicas é consultado pela Sentinela quan
 Nos demais portais que exigem sessão autorizada, o programa de acompanhamento precisa estar aberto e autorizado na sala. O heartbeat identifica apenas “Conector online”; a interface não o usa como prova de leitura do chat. A ausência de leitura confirmada fica visível. Mensagens e convocações já capturadas pelo conector alimentam histórico e sino da organização, e uma fila privada com reserva e confirmação por aparelho envia o push. Sucesso em um aparelho não é reenviado quando outro falha. Histórico privado e canais validam o vínculo à organização; as RPCs da fila são exclusivas do serviço e exigem o token do agendador.
 
 O agendador verifica pendências a cada minuto, respeitando a próxima consulta de cada fonte; chats públicos são revistos em torno de dois minutos. O sino da Sentinela e do Radar não depende da permissão de push nem do sucesso no aparelho, e respeita as preferências da conta. Isso não torna portais protegidos acessíveis sem a conexão autorizada.
+
+## Está funcionando? (11/12/2026)
+
+Master → Saúde do sistema → **Rotinas automáticas e bases de dados** mostra a Sentinela em uma frase ("Funcionando: 40 de 42 editais conferidos nas últimas 24 h"), com atrasados, erros, mudanças encontradas e a última execução da rotina. Se a rotina parar, o selo da Saúde do sistema acende no menu. Ver [saude-sistema.md](saude-sistema.md#rotinas-automáticas-e-bases-de-dados-11122026).

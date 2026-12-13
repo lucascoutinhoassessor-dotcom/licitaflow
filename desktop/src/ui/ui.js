@@ -21,20 +21,35 @@ function desenhar(s) {
   const logado = !!s.conta
   $('entrar').classList.toggle('oculto', logado)
   $('painel').classList.toggle('oculto', !logado)
-  $('ponto').className = 'ponto ' + (logado && s.status.conectado ? 'ok' : logado ? 'alerta' : '')
+  const estado = logado && s.status.conectado ? 'ok' : logado ? 'alerta' : ''
+  $('ponto').className = 'ponto ' + estado
+  $('aoVivo').className = 'aovivo ' + estado
+  $('textoAoVivo').textContent = estado === 'ok' ? 'Ao vivo' : estado === 'alerta' ? 'Conectando…' : 'Desconectado'
+  $('aoVivo').title = estado === 'ok' ? 'Programa ativo e conectado ao LicitaForce' : estado === 'alerta' ? 'Programa ativo, reconectando ao LicitaForce' : 'Entre com a sua conta do LicitaForce'
+  $('versaoTopo').textContent = s.versao ? `versão ${s.versao}` : ''
 
   const topo = $('topoDir'); topo.replaceChildren()
   if (logado) {
-    topo.append(el('span', 'mudo', s.conta.org.nome), botao('Sair', 'link', () => agir(() => window.pav.sair())))
+    const nome = el('span', 'mudo', s.conta.org.nome); nome.title = s.conta.org.nome
+    topo.append(nome, botao('Sair', 'secundario', () => agir(() => window.pav.sair())))
   }
-  if (!logado) return
+  if (!logado) { window.desenharSino?.(s); return }
   mostrarErro(s.status.erro)
 
   const portais = $('portais'); portais.replaceChildren()
+  if (s.portais.every(p => p.acesso === 'oculto')) portais.append(el('p', 'mudo', 'Nenhum portal está liberado para esta conta.'))
   for (const p of s.portais) {
+    if (p.acesso === 'oculto') continue
     const c = el('div', 'portal' + (p.disponivel ? '' : ' desligado'))
     c.append(el('strong', null, p.nome))
-    if (!p.disponivel) { c.append(el('span', 'selo', 'em breve')); portais.append(c); continue }
+    if (!p.disponivel) {
+      // Em breve: aparece destacado, sem nenhum botão (não abre o portal nem o login).
+      const breve = p.acesso !== 'indisponivel'
+      if (breve) c.classList.add('breve')
+      c.append(el('span', breve ? 'selo breve' : 'selo', breve ? 'Em breve' : 'não verificado'))
+      if (breve) c.append(el('span', 'mudo nota-portal', 'Disponível em breve. Ainda não abre por aqui.'))
+      portais.append(c); continue
+    }
     c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? (p.oculto ? 'logado · escondido' : 'logado') : p.aberto ? 'aguardando login' : 'fechado'))
     const acoes = el('div', 'acoes')
     acoes.append(botao(p.aberto ? 'Mostrar janela' : 'Abrir portal', '', (e) => agir(() => window.pav.abrirPortal(p.id, 'producao'), e.target)))
@@ -54,7 +69,7 @@ function desenhar(s) {
     li.append(info, el('span', 'selo ' + (x.situacao === 'acompanhando' || x.situacao === 'vigia' ? 'ok' : ''), SITUACAO[x.situacao] ?? x.situacao))
     const acoes = el('div', 'acoes')
     if (x.situacao === 'acompanhando' || x.situacao === 'vigia') acoes.append(botao('Pausar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'pausada'), e.target)))
-    else acoes.append(botao('Retomar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'acompanhando'), e.target)))
+    else if (s.portais.some(p => p.id === x.portal && p.disponivel)) acoes.append(botao('Retomar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'acompanhando'), e.target)))
     acoes.append(botao('Encerrar', 'secundario', (e) => agir(() => window.pav.situacao(x.id, 'encerrada'), e.target)))
     li.append(acoes)
     lista.append(li)
@@ -87,6 +102,7 @@ function desenhar(s) {
         : `Versão ${a.versao ?? 'nova'} baixada. O programa reinicia em instantes para atualizar.`
   $('botaoAtualizar').classList.toggle('oculto', a.estado !== 'pronta')
   window.desenharPropostas?.(s)
+  window.desenharSino?.(s)
   window.desenharDisputa?.(s)
 
   $('rodape').textContent = `Computador ${s.computador} · versão ${s.versao}` + (s.pendentes ? ` · ${s.pendentes} evento(s) aguardando envio` : '') +

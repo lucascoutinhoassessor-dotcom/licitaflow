@@ -7,14 +7,16 @@ import {
 } from 'lucide-react'
 import { Aviso, Badge, Button, Card, Carregando, Vazio } from '@/components/ui'
 import { useOrg } from '@/providers/OrgProvider'
+import { useConferenciaHabilitacao } from '@/hooks/useConferenciaHabilitacao'
 import { useMinhaIA } from '@/hooks/useMinhaIA'
+import { useRecursos } from '@/hooks/useModulos'
 import { PROVEDORES_IA } from '@/lib/minhaIA'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
-  AVALIACAO, NOME_CATEGORIA, NOME_ME_EPP, NOME_SRP, NOME_TEMA, NOME_TIPO_DATA, buscarFicha, dataPncp, leituraGuardada, lerEditalIA, prazoImpugnacao, textoChecklist,
+  AVALIACAO, NOME_CATEGORIA, NOME_ME_EPP, NOME_SRP, NOME_TEMA, NOME_TIPO_DATA, buscarFicha, dataPncp, leituraGuardada, conferirCoberturaGuardada, lerEditalIA, prazoImpugnacao, textoChecklist,
   type CategoriaHabilitacao, type DocumentoLido, type FichaCompra, type LeituraEdital, type RespostaLeitor, type TrechoEdital,
 } from '@/lib/leitor'
 
@@ -99,6 +101,7 @@ function Dado({ rotulo, valor }: { rotulo: string; valor?: ReactNode }) {
 
 /** Cabeçalho do relatório: dados oficiais do PNCP + características lidas no edital. */
 function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: string; leitura?: LeituraEdital | null }) {
+  const juridico = useRecursos().estado('recurso-agente-juridico')
   const c = leitura?.resultado.caracteristicas
   const prazo = prazoImpugnacao(f?.encerramento)
   const vencido = prazo ? prazo.getTime() < new Date(new Date().toDateString()).getTime() : false
@@ -130,7 +133,8 @@ function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: stri
             <span><span className="font-medium">Esclarecimentos e impugnações {vencido ? 'eram aceitos' : 'até'} {prazo.toLocaleDateString('pt-BR')}</span>
               <span className="block text-xs text-muted-foreground">3 dias úteis antes da abertura (Lei 14.133, art. 164), contando feriados nacionais. Confira o horário no edital.</span></span>
           </p>
-          {!vencido && <Link to="/app/juridico/impugnacao" className="shrink-0"><Button tamanho="sm" variante="contorno"><Gavel className="h-4 w-4" />Preparar minuta</Button></Link>}
+          {!vencido && juridico === 'liberado' && <Link to="/app/juridico/impugnacao" className="shrink-0"><Button tamanho="sm" variante="contorno"><Gavel className="h-4 w-4" />Preparar minuta</Button></Link>}
+          {!vencido && juridico === 'em_breve' && <Button tamanho="sm" variante="contorno" disabled><Gavel className="h-4 w-4" />Preparar minuta · Em breve</Button>}
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -153,6 +157,21 @@ const COR_AVALIACAO = {
 function Resultado({ leitura, chaveConferidos }: { leitura: LeituraEdital; chaveConferidos: string }) {
   const r = leitura.resultado
   const docs = leitura.documentos
+  const conferencia = useConferenciaHabilitacao(leitura)
+  const rotulosCofre = {
+    nao_identificada: 'Não identificada nos documentos consultados',
+    sem_arquivo: 'Registro no cofre, sem arquivo', sem_validade: 'Arquivo no cofre, data a conferir',
+    vencido: 'Arquivo no cofre, data vencida', vence_em_breve: 'Arquivo no cofre, vence em breve',
+    valido: 'Arquivo no cofre, data vigente',
+  }
+  function estadoCofre(indice: number) {
+    if (!conferencia.permitido) return null
+    const v = conferencia.vinculos[indice]
+    if (!v) return null
+    if (!v.comparavel) return <Badge cor="amarelo">Não cruzada · confira a fonte</Badge>
+    const registro = !conferencia.q?.isError && conferencia.q?.data?.referencias.find(c => c.nome === v.nome)
+    return registro ? <Badge>{rotulosCofre[registro.situacao]}</Badge> : null
+  }
   const { feitos, alternar } = useConferidos(chaveConferidos)
   const categorias = Object.keys(NOME_CATEGORIA) as CategoriaHabilitacao[]
   const riscos = useMemo(() => r.riscos.map((x, i) => ({ ...x, id: `riscos-${i}` })).sort((a, b) => ['alto', 'medio', 'baixo'].indexOf(a.nivel) - ['alto', 'medio', 'baixo'].indexOf(b.nivel)), [r.riscos])
@@ -198,11 +217,42 @@ function Resultado({ leitura, chaveConferidos }: { leitura: LeituraEdital; chave
         <ul className="divide-y">{r.datas.map((x, i) => <Item key={i} id={`datas-${i}`} titulo={x.evento} extra={<><Badge cor="azul">{x.data}</Badge>{x.tipo && x.tipo !== 'outro' && <Badge>{NOME_TIPO_DATA[x.tipo]}</Badge>}</>} trecho={x.trecho} {...props} />)}</ul>
       </Secao>
 
+      {r.cobertura && (r.cobertura.trechosSemCitacao > 0 || r.cobertura.arquivosComLimitacao.length > 0) && <Card className="mb-4 space-y-2 p-5">
+        <h2 className="font-semibold">Cobertura da leitura: confira antes de usar</h2>
+        {r.cobertura.trechosSemCitacao > 0 && <details>
+          <summary className="cursor-pointer text-sm">{r.cobertura.trechosSemCitacao} trechos sem citação correspondente no checklist</summary>
+          <p className="my-2 text-sm text-muted-foreground">Esta lista ajuda a revisar a fonte. Um trecho pode ser condicional ou já estar resumido; não é uma lista de novos documentos obrigatórios.</p>
+          <ul className="space-y-2 text-sm">{r.cobertura.pendentes.map((t, i) => {
+            const doc = docs.find(d => d.id === t.documento)
+            return <li key={i} className="border-l-2 pl-3"><b>{t.item}</b>{' · '}{doc ? <a href={t.pagina ? doc.url.split('#')[0] + '#page=' + t.pagina : doc.url} target="_blank" rel="noopener noreferrer" className="text-primary underline">{doc.titulo}{t.pagina ? ' · pág. ' + t.pagina : ''}</a> : t.documento}<p className="break-words text-muted-foreground">{t.texto}</p></li>
+          })}</ul>
+        </details>}
+        {r.cobertura.arquivosComLimitacao.length > 0 && <p className="text-sm text-muted-foreground">Confira em Fontes lidas os arquivos não lidos, lidos em parte ou sem texto verificável.</p>}
+      </Card>}
+
       <Secao icone={ListChecks} titulo="Documentos de habilitação" descricao="Separe cada documento e confira validade, emissor e os índices pedidos." vazio="Nenhuma exigência de habilitação encontrada." ids={ids('habilitacao')} feitos={feitos}>
+        {conferencia.permitido && conferencia.vinculos.some(Boolean) && (
+          <div className="my-3 space-y-2 rounded-lg border p-3">
+            <p className="text-sm font-medium">Comparar certidões com o cofre</p>
+            <p className="text-xs text-muted-foreground">A busca compara os nomes e datas cadastrados com os tipos reconhecidos no trecho citado. Não confirma a autenticidade, equivalência nem o atendimento ao edital.</p>
+            {conferencia.empresa == null ? <p className="text-xs">Selecione uma empresa no menu para consultar somente os documentos dela.</p>
+              : conferencia.vinculos.some(v => v?.comparavel) && (
+                <>
+                  <Button tamanho="sm" variante="contorno" disabled={conferencia.q?.isFetching} onClick={conferencia.iniciar}>
+                    {conferencia.q?.isFetching ? 'Consultando…' : conferencia.q ? 'Consultar novamente' : 'Consultar cofre selecionado'}
+                  </Button>
+                  <p className="break-words text-xs text-muted-foreground">{conferencia.empresa.razao_social} · CNPJ {conferencia.empresa.cnpj}</p>
+                  {conferencia.q?.isError && <p role="status" className="text-xs">Não foi possível consultar o cofre.</p>}
+                  {conferencia.q?.data?.parcial && <p className="text-xs">Consulta parcial, limitada aos primeiros 500 registros.</p>}
+                  <Link to="/app/documentos" className="text-xs font-medium text-primary underline">Abrir Documentos e certidões</Link>
+                </>
+              )}
+          </div>
+        )}
         {categorias.filter((c) => r.habilitacao.some((h) => h.categoria === c)).map((c) => (
           <div key={c} className="mb-2">
             <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{NOME_CATEGORIA[c]}</p>
-            <ul className="divide-y">{r.habilitacao.map((x, i) => ({ x, i })).filter(({ x }) => x.categoria === c).map(({ x, i }) => <Item key={i} id={`habilitacao-${i}`} titulo={x.exigencia} detalhe={x.detalhe} trecho={x.trecho} {...props} />)}</ul>
+            <ul className="divide-y">{r.habilitacao.map((x, i) => ({ x, i })).filter(({ x }) => x.categoria === c).map(({ x, i }) => <Item key={i} id={`habilitacao-${i}`} titulo={x.exigencia} detalhe={x.detalhe} extra={estadoCofre(i)} trecho={x.trecho} {...props} />)}</ul>
           </div>
         ))}
       </Secao>
@@ -236,6 +286,7 @@ function Resultado({ leitura, chaveConferidos }: { leitura: LeituraEdital; chave
 export default function LeitorEdital() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
   const { org } = useOrg()
+  const termometro = useRecursos().estado('recurso-agente-termometro')
   const propria = useMinhaIA()
   const qc = useQueryClient()
   const valido = /^\d{14}$/.test(cnpj) && /^\d{4}$/.test(ano) && /^\d{1,9}$/.test(seq)
@@ -248,8 +299,10 @@ export default function LeitorEdital() {
     onSuccess: (r) => qc.setQueryData<RespostaLeitor>(chave, r),
   })
 
-  const voltar = <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
-  if (!valido) return <Vazio titulo="Edital não encontrado" texto="O endereço deste edital está incompleto." acao={<Link to="/app/agentes"><Button variante="contorno">Voltar</Button></Link>} />
+  const cobertura = useMutation({ mutationFn: () => conferirCoberturaGuardada(org!.id, controle), onSuccess: r => qc.setQueryData<RespostaLeitor>(chave, r) })
+
+  const voltar = <Link to="/app/agentes/leitor" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Leitor de editais</Link>
+  if (!valido) return <Vazio titulo="Edital não encontrado" texto="O endereço deste edital está incompleto." acao={<Link to="/app/agentes/leitor"><Button variante="contorno">Voltar</Button></Link>} />
   if (q.isLoading) return <Carregando />
   if (q.isError) return <>{voltar}<Vazio titulo="Leitor indisponível" texto={(q.error as Error).message} acao={<Button variante="contorno" onClick={() => q.refetch()}>Tentar novamente</Button>} /></>
 
@@ -260,7 +313,8 @@ export default function LeitorEdital() {
     <>
       {voltar}
       <Ficha f={leitura?.resultado.ficha ?? ficha.data ?? null} controle={controle} leitura={leitura} />
-      {(() => {
+      {termometro === 'em_breve' && (ficha.data ?? leitura?.resultado.ficha) && <Card className="mb-5 flex items-center justify-between gap-2 p-4 text-sm"><span className="font-semibold">Saúde financeira do órgão</span><Badge cor="azul">Em breve</Badge></Card>}
+      {termometro === 'liberado' && (() => {
         const f = ficha.data ?? leitura?.resultado.ficha ?? null
         if (!f) return null
         const alvoPncp = alvoPeloPncp(f.esfera, f.codigo_ibge, f.uf, f.codigo_unidade)
@@ -303,6 +357,11 @@ export default function LeitorEdital() {
       )}
 
       {ler.data?.reaproveitada && <div className="mb-4"><Aviso tipo="info"><span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4" />Este edital já tinha sido lido. A leitura abriu sem contar no seu limite.</span></Aviso></div>}
+      {leitura && !leitura.resultado.cobertura && <Card className="mb-4 space-y-2 p-4">
+        <p className="text-sm">Esta leitura foi salva antes da checagem de cobertura. Confira as fontes para localizar trechos que podem ter ficado fora do checklist. Não usa um novo crédito de IA.</p>
+        <Button tamanho="sm" variante="contorno" carregando={cobertura.isPending} onClick={() => cobertura.mutate()}>Conferir cobertura documental</Button>
+        {cobertura.isError && <Aviso>{(cobertura.error as Error).message}</Aviso>}
+      </Card>}
       {leitura && <Resultado leitura={leitura} chaveConferidos={`lf-leitor:${org?.id ?? ''}:${controle}`} />}
     </>
   )

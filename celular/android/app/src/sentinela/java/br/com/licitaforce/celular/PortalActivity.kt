@@ -1,0 +1,91 @@
+package br.com.licitaforce.celular
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+
+/**
+ * Compras.gov.br na tela, para o cliente entrar com a conta gov.br dele. A página é a do governo: o LicitaForce
+ * nunca vê a senha. Sem barra de botões: depois do login o app segue sozinho até "minhas compras" (com a tela
+ * "Entrando no Compras.gov.br…" por cima da área antiga) e esta tela fecha quando o login dá certo. Voltar sai.
+ */
+class PortalActivity : Activity() {
+    private lateinit var caixa: FrameLayout
+    private lateinit var cobertura: View
+    private val principal = Handler(Looper.getMainLooper())
+    private var anexado = false
+    private var primeira = true
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt() }
+        caixa = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
+        cobertura = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0B1120")); visibility = View.GONE
+            isClickable = true // a página por baixo não recebe toques enquanto o app segue o caminho
+            addView(ProgressBar(this@PortalActivity), LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(TextView(this@PortalActivity).apply {
+                text = "Entrando no Compras.gov.br…"; textSize = 16f; gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#E5E7EB")); setPadding(dp(24), dp(16), dp(24), 0)
+            })
+        }
+        val raiz = FrameLayout(this)
+        raiz.addView(caixa, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        raiz.addView(cobertura, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(raiz)
+    }
+
+    /** Cobre a área antiga por no máximo 20 s; se o caminho não aparecer, mostra a página como está. */
+    private fun cobrir(sim: Boolean) {
+        principal.removeCallbacksAndMessages(null)
+        cobertura.visibility = if (sim) View.VISIBLE else View.GONE
+        if (sim) principal.postDelayed({ cobertura.visibility = View.GONE }, 20_000)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val s = VigiaService.instancia ?: run { finish(); return }
+        val w = s.portal
+        (w.parent as? ViewGroup)?.removeView(w)
+        s.contextoPortal.value.baseContext = this
+        caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        anexado = true
+        s.aoLogar = { runOnUiThread { if (!isFinishing) finish() } }
+        s.aoPasso = { sim -> runOnUiThread { if (!isFinishing) cobrir(sim) } }
+        // Logado de antes: não há o que fazer aqui. Sem login: começa pela entrada do login (só ao abrir a tela,
+        // não ao voltar de outro app, como o do código do gov.br, para não perder o login em andamento).
+        if (s.portalLogado) { finish(); return }
+        if (primeira) { primeira = false; s.recarregarPortal() }
+    }
+
+    override fun onPause() {
+        principal.removeCallbacksAndMessages(null)
+        val s = VigiaService.instancia
+        s?.aoLogar = null
+        s?.aoPasso = null
+        if (s != null && anexado) {
+            caixa.removeView(s.portal)
+            s.contextoPortal.value.baseContext = applicationContext
+            anexado = false
+            s.conferirLogin()
+        }
+        super.onPause()
+    }
+
+    @Deprecated("Volta do Android antigo.")
+    override fun onBackPressed() {
+        val w = VigiaService.instancia?.portal
+        if (w != null && w.canGoBack() && cobertura.visibility != View.VISIBLE) w.goBack() else finish()
+    }
+}

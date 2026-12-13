@@ -10,7 +10,7 @@ import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, 
 
 interface Config { ativo: boolean; dias: number[]; horarios: number[]; oportunidades: boolean; prazos: boolean; documentos: boolean; dicas: boolean; reserva: boolean
   // Migração 20261206120000 (engajamento): ausentes enquanto ela não for aplicada.
-  engajamento_dia?: number; ia_redige?: boolean; instrucao?: string | null }
+  engajamento_dia?: number; ia_redige?: boolean; instrucao?: string | null; engajamento_somente_previa?: boolean }
 interface Excecao { org_id: string; fora: boolean; horarios: number[] | null; instrucao?: string | null; engajamento_dia?: number | null }
 interface Org { id: string; nome: string }
 interface Envio { id: string; org_id: string | null; titulo: string; texto: string; canal: string; status: string; chaves: string[]; refs?: string[]; created_at: string }
@@ -33,7 +33,6 @@ const TELAS: [string, string][] = [
   ['/app/juridico/impugnacao', 'Jurídico (impugnação)'], ['/app/pregao-ao-vivo', 'Pregão ao Vivo'], ['/app/empresas', 'Empresas'], ['/app/avisos', 'Notificações'],
 ]
 const nomeTela = (l: string) => TELAS.find(([v]) => v === l)?.[1] ?? l
-const MIGRACAO = '20261206120000_mensagens_ia_engajamento.sql'
 const STATUS: Record<string, [string, 'verde' | 'vermelho' | 'amarelo' | 'neutro' | 'azul']> = {
   pendente: ['Na fila', 'azul'], enviado: ['Enviado', 'verde'], parcial: ['Parcial', 'amarelo'], falhou: ['Falhou', 'vermelho'], sem_contato: ['Só no sino', 'neutro'],
 }
@@ -92,6 +91,7 @@ export default function MensagensIA() {
   useEffect(() => { if (cfgQ.data) setCfg(cfgQ.data) }, [cfgQ.data])
   // Engajamento só existe depois da migração nova.
   const engajamento = cfgQ.data?.engajamento_dia
+  const somentePrevia = cfgQ.data?.engajamento_somente_previa === true
   const [salvando, setSalvando] = useState(false)
   async function salvarCfg() {
     if (!cfg) return
@@ -100,7 +100,7 @@ export default function MensagensIA() {
     setSalvando(true)
     try {
       const { ativo, oportunidades, prazos, documentos, dicas, reserva, engajamento_dia, ia_redige, instrucao } = cfg
-      const novos = engajamento === undefined ? {} : { engajamento_dia, ia_redige, instrucao: instrucao?.trim() || null }
+      const novos = engajamento === undefined || somentePrevia ? {} : { engajamento_dia, ia_redige, instrucao: instrucao?.trim() || null }
       const { error } = await supabase.from('mensagens_ia_config').update({ ativo, oportunidades, prazos, documentos, dicas, reserva, ...novos, dias: [...cfg.dias].sort(), horarios: [...cfg.horarios].sort((a, b) => a - b) }).eq('id', true)
       if (error) throw error
       await qc.invalidateQueries({ queryKey: ['mensagens-ia-config'] })
@@ -174,7 +174,7 @@ export default function MensagensIA() {
     const atual = excPorOrg.get(org_id)
     const instrucaoCli = ('instrucao' in extra ? extra.instrucao : atual?.instrucao)?.trim() || null
     const engCli = 'engajamento_dia' in extra ? extra.engajamento_dia ?? null : atual?.engajamento_dia ?? null
-    const novos = engajamento === undefined ? {} : { instrucao: instrucaoCli, engajamento_dia: engCli }
+    const novos = engajamento === undefined || somentePrevia ? {} : { instrucao: instrucaoCli, engajamento_dia: engCli }
     try {
       const r = !fora && !horarios && !instrucaoCli && engCli === null
         ? await supabase.from('mensagens_ia_clientes').delete().eq('org_id', org_id)
@@ -189,6 +189,7 @@ export default function MensagensIA() {
   return (
     <>
       <CabecalhoPagina titulo="Mensagens da IA" descricao="A IA fala com cada cliente durante o dia, no sino e por push: o que mudou na análise dele (oportunidades, disputas, prazos, documentos) e, mesmo sem novidade, mensagens de engajamento para trazê-lo de volta ao app. Você escolhe dias, horários, assuntos e o tom, escreve mensagens padrão, orienta a IA por cliente e manda mensagens avulsas." />
+      {somentePrevia && <Aviso tipo="info">Engajamento disponível apenas para prévia. Escolha sua empresa em “Prévia por cliente” para ver o texto, sem enviar nada. A rotina antiga de avisos continua como estava.</Aviso>}
       {cfgQ.isError && <Aviso>Não foi possível carregar a configuração. A migração das mensagens da IA foi aplicada no banco?</Aviso>}
 
       {cfg && <Card className="mb-6 space-y-5 p-5">
@@ -210,8 +211,8 @@ export default function MensagensIA() {
             <span><span className="font-medium">{a.rotulo}</span><span className="block text-xs text-muted-foreground">{a.texto}</span></span></label>)}
         </fieldset>
         {engajamento === undefined
-          ? <Aviso tipo="info">Para a IA mandar mensagens de engajamento, usar mensagens padrão e personalizar o texto de cada cliente, aplique a migração <code>{MIGRACAO}</code> no banco (SQL Editor do Supabase).</Aviso>
-          : <fieldset className="space-y-3 rounded-lg border p-4"><legend className="px-1 text-sm font-medium">Engajamento e personalização</legend>
+          ? <Aviso tipo="info">A estrutura de engajamento ainda não está disponível neste ambiente. A rotina existente de avisos não depende dela.</Aviso>
+          : somentePrevia ? null : <fieldset className="space-y-3 rounded-lg border p-4"><legend className="px-1 text-sm font-medium">Engajamento e personalização</legend>
             <div className="flex flex-wrap items-center gap-3">
               <label htmlFor="ia-eng" className="min-w-0 flex-1 text-sm"><span className="font-medium">Mensagens de engajamento por dia</span><span className="block text-xs text-muted-foreground">Além das novidades, mesmo quando não há nada novo: o que falta configurar, quem sumiu do app, oportunidades esperando análise e as mensagens padrão abaixo. Sempre com pelo menos 3 h entre uma mensagem e outra.</span></label>
               <Select id="ia-eng" className="w-40" value={String(cfg.engajamento_dia ?? 0)} onChange={(e) => setCfg({ ...cfg, engajamento_dia: Number(e.target.value) })}>
@@ -228,12 +229,12 @@ export default function MensagensIA() {
           <span><span className="font-medium">E-mail ou WhatsApp para quem não tem push</span><span className="block text-xs text-muted-foreground">Desligado, quem não ativou as notificações vê as mensagens só no sino. Ligado, recebe pelo canal de reserva de <Link to="/master/notificacoes" className="text-primary hover:underline">Notificações e lembretes</Link> a cada horário.</span></span></label>
         <div className="flex flex-wrap gap-2">
           <Button carregando={salvando} onClick={salvarCfg}>Salvar rotina</Button>
-          <Button variante="contorno" carregando={rodando} onClick={rodarAgora}>Rodar agora</Button>
+          <Button variante="contorno" carregando={rodando} onClick={rodarAgora}>{somentePrevia ? 'Rodar avisos existentes' : 'Rodar agora'}</Button>
         </div>
         <p className="text-xs text-muted-foreground">Os textos prontos usam os dados de cada cliente. Com a personalização ligada e a chave da IA cadastrada, a IA reescreve cada um (custo pequeno, modelo Haiku).</p>
       </Card>}
 
-      {engajamento !== undefined && <MensagensPadrao />}
+      {engajamento !== undefined && <MensagensPadrao somentePrevia={somentePrevia} />}
 
       <Card className="mb-6 space-y-3 p-5">
         <h2 className="text-lg font-semibold">Prévia por cliente</h2>
@@ -247,7 +248,7 @@ export default function MensagensIA() {
         {previaQ.data && (previaQ.data.mensagem
           ? <div className="rounded-lg border bg-muted/40 p-4"><p className="font-medium">{previaQ.data.mensagem.titulo}</p><p className="mt-1 whitespace-pre-wrap text-sm">{previaQ.data.mensagem.texto}</p><p className="mt-2 text-xs text-muted-foreground">Abre em {previaQ.data.mensagem.link}</p></div>
           : <p className="text-sm text-muted-foreground">Sem novidade para este cliente agora.</p>)}
-        {previaQ.data?.engajamento && <div className="rounded-lg border border-dashed p-4"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Próxima mensagem de engajamento</p><p className="mt-1 font-medium">{previaQ.data.engajamento.titulo}</p><p className="mt-1 whitespace-pre-wrap text-sm">{previaQ.data.engajamento.texto}</p><p className="mt-2 text-xs text-muted-foreground">Abre em {nomeTela(previaQ.data.engajamento.link)}. Texto pronto: com a personalização ligada, a IA reescreve antes de enviar.</p></div>}
+        {previaQ.data?.engajamento && <div className="rounded-lg border border-dashed p-4"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{somentePrevia ? 'Simulação de engajamento' : 'Próxima mensagem de engajamento'}</p><p className="mt-1 font-medium">{previaQ.data.engajamento.titulo}</p><p className="mt-1 whitespace-pre-wrap text-sm">{previaQ.data.engajamento.texto}</p><p className="mt-2 text-xs text-muted-foreground">Abre em {nomeTela(previaQ.data.engajamento.link)}. {somentePrevia ? 'Este teste não envia mensagens nem chama a IA.' : 'Texto pronto: com a personalização ligada, a IA reescreve antes de enviar.'}</p></div>}
       </Card>
 
       <Card className="mb-6 space-y-4 p-5">
@@ -289,7 +290,7 @@ export default function MensagensIA() {
 
       <Card className="mb-6 space-y-3 p-5">
         <h2 className="text-lg font-semibold">Exceções por cliente</h2>
-        <p className="text-sm text-muted-foreground">Tire um cliente da rotina, dê a ele horários próprios (ex.: 10, 15){engajamento !== undefined ? ', mude a quantidade de engajamento ou diga à IA como falar com ele (ramo, momento, o que incentivar)' : ''}. Em branco, vale o padrão.</p>
+        <p className="text-sm text-muted-foreground">Tire um cliente da rotina, dê a ele horários próprios (ex.: 10, 15){engajamento !== undefined && !somentePrevia ? ', mude a quantidade de engajamento ou diga à IA como falar com ele (ramo, momento, o que incentivar)' : ''}. Em branco, vale o padrão.</p>
         <Input placeholder="Buscar cliente" value={buscaExc} onChange={(e) => setBuscaExc(e.target.value)} />
         <div className="divide-y rounded-lg border">
           {orgs.filter((o) => o.nome.toLowerCase().includes(buscaExc.trim().toLowerCase())).slice(0, 50).map((o) => {
@@ -305,7 +306,7 @@ export default function MensagensIA() {
                   if (h === undefined) { toast.error('Use horas inteiras de 7 a 21, separadas por vírgula (até 8).'); return }
                   void salvarExcecao(o.id, false, h).then(() => setHorasEdit(({ [o.id]: _, ...resto }) => resto))
                 }}>Salvar</Button>
-                {engajamento !== undefined && !x?.fora && <OrientacaoCliente nome={o.nome} excecao={x} aoSalvar={(extra) => salvarExcecao(o.id, false, x?.horarios ?? null, extra)} />}
+                {engajamento !== undefined && !somentePrevia && !x?.fora && <OrientacaoCliente nome={o.nome} excecao={x} aoSalvar={(extra) => salvarExcecao(o.id, false, x?.horarios ?? null, extra)} />}
               </div>
             )
           })}
@@ -360,7 +361,7 @@ function OrientacaoCliente({ nome, excecao, aoSalvar }: { nome: string; excecao?
 const PADRAO_VAZIO = { titulo: '', texto: '', link: '/app' }
 
 /** Mensagens padrão do master: a rotina as usa em rodízio no engajamento de cada cliente. */
-function MensagensPadrao() {
+function MensagensPadrao({ somentePrevia }: { somentePrevia: boolean }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['mensagens-ia-padrao'], queryFn: async () => {
     const { data, error } = await supabase.from('mensagens_ia_padrao').select('id,titulo,texto,link,ativo,ordem').order('ordem').order('created_at')
@@ -382,7 +383,7 @@ function MensagensPadrao() {
     if (dados.titulo.length < 3 || dados.texto.length < 3) { toast.error('Preencha título e texto.'); return }
     const ok = editando
       ? await executar(() => supabase.from('mensagens_ia_padrao').update(dados).eq('id', editando), 'Mensagem atualizada.')
-      : await executar(() => supabase.from('mensagens_ia_padrao').insert({ ...dados, ordem: (q.data?.length ?? 0) + 1 }), 'Mensagem adicionada ao rodízio.')
+      : await executar(() => supabase.from('mensagens_ia_padrao').insert({ ...dados, ordem: (q.data?.length ?? 0) + 1 }), somentePrevia ? 'Modelo salvo para simulação.' : 'Mensagem adicionada ao rodízio.')
     if (ok) { setForm(PADRAO_VAZIO); setEditando(null) }
   }
   const ativas = (q.data ?? []).filter((m) => m.ativo).length
@@ -390,7 +391,7 @@ function MensagensPadrao() {
     <Card className="mb-6 space-y-4 p-5">
       <div>
         <h2 className="text-lg font-semibold">Mensagens padrão</h2>
-        <p className="text-sm text-muted-foreground">Entram em rodízio no engajamento: cada cliente recebe primeiro a que ele não vê há mais tempo, e a mesma não volta em menos de 2 dias. Use {'{empresa}'} para o nome da empresa. Com a personalização ligada, a IA adapta o texto a cada cliente.</p>
+        <p className="text-sm text-muted-foreground">{somentePrevia ? 'Modelos para preparar e simular. Não estão em nenhuma fila de envio.' : 'Os modelos entram em rodízio no engajamento e podem ser personalizados pela IA.'} Use {'{empresa}'} para o nome da empresa.</p>
       </div>
       {q.isLoading && <Carregando />}
       {q.isError && <Aviso>{mensagemErro(q.error)}</Aviso>}

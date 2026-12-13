@@ -100,3 +100,33 @@ describe('cartão sem duplicação nem vazamento',()=>{
     expect(fetch.mock.calls.some(([u,o])=>String(u).includes('assinatura_faturas')&&String(o.body).includes('"pagamento_iniciado_em":null'))).toBe(false)
   })
 })
+
+describe('troca de plano sem ganhar o plano caro de graça',()=>{
+  function montarTroca(atual:number,novo:{mensal:number}) {
+    vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','anon');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','service')
+    vi.stubEnv('ASAAS_API_KEY','asaas-teste');vi.stubEnv('ASAAS_ENV','sandbox');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','asaas');vi.stubEnv('VERCEL','1')
+    const fetch=vi.fn(async (url:string)=>{
+      const u=String(url)
+      if(u.includes('/rpc/is_platform_admin'))return Response.json(false)
+      if(u.includes('/rpc/pode_gerir_cobranca'))return Response.json(true)
+      if(u.includes('/rest/v1/assinaturas?'))return Response.json([{...a,status:'ativa',plano_id:'essencial',ciclo:'mensal',valor_centavos:atual}])
+      if(u.includes('/plataforma_gateways?'))return Response.json([])
+      if(u.includes('/plataforma_planos?'))return Response.json([{id:'premium',nome:'Premium',ativo:true,mensal_centavos:novo.mensal,anual_centavos:novo.mensal*10}])
+      if(u.includes('/organizations?'))return Response.json([{id:a.org_id}])
+      if(u.includes('/subscriptions/sub_1'))return Response.json({id:'sub_1'})
+      throw new Error('URL inesperada: '+u)
+    })
+    vi.stubGlobal('fetch',fetch)
+    return fetch
+  }
+  it('upgrade não muda o plano da organização antes do pagamento',async()=>{
+    const fetch=montarTroca(9700,{mensal:49700}),r=await chamar({acao:'trocar_plano',plano:'premium',ciclo:'mensal'})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ok:true,apos_pagamento:true}))
+    expect(fetch.mock.calls.some(([u])=>String(u).includes('/rest/v1/organizations?'))).toBe(false)
+  })
+  it('troca para plano mais barato vale na hora',async()=>{
+    const fetch=montarTroca(49700,{mensal:9700}),r=await chamar({acao:'trocar_plano',plano:'premium',ciclo:'mensal'})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ok:true,apos_pagamento:false}))
+    expect(fetch.mock.calls.some(([u,o])=>String(u).includes('/rest/v1/organizations?')&&o?.method==='PATCH')).toBe(true)
+  })
+})

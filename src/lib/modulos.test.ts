@@ -64,3 +64,32 @@ describe('liberação de módulos', () => {
     expect(idModulo('/app/juridico/recurso')).toBe('juridico')
   })
 })
+
+describe('liberação por função dentro do mesmo módulo', () => {
+  const base = { agentes: 'liberado', juridico: 'liberado', 'pregao-ao-vivo': 'liberado', processos: 'liberado', 'analise-empresas': 'liberado' }
+  it('preserva funções existentes sem cadastro e não esconde outros agentes ao ocultar o Radar', () => {
+    const e = { ...base, 'recurso-localizar-edital': 'liberado', 'recurso-agente-radar': 'oculto' }
+    expect(estadoDe(e, '/app/agentes')).toBe('liberado')
+    expect(estadoDe(e, '/app/agentes/radar?sugestao=12')).toBe('oculto')
+    expect(estadoDe(e, '/app/agentes/sentinela')).toBe('liberado')
+    expect(estadoDe(e, '/app/agentes/cotador/456')).toBe('liberado')
+  })
+  it('módulo pai nunca é reaberto por uma liberação do filho', () => {
+    expect(estadoDe({ ...base, agentes: 'oculto', 'recurso-agente-radar': 'liberado' }, '/app/agentes/radar')).toBe('oculto')
+    expect(estadoDe({ ...base, agentes: 'em_breve', 'recurso-agente-radar': 'liberado' }, '/app/agentes/radar')).toBe('em_breve')
+  })
+  it('separa cinco peças, página do instalador e tarefas dos seus módulos', () => {
+    const e = { ...base, 'recurso-juridico-recurso': 'em_breve', 'recurso-pregao-instalador': 'oculto', 'recurso-tarefas': 'oculto' }
+    expect(estadoDe(e, '/app/juridico/recurso')).toBe('em_breve')
+    expect(estadoDe(e, '/app/juridico/impugnacao')).toBe('liberado')
+    expect(estadoDe(e, '/app/pregao-ao-vivo')).toBe('liberado')
+    expect(estadoDe(e, '/app/pregao-ao-vivo/instalar')).toBe('oculto')
+    expect(estadoDe(e, '/app/processos')).toBe('liberado')
+    expect(estadoDe(e, '/app/tarefas')).toBe('oculto')
+  })
+  it('mantém a lista de empresas quando a ficha detalhada é oculta', () => {
+    const e = { ...base, 'recurso-analise-detalhes-empresa': 'oculto' }
+    expect(estadoDe(e, '/app/analise-empresas/')).toBe('liberado')
+    expect(estadoDe(e, '/app/analise-empresas/11222333000144')).toBe('oculto')
+  })
+})

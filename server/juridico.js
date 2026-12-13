@@ -1,12 +1,15 @@
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
 import {arquivoFederal,coletarFederais,lerFederal,urlFederal,FONTES_FEDERAIS} from './juridicoFederal.js'
+import { clienteTurso } from './turso.js'
+import { buscarPecas, contagensPecas, gravarPaginaPcp, gravarProcessosFederais } from './pecasTurso.js'
 // Peças jurídicas publicadas no Portal de Compras Públicas (impugnações, esclarecimentos, intenções de recurso,
 // recursos e contrarrazões). Fonte, cobertura e limites: docs/pecas-juridicas.md.
 //
 // GET ?acao=coletar   (header x-coleta)  → o pg_cron chama a cada 5 min quando há dia pendente; lê uma ou duas
-//                                         páginas da listagem do portal e grava só os dados das peças no banco.
+//                                         páginas da listagem do portal e grava as peças no Turso (server/pecasTurso.js).
+//                                         A fila de dias continua no Supabase.
 // GET ?acao=ler&url=…  (sessão do cliente) → abre o PDF da peça no portal e devolve o texto. Nada é guardado.
-// A pesquisa em si é a RPC buscar_pecas, chamada direto pelo app.
+// POST ?acao=buscar {filtros, pagina} e GET ?acao=status (sessão do cliente) → pesquisa e tamanho da base no Turso.
 
 export const PCP = 'https://compras.api.portaldecompraspublicas.com.br'
 export const SITE_PCP = 'https://www.portaldecompraspublicas.com.br/processos'
@@ -249,15 +252,15 @@ export function arrumarTexto(t) {
     .trim()
 }
 
-export function criarHandler({ fetcher = fetch } = {}) {
+export function criarHandler({ fetcher = fetch, turso: tursoFixo = null } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
-    if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
+    const q = req.query ?? {}
+    if (req.method !== 'GET' && !(req.method === 'POST' && q.acao === 'buscar')) return res.status(405).json({ error: 'Método não permitido' })
     const env = process.env
     const base = env.SUPABASE_URL || env.VITE_SUPABASE_URL
     const anon = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY
     if (!base || !anon) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
-    const q = req.query ?? {}
     try {
       if (q.acao === 'coletar'||q.acao==='coletar-federal') {
         const servico = env.SUPABASE_SERVICE_ROLE_KEY
@@ -270,19 +273,53 @@ export function criarHandler({ fetcher = fetch } = {}) {
           if (!r.ok) { const e = new Error(j?.message || 'Falha no banco'); e.status = /token/i.test(j?.message ?? '') ? 401 : 502; throw e }
           return j
         }
-        if(q.acao==='coletar-federal')return res.status(200).json(await coletarFederais({fetcher,lerTexto,rpc:(nome,corpo)=>rpc(nome,{...corpo,p_token:token})}))
+        const turso = tursoFixo ?? clienteTurso(env, fetcher)
+        if (!turso) return res.status(503).json({ error: 'Turso não configurado' })
+        if(q.acao==='coletar-federal'){
+          // Os processos vão para o Turso; o Supabase só guarda as páginas descobertas e avança a fila dele.
+          const rpcFederal=async(nome,corpo)=>{
+            if(nome==='pecas_federais_gravar'&&Array.isArray(corpo.p_processos)&&corpo.p_processos.length){
+              const g=await gravarProcessosFederais(turso,corpo.p_fonte,corpo.p_processos)
+              const r=await rpc(nome,{...corpo,p_processos:[],p_token:token})
+              return {...r,pecas:g.pecas}
+            }
+            return rpc(nome,{...corpo,p_token:token})
+          }
+          return res.status(200).json(await coletarFederais({fetcher,lerTexto,rpc:rpcFederal}))
+        }
         const inicio = Date.now()
         const feitos = []
         while (Date.now() - inicio < 15_000) {
           const prox = await rpc('pecas_coleta_proximo', { p_token: token })
           if (!prox) break
           const pg = await coletarPagina({ dia: prox.dia, pagina: prox.pagina, prazo: inicio + 32_000 }, fetcher)
-          const comPecas = pg.processos.filter((p) => p.pecas.length)
           // Vai a página inteira: quem ficou sem peças (o órgão apagou o arquivo) sai do índice.
-          const r = await rpc('pecas_coleta_gravar', { p_token: token, p_dia: prox.dia, p_passada: prox.passada, p_pagina: prox.pagina, p_paginas: pg.paginas, p_lidos: pg.lidos, p_processos: pg.processos })
-          feitos.push({ ...prox, paginas: pg.paginas, lidos: pg.lidos, comPecas: comPecas.length, pecas: r?.pecas ?? 0 })
+          const r = await gravarPaginaPcp(turso, pg.processos, { janela: prox.janela ?? 90, chars: prox.chars ?? 2000 })
+          await rpc('pecas_coleta_avancar', { p_token: token, p_dia: prox.dia, p_passada: prox.passada, p_pagina: prox.pagina, p_paginas: pg.paginas, p_lidos: pg.lidos, p_com: r.processos })
+          feitos.push({ dia: prox.dia, passada: prox.passada, pagina: prox.pagina, paginas: pg.paginas, lidos: pg.lidos, comPecas: r.processos, pecas: r.pecas })
         }
         return res.status(200).json({ feitos })
+      }
+
+      if (q.acao === 'buscar' || q.acao === 'status') {
+        const token = req.headers.authorization
+        if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
+        const usuario = await usuarioLogado(base, anon, token)
+        if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
+        if (excedeuLimite(`juridico-${q.acao}`, usuario, 60)) return res.status(429).json({ error: 'Muitas pesquisas em pouco tempo. Aguarde um minuto e tente de novo.' })
+        const turso = tursoFixo ?? clienteTurso(env, fetcher)
+        if (!turso) return res.status(503).json({ error: 'A busca de peças está indisponível agora.' })
+        const comoUsuario = (nome, corpo = {}) => fetcher(`${base}/rest/v1/rpc/${nome}`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) })
+          .then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error(j?.message ?? 'Falha no banco'), { status: 502 }); return j })
+        if (q.acao === 'status') {
+          const fila = await comoUsuario('pecas_fila_status').catch(() => null)
+          const c = await emCache('pecas-status', 'base', 5 * 60_000, () => contagensPecas(turso), 5)
+          const ultima = [c.ultimaColeta, fila?.ultimaColeta].filter(Boolean).sort().at(-1) ?? null
+          return res.status(200).json({ ...c, ultimaColeta: ultima, diasPendentes: fila?.diasPendentes ?? 0, diasConcluidos: fila?.diasConcluidos ?? 0 })
+        }
+        const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+        const pagina = Number(corpo.pagina ?? 1)
+        return res.status(200).json(await buscarPecas(turso, corpo.filtros ?? {}, pagina))
       }
 
       if (q.acao === 'ler'||q.acao==='arquivo') {

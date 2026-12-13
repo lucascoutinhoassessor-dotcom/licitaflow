@@ -37,3 +37,6 @@ supabase/.branches
 # Prévia de documentos e arquivos temporários de verificação
 /tmp/
 /output/
+
+__pycache__/
+public/celular/motor.js

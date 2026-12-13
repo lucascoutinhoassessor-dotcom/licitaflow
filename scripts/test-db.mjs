@@ -165,12 +165,14 @@ try {
 blocked = false;
 try { await as(U2, `select public.admin_salvar_site('{"titulo":"Teste","botao":"Entrar","html":"<script>"}'::jsonb,2,true)`); } catch { blocked = true; }
 expect(blocked, 'servidor rejeita campos fora do contrato de conteúdo');
-const landing2 = (extra = {}) => JSON.stringify({ versao_schema: 2, seo: {}, tema: {}, marca: {}, menu: {}, rodape: { contato: '' }, secoes: [{ tipo: 'livre', titulo: 'Página nova' }], ...extra }).replace(/'/g, "''");
+const landing2 = (extra = {}) => JSON.stringify({ versao_schema: 2, seo: {}, tema: {}, marca: {}, menu: {}, rodape: { contato: 'contato@exemplo.com.br' }, login: { titulo: 'Acesse sua conta', cadastro: { texto: 'Criar conta', link: '/cadastro' } }, secoes: [{ tipo: 'livre', titulo: 'Página nova' }], ...extra }).replace(/'/g, "''");
 for (const [rotulo, extra] of [
   ['link javascript:', { secoes: [{ tipo: 'livre', botao: { texto: 'x', link: 'javascript:alert(1)' } }] }],
   ['tag de script', { secoes: [{ tipo: 'livre', texto: '<script>alert(1)</script>' }] }],
   ['campo extra no topo', { html: '<b>' }],
   ['sem seções', { secoes: [] }],
+  ['login com formato inválido', { login: 'texto solto' }],
+  ['link perigoso no login', { login: { cadastro: { link: 'javascript:alert(1)' } } }],
   ['contato que não é e-mail', { rodape: { contato: 'javascript:x' } }],
 ]) {
   blocked = false;
@@ -182,6 +184,7 @@ try { await as(U1, `select public.admin_salvar_site('${landing2()}'::jsonb,2,tru
 expect(blocked, 'cliente comum não publica a landing completa');
 await as(U2, `select public.admin_salvar_site('${landing2()}'::jsonb,2,true)`);
 expect((await as(U1, `select public.site_publico() r`)).rows[0].r.secoes[0].titulo === 'Página nova', 'landing completa (formato 2) é publicada');
+expect((await as(U1, `select public.site_publico() r`)).rows[0].r.login.titulo === 'Acesse sua conta', 'publicação aceita o conteúdo completo enviado pelo editor, incluindo login e e-mail');
 blocked = false;
 try { await as(U2, `delete from public.admin_audit`); } catch { blocked = true; }
 expect((await as(U2, `select * from public.admin_audit`)).rows.length > 0, 'master não apaga histórico pela API');
@@ -473,12 +476,20 @@ const depois = (await db.query(`select trial_ate::text t from public.organizatio
 expect(r.tipo === 'dias' && r.ate === depois && (new Date(depois) - new Date(antes)) / 86400000 === 30, 'cupom de dias soma os dias ao acesso');
 await as(U1, `update public.organizations set trial_ate = '2099-01-01' where id = '${o1}'`);
 expect((await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t === depois, 'cliente continua sem mudar o prazo do teste direto');
-blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('TESTE30', '${o1}')`);}catch{blocked=true;}
-expect(blocked, 'a mesma organização não usa o cupom duas vezes');
-blocked=false;try{await as(U2, `select public.resgatar_cupom_dias('TESTE30', '${o2}')`);}catch{blocked=true;}
-expect(blocked, 'cupom respeita o limite de usos');
-blocked=false;try{await as(U1, `select public.resgatar_cupom_dias('DEZ', '${o1}')`);}catch{blocked=true;}
-expect(blocked, 'cupom de desconto não vira dias de acesso');
+// Falha de cupom volta como {erro} (sem exceção) para o contador de tentativas não ser desfeito.
+const recusou = async (uid, sql) => { try { return !!(await as(uid, sql)).rows[0].r?.erro } catch { return true } };
+expect(await recusou(U1, `select public.resgatar_cupom_dias('TESTE30', '${o1}') r`), 'a mesma organização não usa o cupom duas vezes');
+expect((await db.query(`select trial_ate::text t from public.organizations where id='${o1}'`)).rows[0].t === depois, 'segunda tentativa não soma dias');
+expect(await recusou(U2, `select public.resgatar_cupom_dias('TESTE30', '${o2}') r`), 'cupom respeita o limite de usos');
+expect(await recusou(U1, `select public.resgatar_cupom_dias('DEZ', '${o1}') r`), 'cupom de desconto não vira dias de acesso');
+// Chute de código: depois de 10 erros em uma hora, nem o código certo passa (o contador fica gravado).
+await as(U2, `select public.admin_salvar_cupom('SECRETO', 'dias', 5)`);
+for (let i = 0; i < 9; i++) await as(U1, `select public.conferir_cupom('CHUTE${i}', '${o1}') r`);
+expect((await db.query(`select count(*)::int n from public.cupom_tentativas where user_id='${U1}' and not ok`)).rows[0].n >= 10, 'tentativas erradas ficam registradas mesmo com a recusa');
+const bloqueio = (await as(U1, `select public.conferir_cupom('SECRETO', '${o1}') r`)).rows[0].r;
+expect(/Muitas tentativas/.test(bloqueio?.erro ?? ''), 'chute de cupom é barrado após 10 erros por hora');
+expect(!!(await as(U2, `select public.conferir_cupom('SECRETO', '${o2}') r`)).rows[0].r?.codigo, 'outro usuário continua usando cupons');
+expect((await as(U1, `select count(*)::int n from public.cupom_tentativas`)).rows[0].n === 0, 'cliente não lê as tentativas');
 blocked=false;try{await as(U1, `select public.registrar_cupom_desconto('DEZ', '${o1}', '${U1}', null)`);}catch{blocked=true;}
 expect(blocked, 'cliente não consome cupom de desconto direto');
 

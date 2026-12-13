@@ -1,0 +1,26 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "br.com.licitaforce.app",
+      "sha256_cert_fingerprints": [
+        "C6:57:2A:51:83:95:BA:23:54:36:D4:E0:EC:54:BF:28:F4:AF:4D:90:C8:B7:F3:CA:3D:B5:8E:D2:76:D5:0E:15"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "br.com.licitaforce.celular",
+      "sha256_cert_fingerprints": [
+        "C6:57:2A:51:83:95:BA:23:54:36:D4:E0:EC:54:BF:28:F4:AF:4D:90:C8:B7:F3:CA:3D:B5:8E:D2:76:D5:0E:15"
+      ]
+    }
+  }
+]

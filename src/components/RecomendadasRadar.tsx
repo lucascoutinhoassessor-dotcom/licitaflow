@@ -17,7 +17,7 @@ const QUANTAS = 4
 export default function RecomendadasRadar() {
   const { org, empresa } = useOrg()
   const { estado } = useModulos()
-  const liberado = ['liberado', 'teste'].includes(estado('/app/agentes'))
+  const liberado = ['liberado', 'teste'].includes(estado('/app/agentes/radar'))
   const q = useQuery({
     queryKey: ['radar-recomendadas', org?.id, empresa?.id ?? null],
     enabled: !!org && liberado,

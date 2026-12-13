@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <script src="/pwa.js"></script>
     <script src="/recuperar-acesso.js"></script>
-    <meta name="description" content="LicitaForce — gestão completa de licitações: pregões, dispensas eletrônicas, prazos, documentos, contratos e agentes de IA." />
+    <meta name="description" content="Encontre editais e gerencie pregões, dispensas eletrônicas, prazos, propostas e contratos em uma plataforma para fornecedores do governo." />
     <!-- Metadados estáticos: leitores de links não precisam executar o React. -->
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="pt_BR" />
@@ -30,7 +30,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <title>LicitaForce</title>
+    <title>LicitaForce | Plataforma de Gestão de Licitações e Pregões</title>
     <script src="/tema.js"></script>
     <style>
       /* Abertura animada. O primeiro quadro é igual à tela nativa do app instalado (fundo do manifesto + ícone
@@ -41,6 +41,8 @@
       html.lf-master #lf-splash{--fundo:#09090b;--brilho:rgba(251,191,36,.16);--destaque:#fbbf24;--ponto:#fbbf24;--sombra:rgba(0,0,0,.6)}
       #lf-splash::before{content:'';position:absolute;inset:0;background:radial-gradient(circle at 50% 44%,var(--brilho) 0%,transparent 55%);opacity:0;animation:lf-aparece .8s .15s ease-out forwards}
       html:not(.lf-instalado) #lf-splash{display:none}
+      #lf-abertura{box-sizing:border-box;min-height:100vh;display:grid;place-content:center;padding:24px;background:#0f172a;color:#e2e8f0;font:16px system-ui,sans-serif;text-align:center}
+      html.lf-instalado #lf-abertura{display:none}
       #lf-splash.sair{opacity:0;visibility:hidden}
       .lf-logo{position:absolute;left:50%;top:50%;width:min(53vw,240px);height:min(53vw,240px);transform:translate(-50%,-50%);animation:lf-encolhe .65s .15s cubic-bezier(.65,0,.35,1) forwards}
       #lf-splash.sair .lf-logo{transition:scale .45s ease;scale:1.08}
@@ -100,7 +102,7 @@
         <div class="lf-barra"><i></i></div>
       </div>
     </div>
-    <div id="root"></div>
+    <div id="root"><div id="lf-abertura" role="status">Abrindo o LicitaForce…</div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

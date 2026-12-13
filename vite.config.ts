@@ -13,6 +13,34 @@ function recursosPdf(): Plugin {
  return {name:'pdf-recursos',generateBundle(){for(const[nome,source]of arquivos)this.emitFile({type:'asset',fileName:`pdfjs/${nome}`,source})},configureServer(s){s.middlewares.use('/pdfjs/',(req,res,next)=>{const nome=(req.url??'').split('?')[0].replace(/^\//,''),dados=arquivos.get(nome);if(!dados)return next();res.setHeader('Content-Type',nome.endsWith('.wasm')?'application/wasm':nome.endsWith('.js')?'application/javascript':'application/octet-stream');res.end(dados)})}}
 }
 
+/** A variante LSTM é escolhida pelo próprio Tesseract de acordo com o aparelho. Sem CDN. */
+function recursosOcr(): Plugin {
+ const pasta='assets/ocr-por-7.0.0-1'
+ const arquivos=new Map<string,Buffer>()
+ const pares=[
+  ['worker.min.js','tesseract.js/dist/worker.min.js'],
+  ['worker.min.js.LICENSE.txt','tesseract.js/dist/worker.min.js.LICENSE.txt'],
+  ['LICENSE-tesseract-js','tesseract.js/LICENSE.md'],
+  ['LICENSE-tesseract-core','tesseract.js-core/LICENSE'],
+  ['por.traineddata.gz','@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz'],
+  ...['','-simd','-relaxedsimd'].map(s=>[`tesseract-core${s}-lstm.wasm.js`,`tesseract.js-core/tesseract-core${s}-lstm.wasm.js`]),
+ ]
+ for(const[nome,origem]of pares)arquivos.set(nome,fs.readFileSync(path.resolve('node_modules',origem)))
+ arquivos.set('NOTICE-OCR.txt',Buffer.from(
+  'Tesseract.js 7.0.0: https://github.com/naptha/tesseract.js (Apache-2.0).\n'+
+  'Tesseract.js-core 7.0.0: https://github.com/naptha/tesseract.js-core (Apache-2.0).\n'+
+  'Modelo por LSTM 4.0.0_best_int, Tessdata Best integerizado: https://github.com/naptha/tessdata (Apache-2.0).\n'+
+  'Pacote npm @tesseract.js-data/por 1.0.0 (metadados do pacote: MIT).\n'+
+  'Licenças Apache-2.0 fornecidas em LICENSE-tesseract-js e LICENSE-tesseract-core.\n'
+ ))
+ return {name:'pdf-ocr-recursos',generateBundle(){for(const[nome,source]of arquivos)this.emitFile({type:'asset',fileName:`${pasta}/${nome}`,source})},configureServer(s){
+  s.middlewares.use(`/${pasta}/`,(req,res,next)=>{
+   const nome=(req.url??'').split('?')[0].replace(/^\//,''),dados=arquivos.get(nome);if(!dados)return next()
+   res.setHeader('Content-Type',nome.endsWith('.js')?'application/javascript':'application/octet-stream');res.end(dados)
+  })
+ }}
+}
+
 /** Em desenvolvimento, atende /api/resultados, /api/precos, /api/compra, /api/atas, /api/mercado e /api/juridico com as mesmas funções usadas na Vercel. */
 function apiLocal(): Plugin {
   return {
@@ -59,8 +87,26 @@ function apiLocal(): Plugin {
   }
 }
 
+/**
+ * Datas das bases que vão junto com o site (Análise de mercado, Contratações futuras e histórico de empresas), lidas
+ * dos próprios arquivos no build: o painel do master mostra a idade de cada uma sem baixar os arquivos.
+ */
+function basesEstaticas() {
+  const ler = (arq: string) => { try { return JSON.parse(fs.readFileSync(path.resolve(arq), 'utf8')) } catch { return null } }
+  const dias = (ler('src/data/mercado-panorama-historico.json')?.dias ?? []) as { day: string }[]
+  const pca = ler('server/dados-pca/indice.json')
+  const empresas = ler('server/dados-empresas-historico/cobertura.json')
+  const meses = [...new Set(dias.map((d) => d.day.slice(0, 7)))].sort()
+  return {
+    mercado: dias.length ? { ate: dias.reduce((m, d) => (d.day > m ? d.day : m), ''), meses } : null,
+    pca: pca ? { coletado_em: pca.dataColeta ?? null, planos: Array.isArray(pca.planos) ? pca.planos.length : 0, itens: Array.isArray(pca.itens) ? pca.itens.length : 0 } : null,
+    empresas: empresas?.cobertura?.length ? { de: empresas.cobertura[0].de, ate: empresas.cobertura.at(-1).ate, meses: empresas.cobertura.length } : null,
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), recursosPdf(), apiLocal()],
+  plugins: [react(), recursosPdf(), recursosOcr(), apiLocal()],
+  define: { __BASES_ESTATICAS__: JSON.stringify(basesEstaticas()) },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -68,7 +114,8 @@ export default defineConfig({
   },
   // Porta 3100 (a 3000 costuma estar ocupada por outros projetos). Precisa estar nas Redirect URLs do Supabase Auth.
   // /pncp-arquivos repete o rewrite da Vercel (arquivos do edital pelo próprio domínio; o PNCP duplica o cabeçalho de CORS).
-  server: { port: 3100, strictPort: true, proxy: { '/pncp-arquivos': { target: 'https://pncp.gov.br', changeOrigin: true, rewrite: (p) => p.replace(/^\/pncp-arquivos/, '/pncp-api/v1') } } },
+  // /sb repete o repasse do Supabase da Vercel: o navegador só vê o próprio domínio (src/lib/supabase.ts).
+  server: { port: 3100, strictPort: true, proxy: { '/sb': { target: 'https://tbsjasyvnuylnjrqrtba.supabase.co', changeOrigin: true, rewrite: (p) => p.replace(/^\/sb/, '') }, '/pncp-arquivos': { target: 'https://pncp.gov.br', changeOrigin: true, rewrite: (p) => p.replace(/^\/pncp-arquivos/, '/pncp-api/v1') } } },
   preview: { port: 3100 },
   build: {
     rollupOptions: {

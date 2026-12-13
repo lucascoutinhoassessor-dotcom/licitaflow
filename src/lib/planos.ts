@@ -48,3 +48,11 @@ export const PLANOS: Plano[] = [
 ]
 
 export const DIAS_TESTE = 14
+
+/** "1 empresa", "3 usuários", "1.000 processos" ou, sem limite (null), "Empresas ilimitadas". */
+function quantidade(n: number | null | undefined, um: string, varios: string, ilimitado: string) {
+  return n == null ? ilimitado : `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
+}
+export const textoEmpresas = (n: number | null | undefined) => quantidade(n, 'empresa', 'empresas', 'Empresas ilimitadas')
+export const textoUsuarios = (n: number | null | undefined) => quantidade(n, 'usuário', 'usuários', 'Usuários ilimitados')
+export const textoProcessos = (n: number | null | undefined) => quantidade(n, 'processo', 'processos', 'Processos ilimitados')
