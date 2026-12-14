@@ -14,6 +14,7 @@ import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
+import { criarRepasseDoSino, modoDeRepasse } from './repasse-avisos.js'
 import { criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__, __CODIGO_APK_VIGIA__ */
@@ -230,24 +231,15 @@ function sessaoCaiu() {
   mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.')
 }
 
-/**
- * Sino no celular. Com o app LicitaForce instalado, os avisos chegam por ele (push do Firebase) e o Sentinela só avisa
- * o que é dele (login do portal que caiu): repetir aqui duplicava cada notificação. Sem o app LicitaForce, o Sentinela
- * é o único app do LicitaForce no celular, então os avisos do sino viram notificação por ele.
- * App Sentinela antigo (sem temAppLicitaforce) mantém o comportamento de antes: não repassa.
- */
-async function repassarAvisos() {
-  if (!nativo?.notificar || typeof nativo.temAppLicitaforce !== 'function' || nativo.temAppLicitaforce()) return
-  const chave = 'avisosDesde:' + st.usuario.id + ':' + st.org.id
-  const desde = ler(chave, null)
-  // Primeira vez: começa de agora (não despeja o histórico antigo do sino).
-  if (!desde) { gravar(chave, agoraISO()); return }
-  const { data, error } = await sb.from('notificacoes').select('id, titulo, mensagem, created_at')
-    .eq('org_id', st.org.id).or(`user_id.is.null,user_id.eq.${st.usuario.id}`).gt('created_at', desde).order('created_at').limit(20)
-  if (error) return
-  for (const n of data ?? []) nativo.notificar(String(n.titulo ?? 'LicitaForce').slice(0, 120), String(n.mensagem ?? '').slice(0, 400), 'lf-' + n.id)
-  if (data?.length) gravar(chave, data[data.length - 1].created_at)
-}
+// O Sentinela só replica avisos quando o app normal está ausente ou o Android nega a permissão global.
+const repassarAvisos = criarRepasseDoSino({
+  escopo: () => st.usuario?.id && st.org?.id && nativo?.vigiaLigado?.()
+    ? { usuario: st.usuario.id, org: st.org.id } : null,
+  modo: () => modoDeRepasse(nativo, lerAjustes()), ler, gravar, agora: agoraISO,
+  consultar: ({ usuario, org, desde }) => sb.from('notificacoes').select('id, titulo, mensagem, created_at')
+    .eq('org_id', org).or(`user_id.is.null,user_id.eq.${usuario}`).gt('created_at', desde).order('created_at').limit(20),
+  notificar: (titulo, mensagem, id) => nativo.notificar(titulo, mensagem, id),
+})
 
 // ---------- sino do usuário autenticado (somente leitura; não envia notificações) ----------
 let avisoConsulta = null
