@@ -56,7 +56,28 @@ object Ajustes {
         ctx.packageManager.getPackageInfo(PACOTE_LICITAFORCE, 0); true
     }.getOrDefault(false)
 
+    /** Permissão global de outro app, não confirma inscrição, canal ou entrega. */
+    private fun avisosAppNormal(ctx: Context): String {
+        val pm = ctx.packageManager
+        try {
+            pm.getPackageInfo(PACOTE_LICITAFORCE, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return "ausente"
+        } catch (_: Exception) {
+            return "desconhecido"
+        }
+        if (Build.VERSION.SDK_INT < 33) return "desconhecido"
+        return runCatching {
+            when (pm.checkPermission(Manifest.permission.POST_NOTIFICATIONS, PACOTE_LICITAFORCE)) {
+                PackageManager.PERMISSION_DENIED -> "bloqueado"
+                PackageManager.PERMISSION_GRANTED -> "permitido"
+                else -> "desconhecido"
+            }
+        }.getOrDefault("desconhecido")
+    }
+
     fun estado(ctx: Context): String = JSONObject()
+        .put("avisosAppNormal", avisosAppNormal(ctx))
         .put("notificacoes", notificacoes(ctx))
         .put("pedirNotificacoes", podePedirNotificacoes(ctx))
         .put("canalAvisos", canalAvisos(ctx) ?: JSONObject.NULL)
