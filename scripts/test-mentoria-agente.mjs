@@ -97,10 +97,15 @@ await q("update public.mentoria_agente_mensagens set created_at=now()-interval '
 await q('select licitaflow_mentoria.disparar()')
 ok((await q("select count(*)::int n from public.mentoria_agente_mensagens where status='rascunho'"))[0].n===0,'sem resposta da IA em 30 min sai o texto pronto')
 
-// Painéis.
+// Painéis usam now(), ao contrário das rodadas acima que recebem AGORA.
+// Nesta etapa, deixa dois processos no período vigente e um fora dele.
+await q(`update public.processos set created_at=case
+  when objeto in ('Material de limpeza', 'Cadeiras') then now()
+  else licitaflow_mentoria.inicio_periodo('semana', now()) - interval '1 day'
+end where org_id=$1`,[orgA])
 const painel=(await como(M,'select public.mentoria_agente_painel($1) r',[g]))[0].r
 ok(painel.config.ia_redigir===true&&painel.metas.length===1&&painel.mensagens.length>=5,'mentor vê configuração, metas e tudo o que o agente mandou')
-ok(painel.metas[0].empresas.find(e=>e.org_id===orgA).feito>=2,'andamento da meta por empresa')
+ok(painel.metas[0].empresas.find(e=>e.org_id===orgA).feito===2,'andamento da meta por empresa')
 ok(await falha(()=>como(A,'select public.mentoria_agente_painel($1)',[g])),'mentorado não abre o painel do agente')
 const minhas=(await como(B,'select public.mentoria_minhas_metas($1) r',[orgB]))[0].r
 ok(minhas.length===1&&minhas[0].feito===0&&minhas[0].alvo===2,'mentorado vê as metas e o próprio andamento')
