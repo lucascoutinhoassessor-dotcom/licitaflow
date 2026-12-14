@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createClient } = require('@supabase/supabase-js')
 const { criarFilaRegistros } = require('./registros.cjs')
+const { criarConfirmacoesVigia } = require('./confirmacoesVigia.cjs')
 const { criarLiberacaoPortais, CONFIRMACAO_PORTAIS } = require('./liberacaoPortais.cjs')
 
 function armazenamento(arquivo, safeStorage) {
@@ -52,7 +53,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   const sessoes = new Map() // `${portal}:${chave}` → linha de pav_sessoes
   let fila = []
   let enviando = false
-  const lidasVigia = new Set() // sessões do vigia lidas desde o último sinal de vida
+  const lidasVigia = criarConfirmacoesVigia()
   // Registro da conta (pav_registros): fica no disco até subir, para não perder nada num travamento ou sem internet.
   const arqRegistros = path.join(path.dirname(arquivoSessao), 'registros-pendentes.json')
   const registros = criarFilaRegistros(arqRegistros)
@@ -81,6 +82,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   }
 
   async function sair() {
+    lidasVigia.limpar()
     await sb.auth.signOut().catch(() => {})
     titularPortais = null; liberacaoPortais.limpar()
     org = null; usuarioId = null; computadorId = null; sessoes.clear(); fila = []; empresas = []
@@ -96,7 +98,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     if (!orgs.length) throw new Error('Sua conta ainda não tem organização. Termine o cadastro no site.')
     const proxima = orgs.find((o) => o.id === orgEscolhida) ?? orgs[0]
     if (org?.id !== proxima.id || usuarioId !== u.id) {
-      computadorId = null; sessoes.clear(); fila = []
+      computadorId = null; sessoes.clear(); fila = []; lidasVigia.limpar()
       titularPortais = { orgId: proxima.id, userId: u.id }; liberacaoPortais.limpar()
     }
     org = proxima; usuarioId = u.id
@@ -110,18 +112,42 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   /** Registra o computador e renova o sinal de vida (o site mostra "computador conectado"). */
   async function sinalDeVida(estado) {
-    if (!org) return
+    const conta = contaVigia()
+    const orgId = org?.id
+    if (!conta || !orgId) return
+    const vigente = () => conta === contaVigia()
     const u = await usuario()
-    if (!u) return
+    if (!u || u.id !== usuarioId || !vigente()) return
     const { data, error } = await sb.from('pav_computadores')
-      .upsert({ org_id: org.id, user_id: u.id, nome: nomeComputador, versao, sinal_em: new Date().toISOString(), ...(estado ? { estado } : {}) }, { onConflict: 'org_id,user_id,nome' })
+      .upsert({ org_id: orgId, user_id: u.id, nome: nomeComputador, versao, sinal_em: new Date().toISOString(), ...(estado ? { estado } : {}) }, { onConflict: 'org_id,user_id,nome' })
       .select('id').single()
     if (error) throw new Error(erroAmigavel(error))
+    if (!vigente()) return
     computadorId = data.id
-    // Sessões do vigia do chat contam como vivas só quando o chat delas foi lido desde o último sinal.
-    const vigiadas = new Set(lidasVigia); lidasVigia.clear()
-    const ativas = [...sessoes.values()].filter((s) => liberacaoPortais.estado(s.portal) === 'liberado' && (s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id)))).map((s) => s.id)
-    if (ativas.length) await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() }).in('id', ativas)
+    const liberadas = [...sessoes.values()].filter((s) => liberacaoPortais.estado(s.portal) === 'liberado')
+    const salas = liberadas.filter((s) => s.situacao === 'acompanhando').map((s) => s.id)
+    if (salas.length) {
+      // Não renova uma sessão que deixou de ser sala depois de montar a lista.
+      await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() })
+        .eq('org_id', orgId).eq('situacao', 'acompanhando').in('id', salas).abortSignal(AbortSignal.timeout(10_000))
+    }
+    if (!vigente()) return
+    const candidatos = new Map(liberadas.filter((s) => s.situacao === 'vigia').map((s) => [s.id, s.portal]))
+    await lidasVigia.enviar({
+      vigente,
+      permitido: (id) => candidatos.has(id) && liberacaoPortais.estado(candidatos.get(id)) === 'liberado',
+      gravar: async (id, instante) => {
+        const { data: linhas, error: falha } = await sb.from('pav_sessoes').update({ sinal_em: instante })
+          .eq('org_id', orgId).eq('id', id).eq('situacao', 'vigia').lt('sinal_em', instante)
+          .select('id').abortSignal(AbortSignal.timeout(10_000))
+        if (falha) throw new Error(erroAmigavel(falha))
+        if (!Array.isArray(linhas) || linhas.length > 1 || (linhas[0] && linhas[0].id !== id)) {
+          throw new Error('O LicitaForce não confirmou o sinal de leitura do Vigia.')
+        }
+        // Zero linhas: não alterou nada (sala assumiu, pausou, ou já existe sinal igual/mais novo).
+        return linhas.length === 1
+      },
+    })
   }
 
   /**
@@ -331,7 +357,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
     atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
     entrar, sair, prepararConta, sinalDeVida, carregarSessoes, itensMonitorados, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
-    marcarLidaVigia: (id) => lidasVigia.add(id),
+    marcarLidaVigia: (id, lidaEm) => lidasVigia.marcar(id, lidaEm),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,
   }
