@@ -23,4 +23,21 @@ describe('orientações no Sentinela Android', () => {
     expect(r.itens.some((i) => i.id === 'inicio')).toBe(false)
     expect(r.resumo).not.toContain('Nenhum bloqueio')
   })
+
+  it('mostra o estado do canal e dá uma alternativa após negar notificações', () => {
+    const negado = prepararChecklistVigia({ permissoes: { notificacoes: false, pedirNotificacoes: true, canalAvisos: true } })
+    expect(negado.itens.find((i) => i.id === 'notificacoes')).toMatchObject({ liberado: false, alternativa: 'notificacoes-config' })
+    expect(negado.itens.find((i) => i.id === 'canal')).toMatchObject({ liberado: true, urgente: false })
+
+    const canalBloqueado = prepararChecklistVigia({ permissoes: { notificacoes: true, canalAvisos: false } })
+    expect(canalBloqueado.itens.find((i) => i.id === 'canal')).toMatchObject({ liberado: false, urgente: true })
+  })
+
+  it('oferece instruções para a Samsung com conferência manual, sem atalho de fabricante', () => {
+    const checklist = prepararChecklistVigia({ permissoes: { inicio: true, marca: 'samsung', sobrepor: true } })
+    const inicio = checklist.itens.find((i) => i.id === 'inicio')
+    expect(inicio).toMatchObject({ confirmacaoManual: true, passo: expect.stringContaining('Apps que nunca entram em suspensão') })
+    expect(inicio?.ajuste).toBeUndefined()
+    expect(checklist.itens.find((i) => i.id === 'sobrepor')?.liberado).toBe(true)
+  })
 })

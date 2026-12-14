@@ -8,8 +8,8 @@
 //
 // Ponte com o app (window.LFNativo): versao, nomeAparelho, portalLogado, lerPortal(id, codigo), abrirPortal,
 // notificar(titulo, texto, tag), status(texto), vigiaLigado, ligarVigia(sim), bateriaLiberada, pedirBateria,
-// abrirSite(url); a partir da 1.2.7: permissoes() (JSON), abrirAjuste(qual), temAppLicitaforce(). O app chama de volta: lfCelular.ciclo(), lfCelular.respostaPortal(id, json),
-// lfCelular.portalMudou(logado).
+// abrirSite(url), permissoes() (JSON), abrirAjuste(qual), temAppLicitaforce(). A 1.2.10 acrescenta solicitarAjuste(qual)
+// e chama lfCelular.resultadoAjuste(qual, abriu) e lfCelular.ajustesMudaram() quando a permissão é conferida.
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
@@ -323,38 +323,85 @@ function checklistAtual() {
 }
 
 function desenharAjustes(checklist = checklistAtual()) {
-  const ponte = typeof nativo.abrirAjuste === 'function'
   $('resumoAjustes').textContent = checklist.resumo
   const lista = $('ajustes')
-  const expandidos = new Set([...lista.querySelectorAll('details[open]')].map((d) => d.dataset.ajuste))
   lista.replaceChildren()
   for (const i of checklist.itens) {
     const li = document.createElement('li')
     const txt = document.createElement('div')
     const t = document.createElement('strong'); t.textContent = i.titulo
-    const e = document.createElement('span'); e.className = i.urgente ? 'alerta' : 'mudo'; e.textContent = i.estado
-    const ajuda = document.createElement('details')
-    ajuda.dataset.ajuste = i.id
-    ajuda.open = expandidos.has(i.id)
-    const resumo = document.createElement('summary'); resumo.textContent = 'Como ativar ou conferir'
-    const passo = document.createElement('p'); passo.className = 'mudo'; passo.textContent = i.passo
-    ajuda.append(resumo, passo)
-    txt.append(t, e, ajuda); li.append(txt)
-    const abrir = i.id === 'portal' && typeof nativo.abrirPortal === 'function' ? () => nativo.abrirPortal()
-      : i.id === 'vigia' ? () => { mostrarPainelTopo(null); $('botaoLigar').focus() }
-      : i.id === 'bateria' && !ponte && typeof nativo.pedirBateria === 'function' ? () => nativo.pedirBateria()
-      : i.ajuste && ponte ? () => nativo.abrirAjuste(i.ajuste) : null
-    if (abrir) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'secundario'; b.textContent = i.acao
-      b.addEventListener('click', abrir); ajuda.append(b)
-    }
-    if (i.id === 'inicio' && p?.inicio === true) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'link'
-      b.textContent = checklist.inicioConferido ? 'Desfazer conferência' : 'Já conferi neste aparelho'
-      b.addEventListener('click', () => { gravar('inicioConfirmado', !checklist.inicioConferido); desenharAjustes() }); ajuda.append(b)
-    }
+    const e = document.createElement('span'); e.className = i.liberado === true ? 'feito' : i.urgente ? 'alerta' : 'mudo'; e.textContent = i.estado
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'secundario'
+    b.dataset.ajuste = i.id
+    b.textContent = 'Ver passos'
+    b.setAttribute('aria-label', 'Ver passos para ' + i.titulo)
+    b.addEventListener('click', () => abrirGuiaAjuste(i.id))
+    txt.append(t, e); li.append(txt, b)
     lista.append(li)
   }
+}
+
+let ajusteEmFoco = null
+let pedidoAjuste = null
+
+function abrirGuiaAjuste(id) {
+  const guia = $('guiaAjuste')
+  ajusteEmFoco = id
+  pedidoAjuste = null
+  $('retornoGuiaAjuste').hidden = true
+  desenharGuiaAjuste(checklistAtual())
+  if (!guia.open) guia.showModal()
+}
+
+function fecharGuiaAjuste() {
+  const guia = $('guiaAjuste')
+  if (!guia.open) return false
+  guia.close()
+  return true
+}
+
+function acaoNativaAjuste(qual) {
+  if (typeof nativo.solicitarAjuste === 'function') return () => {
+    pedidoAjuste = qual
+    $('retornoGuiaAjuste').hidden = true
+    nativo.solicitarAjuste(qual)
+  }
+  if (typeof nativo.abrirAjuste === 'function') return () => nativo.abrirAjuste(qual === 'canal' ? 'notificacoes' : qual)
+  if (qual === 'bateria' && typeof nativo.pedirBateria === 'function') return () => nativo.pedirBateria()
+  return null
+}
+
+function definirBotaoGuia(id, texto, acao) {
+  const botao = $(id)
+  botao.hidden = !acao
+  botao.textContent = acao ? texto : ''
+  botao.onclick = acao
+}
+
+function desenharGuiaAjuste(checklist) {
+  const i = checklist.itens.find((item) => item.id === ajusteEmFoco)
+  if (!i) { fecharGuiaAjuste(); return }
+  $('tituloGuiaAjuste').textContent = i.titulo
+  $('estadoGuiaAjuste').textContent = i.estado
+  $('passoGuiaAjuste').textContent = i.passo
+  const solicitadoNativo = typeof nativo.solicitarAjuste === 'function'
+  let texto = i.acao
+  let acao = null
+  if (i.confirmacaoManual) {
+    texto = checklist.inicioConferido ? 'Desfazer conferência' : 'Já conferi neste aparelho'
+    acao = () => { gravar('inicioConfirmado', !checklist.inicioConferido); desenhar() }
+  } else if (i.id === 'portal' && typeof nativo.abrirPortal === 'function') {
+    acao = () => { fecharGuiaAjuste(); nativo.abrirPortal() }
+  } else if (i.id === 'vigia') {
+    acao = () => { fecharGuiaAjuste(); mostrarPainelTopo(null); $('botaoLigar').focus() }
+  } else if (i.ajuste && i.liberado !== true) {
+    acao = acaoNativaAjuste(i.ajuste)
+    if (!solicitadoNativo && i.id === 'canal') texto = 'Abrir notificações no Android'
+  }
+  definirBotaoGuia('acaoGuiaAjuste', texto, acao)
+  const alternativa = solicitadoNativo && i.alternativa ? acaoNativaAjuste(i.alternativa) : null
+  definirBotaoGuia('alternativaGuiaAjuste', 'Abrir configurações do Android', alternativa)
+  if (i.liberado === true) $('retornoGuiaAjuste').hidden = true
 }
 
 let orientadoPara = null
@@ -368,7 +415,7 @@ function orientarPendencias(checklist) {
     return
   }
   if (orientadoPara === chave && !dialogo.open) return
-  if (document.hidden || typeof dialogo.showModal !== 'function') return
+  if (document.hidden || $('guiaAjuste').open || typeof dialogo.showModal !== 'function') return
   const lista = $('ajustesPendentes')
   lista.replaceChildren(...pendentes.map((i) => {
     const li = document.createElement('li')
@@ -432,6 +479,7 @@ function desenhar() {
   if (!nativo || !logadoLF) {
     mostrarPainelTopo(null)
     $('orientarAjustes').close?.()
+    fecharGuiaAjuste()
     orientadoPara = null
     return
   }
@@ -457,6 +505,7 @@ function desenhar() {
   $('botaoLigar').className = ligado ? 'secundario' : ''
   const checklist = checklistAtual()
   if (!$('bateria').hidden && !$('ajustes').contains(document.activeElement)) desenharAjustes(checklist)
+  if ($('guiaAjuste').open) desenharGuiaAjuste(checklist)
   orientarPendencias(checklist)
   $('ultima').textContent = st.ultimaLeitura ? `Última leitura pelo celular: ${new Date(st.ultimaLeitura).toLocaleString('pt-BR')}` : ''
   const lista = $('aparelhos'); lista.replaceChildren()
@@ -495,6 +544,16 @@ async function sair() {
 
 function iniciar() {
   window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou: () => desenhar(),
+    ajustesMudaram: () => desenhar(), fecharGuiaAjuste,
+    resultadoAjuste: (qual, abriu) => {
+      if (!$('guiaAjuste').open || qual !== pedidoAjuste) return
+      desenhar()
+      if (!abriu) {
+        const retorno = $('retornoGuiaAjuste')
+        retorno.textContent = 'O Android não abriu este ajuste. Siga os passos deste guia para conferir a permissão.'
+        retorno.hidden = false
+      }
+    },
     // Mensagem do app durante a atualização (baixando, confirme a instalação, permissão pendente).
     avisoAtualizacao: (m) => { const b = $('botaoAtualizar'); b.textContent = 'Atualizar'; b.title = String(m); $('atualizarMsg').textContent = String(m) } }
   if (!sb) { $('semApp').hidden = false; $('semApp').textContent = 'Configuração do LicitaForce ausente nesta página.'; return }
@@ -521,12 +580,21 @@ function iniciar() {
     mostrarPainelTopo('bateria')
     const checklist = checklistAtual()
     desenharAjustes(checklist)
-    const ids = new Set(checklist.itens.filter((i) => i.urgente).map((i) => i.id))
-    for (const guia of $('ajustes').querySelectorAll('details')) guia.open = ids.has(guia.dataset.ajuste)
-    $('abrirAjustes').focus()
+    const primeiro = checklist.itens.find((i) => i.urgente)
+    const botao = $('ajustes').querySelector(`[data-ajuste="${primeiro?.id}"]`)
+    ;(botao ?? $('abrirAjustes')).focus()
+  })
+  $('fecharGuiaAjuste').addEventListener('click', fecharGuiaAjuste)
+  $('guiaAjuste').addEventListener('close', () => {
+    if (!$('bateria').hidden) {
+      const botao = $('ajustes').querySelector(`[data-ajuste="${ajusteEmFoco}"]`)
+      ;(botao ?? $('abrirAjustes')).focus()
+    }
+    ajusteEmFoco = null
+    pedidoAjuste = null
   })
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || $('orientarAjustes').open) return
+    if (e.key !== 'Escape' || $('orientarAjustes').open || $('guiaAjuste').open) return
     const botao = !$('avisos').hidden ? 'abrirAvisos' : !$('bateria').hidden ? 'abrirAjustes' : null
     if (botao) { mostrarPainelTopo(null); $(botao).focus() }
   })

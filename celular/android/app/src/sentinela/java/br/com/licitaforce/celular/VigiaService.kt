@@ -52,7 +52,7 @@ if(/iniciar-sessao|cnetmobile|comprasnet-web/i.test(h)&&h.indexOf('https://')===
 if(!menu&&(a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='compras')menu=a}}
 if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.removeAttribute('target');menu.click();return 'clicou'}return ''})()"""
         private const val CANAL_VIGIA = "vigia"
-        private const val CANAL_AVISOS = "avisos_lf"
+        internal const val CANAL_AVISOS = "avisos_lf"
         private const val ID_FIXA = 1
         private const val CICLO_MS = 60_000L
         private const val CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
@@ -389,17 +389,25 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         }
 
         @JavascriptInterface fun pedirBateria() {
-            if (!ok()) return
-            principal.post { Ajustes.abrir(this@VigiaService, "bateria") }
+            solicitarAjuste("bateria")
         }
 
         /** Ajustes do Android para o vigia viver em segundo plano (JSON: notificacoes, bateria, sobrepor, inicio, marca). */
         @JavascriptInterface fun permissoes(): String = if (ok()) Ajustes.estado(this@VigiaService) else "{}"
 
-        /** Abre a tela do Android do ajuste: notificacoes, bateria, sobrepor ou inicio. */
+        /** Ponte antiga usada pelo painel em cache. */
         @JavascriptInterface fun abrirAjuste(qual: String) {
-            if (!ok() || qual !in setOf("notificacoes", "bateria", "sobrepor", "inicio")) return
-            principal.post { Ajustes.abrir(this@VigiaService, qual) }
+            solicitarAjuste(qual)
+        }
+
+        @JavascriptInterface fun solicitarAjuste(qual: String) {
+            if (!ok() || qual !in setOf("notificacoes", "notificacoes-config", "canal", "bateria", "sobrepor", "detalhes")) return
+            principal.post {
+                if (!ok()) return@post
+                val tela = contextoPainel.value.baseContext as? MainActivity
+                val abriu = tela?.solicitarAjuste(qual) == true
+                painel.evaluateJavascript("window.lfCelular?.resultadoAjuste?.(${JSONObject.quote(qual)},$abriu)", null)
+            }
         }
 
         /** Com o app LicitaForce no celular, o sino chega por ele; sem ele, o Sentinela repassa os avisos. */

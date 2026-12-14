@@ -55,7 +55,7 @@
     </section>
     <section class="cartao painel-topo" id="bateria" aria-labelledby="tituloAjustes" hidden>
       <h2 id="tituloAjustes">Configurar o celular</h2>
-      <p class="mudo">Confira os itens necessários para ler o chat e receber os avisos. Os ajustes de segundo plano e de fabricante variam por aparelho. Volte a esta tela depois de fazer uma alteração.</p>
+      <p class="mudo">Toque em um ajuste para abrir o passo a passo. As permissões que o Android consegue verificar são atualizadas quando você volta.</p>
       <p id="resumoAjustes" role="status"></p>
       <ul id="ajustes" class="ajustes"></ul>
       <details>
@@ -112,6 +112,17 @@
       <button type="button" id="adiarAjustes" class="secundario">Agora não</button>
     </div>
     <p class="mudo">Você pode voltar pelo botão Configurações, no topo.</p>
+  </dialog>
+  <dialog id="guiaAjuste" aria-labelledby="tituloGuiaAjuste" aria-describedby="passoGuiaAjuste">
+    <h2 id="tituloGuiaAjuste"></h2>
+    <p id="estadoGuiaAjuste" role="status"></p>
+    <p id="passoGuiaAjuste" class="mudo"></p>
+    <p id="retornoGuiaAjuste" role="status" hidden></p>
+    <div class="acoes">
+      <button type="button" id="acaoGuiaAjuste" hidden></button>
+      <button type="button" id="alternativaGuiaAjuste" class="secundario" hidden></button>
+      <button type="button" id="fecharGuiaAjuste" class="secundario" autofocus>Voltar à lista</button>
+    </div>
   </dialog>
   <script src="motor.js"></script>
 </body>

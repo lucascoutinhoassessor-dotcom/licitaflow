@@ -1,5 +1,6 @@
 const apps = 'Configurações do Android → Apps → LicitaForce Sentinela'
-const tresEstados = (v, sim, nao) => v === true ? sim : v === false ? nao : 'Não foi possível verificar neste app.'
+const tresEstados = (v, sim, nao, indefinido = 'Não foi possível verificar neste app.') =>
+  v === true ? sim : v === false ? nao : indefinido
 
 export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLogado, vigiaLigado, inicioConferido } = {}) {
   const bateria = typeof p?.bateria === 'boolean' ? p.bateria : bateriaLegada
@@ -15,30 +16,39 @@ export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLog
       passo: 'Necessário para ler o chat autenticado. Entre no site oficial; se o portal encerrar a sessão, entre novamente.',
     },
     {
-      id: 'notificacoes', titulo: 'Notificações do Sentinela', ajuste: 'notificacoes', acao: 'Abrir notificações',
+      id: 'notificacoes', titulo: 'Notificações do Sentinela', ajuste: 'notificacoes',
+      acao: p?.pedirNotificacoes ? 'Pedir permissão ao Android' : 'Abrir notificações no Android',
+      alternativa: p?.pedirNotificacoes ? 'notificacoes-config' : null,
+      liberado: p?.notificacoes,
       estado: tresEstados(p?.notificacoes, 'Permissão do app liberada', 'Bloqueadas no Android'), urgente: p?.notificacoes === false,
-      passo: 'Necessário para avisos na barra, não para consultar o sino. Se o atalho não abrir: ' + apps + ' → Notificações → Permitir. No Android 13 ou superior, aceite a permissão se o sistema pedir.',
+      passo: 'Para receber avisos na barra, toque em “Permitir” se o Android mostrar uma pergunta. Se a pergunta já tiver sido recusada ou a tela fechar, use ' + apps + ' → Notificações → Permitir.',
     },
     {
-      id: 'canal', titulo: 'Canal “Avisos do Sentinela”', ajuste: 'notificacoes', acao: 'Conferir canal',
-      estado: 'Conferência manual. O app não confirma a entrega pela barra.',
-      passo: apps + ' → Notificações → Categorias de notificação (ou Canais) → Avisos do Sentinela. Confirme que está ativado. Se aparecer apenas a notificação fixa do Vigia, confira este canal separadamente.',
+      id: 'canal', titulo: 'Canal “Avisos do Sentinela”', ajuste: 'canal', acao: 'Abrir canal no Android',
+      liberado: p?.canalAvisos,
+      estado: tresEstados(p?.canalAvisos, 'Canal ativado no Android', 'Canal bloqueado no Android', 'Conferência manual'),
+      urgente: p?.notificacoes === true && p?.canalAvisos === false,
+      passo: apps + ' → Notificações → Categorias de notificação (ou Canais) → Avisos do Sentinela. Confira se a categoria está ativa para receber os avisos do chat.',
     },
     {
-      id: 'bateria', titulo: 'Bateria e segundo plano', ajuste: 'bateria', acao: 'Abrir ajustes de bateria',
+      id: 'bateria', titulo: 'Bateria e segundo plano', ajuste: 'bateria', acao: 'Pedir liberação ao Android',
+      alternativa: bateria === false ? 'detalhes' : null, liberado: bateria,
       estado: tresEstados(bateria, 'Sem otimização de bateria para este app', 'O Android está otimizando este app'),
-      passo: 'Recomendado para que o Vigia continue com a tela apagada. Se o atalho falhar: ' + apps + ' → Bateria → Sem restrições ou Permitir atividade em segundo plano. Os nomes variam. Não é garantia de funcionamento contínuo.',
+      passo: 'Permita que o Vigia funcione com a tela apagada. Se o Android não mostrar uma pergunta ou fechar a tela, abra ' + apps + ' → Bateria. Escolha “Sem restrições” ou “Permitir atividade em segundo plano”, conforme o aparelho.',
     },
   ]
   if (p?.inicio === true) itens.push({
-    id: 'inicio', titulo: 'Início automático do fabricante', ajuste: 'inicio', acao: 'Abrir início automático',
+    id: 'inicio', titulo: 'Início automático do fabricante', confirmacaoManual: true,
     estado: inicioConferido ? 'Conferência registrada por você; o Android não confirma' : 'Conferência manual; o Android não informa se foi liberado',
-    passo: 'Recomendado se o fabricante bloquear a retomada. Se o atalho falhar, procure “Início automático” ou “Apps em suspensão” nas configurações do seu aparelho e confira a regra para LicitaForce Sentinela. Se o aparelho não oferecer essa opção, prossiga.',
+    passo: p.marca === 'samsung'
+      ? 'Nas configurações do aparelho, procure “Limites de uso em segundo plano”. Em “Apps que nunca entram em suspensão”, confira se o LicitaForce Sentinela está na lista.'
+      : 'Nas configurações do aparelho, procure “Início automático” ou “Apps em suspensão”. Confira a regra para LicitaForce Sentinela. Se o aparelho não oferecer essa opção, você pode fechar este guia.',
   })
-  if (p?.sobrepor === false) itens.push({
+  if (typeof p?.sobrepor === 'boolean') itens.push({
     id: 'sobrepor', titulo: 'Exibição sobre outros apps', ajuste: 'sobrepor', acao: 'Abrir acesso opcional',
-    estado: 'Opcional: não é necessário para receber avisos ou para a leitura normal.',
-    passo: 'Só considere se precisar da retomada automática da tela e se o fabricante exigir. Se o atalho falhar, a opção fica em Acesso especial de apps → Exibir sobre outros apps. Não habilite acessibilidade nem configurações restritas para o Vigia.',
+    liberado: p.sobrepor,
+    estado: p.sobrepor ? 'Acesso opcional liberado no Android' : 'Opcional · desativado no Android',
+    passo: 'Use apenas se precisar da retomada automática da tela. Em Acesso especial de apps → Exibir sobre outros apps, escolha LicitaForce Sentinela.',
   })
   const pendentes = itens.filter((i) => i.urgente).length
   const resumo = pendentes
