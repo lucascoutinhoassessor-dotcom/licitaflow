@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useSalvar } from '@/hooks/useDados'
+import { useOrg } from '@/providers/OrgProvider'
 import { dadosProcesso, type CompraPNCP } from '@/lib/pncp'
 import { preencherProcesso, resumoPreenchimento } from '@/lib/importarOportunidade'
 import type { ItemCompra } from '@/lib/filtrosOportunidades'
@@ -15,6 +17,8 @@ const TABELAS = ['processo_eventos', 'prazos', 'processo_itens', 'tarefas']
  */
 export function useAdicionarOportunidade() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { empresa, trocarEmpresa } = useOrg()
   const { salvar } = useSalvar('processos', TABELAS)
   const [ocupado, setOcupado] = useState(false)
   async function criar(compra: CompraPNCP, empresaId: string): Promise<Processo> {
@@ -33,7 +37,13 @@ export function useAdicionarOportunidade() {
   }
   async function adicionar(compra: CompraPNCP, empresaId: string) {
     setOcupado(true)
-    try { return await criar(compra, empresaId) } finally { setOcupado(false) }
+    try {
+      const processo = await criar(compra, empresaId)
+      // Se o funil estiver filtrado por outra empresa, mostre a empresa escolhida na importação.
+      if (empresa && empresa.id !== empresaId) trocarEmpresa(empresaId)
+      navigate('/app/processos')
+      return processo
+    } finally { setOcupado(false) }
   }
   return { adicionar, ocupado }
 }
