@@ -12,7 +12,7 @@ import { totalItens } from '@/lib/dominio'
 import { consultarItens } from '@/lib/filtrosOportunidades'
 import { buscarCatalogo, historicoPrecos, type HistoricoPrecos, type ItemCatalogo } from '@/lib/precos'
 import { casarComIA, emLotesIA, type ResultadoIA } from '@/lib/cotadorIA'
-import { capacidadeDaUnidade, comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, METODO_COMPARAVEIS, nomeCotacao, planilhaProposta, precoMinimo, sugerirPreenchimento, temComprasComparaveis, termoDeBusca, unidadeCurta, type ParametrosCotacao } from '@/lib/cotador'
+import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, METODO_COMPARAVEIS, nomeCotacao, planilhaProposta, precoMinimo, sugerirPreenchimento, temComprasComparaveis, termoDeBusca, unidadeCurta, type ParametrosCotacao } from '@/lib/cotador'
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
@@ -187,8 +187,8 @@ function LinhaItem({ i, parametros, salvarItem, aplicarSugestao, aoTrocar }: { i
           {m && <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div><p className="text-muted-foreground">Referência ponderada</p><p className="text-sm font-semibold tabular-nums">{ref == null ? "—" : formatarMoeda(ref)}</p></div>
-              <div><p className="text-muted-foreground">Mediana simples</p><p className="text-sm tabular-nums">{formatarMoeda(m.mediana)}</p></div>
-              <div><p className="text-muted-foreground">Metade das compras entre</p><p className="text-sm tabular-nums">{m.p25 != null && m.p75 != null ? `${formatarMoeda(m.p25)} e ${formatarMoeda(m.p75)}` : m.q1 != null && m.q3 != null ? `${formatarMoeda(m.q1)} e ${formatarMoeda(m.q3)}` : '—'}</p></div>
+              <div><p className="text-muted-foreground">Mediana simples dos registros</p><p className="text-sm tabular-nums">{formatarMoeda(m.mediana)}</p></div>
+              <div><p className="text-muted-foreground">Faixa central ponderada</p><p className="text-sm tabular-nums">{m.p25 != null && m.p75 != null ? `${formatarMoeda(m.p25)} e ${formatarMoeda(m.p75)}` : m.q1 != null && m.q3 != null ? `${formatarMoeda(m.q1)} e ${formatarMoeda(m.q3)}` : '—'}</p></div>
               <div><p className="text-muted-foreground">Base</p><p className="text-sm">{(m.compras_distintas ?? 0) < 3 ? 'Poucas compras comprovadas pelo estudo atual' : m.base === 'item_exato' ? 'Mesmo item do edital' : 'Família do catálogo'}{m.codigo_item ? ` · ${i.catalogo_tipo === 'S' ? 'CATSER' : 'CATMAT'} ${m.codigo_item}` : ''}</p></div>
             </div>
             {comparacaoOrgao(i.valor_ref_unit, ref) && <p className="font-medium">{comparacaoOrgao(i.valor_ref_unit, ref)!.replace('mediana', 'referência')}</p>}
@@ -345,7 +345,7 @@ export default function Cotador() {
       const { codigos, unidades } = await dadosDoEdital(proc.data?.pncp_controle)
       const itemParaEstudo = (i: ProcessoItem) => {
         const original = i.origem === 'edital' && i.numero_item != null ? unidades.get(i.numero_item) : undefined
-        return original && unidadeCurta(original) === unidadeCurta(i.unidade) && capacidadeDaUnidade(i.unidade) == null
+        return original && i.unidade === unidadeCurta(original)
           ? { ...i, unidade: original }
           : i
       }
@@ -484,7 +484,7 @@ export default function Cotador() {
           </div>
         )}
         {!p.pncp_controle && <div className="mt-4"><Aviso tipo="info">Este processo não tem o edital do PNCP vinculado: cadastre os itens na aba Itens do processo e depois pesquise os preços aqui.</Aviso></div>}
-        <p className="mt-3 text-xs text-muted-foreground">O estudo usa compras homologadas do catálogo na mesma unidade e embalagem (12 meses, ampliado para 24 quando há poucas). Compras com medida diferente da do item (gramatura, volume, potência...) ficam de fora; as de descrição mais parecida, quantidade parecida, mesma UF do órgão e mais recentes pesam mais na referência. A estimativa do órgão/TR fica separada e não entra na sugestão. Se a embalagem não for clara, confirme em Itens e refaça o estudo. *Percentual histórico ponderado, com meio peso para empates. Não é previsão de vitória.</p>
+        <p className="mt-3 text-xs text-muted-foreground">O estudo usa compras homologadas do catálogo na mesma unidade e embalagem (12 meses, ampliado para 24 quando há poucas). Compras com medida diferente da do item (gramatura, volume, potência...) ficam de fora; as de descrição mais parecida, quantidade parecida, mesma UF do órgão e mais recentes pesam mais na referência. A estimativa do órgão/TR fica separada e não entra na sugestão. Embalagens precisam ter conteúdo confirmado nos dois lados. Se não estiver claro, confira em Itens e refaça o estudo. *Percentual histórico ponderado, com meio peso para empates. Não é previsão de vitória.</p>
       </Card>
 
       {!lista.length ? (

@@ -18,8 +18,8 @@ describe('Cotador com dados concretos do catálogo',()=>{
   expect(e).toMatchObject({unidade:'BOB',amostra:3,mediana:520})
  })
  it('frasco-ampola da fonte (FR-AM) casa com o frasco-ampola do edital e traz marcas e fornecedores',()=>{
-  const compras=[31,32,33,34,36].map((p,i)=>compra(p,i+1,{unidade:'FR-AM',marca:'BAXTER',fornecedor:i<3?'BAXTER HOSPITALAR LTDA':'OUTRA LTDA'}))
-  const e=estudarPrecos({...historico(compras),exato:true},{unidade:'FR',descricao:'Multivitaminas'},periodo,{codigo_item:449107})
+  const compras=[31,32,33,34,36].map((p,i)=>compra(p,i+1,{unidade:'FR-AM',capacidade:10,medida:'ML',marca:'BAXTER',fornecedor:i<3?'BAXTER HOSPITALAR LTDA':'OUTRA LTDA'}))
+  const e=estudarPrecos({...historico(compras),exato:true},{unidade:'FRASCO-AMPOLA 10 ML',descricao:'Multivitaminas'},periodo,{codigo_item:449107})
   expect(e).toMatchObject({base:'item_exato',codigo_item:449107,amostra:5,mediana:33,marcas:[{nome:'BAXTER',n:5}],fornecedores:[{nome:'BAXTER HOSPITALAR LTDA',n:3},{nome:'OUTRA LTDA',n:2}]})
   expect(e?.avisos.at(-1)).toMatch(/mesmo item do catálogo informado no edital/)
  })
@@ -82,5 +82,23 @@ describe('amostra estrita do Cotador',()=>{
  it('conta processos distintos em vez de múltiplos itens/fornecedores da mesma compra',()=>{
   const lista=[1,2,3].map(i=>compra(25,i,{idCompra:'um-unico-processo'}))
   expect(estudarPrecos(historico(lista),item,periodo)).toMatchObject({amostra:3,compras_distintas:1})
+ })
+})
+
+describe('embalagem confirmada e pesos por certame',()=>{
+ it('não compara caixas com conteúdo desconhecido dos dois lados',()=>{
+  const caixas=[1,2,3].map(i=>compra(25,i,{unidade:'CAIXA'}))
+  expect(estudarPrecos(historico(caixas),{...item,unidade:'CX'},periodo)).toBeNull()
+ })
+ it('não equipara volumes de unidade diferente só pelo mesmo número na embalagem',()=>{
+  const compras=[compra(25,1,{unidade:'FR',capacidade:10,medida:'ML'}),compra(26,2,{unidade:'FR',capacidade:10,medida:'L'}),compra(28,3,{unidade:'FR',capacidade:10})]
+  expect(estudarPrecos(historico(compras),{...item,unidade:'Frasco 10 mL'},periodo)).toMatchObject({amostra:1,compras_distintas:1})
+ })
+ it('não move referência e faixa ao replicar o preço de um certame em múltiplos itens',()=>{
+  const base=[10,20,30,40,50].map((p,i)=>compra(p,i))
+  const unico=estudarPrecos(historico(base),item,periodo)!
+  const repetido=estudarPrecos(historico([...base,...Array.from({length:30},(_,i)=>compra(50,i+100,{idCompra:base[4].idCompra}))]),item,periodo)!
+  expect(repetido).toMatchObject({amostra:35,compras_distintas:5,referencia:unico.referencia,p25:unico.p25,p75:unico.p75})
+  expect(repetido.distribuicao?.filter(([preco])=>preco===50).reduce((sum,[,peso])=>sum+peso,0)).toBeCloseTo(unico.distribuicao?.at(-1)?.[1]??0)
  })
 })

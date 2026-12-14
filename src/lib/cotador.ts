@@ -50,9 +50,11 @@ export const unidadeEmbalagem = (u: string | null | undefined) => EMBALAGENS.has
 /** Conteúdo da embalagem na unidade: "BOBINA 5000" → 5000; "CAIXA C/ 100" → 100; "M2" → null. */
 export function capacidadeDaUnidade(u: string | null | undefined): number | null {
   if (!unidadeEmbalagem(u)) return null
-  const m = /(\d{1,7}(?:[.,]\d+)?)/.exec(String(u ?? ''))
-  if (!m) return null
-  const n = Number(m[1].replace(',', '.'))
+  const numeros = String(u ?? '').match(/\d+(?:[.,]\d+)*/g)
+  const numero = numeros?.length === 1 ? numeros[0] : null
+  // Separador com três casas pode ser milhar ou decimal; não adivinhe a capacidade.
+  if (!numero || !/^\d{1,7}(?:[.,]\d{1,2})?$/.test(numero)) return null
+  const n = Number(numero.replace(',', '.'))
   return Number.isFinite(n) && n > 0 ? n : null
 }
 
@@ -70,7 +72,7 @@ export function itemDoEdital(i: ItemCompra) {
     numero_item: i.numeroItem,
     lote: lote != null && String(lote) !== '0' ? String(lote) : null,
     descricao: String(i.descricao ?? `Item ${i.numeroItem}`).replace(/\s+/g, ' ').trim().slice(0, 4000),
-    unidade: i.unidadeMedida ? (capacidadeDaUnidade(i.unidadeMedida) != null ? i.unidadeMedida.trim() : unidadeCurta(i.unidadeMedida)) : null,
+    unidade: i.unidadeMedida ? (unidadeEmbalagem(i.unidadeMedida) && /\d/.test(i.unidadeMedida) ? i.unidadeMedida.trim() : unidadeCurta(i.unidadeMedida)) : null,
     quantidade: Number(i.quantidade) > 0 ? Number(i.quantidade) : 1,
     valor_ref_unit: i.orcamentoSigiloso ? null : (Number(i.valorUnitarioEstimado) > 0 ? Number(i.valorUnitarioEstimado) : null),
     origem: 'edital' as const,

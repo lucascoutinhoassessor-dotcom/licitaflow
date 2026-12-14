@@ -87,6 +87,8 @@ describe('cotação personalizada', () => {
     const { capacidadeDaUnidade } = await import('./cotador')
     expect(itemDoEdital({ numeroItem: 1, unidadeMedida: 'CAIXA C/100', valorUnitarioEstimado: 0 }).unidade).toBe('CAIXA C/100')
     expect(capacidadeDaUnidade('M2')).toBeNull()
+    expect(capacidadeDaUnidade('CAIXA C/ 1.000')).toBeNull()
+    expect(capacidadeDaUnidade('CAIXA C/ 20 x 2')).toBeNull()
   })
   const mercado = { unidade: 'UN', n: 4, amostra: 4, compras_distintas: 4, metodo: 'ponderado-v3', minimo: 10, maximo: 16, media: 13, mediana: 13, referencia: 13, p75: 15, consultado_em: '', distribuicao: [[10, 1], [12, 1], [14, 1], [16, 1]] as [number, number][] }
   it('baseia alvo, abertura e lance no histórico, e não substitui pelo piso ou teto', async () => {
