@@ -428,10 +428,13 @@ function orientarPendencias(checklist) {
   const chave = st.org ? st.usuario.id + ':' + st.org.id : null
   const pendentes = checklist.itens.filter((i) => i.urgente)
   if (!chave || !pendentes.length) {
+    orientadoPara = null
     dialogo.close?.()
     return
   }
-  if (orientadoPara === chave && !dialogo.open) return
+  // Dispensar um aviso não dispensa uma permissão revogada depois (nem outro conjunto de pendências).
+  const conjunto = chave + ':' + pendentes.map((i) => i.id).sort().join(',')
+  if (orientadoPara === conjunto && !dialogo.open) return
   if (document.hidden || $('guiaAjuste').open || typeof dialogo.showModal !== 'function') return
   const lista = $('ajustesPendentes')
   lista.replaceChildren(...pendentes.map((i) => {
@@ -439,10 +442,8 @@ function orientarPendencias(checklist) {
     li.textContent = i.titulo + ': ' + i.estado
     return li
   }))
-  if (!dialogo.open) {
-    orientadoPara = chave
-    dialogo.showModal()
-  }
+  orientadoPara = conjunto
+  if (!dialogo.open) dialogo.showModal()
 }
 
 function mudarStatus(texto) {
@@ -552,13 +553,29 @@ async function entrar(ev) {
 }
 
 async function sair() {
-  nativo?.ligarVigia?.(false)
-  const sairDaConta = sb.auth.signOut()
-  limparCentral()
-  st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
-  st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
-  desenhar()
-  await sairDaConta.catch(() => undefined)
+  const botao = $('botaoSair')
+  const aviso = $('erroSair')
+  if (botao.disabled) return
+  botao.disabled = true
+  aviso.hidden = true
+  try {
+    nativo?.ligarVigia?.(false)
+    // Encerra só este dispositivo, sem derrubar a sessão do LicitaForce nos outros aparelhos.
+    const { error } = await sb.auth.signOut({ scope: 'local' })
+    if (error) {
+      const atual = await sb.auth.getSession()
+      if (atual.error || atual.data?.session) throw error
+    }
+    limparCentral()
+    st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
+    st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
+  } catch {
+    aviso.textContent = 'Não foi possível confirmar a saída. Confira a conexão e tente de novo.'
+    aviso.hidden = false
+  } finally {
+    botao.disabled = false
+    desenhar()
+  }
 }
 
 function iniciar() {
