@@ -53,6 +53,19 @@ describe('push', () => {
     expect(inscricaoValida({ endpoint: 'https://push.example/1', keys: {} })).toBe(false)
   })
 
+  it.each([0, 2])('não zera nem corta a bandeja Android pela contagem de uma organização (%i)', async (naoLidas) => {
+    const { fetcher, chamadas } = banco()
+    const wp = webpushFalso()
+    const { r, res } = resposta()
+    await criarHandler({ fetcher, webpush: wp } as never)({
+      method: 'POST', headers: { authorization: 'Bearer user' }, body: { acao: 'sincronizar-app', naoLidas },
+    }, res)
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ ok: true, enviados: 0 })
+    expect(chamadas.map(c => c.url)).toEqual(['/auth/v1/user'])
+    expect(wp.sendNotification).not.toHaveBeenCalled()
+  })
+
   it('gera as chaves VAPID no primeiro uso e devolve a pública', async () => {
     const { fetcher, chamadas } = banco({ vapid: false })
     const wp = webpushFalso()

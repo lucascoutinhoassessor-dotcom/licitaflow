@@ -6,21 +6,19 @@ import * as Popover from '@radix-ui/react-popover'
 import { Bell, Check, CheckCheck, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { mensagemErro, supabase } from '@/lib/supabase'
+import { mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { useOrg } from '@/providers/OrgProvider'
 import {useCentralNotificacoes} from '@/hooks/useCentralNotificacoes'
 import {CHAVE_NOTIFICACOES,lerNotificacoes,destinoNotificacao,type NotificacaoCentral} from '@/lib/centralNotificacoes'
 import {ativarPush,estadoPush,precisaInstalar,type EstadoPush} from '@/lib/push'
-import {abrirAjustesNotificacoesDoApp, avisarNaoLidasAoApp, estadoNotificacoesDoApp, sincronizarCelular, type EstadoNotificacoesAndroid} from '@/lib/appNativo'
+import { noAppNativo } from '@/lib/pwa'
+import {abrirAjustesNotificacoesDoApp, estadoNotificacoesDoApp, type EstadoNotificacoesAndroid} from '@/lib/appNativo'
 
 type ItemSino = NotificacaoCentral
 
 /** Número no ícone do app instalado e, quando tudo foi lido, limpa as notificações da bandeja do aparelho. */
 function sincronizarAparelho(n: number) {
-  // App LicitaForce para Android: o número do ícone e a bandeja seguem o sino. Lido no computador, o celular segue junto.
-  avisarNaoLidasAoApp(n)
-  sincronizarCelular(n, async () => (await supabase.auth.getSession()).data.session?.access_token ?? null)
   // O worker serializa push e leituras para uma atualização antiga não repor o badge.
   if (navigator.serviceWorker?.controller) {
     navigator.serviceWorker.controller.postMessage({ tipo: 'sincronizar-badge', naoLidas: n })
@@ -94,9 +92,9 @@ export default function SinoAvisos() {
   }
   const n = q.data?.naoLidas ?? 0
 
-  // O ícone do Android conta as notificações da barra: além do número, a barra fica só com o que o sino tem não lido.
+  // Só o PWA espelha a barra. O sino tem escopo de organização; o Android nativo recebe avisos da conta toda.
   useEffect(() => {
-    if (!q.isSuccess) return
+    if (!q.isSuccess || noAppNativo()) return
     sincronizarAparelho(n)
     espelharBarra(itens, n, q.dataUpdatedAt)
     // eslint-disable-next-line react-hooks/exhaustive-deps
