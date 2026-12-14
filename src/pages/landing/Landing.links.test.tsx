@@ -2,11 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router-dom/server'
 import { expect, it, vi } from 'vitest'
 import { conteudoPadrao } from '@/lib/conteudoSite'
-import Landing, { PaginaLanding } from './Landing'
+import { PaginaLanding } from './Landing'
 
 vi.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/hooks/useDiasTeste', () => ({ useDiasTeste: () => 0 }))
-vi.mock('@/hooks/useConteudoSite', () => ({ useConteudoSite: () => ({ conteudo: conteudoPadrao(), carregando: true }) }))
 vi.mock('@/components/InstalarApp', () => ({ InstalarApp: () => null }))
 
 it('abre checkout e painel editáveis na aba atual, inclusive sob /cliente', () => {
@@ -23,11 +22,4 @@ it('abre checkout e painel editáveis na aba atual, inclusive sob /cliente', () 
   expect(link('Abrir painel')).toMatch(/href="\/cliente\/app"/)
   expect(link('Abrir painel')).not.toContain('target=')
   expect(link('Externo')).toContain('target="_blank"')
-})
-
-it('mantém acesso à conta visível antes do conteúdo público responder', () => {
-  const html = renderToStaticMarkup(<StaticRouter location="/"><Landing /></StaticRouter>)
-  expect(html).toContain('role="status"')
-  expect(html).toContain('href="/cliente/entrar?voltar=%2Fapp"')
-  expect(html).toContain('Entrar no LicitaForce')
 })

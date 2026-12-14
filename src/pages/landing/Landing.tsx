@@ -630,17 +630,7 @@ export default function Landing() {
     return () => { if (meta) meta.content = anterior ?? '' }
   }, [tituloAba, descricao])
 
-  // O conteúdo editável pode atrasar, mas o acesso não depende dessa consulta pública.
-  if (carregando) return (
-    <main className="grid min-h-screen place-items-center bg-slate-950 px-6 text-slate-100">
-      <div className="space-y-5 text-center">
-        <h1 className="text-3xl font-semibold">LicitaForce</h1>
-        <p role="status" className="text-slate-300">Carregando a página inicial. Você já pode acessar sua conta.</p>
-        <a href={`${PREFIXO_CLIENTE}/entrar?voltar=%2Fapp`} className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-5 font-semibold text-white focus-visible:outline focus-visible:outline-offset-4">
-          Entrar no LicitaForce
-        </a>
-      </div>
-    </main>
-  )
+  // Enquanto o conteúdo publicado carrega, não mostra a versão padrão (evita "piscar" textos antigos).
+  if (carregando) return <div className="min-h-screen bg-slate-950" />
   return <PaginaLanding conteudo={conteudo} />
 }
