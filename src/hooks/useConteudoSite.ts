@@ -7,20 +7,10 @@ import { lerConteudo } from '@/lib/conteudoSite'
 export function useConteudoSite() {
   const q = useQuery({
     ...ATUALIZACAO_SITE, queryKey: ['site-publico'], retry: 1,
-    queryFn: async ({ signal }) => {
-      const controlador = new AbortController()
-      const cancelar = () => controlador.abort()
-      if (signal.aborted) cancelar()
-      else signal.addEventListener('abort', cancelar, { once: true })
-      const prazo = setTimeout(cancelar, 8_000)
-      try {
-        const { data, error } = await supabase.rpc('site_publico').abortSignal(controlador.signal)
-        if (error) throw error
-        return data
-      } finally {
-        clearTimeout(prazo)
-        signal.removeEventListener('abort', cancelar)
-      }
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('site_publico')
+      if (error) throw error
+      return data
     },
   })
   return { conteudo: lerConteudo(q.data), carregando: q.isLoading }
