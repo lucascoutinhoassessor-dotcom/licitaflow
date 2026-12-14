@@ -9,7 +9,19 @@
   <link rel="stylesheet" href="celular.css" />
 </head>
 <body>
-  <header><img src="/favicon.svg" alt="" class="logo" /><strong>LicitaForce</strong> <span>Sentinela no celular</span></header>
+  <header class="topo">
+    <img src="/favicon.svg" alt="" class="logo" />
+    <div class="marca"><strong>LicitaForce</strong><span id="versao" hidden></span><span id="nomePainel">Sentinela no celular</span></div>
+    <nav id="atalhosPainel" class="atalhos-topo" aria-label="Opções do Vigia" hidden>
+      <button type="button" id="abrirAvisos" aria-label="Notificações" aria-controls="avisos" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+        <span id="avisosTotal" class="contador" aria-hidden="true" hidden></span>
+      </button>
+      <button type="button" id="abrirAjustes" aria-label="Configurações" aria-controls="bateria" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      </button>
+    </nav>
+  </header>
 
   <main id="semApp" hidden>
     <section class="cartao">
@@ -35,6 +47,32 @@
 
   <main id="painel" hidden>
     <div class="faixa" id="atualizar" hidden>Há uma versão nova do app. <button type="button" id="botaoAtualizar">Atualizar</button> <span id="atualizarMsg" aria-live="polite"></span></div>
+    <section class="cartao painel-topo" id="avisos" aria-labelledby="tituloAvisos" hidden>
+      <h2 id="tituloAvisos">Notificações</h2>
+      <p id="avisosEstado" class="mudo" aria-live="polite">Consultando os avisos…</p>
+      <ul id="avisosLista" class="avisos-lista"></ul>
+      <p class="mudo">Para ver o histórico completo e marcar como lido, abra o sino no LicitaForce.</p>
+    </section>
+    <section class="cartao painel-topo" id="bateria" aria-labelledby="tituloAjustes" hidden>
+      <h2 id="tituloAjustes">Configurar o celular</h2>
+      <p class="mudo">Confira os itens necessários para ler o chat e receber os avisos. Os ajustes de segundo plano e de fabricante variam por aparelho. Volte a esta tela depois de fazer uma alteração.</p>
+      <p id="resumoAjustes" role="status"></p>
+      <ul id="ajustes" class="ajustes"></ul>
+      <details>
+        <summary>Como confirmar se está funcionando?</summary>
+        <ol>
+          <li>Com o vigia ligado e o Compras.gov.br conectado, confira quem está vigiando. Se o celular estiver “De reserva”, é o outro aparelho que está lendo.</li>
+          <li>Depois de fechar a tela, volte ao app e confira se a última leitura pelo celular avançou enquanto ele era o responsável. A notificação fixa indica o serviço ligado, não confirma que o chat foi lido.</li>
+          <li>Em uma operação de teste, compare o aviso recebido na barra com o sino. O número no ícone depende do aparelho; o sino sozinho não comprova entrega pelo Android.</li>
+          <li>Se perder a conexão ou se a leitura não avançar, consulte o chat na fonte oficial. Verifique se o Android não restringiu a bateria e entre no Compras.gov.br novamente, se solicitado.</li>
+        </ol>
+      </details>
+      <div class="acoes ajustes-conta">
+        <a href="/baixar">Versões e downloads</a>
+        <button type="button" id="botaoSair" class="link">Sair da conta</button>
+      </div>
+      <p class="mudo" id="revisaoPainel" hidden></p>
+    </section>
     <section class="cartao">
       <div class="linha"><h1 id="empresa"></h1><span id="selo" class="selo neutro"></span></div>
       <p id="status"></p>
@@ -56,27 +94,6 @@
         <p><a href="/suporte?tutorial=sentinela-retomar-leitura">Ver o guia completo na Central de Ajuda</a></p>
       </details>
     </section>
-    <details class="cartao" id="avisos">
-      <summary aria-label="Sino de notificações">🔔 Notificações <span id="avisosTotal" class="selo azul" aria-live="polite" hidden></span></summary>
-      <p id="avisosEstado" class="mudo" aria-live="polite">Consultando os avisos…</p>
-      <ul id="avisosLista" class="avisos-lista"></ul>
-      <p class="mudo">Para ver o histórico completo e marcar como lido, abra o sino no LicitaForce.</p>
-    </details>
-    <section class="cartao" id="bateria">
-      <h2>Configurar o celular</h2>
-      <p class="mudo">Confira os itens necessários para ler o chat e receber os avisos. Os ajustes de segundo plano e de fabricante variam por aparelho. Volte a esta tela depois de fazer uma alteração.</p>
-      <p id="resumoAjustes" role="status"></p>
-      <ul id="ajustes" class="ajustes"></ul>
-      <details>
-        <summary>Como confirmar se está funcionando?</summary>
-        <ol>
-          <li>Com o vigia ligado e o Compras.gov.br conectado, confira quem está vigiando. Se o celular estiver “De reserva”, é o outro aparelho que está lendo.</li>
-          <li>Depois de fechar a tela, volte ao app e confira se a última leitura pelo celular avançou enquanto ele era o responsável. A notificação fixa indica o serviço ligado, não confirma que o chat foi lido.</li>
-          <li>Em uma operação de teste, compare o aviso recebido na barra com o sino. O número no ícone depende do aparelho; o sino sozinho não comprova entrega pelo Android.</li>
-          <li>Se perder a conexão ou se a leitura não avançar, consulte o chat na fonte oficial. Verifique se o Android não restringiu a bateria e entre no Compras.gov.br novamente, se solicitado.</li>
-        </ol>
-      </details>
-    </section>
     <section class="cartao">
       <h2>Quem está vigiando</h2>
       <p class="mudo">O computador com o Pregão ao Vivo tem a preferência. Se ele desligar, este celular assume sozinho, e o LicitaForce avisa você (inclusive no iPhone).</p>
@@ -84,9 +101,6 @@
     </section>
     <div class="acoes rodape">
       <button type="button" id="botaoSite" class="secundario">Abrir o LicitaForce</button>
-      <button type="button" id="botaoSair" class="link">Sair da conta</button>
-      <a href="/baixar">Versões e downloads</a>
-      <span class="mudo" id="versao"></span>
     </div>
   </main>
   <script src="motor.js"></script>

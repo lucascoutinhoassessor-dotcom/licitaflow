@@ -255,7 +255,7 @@ let avisoRodada = 0
 let avisoChave = null
 let avisoMomento = 0
 
-function limparCentral() {
+function limparCentral(fechar = true) {
   avisoRodada++
   avisoConsulta = null
   avisoChave = null
@@ -263,14 +263,15 @@ function limparCentral() {
   $('avisosTotal').hidden = true
   $('avisosLista').replaceChildren()
   $('avisosEstado').textContent = 'Consultando os avisos…'
-  $('avisos').open = false
+  $('abrirAvisos').setAttribute('aria-label', 'Notificações')
+  if (fechar && !$('avisos').hidden) mostrarPainelTopo(null)
 }
 
 async function atualizarCentral(forcar = false) {
   if (!sb || !nativo || document.hidden || !st.usuario || !st.org) return
   const usuario = st.usuario.id, org = st.org.id
   const chave = usuario + ':' + org
-  if (avisoChave !== chave) { limparCentral(); avisoChave = chave }
+  if (avisoChave !== chave) { limparCentral(Boolean(avisoChave)); avisoChave = chave }
   if (avisoConsulta || (!forcar && Date.now() - avisoMomento < 60_000)) return
   const rodada = ++avisoRodada
   const atual = () => rodada === avisoRodada && st.usuario?.id === usuario && st.org?.id === org
@@ -280,6 +281,7 @@ async function atualizarCentral(forcar = false) {
     if (!atual()) return
     $('avisosTotal').textContent = dados.naoLidas > 99 ? '99+' : String(dados.naoLidas)
     $('avisosTotal').hidden = dados.naoLidas === 0
+    $('abrirAvisos').setAttribute('aria-label', dados.naoLidas ? `Notificações, ${dados.naoLidas} não lidas` : 'Notificações')
     $('avisosEstado').textContent = dados.naoLidas
       ? 'Não lidas: ' + dados.naoLidas + (dados.naoLidas > dados.itens.length ? ' · Mostrando as mais recentes.' : '')
       : 'Você não tem avisos não lidos.'
@@ -297,6 +299,7 @@ async function atualizarCentral(forcar = false) {
     if (!atual()) return
     $('avisosTotal').hidden = true
     $('avisosLista').replaceChildren()
+    $('abrirAvisos').setAttribute('aria-label', 'Notificações')
     $('avisosEstado').textContent = 'Não foi possível consultar os avisos. Feche e abra o sino para tentar novamente.'
   } finally {
     if (atual()) { avisoConsulta = null; avisoMomento = Date.now() }
@@ -329,7 +332,7 @@ function desenharAjustes() {
     const d = document.createElement('span'); d.className = 'mudo'; d.textContent = i.passo
     txt.append(t, e, d); li.append(txt)
     const abrir = i.id === 'portal' && typeof nativo.abrirPortal === 'function' ? () => nativo.abrirPortal()
-      : i.id === 'vigia' ? () => $('botaoLigar').focus()
+      : i.id === 'vigia' ? () => { mostrarPainelTopo(null); $('botaoLigar').focus() }
       : i.id === 'bateria' && !ponte && typeof nativo.pedirBateria === 'function' ? () => nativo.pedirBateria()
       : i.ajuste && ponte ? () => nativo.abrirAjuste(i.ajuste) : null
     if (abrir) {
@@ -373,20 +376,34 @@ async function conferirAPKVigia() {
   desenhar()
 }
 
+function mostrarPainelTopo(id) {
+  for (const [painel, botao] of [['avisos', 'abrirAvisos'], ['bateria', 'abrirAjustes']]) {
+    $(painel).hidden = painel !== id
+    $(botao).setAttribute('aria-expanded', String(painel === id))
+  }
+  if (id) window.scrollTo(0, 0)
+}
+
 function desenhar() {
   if (typeof document === 'undefined') return
   const logadoLF = !!st.usuario
   $('semApp').hidden = !!nativo
   $('entrar').hidden = !nativo || logadoLF
   $('painel').hidden = !nativo || !logadoLF
-  if (!nativo || !logadoLF) return
-  const versao = nativo.versao?.() ?? ''
+  const versao = String(nativo?.versao?.() ?? '').slice(0, 20)
+  $('versao').textContent = versao ? `Vigia ${versao}` : ''
+  $('versao').hidden = !versao
+  $('nomePainel').hidden = !!versao
+  $('atalhosPainel').hidden = !nativo || !logadoLF
+  $('abrirAvisos').hidden = !st.org
+  if (!nativo || !logadoLF) { mostrarPainelTopo(null); return }
+  if (!st.org && !$('avisos').hidden) mostrarPainelTopo(null)
   $('atualizar').hidden = !(apkVigiaPublicado && CFG.versaoApp && versao && maior(CFG.versaoApp, versao))
-  $('avisos').hidden = !st.org
   if (avisoChave && avisoChave !== st.usuario.id + ':' + st.org?.id) limparCentral()
   $('empresa').textContent = st.org?.nome ?? ''; $('empresa').title = st.org?.nome ?? ''
   const revisao = typeof __REVISAO_PAINEL__ === 'string' ? __REVISAO_PAINEL__ : ''
-  $('versao').textContent = [versao && `APK instalado ${versao}`, revisao && `Painel ${revisao}`].filter(Boolean).join(' · ')
+  $('revisaoPainel').textContent = revisao ? `Revisão do painel: ${revisao}` : ''
+  $('revisaoPainel').hidden = !revisao
   const ligado = !!nativo.vigiaLigado?.()
   const portal = !!nativo.portalLogado?.() && !st.loginRecusado
   const eleito = st.vigia?.eleito
@@ -444,7 +461,22 @@ function iniciar() {
   $('formEntrar').addEventListener('submit', (e) => void entrar(e))
   $('botaoPortal').addEventListener('click', () => nativo?.abrirPortal?.())
   $('botaoLigar').addEventListener('click', () => { nativo?.ligarVigia?.(!nativo.vigiaLigado?.()); desenhar(); void ciclo() })
-  $('avisos').addEventListener('toggle', () => { if ($('avisos').open) void atualizarCentral(true) })
+  $('abrirAvisos').addEventListener('click', () => {
+    if (!st.org) return
+    const abrir = $('avisos').hidden
+    mostrarPainelTopo(abrir ? 'avisos' : null)
+    if (abrir) void atualizarCentral(true)
+  })
+  $('abrirAjustes').addEventListener('click', () => {
+    const abrir = $('bateria').hidden
+    mostrarPainelTopo(abrir ? 'bateria' : null)
+    if (abrir) desenharAjustes()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    const botao = !$('avisos').hidden ? 'abrirAvisos' : !$('bateria').hidden ? 'abrirAjustes' : null
+    if (botao) { mostrarPainelTopo(null); $(botao).focus() }
+  })
   $('botaoSite').addEventListener('click', () => nativo?.abrirSite?.(SITE + '/app/agentes/sentinela'))
   $('botaoSair').addEventListener('click', () => void sair())
   // App 1.0.1+ baixa e instala por ele mesmo; o 1.0.0 só sabe abrir o link no navegador.
