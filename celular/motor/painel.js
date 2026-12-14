@@ -12,6 +12,7 @@
 // e chama lfCelular.resultadoAjuste(qual, abriu) e lfCelular.ajustesMudaram() quando a permissão é conferida.
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
+import { codigoComPrazo, criarRetomadaPortal } from './tentativa-portal.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
 import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
@@ -36,13 +37,17 @@ const st = {
 
 // ---------- ponte com o portal ----------
 const pedidos = new Map()
+const retomadaPortal = criarRetomadaPortal()
+const contaDoVigia = () => st.usuario?.id && st.org?.id ? st.usuario.id + ':' + st.org.id : null
+let contaComErroDeRede = null
 function lerNoPortal(codigo, ms = 45_000) {
   if (!nativo || !codigo) return Promise.resolve(null)
   const id = crypto.randomUUID()
   return new Promise((resolve) => {
     const relogio = setTimeout(() => { pedidos.delete(id); resolve(null) }, ms)
     pedidos.set(id, { resolve, relogio })
-    nativo.lerPortal(id, codigo)
+    try { nativo.lerPortal(id, codigoComPrazo(codigo, ms - 5_000)) }
+    catch { pedidos.delete(id); clearTimeout(relogio); resolve(null) }
   })
 }
 function respostaPortal(id, json) {
@@ -117,13 +122,21 @@ async function acompanhar({ orgId, logado }) {
     mudarStatus(`De reserva: ${st.vigia.eleito.tipo === 'computador' ? 'o computador' : 'o aparelho'} ${st.vigia.eleito.nome} foi selecionado para vigiar. O celular assume se ele ficar indisponível.`)
     return
   }
+  const conta = contaDoVigia()
+  if (conta && contaComErroDeRede === conta && !st.erroSinal) {
+    contaComErroDeRede = null
+    retomadaPortal.marcar(conta)
+  }
   await lerCompras()
   st.erro = ''
 }
 
 const ciclo = criarCicloVigia({
   sinalizar, acompanhar, concluir: () => { desenhar(); void atualizarCentral() },
-  erroSinal: (e) => { st.erroSinal = e?.message ?? String(e) },
+  erroSinal: (e) => {
+    st.erroSinal = e?.message ?? String(e)
+    if (/^Sem conexão com o LicitaForce agora\.$/.test(st.erroSinal)) contaComErroDeRede = contaDoVigia()
+  },
   erroLeitura: (e) => { st.erro = e?.message ?? String(e); mudarStatus(st.erro) },
 })
 
@@ -147,7 +160,7 @@ async function lerCompras() {
   estado.compras = L.limparEstado(estado.compras, agora)
   const ctx = { empresas: st.empresas, agora }
   let tentativas = 0, confirmadas = 0
-  for (const alvo of L.devidosDe(alvos, estado.compras, agora)) {
+  for (const alvo of L.devidosDe(alvos, estado.compras, agora, L.POR_CICLO, retomadaPortal.consumir(contaDoVigia()))) {
     if (!emVigia()) return
     tentativas++
     const ant = { ...(estado.compras[alvo.chave] ?? {}) }
@@ -553,6 +566,8 @@ async function entrar(ev) {
 
 async function sair() {
   nativo?.ligarVigia?.(false)
+  contaComErroDeRede = null
+  retomadaPortal.limpar()
   const sairDaConta = sb.auth.signOut()
   limparCentral()
   st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
@@ -562,7 +577,11 @@ async function sair() {
 }
 
 function iniciar() {
-  window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou: () => desenhar(),
+  window.addEventListener('online', () => retomadaPortal.marcar(contaDoVigia()))
+  window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou: (logado) => {
+    if (logado === true) retomadaPortal.marcar(contaDoVigia())
+    desenhar()
+  },
     ajustesMudaram: () => desenhar(), fecharGuiaAjuste,
     resultadoAjuste: (qual, abriu) => {
       if (!$('guiaAjuste').open || qual !== pedidoAjuste) return

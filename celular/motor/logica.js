@@ -40,12 +40,12 @@ export function alvosDe(canais, sessoes) {
 }
 
 /** Compras cuja leitura do chat venceu, as mais atrasadas primeiro. */
-export function devidosDe(alvos, estado, agora = new Date(), max = POR_CICLO) {
+export function devidosDe(alvos, estado, agora = new Date(), max = POR_CICLO, conexaoRestaurada = false) {
   const t = agora.getTime()
   return alvos
     .map((a) => {
       const e = estado?.[a.chave] ?? {}
-      const espera = e.falhas ? Math.min(60 * MIN, INTERVALO_CHAT * 2 ** Math.min(e.falhas, 5)) : INTERVALO_CHAT
+      const espera = e.falhas && !conexaoRestaurada ? Math.min(60 * MIN, INTERVALO_CHAT * 2 ** Math.min(e.falhas, 5)) : INTERVALO_CHAT
       const vence = (e.lidoEm ?? 0) + espera
       return t >= vence ? { a, atraso: t - vence } : null
     })
