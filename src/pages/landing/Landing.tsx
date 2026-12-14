@@ -594,6 +594,7 @@ export function PaginaLanding({ conteudo: c, previa, secaoAtiva }: { conteudo: C
           <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1 sm:gap-6">
             {c.rodape.links.map((l, i) => <Destino key={i} link={l.link} previa={previa} className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">{comDias(l.texto, dias)}</Destino>)}
             {!previa && <a href="/guias/encontrar-editais-pncp" className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Como encontrar editais no PNCP</a>}
+            {!previa && <a href="/baixar" className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Versões e downloads</a>}
             {c.rodape.contato && <a href={`mailto:${c.rodape.contato}`} onClick={(e) => previa && e.preventDefault()} className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Contato</a>}
           </nav>
           {c.rodape.copyright && <p>© {new Date().getFullYear()} {c.rodape.copyright}</p>}

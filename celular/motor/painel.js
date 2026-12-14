@@ -16,7 +16,7 @@ import { carregarCentralDoVigia } from './central-avisos.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
 import { criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
-/* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__ */
+/* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
 export const LINK_APK = 'https://licitaforce.com.br/baixar/sentinela.apk'
 const SITE = 'https://licitaforce.com.br'
@@ -369,7 +369,8 @@ function desenhar() {
   $('avisos').hidden = !st.org
   if (avisoChave && avisoChave !== st.usuario.id + ':' + st.org?.id) limparCentral()
   $('empresa').textContent = st.org?.nome ?? ''; $('empresa').title = st.org?.nome ?? ''
-  $('versao').textContent = versao ? `app ${versao}` : ''
+  const revisao = typeof __REVISAO_PAINEL__ === 'string' ? __REVISAO_PAINEL__ : ''
+  $('versao').textContent = [versao && `APK instalado ${versao}`, revisao && `Painel ${revisao}`].filter(Boolean).join(' · ')
   const ligado = !!nativo.vigiaLigado?.()
   const portal = !!nativo.portalLogado?.() && !st.loginRecusado
   const eleito = st.vigia?.eleito

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'path'
 import react from '@vitejs/plugin-react'
+import { metadadosPainel } from './scripts/versoes-android.mjs'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 /** Recursos PDF.js servidos pelo próprio site, sem CDN nem envio do documento a terceiros. */
@@ -106,7 +107,7 @@ function basesEstaticas() {
 
 export default defineConfig({
   plugins: [react(), recursosPdf(), recursosOcr(), apiLocal()],
-  define: { __BASES_ESTATICAS__: JSON.stringify(basesEstaticas()) },
+  define: { __BASES_ESTATICAS__: JSON.stringify(basesEstaticas()), __REVISAO_PAINEL__: JSON.stringify(metadadosPainel('').revisao) },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
