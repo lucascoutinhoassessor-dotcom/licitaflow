@@ -4,18 +4,20 @@ import { StaticRouter } from 'react-router-dom/server'
 import CheckoutPremium from './CheckoutPremium'
 
 const { conta } = vi.hoisted(() => ({
-  conta: { user: { id: 'user-teste', email: 'teste@example.test' } as { id: string; email: string } | null },
+  conta: { user: { id: 'user-teste', email: 'teste@example.test' } as { id: string; email: string } | null, orgInacessivel: false },
 }))
 vi.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: conta.user, carregando: false }) }))
 vi.mock('@/hooks/useCatalogoPlanos', () => ({ useCatalogoPlanos: () => ({ data: [{ id: 'profissional', ativo: true, mensal_centavos: 10000, anual_centavos: 100000, nome: 'Profissional' }] }) }))
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === 'checkout-conta' ? { org: 'org-teste', assinatura: { status: 'ativa' } } : undefined }),
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === 'checkout-conta'
+    ? conta.orgInacessivel ? { org: null, assinatura: null, orgInacessivel: true } : { org: 'org-teste', assinatura: { status: 'ativa' } }
+    : undefined }),
   useQueryClient: () => ({}),
 }))
-function checkout() {
-  return renderToStaticMarkup(<StaticRouter basename="/cliente" location="/cliente/checkout"><CheckoutPremium /></StaticRouter>)
+function checkout(location = '/cliente/checkout') {
+  return renderToStaticMarkup(<StaticRouter basename="/cliente" location={location}><CheckoutPremium /></StaticRouter>)
 }
-beforeEach(() => { conta.user = { id: 'user-teste', email: 'teste@example.test' } })
+beforeEach(() => { conta.user = { id: 'user-teste', email: 'teste@example.test' }; conta.orgInacessivel = false })
 it('plano ativo leva ao painel canônico na mesma aba sem checkout duplicado', () => {
   const html = checkout()
   expect(html).toContain('Seu plano já está ativo')
@@ -26,4 +28,15 @@ it('estado antigo de cobrança não mostra plano ativo depois de sair da sessão
   conta.user = null
   expect(checkout()).not.toContain('Seu plano já está ativo')
   expect(checkout()).toContain('Finalize sua assinatura')
+})
+it('um link de outra organização pede a conta do pedido e não oferece outra compra', () => {
+  conta.orgInacessivel = true
+  const html = checkout('/cliente/checkout?org=org-do-pedido')
+  expect(html).toContain('Trocar de conta')
+  expect(html).not.toContain('CPF ou CNPJ')
+})
+it('preserva o pedido no retorno após o login', () => {
+  conta.user = null
+  const html = checkout('/cliente/checkout?org=org-do-pedido')
+  expect(html).toContain('/cliente/entrar?voltar=%2Fcheckout%3Forg%3Dorg-do-pedido')
 })

@@ -71,7 +71,7 @@ function CamposCobranca({ dados, mudar, contato, validar, ocupado }: {
 
 // ---------------------------------------------------------------- página
 export default function CheckoutPremium() {
-  const { user, carregando: carregandoAuth } = useAuth()
+  const { user, carregando: carregandoAuth, sair } = useAuth()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -118,8 +118,8 @@ export default function CheckoutPremium() {
       const { data, error } = await supabase.from('memberships').select('org_id,papel,organizations(nome,tipo)').eq('user_id', user!.id)
       if (error) throw error
       const admins = (data ?? []).filter(m => ['owner', 'admin'].includes(m.papel))
-      const escolhida = admins.find(m => m.org_id === org) ?? admins[0]
-      if (!escolhida) return { org: null, assinatura: null, nome: '' }
+      const escolhida = org ? admins.find(m => m.org_id === org) : admins[0]
+      if (!escolhida) return { org: null, assinatura: null, nome: '', orgInacessivel: !!org }
       const { assinatura } = await carregarAssinatura(escolhida.org_id)
       const o = escolhida.organizations as unknown as { nome: string } | null
       return { org: escolhida.org_id as string, assinatura, nome: o?.nome ?? '' }
@@ -130,7 +130,7 @@ export default function CheckoutPremium() {
     if (!c?.org) return
     if (c.org !== org) setOrg(c.org)
     const a = c.assinatura
-    if (a && a.status === 'pendente' && a.gateway_assinatura_id && !pedido) {
+    if (a && a.status === 'pendente' && (a.gateway_assinatura_id || a.erro?.startsWith('asaas_assinatura_incerta:')) && !pedido) {
       setPedido({ id: a.id, plano: a.plano_id, ciclo: a.ciclo, cupom: null })
       if (!params.get('plano')) { setPlanoId(a.plano_id); setCiclo(a.ciclo) }
     }
@@ -278,6 +278,15 @@ export default function CheckoutPremium() {
   }
 
   if (carregandoAuth || catalogo.isLoading || (user && conta.isLoading)) return <Moldura><div className="flex min-h-[60vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div></Moldura>
+  if (org && (!user || conta.data?.orgInacessivel)) {
+    const entrarNoPedido = `/entrar?voltar=${encodeURIComponent(`/checkout?${params.toString()}`)}`
+    return <Moldura><div className="mx-auto max-w-md space-y-4 py-24 text-center">
+      <h1 className="text-2xl font-semibold">Entre na conta deste pedido</h1>
+      <p className="text-muted-foreground">Use a conta que administra a empresa desta assinatura para acessar a cobrança.</p>
+      {user ? <button type="button" className="rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground" onClick={() => void sair().then(ok => { if (ok) navigate(entrarNoPedido, { replace: true }) })}>Trocar de conta</button>
+        : <Link className="inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground" to={entrarNoPedido}>Entrar</Link>}
+    </div></Moldura>
+  }
   if (catalogo.isError || !planos.length) return <Moldura><div className="mx-auto max-w-md py-24 text-center"><p className="text-muted-foreground">Não foi possível carregar os planos agora.</p><button className="mt-4 text-primary underline" onClick={() => catalogo.refetch()}>Tentar novamente</button></div></Moldura>
   if (assinaturaAtiva) return <Moldura><div className="mx-auto max-w-md space-y-4 py-24 text-center">
     <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
@@ -374,7 +383,7 @@ export default function CheckoutPremium() {
                     </button>)}
                 </div>
                 {cobranca.isLoading && <div className="flex items-center gap-3 py-10 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Gerando sua cobrança com segurança…</div>}
-                {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button className="font-medium underline" onClick={() => cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button></Erro>}
+                {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button className="font-medium underline" onClick={() => cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button><span className="mt-2 block break-all text-xs text-muted-foreground">Referência do pedido {pedido.id}</span></Erro>}
                 {pago && <div className="flex items-center gap-3 rounded-xl border border-success/30 bg-success/10 p-4 text-success"><CheckCircle2 className="h-6 w-6" /><span className="font-medium">Pagamento confirmado! Liberando seu acesso…</span></div>}
                 {cobranca.data && !pago && (metodo === 'pix'
                   ? <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />
