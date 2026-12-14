@@ -7,7 +7,7 @@ export const ABERTOS = ['PENDING', 'OVERDUE']
 const digitos = v => String(v ?? '').replace(/\D/g, '')
 const invalido = msg => Object.assign(new Error(msg), { status: 400 })
 
-export async function listarFaturasAssinatura(cfg, id) {
+export async function listarFaturasAssinatura(cfg, id, pedido = null) {
   const listar = resposta => {
     if (!Array.isArray(resposta?.data)) throw Object.assign(new Error('O Asaas não confirmou a lista de faturas.'), { status: 502 })
     return resposta.data.filter(p => p?.id && p.subscription === id)
@@ -19,8 +19,26 @@ export async function listarFaturasAssinatura(cfg, id) {
   // A listagem geral também permite consultar somente a assinatura, sem criar outra cobrança.
   const query = new URLSearchParams({ subscription: id, limit: '100' })
   const alternativa = await asaas(cfg, `/payments?${query}`)
-  const porId = new Map([...faturas, ...listar(alternativa)].map(p => [p.id, p]))
-  return { data: [...porId.values()], hasMore: principal.hasMore === true || alternativa.hasMore === true }
+  const resultados = [...faturas, ...listar(alternativa)]
+  let parcial = principal.hasMore === true || alternativa.hasMore === true
+  // Consulta independente da indexação por assinatura, só se ainda não veio uma fatura utilizável.
+  if (pedido?.id && pedido?.gateway_cliente_id && !resultados.some(p => ABERTOS.includes(p.status) || PAGOS.includes(p.status))) {
+    const busca = new URLSearchParams({ externalReference: pedido.id, customer: pedido.gateway_cliente_id, limit: '100' })
+    const porPedido = await asaas(cfg, `/payments?${busca}`)
+    parcial ||= porPedido.hasMore === true
+    resultados.push(...listar(porPedido).filter(p => p.externalReference === pedido.id && p.customer === pedido.gateway_cliente_id))
+  }
+  const porId = new Map(resultados.map(p => [p.id, p]))
+  return { data: [...porId.values()], hasMore: parcial }
+}
+
+export function faturaParaSincronizar(pedido, fatura) {
+  if (!fatura?.id || !pedido?.gateway_assinatura_id || fatura.subscription !== pedido.gateway_assinatura_id
+      || (fatura.customer && pedido.gateway_cliente_id && fatura.customer !== pedido.gateway_cliente_id)
+      || (fatura.externalReference && fatura.externalReference !== pedido.id)) {
+    throw Object.assign(new Error('A cobrança retornada não corresponde a este pedido.'), { status: 409 })
+  }
+  return { ...fatura, externalReference: pedido.id }
 }
 
 function linkFaturaAsaas(valor) {

@@ -92,6 +92,7 @@ export default function CheckoutPremium() {
   const [org, setOrg] = useState(params.get('org') || '')
   const [pedido, setPedido] = useState<{ id: string; org: string; plano: string; ciclo: Ciclo; cupom: string | null } | null>(null)
   const [metodo, setMetodo] = useState<Metodo>('pix')
+  const [escolhaInicial, setEscolhaInicial] = useState<Metodo | null>(null)
   const [pedidoPix, setPedidoPix] = useState<string | null>(null)
   const [rascunhoCobranca, setRascunhoCobranca] = useState<DadosCobranca | null>(null)
   const ultimoUsuario = useRef<string | null>(null)
@@ -144,6 +145,7 @@ export default function CheckoutPremium() {
     if (anterior && anterior !== user?.id) {
       setPedido(null)
       setPedidoPix(null)
+      setEscolhaInicial(null)
       setRascunhoCobranca(null)
       setErroDados('')
       setTentouEnviar(false)
@@ -209,11 +211,15 @@ export default function CheckoutPremium() {
   const emailOk = emailValido(dados.email)
   const dadosOk = docOk && telOk && dados.nome.trim().length >= 2 && emailOk && (!!user || dados.empresa.trim().length >= 2)
 
-  async function gerarPedido(orgId: string) {
-    const r = await pagamentoAPI({ acao: 'assinar', org: orgId, plano: plano!.id, ciclo, forma: 'UNDEFINED',
+  async function gerarPedido(orgId: string, escolha?: Metodo) {
+    const r = await pagamentoAPI({ acao: 'assinar', org: orgId, plano: plano!.id, ciclo, ...(escolha ? { emitir_por: escolha } : { forma: 'UNDEFINED' }),
       documento: apenasDigitos(dados.documento), telefone: apenasDigitos(dados.telefone), cupom: cupomNoPedido ?? undefined,
       pagador: { nome: dados.nome.trim(), email: dados.email.trim() } })
     setPedido({ id: r.id, org: orgId, plano: plano!.id, ciclo, cupom: cupomNoPedido })
+    if (escolha) {
+      setMetodo(escolha)
+      setPedidoPix(escolha === 'pix' ? r.id : null)
+    }
     void qc.invalidateQueries({ queryKey: ['checkout-conta'] })
   }
   async function editarCobranca() {
@@ -251,6 +257,7 @@ export default function CheckoutPremium() {
     e?.preventDefault()
     setTentouEnviar(true)
     if (!plano || !dadosOk || enviando) return
+    if (!escolhaInicial) { setErroDados('Escolha Pix ou cartão para continuar.'); return }
     setEnviando(true); setErroDados('')
     try {
       let orgId = org && user ? org : conta.data?.org || ''
@@ -269,7 +276,7 @@ export default function CheckoutPremium() {
         orgId = d.org; setOrg(d.org)
       }
       if (!orgId) throw new Error('Não encontramos uma organização que você administre nesta conta.')
-      await gerarPedido(orgId)
+      await gerarPedido(orgId, escolhaInicial)
       setTimeout(() => document.getElementById('pagamento')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
     } catch (err) {
       setErroDados(mensagemErro(err))
@@ -299,7 +306,7 @@ export default function CheckoutPremium() {
       return
     }
     setAtualizando(true)
-    try { await gerarPedido(org) } catch (err) { toast.error(mensagemErro(err)) } finally { setAtualizando(false) }
+    try { await gerarPedido(org, metodo) } catch (err) { toast.error(mensagemErro(err)) } finally { setAtualizando(false) }
   }
 
   if (carregandoAuth || catalogo.isLoading || (user && conta.isLoading)) return <Moldura><div className="flex min-h-[60vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div></Moldura>
@@ -380,6 +387,16 @@ export default function CheckoutPremium() {
               contato={!!user} validar={tentouEnviar} ocupado={enviando || !!acaoCobranca}
             />}
             {!pedido && tentouEnviar && !dadosOk && <p className="text-sm text-destructive">Confira os campos destacados{!docOk && dados.documento ? ' (CPF/CNPJ inválido)' : ''}.</p>}
+            {!pedido && <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Como você quer pagar?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(['pix', 'cartao'] as const).map(m => <label key={m} className="flex items-center gap-2 rounded-lg border p-3 text-sm">
+                  <input type="radio" name="checkout-forma-inicial" value={m} checked={escolhaInicial === m} disabled={enviando} onChange={() => { setEscolhaInicial(m); setErroDados('') }} />
+                  {m === 'pix' ? 'Pix' : 'Cartão de crédito'}
+                </label>)}
+              </div>
+              {escolhaInicial === 'cartao' && <p className="text-xs text-muted-foreground">À vista, com renovação {ciclo === 'anual' ? 'anual' : 'mensal'}. Continuar não envia dados de cartão nem confirma pagamento.</p>}
+            </fieldset>}
             {erroDados && <Erro>{erroDados}</Erro>}
             {rascunhoCobranca && <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={!!acaoCobranca || pago} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">{acaoCobranca === 'salvar' && <Loader2 className="h-4 w-4 animate-spin" />}Salvar dados de cobrança</button>
@@ -387,7 +404,7 @@ export default function CheckoutPremium() {
             </div>}
             {!rascunhoCobranca && (!pedido || desatualizado) && preco && <div className="flex items-baseline justify-between rounded-lg bg-muted/40 px-4 py-2.5 text-sm lg:hidden"><span className="text-muted-foreground">Total hoje · {plano?.nome} {ciclo}</span><strong className="tabular-nums">{brl(preco.cobrado - desconto)}</strong></div>}
             {!rascunhoCobranca && (!pedido || desatualizado) && <BotaoPrincipal carregando={enviando || atualizando} disabled={!!acaoCobranca} onClick={pedido ? atualizarPedido : undefined} type={pedido ? 'button' : 'submit'}>
-              {!pedido ? 'Continuar para o pagamento' : cupomMudou && pedido.plano === plano?.id && pedido.ciclo === ciclo ? (cupomNoPedido ? 'Atualizar o pedido com o cupom' : 'Atualizar o pedido sem cupom') : `Atualizar para ${plano?.nome} ${ciclo}`}
+              {!pedido ? escolhaInicial === 'pix' ? 'Continuar para o Pix' : escolhaInicial === 'cartao' ? 'Continuar para o cartão' : 'Continuar para o pagamento' : cupomMudou && pedido.plano === plano?.id && pedido.ciclo === ciclo ? (cupomNoPedido ? 'Atualizar o pedido com o cupom' : 'Atualizar o pedido sem cupom') : `Atualizar para ${plano?.nome} ${ciclo}`}
             </BotaoPrincipal>}
             {!user && !pedido && <p className="text-center text-xs text-muted-foreground">Já tem conta? <Link className="text-primary hover:underline" to={`/entrar?voltar=${encodeURIComponent(`/checkout?plano=${plano?.id ?? ''}&ciclo=${ciclo}`)}`}>Entre para assinar</Link></p>}
           </form>
@@ -421,7 +438,9 @@ export default function CheckoutPremium() {
                 </div>}
                 {!pago && pedidoAutorizado && metodo === 'pix' && (!solicitouPix
                   ? <BotaoPrincipal type="button" onClick={() => setPedidoPix(pedido.id)}><QrCode className="h-4 w-4" />Exibir QR Code Pix</BotaoPrincipal>
-                  : cobranca.data && !cobranca.data.aguardando_fatura && <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />)}
+                  : cobranca.data && !cobranca.data.aguardando_fatura && (cobranca.data.forma === 'CREDIT_CARD'
+                    ? <p className="text-sm text-muted-foreground">Esta cobrança foi emitida para cartão. Use a aba Cartão de crédito para continuar com o mesmo pedido.</p>
+                    : <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />))}
                 {!pago && cobranca.data?.aguardando_fatura && <div role="status" className="my-3 space-y-2 rounded-lg border bg-muted/40 p-4 text-sm">
                   <p>Pedido registrado. Aguardando o Asaas disponibilizar a primeira cobrança. Nenhum novo pedido será criado nesta consulta.</p>
                   <button type="button" className="font-medium text-primary underline" onClick={() => void cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button>

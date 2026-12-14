@@ -11,6 +11,8 @@ import { Aviso, Badge, Button, Campo, Card, Input } from '@/components/ui'
 type Ambiente = 'sandbox' | 'production'
 type Conferencia = {
   ambiente: Ambiente; referencia: string; estados: string[]; resultado_parcial: boolean
+  proximo_vencimento?: string | null
+  forma?: 'PIX' | 'CREDIT_CARD' | 'BOLETO' | 'UNDEFINED' | null
   etapa_checkout?: 'assinatura_excluida' | 'aguardando_fatura' | 'cobranca_disponivel' | 'pagamento_confirmado'
   faturas?: { total: number; abertas: number; pagas: number }
 }
@@ -180,6 +182,8 @@ export function AsaasConfig() {
         {conferencia && <div role="status" className="text-sm">
           <p>Ambiente consultado: {INFO[conferencia.ambiente].nome}.</p>
           <p>{conferencia.estados.length ? 'Assinatura(s) encontrada(s): ' + conferencia.estados.map(e => ESTADOS_CONF[e] ?? ESTADOS_CONF.NAO_INFORMADO).join(', ') + '.' : 'Nenhuma assinatura retornou para esta referência.'}</p>
+          {conferencia.proximo_vencimento && <p>Próximo vencimento informado pelo Asaas: {conferencia.proximo_vencimento.split('-').reverse().join('/')}.</p>}
+          {conferencia.forma && <p>Forma registrada na assinatura: {conferencia.forma === 'UNDEFINED' ? 'não definida' : conferencia.forma === 'CREDIT_CARD' ? 'cartão de crédito' : conferencia.forma === 'PIX' ? 'Pix' : 'boleto'}.</p>}
           {conferencia.faturas && <p>{conferencia.faturas.total === 0
             ? 'Nenhuma fatura retornada pelo Asaas para esta assinatura.'
             : `${conferencia.faturas.total} fatura(s) · ${conferencia.faturas.abertas} em aberto · ${conferencia.faturas.pagas} paga(s)`}</p>}

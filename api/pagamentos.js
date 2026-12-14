@@ -1,4 +1,4 @@
-import {ABERTOS,PAGOS,dadosCartao,dadosPagadorAsaas,apresentarPagamento,listarFaturasAssinatura} from '../server/checkout.js'
+import {ABERTOS,PAGOS,dadosCartao,dadosPagadorAsaas,faturaParaSincronizar,apresentarPagamento,listarFaturasAssinatura} from '../server/checkout.js'
 import {configuracao,criarCheckout,consultarPagamento} from '../server/gateways.js'
 import {AMBIENTES,asaas,chaveDoOutroAmbiente,cifrar,CICLO_ASAAS,corpoAssinatura,credenciaisAmbiente,ErroAsaas,hojeSP,montarConfig} from '../server/asaas.js'
 import {emailCupomAcesso,emailTeste,enviarEmail,montarSmtp} from '../server/email.js'
@@ -80,7 +80,7 @@ export default async function handler(req,res) {
     const assinatura=await acharAssinaturaAsaas(cfg,pedido,pedido.gateway_cliente_id)
     if(!assinatura) return null
     const caminho=`/rest/v1/assinaturas?id=eq.${pedido.id}&org_id=eq.${pedido.org_id}&status=eq.pendente`
-    const [vinculada]=await patchSv(`${caminho}&gateway_assinatura_id=is.null&erro=eq.${encodeURIComponent(pedido.erro)}`,{gateway_assinatura_id:assinatura.id,erro:null})
+    const [vinculada]=await patchSv(`${caminho}&gateway_assinatura_id=is.null&erro=eq.${encodeURIComponent(pedido.erro)}`,{gateway_assinatura_id:assinatura.id,...(typeof assinatura.nextDueDate==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(assinatura.nextDueDate)?{proximo_vencimento:assinatura.nextDueDate}:{}),erro:null})
     if(vinculada) return vinculada
     const [atual]=await sv(`${caminho}&gateway_assinatura_id=eq.${assinatura.id}`)
     return atual ?? null
@@ -91,12 +91,13 @@ export default async function handler(req,res) {
     const daAssinatura=p=>p && !p.deleted && p.subscription===gid
     const conferir=faturas=>{
       const vinculadas=faturas.filter(daAssinatura)
-      if(conferirPagador && vinculadas.some(p=>!assinatura.gateway_cliente_id || p.customer!==assinatura.gateway_cliente_id)) {
+      if(conferirPagador && vinculadas.some(p=>!assinatura.gateway_cliente_id || p.customer!==assinatura.gateway_cliente_id
+          || (p.externalReference && p.externalReference!==assinatura.id))) {
         throw Object.assign(new Error('O Asaas não confirmou o pagador desta cobrança.'),{status:409})
       }
       return vinculadas
     }
-    const resultado=await listarFaturasAssinatura(cfg,gid)
+    const resultado=await listarFaturasAssinatura(cfg,gid,conferirPagador?assinatura:null)
     const data=conferir(resultado.data)
     if(data.some(p=>ABERTOS.includes(p.status) || PAGOS.includes(p.status))) return {data,hasMore:resultado.hasMore===true}
 
@@ -239,6 +240,8 @@ export default async function handler(req,res) {
         return res.json({ambiente,referencia:id,valor_centavos:pedido.valor_centavos,criado_em:pedido.created_at,
           estados:[sub.deleted===true?'EXCLUIDA':sub.status],resultado_parcial:faturas.hasMore===true,
           etapa_checkout:sub.deleted===true?'assinatura_excluida':etapaFaturas(faturas.data),
+          proximo_vencimento:typeof sub.nextDueDate==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(sub.nextDueDate)?sub.nextDueDate:null,
+          forma: ['PIX','CREDIT_CARD','BOLETO','UNDEFINED'].includes(sub.billingType)?sub.billingType:null,
           faturas:{total:faturas.data.length,abertas:faturas.data.filter(p=>ABERTOS.includes(p.status)).length,pagas:faturas.data.filter(p=>PAGOS.includes(p.status)).length}})
       }
       const lista=await listarAssinaturasAsaas(cfg,id)
@@ -400,7 +403,7 @@ export default async function handler(req,res) {
       if(modo && body.acao==='pagar_cartao' && (pagamento.id!==body.fatura_gateway || Math.round(pagamento.value*100)!==body.valor_centavos)) {
         return res.status(409).json({error:'A cobrança mudou. Confira o valor atualizado antes de pagar.'})
       }
-      await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:pagamento},true)
+      await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:modo ? faturaParaSincronizar(a,pagamento) : pagamento},true)
       if(PAGOS.includes(pagamento.status)) await enviarAcessoPago(sv,pagamento,env).catch(()=>{})
       // Após timeout, só libera nova tentativa depois de consultar o gateway e aguardar a requisição anterior encerrar.
       if(body.acao==='checkout_assinatura' && pagamento.status==='PENDING') {
@@ -421,7 +424,7 @@ export default async function handler(req,res) {
           if(e instanceof ErroAsaas && e.status===400) await patchSv('/rest/v1/assinatura_faturas?id=eq.'+f.id,{pagamento_iniciado_em:null})
           throw e
         }
-        await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:pagamento},true)
+        await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:modo ? faturaParaSincronizar(a,pagamento) : pagamento},true)
       if(PAGOS.includes(pagamento.status)) await enviarAcessoPago(sv,pagamento,env).catch(()=>{})
         // O cartão tokenizado no Asaas será usado nas próximas cobranças da assinatura.
         if(PAGOS.includes(pagamento.status)) {
@@ -475,6 +478,9 @@ export default async function handler(req,res) {
       const {cfg}=await carregarAsaas()
       if(!cfg?.ativo) return res.status(503).json({error:'Pagamentos ainda não ativados pela plataforma. Fale com o atendimento.'})
       if(!admin && (await rpc('pode_gerir_cobranca',{p_org:body.org}))!==true) return res.status(403).json({error:'Somente o dono ou um administrador da organização contrata o plano'})
+      const escolha=body.emitir_por ?? null
+      if(escolha!==null && !['pix','cartao'].includes(escolha)) return res.status(400).json({error:'Escolha Pix ou cartão para continuar.'})
+      const formaSolicitada=escolha==='pix'?'PIX':escolha==='cartao'?'CREDIT_CARD':String(body.forma??'UNDEFINED')
       const pagador=body.pagador==null?null:dadosPagadorAsaas({...body.pagador,documento:body.documento,telefone:body.telefone})
       // Um 5xx pode ter ocorrido depois de o Asaas criar a assinatura. Preserve a referência para conferência.
       const [emRevisao]=await sv(`/rest/v1/assinaturas?select=id,erro,reservado_em,documento,plano_id,ciclo,gateway_cliente_id,valor_centavos&org_id=eq.${body.org}&erro=like.${encodeURIComponent(ASAAS_REVISAO_PREFIXO+'*')}&status=eq.pendente&limit=1`)
@@ -500,10 +506,11 @@ export default async function handler(req,res) {
       if(existente) {
         const ciclo=body.ciclo==='anual'?'anual':'mensal'
         const gidE=encodeURIComponent(existente.gateway_assinatura_id)
-        const lista=await asaas(cfg,`/subscriptions/${gidE}/payments?limit=100`).catch(e=>{ if(e.status===404) return {data:[]}; throw e })
+        const lista=escolha ? await faturasParaCheckout(cfg,existente,true) : await asaas(cfg,`/subscriptions/${gidE}/payments?limit=100`).catch(e=>{ if(e.status===404) return {data:[]}; throw e })
         const pagos=(lista.data ?? []).filter(p=>PAGOS.includes(p.status))
         if(pagos.length) {
-          for(const p of lista.data) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:p},true)
+          if(escolha && lista.hasMore) return res.status(409).json({error:'O Asaas retornou uma lista parcial. Aguarde a conferência deste pedido.'})
+          for(const p of lista.data) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:escolha?faturaParaSincronizar(existente,p):p},true)
           return res.status(409).json({error:'O pagamento deste pedido já foi confirmado. Atualize a página.',pago:true})
         }
         // Cupom já aplicado neste mesmo pedido conta como "sem mudança": reaproveita em vez de recusar por "já usou".
@@ -512,6 +519,7 @@ export default async function handler(req,res) {
         if(existente.plano_id===String(body.plano ?? '') && existente.ciclo===ciclo && (!cupomPedido || jaComCupom)) {
           return res.json({id:existente.id,url:existente.link_pagamento,valor_centavos:existente.valor_centavos,reaproveitada:true})
         }
+        if(escolha) return res.status(409).json({error:'Já há um pedido em aberto nesta organização. Confira esse pedido antes de criar outro com plano ou ciclo diferente.'})
         const [tentando]=await sv(`/rest/v1/assinatura_faturas?select=id&assinatura_id=eq.${existente.id}&pagamento_iniciado_em=gt.${encodeURIComponent(new Date(Date.now()-120000).toISOString())}`)
         if(tentando) return res.status(409).json({error:'Há um pagamento com cartão em processamento neste pedido. Aguarde alguns instantes.'})
         await asaas(cfg,`/subscriptions/${gidE}`,{method:'DELETE'}).catch(e=>{ if(e.status!==404) throw e })
@@ -531,7 +539,7 @@ export default async function handler(req,res) {
         if(cupom?.erro) return res.status(400).json({error:cupom.erro})
         if(cupom.tipo==='dias') return res.status(400).json({error:'Este cupom é de dias de acesso: use-o em “Tenho um cupom”.'})
       }
-      const id=await rpc('preparar_assinatura',{p_org:body.org,p_plano:String(body.plano ?? ''),p_ciclo:String(body.ciclo ?? ''),p_forma:String(body.forma ?? 'UNDEFINED'),p_documento:String(body.documento ?? '')})
+      const id=await rpc('preparar_assinatura',{p_org:body.org,p_plano:String(body.plano ?? ''),p_ciclo:String(body.ciclo ?? ''),p_forma:formaSolicitada,p_documento:String(body.documento ?? '')})
       let [a]=await patchSv(`/rest/v1/assinaturas?id=eq.${id}&reservado_em=is.null`,{reservado_em:new Date().toISOString()})
       if(!a) return res.status(409).json({error:'Pedido em processamento em outra sessão'})
       if(cupom) {
@@ -563,16 +571,17 @@ export default async function handler(req,res) {
           cliente=c.id
         }
         const retorno=`${(env.BILLING_PUBLIC_URL || URL_SITE).replace(/\/$/,'')}/obrigado?org=${a.org_id}`
+        if(escolha && a.forma!==formaSolicitada) throw Object.assign(new Error('A forma de pagamento do pedido existente é diferente. Recarregue para conferir.'),{status:409})
         const corpo=corpoAssinatura(a,cliente,plano?.nome ?? a.plano_id)
         // Deixe o marcador registrado antes do POST: também protege se a função cair sem responder.
         const [emEnvio]=await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}&status=eq.pendente`,{gateway_cliente_id:cliente,erro:ASAAS_REVISAO_PREFIXO+cfg.ambiente+':enviando'})
         if(!emEnvio) throw new Error('O pedido não está mais disponível.')
         etapa='assinatura'
-        try { criada=await asaas(cfg,'/subscriptions',{method:'POST',body:{...corpo,callback:{successUrl:retorno,autoRedirect:true}}}) }
+        try { criada=await asaas(cfg,'/subscriptions',{method:'POST',body:escolha ? corpo : {...corpo,callback:{successUrl:retorno,autoRedirect:true}}}) }
         catch(e) {
           // O Asaas só aceita successUrl no domínio cadastrado em Minha Conta → Informações. Sem ele, a cobrança
           // segue sem o redirecionamento: a liberação vem do webhook e a tela do checkout acompanha o pagamento.
-          if(e.status===400 && /successUrl|dom[ií]nio/i.test(e.message)) {
+          if(!escolha && e.status===400 && /successUrl|dom[ií]nio/i.test(e.message)) {
             console.warn('Asaas recusou o successUrl; assinatura criada sem redirecionamento:',e.message)
             criada=await asaas(cfg,'/subscriptions',{method:'POST',body:corpo})
           } else if(ASAAS_INDEFINIDO(e)) {
@@ -580,14 +589,24 @@ export default async function handler(req,res) {
             if(!criada) throw e
           } else throw e
         }
-        if(!criada?.id) { criada=null; throw new Error('O Asaas não confirmou a referência da assinatura.') }
+        if(!criada?.id || (escolha && (criada.customer!==cliente || criada.externalReference!==a.id
+            || (criada.billingType && criada.billingType!==formaSolicitada)))) {
+          criada=null
+          throw new Error('O Asaas não confirmou o vínculo da assinatura.')
+        }
         etapa='vincular'
-        const pagamentos=await listarFaturasAssinatura(cfg,criada.id).catch(()=>({data:[]}))
+        const atual={...a,gateway_cliente_id:cliente,gateway_assinatura_id:criada.id}
+        // Grave o vínculo confirmado antes de consultar a fatura; falha de leitura nunca recria a assinatura.
+        await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,proximo_vencimento:criada.nextDueDate ?? null,erro:null})
+        let consultaConfirmada=true
+        const pagamentos=await (escolha ? faturasParaCheckout(cfg,atual,true) : listarFaturasAssinatura(cfg,criada.id)).catch(()=>{
+          consultaConfirmada=false;return {data:[]}
+        })
         const primeiro=(pagamentos.data ?? []).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))[0]
-        await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,proximo_vencimento:criada.nextDueDate ?? hojeSP(),link_pagamento:primeiro?.invoiceUrl?.startsWith('https://')?primeiro.invoiceUrl:null,erro:null})
-        for(const p of pagamentos.data ?? []) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:p},true)
+        if(primeiro?.invoiceUrl?.startsWith('https://')) await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{link_pagamento:primeiro.invoiceUrl})
+        for(const p of pagamentos.data ?? []) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:escolha?faturaParaSincronizar(atual,p):p},true)
         if(cupom) await rpc('registrar_cupom_desconto',{p_codigo:cupom.codigo,p_org:a.org_id,p_usuario:usuario?.id ?? null,p_assinatura:a.id},true).catch(()=>{})
-        return res.json({id:a.id,url:primeiro?.invoiceUrl ?? null,valor_centavos:a.valor_centavos})
+        return res.json({id:a.id,url:primeiro?.invoiceUrl ?? null,valor_centavos:a.valor_centavos,...(escolha?{forma:formaSolicitada,etapa_checkout:!consultaConfirmada||pagamentos.hasMore?'consulta_pendente':etapaFaturas(pagamentos.data)}:{})})
       } catch(e) {
         const httpAsaas=e instanceof ErroAsaas?e.status:null
         if(etapa==='cliente' || etapa==='assinatura' || etapa==='vincular') {
@@ -636,11 +655,18 @@ export default async function handler(req,res) {
       }
       // sincronizar (somente master): reprocessa as cobranças direto do Asaas, útil se um webhook se perdeu.
       if(!gid) return res.status(409).json({error:'Assinatura ainda não criada no gateway'})
-      const sub=await asaas(cfg,`/subscriptions/${gid}`).catch(e=>{ if(e.status===404) return {deleted:true}; throw e })
-      const pagamentos=sub.deleted?{data:[]}:await asaas(cfg,`/payments?subscription=${gid}&limit=100`)
-      for(const p of pagamentos.data ?? []) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:p},true)
-      if(sub.deleted || sub.status==='INACTIVE') await rpc('encerrar_assinatura_gateway',{p_gateway_id:a.gateway_assinatura_id,p_motivo:'Encerrada no Asaas (sincronização)'},true)
-      return res.json({ok:true,faturas:(pagamentos.data ?? []).length,encerrada:!!(sub.deleted || sub.status==='INACTIVE')})
+      if(!cfg?.apiKey) return res.status(503).json({error:'A conta Asaas do ambiente em uso não está configurada.'})
+      // 404 não significa cancelamento: a conta/ambiente consultado pode não ser a origem.
+      const sub=await asaas(cfg,`/subscriptions/${gid}`).catch(e=>{ if(e.status===404) return null; throw e })
+      if(!sub || sub.id!==a.gateway_assinatura_id || sub.externalReference!==a.id || !a.gateway_cliente_id || sub.customer!==a.gateway_cliente_id) {
+        return res.status(409).json({error:'O Asaas não confirmou esta assinatura e seu pagador no ambiente em uso. Nenhum vínculo foi alterado.'})
+      }
+      const encerrada=sub.deleted===true || sub.status==='INACTIVE'
+      const pagamentos=encerrada?{data:[],hasMore:false}:await faturasParaCheckout(cfg,a,true)
+      if(pagamentos.hasMore) return res.status(409).json({error:'O Asaas retornou uma lista parcial. Nenhuma fatura foi sincronizada.'})
+      for(const p of pagamentos.data) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:faturaParaSincronizar(a,p)},true)
+      if(encerrada) await rpc('encerrar_assinatura_gateway',{p_gateway_id:a.gateway_assinatura_id,p_motivo:'Encerrada no Asaas (sincronização)'},true)
+      return res.json({ok:true,faturas:pagamentos.data.length,encerrada,etapa_checkout:encerrada?'assinatura_encerrada':etapaFaturas(pagamentos.data)})
     }
 
     // ------------------------------------------------------------------ Cobranças avulsas (master)
