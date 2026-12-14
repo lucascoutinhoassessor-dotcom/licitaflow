@@ -9,7 +9,7 @@ export interface MercadoItem {
   base?: 'item_exato' | 'familia'; codigo_item?: number | null
   /** Marcas e fornecedores mais frequentes na amostra. */
   marcas?: { nome: string; n: number }[]; fornecedores?: { nome: string; n: number }[]
-  metodo?:string;amostra?:number;excluidos?:number;incompleto?:boolean;catalogo_nome?:string;periodo?:{de:string;ate:string};q1?:number;q3?:number;dispersao?:number;evidencias?:import('./estudoPrecos').EvidenciaPreco[];avisos?:string[]
+  metodo?:string;amostra?:number;compras_distintas?:number;excluidos?:number;incompleto?:boolean;catalogo_nome?:string;periodo?:{de:string;ate:string};q1?:number;q3?:number;dispersao?:number;evidencias?:import('./estudoPrecos').EvidenciaPreco[];avisos?:string[]
   /** Estudo ponderado (v2): preço de referência que pesa aderência, recência, quantidade parecida e mesma UF do órgão. */
   referencia?: number; p25?: number; p75?: number
   recortes?: Partial<Record<'uf' | 'quantidade' | 'recentes', import('./estudoPrecos').RecortePreco>>
@@ -44,8 +44,12 @@ export function unidadeCurta(u: string | null | undefined): string {
   return mapa[base] ?? mapa[junto] ?? mapa[primeira] ?? base.toUpperCase().slice(0, 12)
 }
 
-/** Conteúdo da embalagem escrito na unidade do item: "BOBINA 5000" → 5000; "CAIXA C/ 100" → 100; "UN" → null. */
+const EMBALAGENS = new Set(['CX', 'PCT', 'RESMA', 'RL', 'FR', 'GL', 'BOB', 'KIT', 'CJ', 'JG', 'ENV', 'SC', 'SACHE', 'FD', 'LT', 'PT', 'MIL', 'CENTO', 'DZ', 'BOLSA', 'REFIL', 'BL', 'BLT', 'TB', 'BG', 'BD', 'CART', 'BB'])
+export const unidadeEmbalagem = (u: string | null | undefined) => EMBALAGENS.has(unidadeCurta(u))
+
+/** Conteúdo da embalagem na unidade: "BOBINA 5000" → 5000; "CAIXA C/ 100" → 100; "M2" → null. */
 export function capacidadeDaUnidade(u: string | null | undefined): number | null {
+  if (!unidadeEmbalagem(u)) return null
   const m = /(\d{1,7}(?:[.,]\d+)?)/.exec(String(u ?? ''))
   if (!m) return null
   const n = Number(m[1].replace(',', '.'))
@@ -66,7 +70,7 @@ export function itemDoEdital(i: ItemCompra) {
     numero_item: i.numeroItem,
     lote: lote != null && String(lote) !== '0' ? String(lote) : null,
     descricao: String(i.descricao ?? `Item ${i.numeroItem}`).replace(/\s+/g, ' ').trim().slice(0, 4000),
-    unidade: i.unidadeMedida ? unidadeCurta(i.unidadeMedida) : null,
+    unidade: i.unidadeMedida ? (capacidadeDaUnidade(i.unidadeMedida) != null ? i.unidadeMedida.trim() : unidadeCurta(i.unidadeMedida)) : null,
     quantidade: Number(i.quantidade) > 0 ? Number(i.quantidade) : 1,
     valor_ref_unit: i.orcamentoSigiloso ? null : (Number(i.valorUnitarioEstimado) > 0 ? Number(i.valorUnitarioEstimado) : null),
     origem: 'edital' as const,
@@ -173,8 +177,7 @@ export function margemLiquida(preco: number | null | undefined, custo: number | 
 }
 
 /**
- * Chance de vencer com `preco`: parte (ponderada) das compras comparáveis homologadas a um preço igual ou maior.
- * Empate conta metade. É histórica: não sabe quem vai disputar desta vez.
+ * Parcela histórica ponderada acima de `preco`, com meio peso para empate. Não prevê a próxima disputa.
  */
 export function chanceDeVencer(distribuicao: [number, number][] | null | undefined, preco: number | null | undefined): number | null {
   if (!distribuicao?.length || preco == null) return null
@@ -189,53 +192,69 @@ export function chanceDeVencer(distribuicao: [number, number][] | null | undefin
 }
 
 export type SituacaoCotacao = 'competitivo' | 'apertado' | 'dificil' | 'acima_teto' | 'sem_custo' | 'sem_dados'
+export const METODO_COMPARAVEIS = 'ponderado-v3'
+const positivo = (v: number | null | undefined): number | null => v != null && Number.isFinite(v) && v > 0 ? v : null
+
+/** Estudos anteriores podiam usar itens de especificação diferente; não produzem novas sugestões. */
+export function temComprasComparaveis(mercado: MercadoItem | null | undefined): boolean {
+  return !!mercado && mercado.metodo === METODO_COMPARAVEIS && !mercado.outra_unidade &&
+    (mercado.compras_distintas ?? 0) >= 3 && positivo(mercado.referencia) != null
+}
+
 export interface CotacaoItem {
-  /** Preço que mais se parece com o que vence compras como esta (referência ponderada, limitada ao valor do órgão). */
+  /** Referência ponderada das compras homologadas comparáveis; nunca baseada em custo ou orçamento. */
   alvo: number | null
-  /** Preço para registrar a proposta inicial: o valor do órgão (teto) ou, sem ele, o 3º quartil do mercado. */
+  /** Faixa alta das comparáveis, apenas se viável. */
   abertura: number | null
-  /** Seu preço mínimo (custo + composição): não dê lance abaixo dele. */
+  /** Seu preço mínimo (custo + composição). */
   piso: number | null
-  /** Lance final sugerido: o alvo, sem descer do piso. */
+  /** Referência de mercado quando não contraria piso ou teto confirmado. */
   lance: number | null
   chance_piso: number | null; chance_alvo: number | null; margem_alvo: number | null
   situacao: SituacaoCotacao; texto: string
 }
 const NOMES_COTACAO: Record<SituacaoCotacao, { rotulo: string; cor: 'verde' | 'amarelo' | 'vermelho' | 'neutro' | 'azul' }> = {
-  competitivo: { rotulo: 'Competitivo', cor: 'verde' }, apertado: { rotulo: 'Apertado', cor: 'amarelo' }, dificil: { rotulo: 'Difícil', cor: 'vermelho' },
-  acima_teto: { rotulo: 'Acima do teto do órgão', cor: 'vermelho' }, sem_custo: { rotulo: 'Informe o custo', cor: 'azul' }, sem_dados: { rotulo: 'Sem referência', cor: 'neutro' },
+  competitivo: { rotulo: 'Piso competitivo no histórico', cor: 'verde' }, apertado: { rotulo: 'Piso apertado no histórico', cor: 'amarelo' }, dificil: { rotulo: 'Piso alto no histórico', cor: 'vermelho' },
+  acima_teto: { rotulo: 'Piso acima do teto confirmado', cor: 'vermelho' }, sem_custo: { rotulo: 'Viabilidade não calculada', cor: 'azul' }, sem_dados: { rotulo: 'Sem histórico suficiente', cor: 'neutro' },
 }
 export const nomeCotacao = (s: SituacaoCotacao) => NOMES_COTACAO[s]
 const pctTexto = (v: number) => `${Math.round(v * 100)}%`
 
-/** Cotação do item para a empresa: abertura, alvo, piso, lance sugerido e a chance de vencer em cada um. */
-export function cotarItem({ valorOrgao, mercado, custo, margem, parametros }: { valorOrgao: number | null | undefined; mercado: MercadoItem | null | undefined; custo: number | null | undefined; margem: number | null | undefined; parametros?: ParametrosCotacao | null }): CotacaoItem {
-  const r2 = (v: number | null) => (v == null ? null : Math.round(v * 100) / 100)
-  const orgao = valorOrgao != null && valorOrgao > 0 ? valorOrgao : null
-  const confiavel = !!mercado && !mercado.outra_unidade && (mercado.amostra ?? mercado.n) >= 3
-  const ref = confiavel ? (mercado!.referencia ?? mercado!.mediana) : null
-  const alvo = ref != null ? (orgao != null ? Math.min(ref, orgao) : ref) : orgao
-  const p75 = confiavel ? (mercado!.p75 ?? mercado!.q3 ?? null) : null
+/** Orçamento estimado não é teto. Um teto só entra nesta função quando confirmado separadamente. */
+export function cotarItem({ mercado, custo, margem, parametros, tetoConfirmado }: {
+  mercado: MercadoItem | null | undefined; custo: number | null | undefined; margem: number | null | undefined
+  parametros?: ParametrosCotacao | null; tetoConfirmado?: number | null
+}): CotacaoItem {
+  const r2 = (v: number | null) => v == null ? null : Math.round(v * 100) / 100
+  const teto = positivo(tetoConfirmado)
+  const comparavel = temComprasComparaveis(mercado)
+  const alvo = r2(comparavel ? positivo(mercado?.referencia) : null)
+  const faixaAlta = r2(comparavel ? positivo(mercado?.p75 ?? mercado?.q3) : null) ?? alvo
   const piso = precoMinimo(custo, margem, parametros)
-  let abertura = orgao ?? (p75 != null && alvo != null ? Math.max(p75, alvo) : alvo)
-  if (abertura != null && piso != null && abertura < piso && (orgao == null || piso <= orgao)) abertura = piso
-  const dist = confiavel ? mercado!.distribuicao ?? null : null
+  const viavel = (v: number | null) => v != null && v > 0 && (piso == null || v >= piso) && (teto == null || v <= teto)
+  const abertura = viavel(faixaAlta) ? faixaAlta : viavel(alvo) ? alvo : null
+  const lance = viavel(alvo) ? alvo : null
+  const dist = comparavel ? mercado?.distribuicao : null
   const chance_piso = chanceDeVencer(dist, piso), chance_alvo = chanceDeVencer(dist, alvo)
   const margem_alvo = margemLiquida(alvo, custo, parametros)
-  // Acima do teto do órgão não há lance possível sem prejuízo.
-  const lance = orgao != null && piso != null && piso > orgao ? null : alvo != null ? (piso != null ? Math.max(alvo, piso) : alvo) : piso
-  const base = { alvo: r2(alvo), abertura: r2(abertura), piso: r2(piso), lance: r2(lance), chance_piso, chance_alvo, margem_alvo }
-  if (alvo == null) return { ...base, situacao: 'sem_dados', texto: 'Sem valor do órgão nem compras comparáveis: pesquise o item no catálogo ou informe o valor de referência.' }
-  if (piso == null) {
-    return { ...base, situacao: 'sem_custo', texto: ref != null
-      ? `Compras como esta saem por volta de ${moeda(alvo)}. Informe o seu custo para saber até onde pode ir nos lances.`
-      : 'Só há o valor do órgão. Informe o seu custo e pesquise o mercado para saber até onde ir nos lances.' }
-  }
-  if (orgao != null && piso > orgao) return { ...base, situacao: 'acima_teto', texto: `Seu preço mínimo (${moeda(piso)}) passa do valor do órgão (${moeda(orgao)}): a proposta seria desclassificada. Negocie o custo com o fornecedor ou revise a composição.` }
-  const margemTxt = margem_alvo != null ? ` No preço-alvo, sua margem líquida fica em ${String(margem_alvo).replace('.', ',')}%.` : ''
-  if (chance_piso == null) return { ...base, situacao: 'competitivo', texto: `Seu preço mínimo cabe no valor do órgão.${margemTxt}` }
-  if (chance_piso >= 0.5) return { ...base, situacao: 'competitivo', texto: `No seu preço mínimo, você teria vencido ${pctTexto(chance_piso)} das compras comparáveis.${margemTxt}` }
-  if (chance_piso >= 0.2) return { ...base, situacao: 'apertado', texto: `No seu preço mínimo, você teria vencido só ${pctTexto(chance_piso)} das compras comparáveis: pouco espaço para lances.${margemTxt}` }
-  return { ...base, situacao: 'dificil', texto: `Seu preço mínimo fica acima de ${pctTexto(1 - chance_piso)} dos preços que venceram compras comparáveis. Busque custo menor antes de disputar.` }
+  // Mostra o piso em centavos sem arredondá-lo para baixo.
+  const base = { alvo, abertura, piso: piso == null ? null : Math.ceil(piso * 100 - 1e-8) / 100, lance, chance_piso, chance_alvo, margem_alvo }
+  if (teto != null && piso != null && piso > teto) return { ...base, situacao: 'acima_teto', texto: `Seu piso (${moeda(piso)}) supera o teto confirmado (${moeda(teto)}). A referência do mercado não muda; não há preço viável dentro desse teto.` }
+  if (alvo == null || alvo <= 0) return { ...base, situacao: 'sem_dados', texto: 'Não há pelo menos 3 compras homologadas comparáveis no estudo atual para sugerir preço. Gere o estudo, confira o catálogo ou informe sua proposta manualmente.' }
+  const restricao = lance == null
+    ? piso != null && alvo < piso
+      ? ' A referência do mercado está abaixo do seu piso; confira a viabilidade antes de propor.'
+      : ' A referência do mercado excede o teto confirmado; confira o edital antes de propor.'
+    : ''
+  if (piso == null) return { ...base, situacao: 'sem_custo', texto: `Compras comparáveis indicam ${moeda(alvo)}. Informe seu custo e margem/composição para calcular o piso.${restricao}` }
+  if (chance_piso == null) return { ...base, situacao: lance == null ? 'apertado' : 'competitivo', texto: `Compras comparáveis indicam ${moeda(alvo)}.${restricao}` }
+  const situacao = chance_piso >= 0.5 && lance != null ? 'competitivo' : chance_piso >= 0.2 ? 'apertado' : 'dificil'
+  return { ...base, situacao, texto: `Na amostra ponderada, ${pctTexto(chance_piso)} do histórico ficou acima do seu piso (empates contam pela metade).${restricao}` }
 }
 const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+/** Calcula um preenchimento automático, sem substituir preços definidos manualmente. */
+export function sugerirPreenchimento(item: { mercado?: MercadoItem | null; custo_unit: number | null; margem_min_pct: number | null; preco_proposto_unit?: number | null }, parametros?: ParametrosCotacao | null): number | null {
+  if (item.preco_proposto_unit != null) return null
+  return cotarItem({ mercado: item.mercado, custo: item.custo_unit, margem: item.margem_min_pct, parametros }).abertura
+}

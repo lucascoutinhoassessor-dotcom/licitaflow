@@ -83,17 +83,34 @@ describe('cotação personalizada', () => {
     expect(chanceDeVencer(d, 20)).toBe(0)
     expect(chanceDeVencer(null, 10)).toBeNull()
   })
-  it('recomenda abertura, alvo, piso e lance para a empresa', async () => {
+  it('preserva a embalagem do edital no item importado e não confunde m² com conteúdo', async () => {
+    const { capacidadeDaUnidade } = await import('./cotador')
+    expect(itemDoEdital({ numeroItem: 1, unidadeMedida: 'CAIXA C/100', valorUnitarioEstimado: 0 }).unidade).toBe('CAIXA C/100')
+    expect(capacidadeDaUnidade('M2')).toBeNull()
+  })
+  const mercado = { unidade: 'UN', n: 4, amostra: 4, compras_distintas: 4, metodo: 'ponderado-v3', minimo: 10, maximo: 16, media: 13, mediana: 13, referencia: 13, p75: 15, consultado_em: '', distribuicao: [[10, 1], [12, 1], [14, 1], [16, 1]] as [number, number][] }
+  it('baseia alvo, abertura e lance no histórico, e não substitui pelo piso ou teto', async () => {
     const { cotarItem } = await import('./cotador')
-    const mercado = { unidade: 'UN', n: 4, amostra: 4, minimo: 10, maximo: 16, media: 13, mediana: 13, referencia: 13, p75: 15, consultado_em: '', distribuicao: [[10, 1], [12, 1], [14, 1], [16, 1]] as [number, number][] }
-    expect(cotarItem({ valorOrgao: 18, mercado, custo: 8, margem: 10, parametros: { impostos_pct: 10 } })).toMatchObject({ abertura: 18, alvo: 13, piso: 10, lance: 13, chance_piso: 0.88, situacao: 'competitivo' })
-    expect(cotarItem({ valorOrgao: 18, mercado, custo: 12, margem: 10, parametros: { impostos_pct: 10 } }).situacao).toBe('apertado')
-    expect(cotarItem({ valorOrgao: 18, mercado, custo: 13, margem: 10, parametros: { impostos_pct: 10 } }).situacao).toBe('dificil')
-    expect(cotarItem({ valorOrgao: 12, mercado, custo: 13, margem: 10, parametros: null })).toMatchObject({ situacao: 'acima_teto', lance: null })
-    expect(cotarItem({ valorOrgao: null, mercado, custo: null, margem: null }).situacao).toBe('sem_custo')
-    expect(cotarItem({ valorOrgao: null, mercado, custo: null, margem: null }).abertura).toBe(15)
-    expect(cotarItem({ valorOrgao: null, mercado: null, custo: 5, margem: 10 }).situacao).toBe('sem_dados')
-    // Alvo nunca passa do valor do órgão.
-    expect(cotarItem({ valorOrgao: 11, mercado, custo: null, margem: null }).alvo).toBe(11)
+    expect(cotarItem({ mercado, custo: 8, margem: 10, parametros: { impostos_pct: 10 } })).toMatchObject({ abertura: 15, alvo: 13, piso: 10, lance: 13, chance_piso: 0.88, situacao: 'competitivo' })
+    expect(cotarItem({ mercado, custo: 12, margem: 10, parametros: { impostos_pct: 10 } })).toMatchObject({ abertura: 15, alvo: 13, piso: 15, lance: null })
+    expect(cotarItem({ mercado, custo: 13, margem: 10, parametros: { impostos_pct: 10 } })).toMatchObject({ abertura: null, alvo: 13, piso: 16.25, lance: null, situacao: 'dificil' })
+    expect(cotarItem({ mercado, custo: 13, margem: 10, tetoConfirmado: 12 })).toMatchObject({ abertura: null, alvo: 13, lance: null, situacao: 'acima_teto' })
+    expect(cotarItem({ mercado, custo: null, margem: null, tetoConfirmado: 11 })).toMatchObject({ abertura: null, alvo: 13, lance: null })
+    expect(cotarItem({ mercado, custo: null, margem: null, tetoConfirmado: 14 })).toMatchObject({ abertura: 13, alvo: 13, lance: 13 })
+    expect(cotarItem({ mercado, custo: null, margem: null })).toMatchObject({ abertura: 15, alvo: 13, situacao: 'sem_custo' })
+  })
+  it('não recomenda com histórico ausente, antigo, inválido, incompatível ou com poucas compras distintas', async () => {
+    const { cotarItem } = await import('./cotador')
+    for (const base of [null, { ...mercado, metodo: 'ponderado-v2' }, { ...mercado, referencia: Infinity }, { ...mercado, outra_unidade: true }, { ...mercado, compras_distintas: 2 }]) {
+      expect(cotarItem({ mercado: base, custo: 5, margem: 10 })).toMatchObject({ alvo: null, abertura: null, lance: null, piso: 5.56, situacao: 'sem_dados' })
+    }
+  })
+  it('aplica só sugestão comprovada em item sem preço e exporta o preço definido pelo usuário', async () => {
+    const { sugerirPreenchimento } = await import('./cotador')
+    const item = { numero_item: 1, lote: null, descricao: 'Notebook', unidade: 'UN', quantidade: 2, marca_modelo: null, custo_unit: 8, margem_min_pct: 10 }
+    expect(sugerirPreenchimento({ ...item, mercado })).toBe(15)
+    expect(sugerirPreenchimento({ ...item, mercado, preco_proposto_unit: 12 })).toBeNull()
+    expect(sugerirPreenchimento({ ...item, mercado: null })).toBeNull()
+    expect(planilhaProposta({ empresa: 'Teste', cnpj: '', processo: '', orgao: null }, [{ ...item, preco: 12 }])).toContain('1;;Notebook;UN;2;;12,00;24,00')
   })
 })

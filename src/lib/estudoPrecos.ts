@@ -1,5 +1,5 @@
 import type {CompraPreco,HistoricoPrecos,ItemCatalogo} from './precos'
-import {capacidadeDaUnidade,unidadeCurta,termoDeBusca,type MercadoItem} from './cotador'
+import {capacidadeDaUnidade,unidadeCurta,unidadeEmbalagem,termoDeBusca,METODO_COMPARAVEIS,type MercadoItem} from './cotador'
 
 export interface EvidenciaPreco {
  idCompra:string;item:number|null;descricao:string;unidade:string;quantidade:number|null;preco:number;data:string|null;orgao:string|null;uf:string|null;fornecedor:string|null;marca?:string|null;municipio?:string|null
@@ -11,7 +11,7 @@ export interface EvidenciaPreco {
 /** Recorte da amostra com ao menos 3 compras: mesma UF do órgão, quantidade parecida ou últimos 6 meses. */
 export interface RecortePreco {n:number;mediana:number;rotulo:string}
 export interface EstudoPreco extends MercadoItem {
- metodo:'mediana-iqr-v1'|'ponderado-v2';amostra:number;excluidos:number;incompleto:boolean;catalogo_nome:string;periodo:{de:string;ate:string};q1:number;q3:number;dispersao:number;evidencias:EvidenciaPreco[];avisos:string[]
+ metodo:typeof METODO_COMPARAVEIS;amostra:number;compras_distintas:number;excluidos:number;incompleto:boolean;catalogo_nome:string;periodo:{de:string;ate:string};q1:number;q3:number;dispersao:number;evidencias:EvidenciaPreco[];avisos:string[]
 }
 
 const quantil=(v:number[],p:number)=>{const x=(v.length-1)*p,a=Math.floor(x),b=Math.ceil(x);return v[a]+(v[b]-v[a])*(x-a)}
@@ -25,8 +25,12 @@ export function classificarCatalogo(descricao:string,candidatos:ItemCatalogo[]){
 
 /** Os mais frequentes de uma lista de nomes (marcas, fornecedores). */
 function maisFrequentes(nomes:(string|null|undefined)[],n=5){const m=new Map<string,number>();for(const x of nomes){const k=String(x??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();if(k&&k!=='NULL'&&k!=='NAO INFORMADA')m.set(k,(m.get(k)??0)+1)}return [...m.entries()].map(([nome,q])=>({nome,n:q})).sort((a,b)=>b.n-a.n).slice(0,n)}
-/** Mesma embalagem: quando o item diz o conteúdo (ex.: bobina 5000) e a compra também, eles precisam ser iguais. */
-const mesmaEmbalagem=(cap:number|null,c:CompraPreco)=>!cap||!c.capacidade||Math.abs(c.capacidade-cap)<1e-6
+/** Havendo capacidade conhecida, não junta com embalagem de conteúdo diferente ou desconhecido. */
+const mesmaEmbalagem=(cap:number|null,c:CompraPreco)=>{
+ if(!unidadeEmbalagem(c.unidade))return true
+ const capacidade=c.capacidade&&c.capacidade>0?c.capacidade:capacidadeDaUnidade(c.unidade)
+ return cap==null?capacidade==null:capacidade!=null&&Math.abs(capacidade-cap)<1e-6
+}
 
 // ---------- Especificações: medidas e características que mudam o preço ----------
 
@@ -119,7 +123,7 @@ export function estudarPrecos(h:HistoricoPrecos,item:{unidade:string|null;descri
  const unidade=unidadeCurta(item.unidade);if(!unidade)return null
  const cap=capacidadeDaUnidade(item.unidade)
  const porCompra=new Map<string,CompraPreco>()
- for(const c of h.compras){if(unidadeCurta(c.unidade)!==unidade||!mesmaEmbalagem(cap,c)||!Number.isFinite(c.preco)||c.preco<=0)continue;const data=c.data??c.dataCompra;if(!data||data.slice(0,10)<periodo.de||data.slice(0,10)>periodo.ate)continue;porCompra.set(`${c.idCompra}:${c.numeroItem??''}:${c.cnpj??''}`,c)}
+ for(const c of h.compras){if(!c.idCompra||unidadeCurta(c.unidade)!==unidade||!mesmaEmbalagem(cap,c)||!Number.isFinite(c.preco)||c.preco<=0)continue;const data=c.data??c.dataCompra;if(!data||data.slice(0,10)<periodo.de||data.slice(0,10)>periodo.ate)continue;porCompra.set(`${c.idCompra}:${c.numeroItem??''}:${c.cnpj??''}`,c)}
  const todas=[...porCompra.values()];if(!todas.length)return null
  const base=opcoes.base??(h.exato?'item_exato':'familia')
  const quantidadeItem=opcoes.quantidade??item.quantidade??null
@@ -130,15 +134,15 @@ export function estudarPrecos(h:HistoricoPrecos,item:{unidade:string|null;descri
  const naoDivergentes=avaliadas.filter(x=>!x.divergente),divergentes=avaliadas.length-naoDivergentes.length
  const fortes=naoDivergentes.filter(x=>x.a>=.5)
  const avisos:string[]=[]
- let escolhidas=fortes.length>=3?fortes:naoDivergentes.length?naoDivergentes:avaliadas
- if(!naoDivergentes.length)avisos.push('Nenhuma compra com as mesmas medidas do item: a referência usa compras de especificação diferente. Confira as evidências.')
- else if(fortes.length<3&&specItem.size+termos(item.descricao).size>0&&base==='familia')avisos.push('Poucas compras com descrição parecida com a do item: a referência usa a família do catálogo inteira.')
+ let escolhidas=fortes
+ if(!escolhidas.length)return null
  const menosAderentes=naoDivergentes.length-escolhidas.length
 
  // 2. Valores atípicos pelo intervalo interquartil (mesma regra de antes).
  escolhidas=[...escolhidas].sort((x,y)=>x.c.preco-y.c.preco)
  const valoresBrutos=escolhidas.map(x=>x.c.preco),q1b=quantil(valoresBrutos,.25),q3b=quantil(valoresBrutos,.75),iqr=q3b-q1b
  const amostra=escolhidas.length>=5&&iqr>0?escolhidas.filter(x=>x.c.preco>=Math.max(0,q1b-1.5*iqr)&&x.c.preco<=q3b+1.5*iqr):escolhidas
+ const compras_distintas=new Set(amostra.map(x=>x.c.idCompra)).size
  const vs=amostra.map(x=>x.c.preco),mediana=quantil(vs,.5),q1=quantil(vs,.25),q3=quantil(vs,.75)
 
  // 3. Referência ponderada: o preço que mais se parece com o desta compra (item, escala, região e data).
@@ -157,11 +161,10 @@ export function estudarPrecos(h:HistoricoPrecos,item:{unidade:string|null;descri
 
  // 5. Confiança da referência.
  const aderenciaMedia=r3(pesados.reduce((s,x)=>s+x.a,0)/pesados.length),dispersao=(q3-q1)/mediana
- let pontos=(amostra.length>=8?2:amostra.length>=3?1:0)+(base==='item_exato'?2:aderenciaMedia>=.6?1:0)+(dispersao<=.35?1:0)-(h.incompleto?1:0)
- if(!naoDivergentes.length)pontos-=2
+ const pontos=(compras_distintas>=8?2:compras_distintas>=3?1:0)+(base==='item_exato'?2:aderenciaMedia>=.6?1:0)+(dispersao<=.35?1:0)-(h.incompleto?1:0)
  const confianca:EstudoPreco['confianca']=pontos>=5?'alta':pontos>=3?'media':'baixa'
 
- if(amostra.length<3)avisos.push('Amostra pequena: menos de três compras comparáveis.')
+ if(compras_distintas<3)avisos.push('Amostra pequena: menos de três compras distintas comparáveis. O estudo não sugere preço.')
  if(h.incompleto)avisos.push('A fonte retornou uma consulta parcial. A amostra não representa todas as compras do período.')
  if(dispersao>.5)avisos.push('Grande variação entre os preços. Confira especificações, quantidade, local de entrega e condições de cada compra.')
  if(divergentes)avisos.push(`${divergentes} compra(s) com medida diferente da do item (ex.: gramatura, volume, potência) ficaram fora do estudo.`)
@@ -169,7 +172,7 @@ export function estudarPrecos(h:HistoricoPrecos,item:{unidade:string|null;descri
 
  const ordenadas=[...pesados].sort((a,b)=>b.peso-a.peso)
  return {
-  metodo:'ponderado-v2',base,codigo_item:opcoes.codigo_item??null,
+  metodo:METODO_COMPARAVEIS,compras_distintas,base,codigo_item:opcoes.codigo_item??null,
   marcas:maisFrequentes(amostra.map(x=>x.c.marca)),fornecedores:maisFrequentes(amostra.map(x=>x.c.fornecedor)),
   unidade,n:amostra.length,amostra:amostra.length,minimo:vs[0],maximo:vs.at(-1)!,media:vs.reduce((s,v)=>s+v,0)/vs.length,mediana,q1,q3,dispersao,
   referencia:r2(referencia),p25:r2(p25),p75:r2(p75),recortes:Object.fromEntries(Object.entries(recortes).filter(([,v])=>v)),

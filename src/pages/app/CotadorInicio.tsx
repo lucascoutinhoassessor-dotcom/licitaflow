@@ -25,8 +25,7 @@ export default function CotadorInicio() {
       <Card className="mb-5 p-5 sm:p-6">
         <h1 className="flex items-center gap-2 text-xl font-semibold"><Calculator className="h-6 w-6 text-primary" />Cotador <Badge cor="azul">Beta</Badge></h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Importa os itens do edital, pesquisa o preço de mercado de cada um nas compras públicas dos últimos 12 meses, calcula o seu
-          preço-limite com custo e margem, sugere o preço da proposta e baixa a planilha pronta.
+          Importa itens do edital e pesquisa compras homologadas comparáveis. Usa esse histórico para sugerir preço; seus custos e sua margem calculam um piso separado. Você pode revisar a proposta e baixar a planilha.
         </p>
         {u && <p className="mt-3 text-xs text-muted-foreground">Processos cotados neste mês: {u.usadas ?? 0}{u.limite === null ? '' : ` de ${textoLimite(u.limite)}`.replace(' por mês', '')}. Cada processo conta uma vez por mês.</p>}
       </Card>
