@@ -12,6 +12,10 @@ const BLOQUEIOS_DE_CONTRATACAO=['Teste grátis encerrado (automático)','Contrat
 export const config={maxDuration:120}
 
 const UUID=/^[0-9a-f-]{36}$/i
+const ASAAS_REVISAO_PREFIXO='asaas_assinatura_incerta:'
+const ASAAS_REVISAO_MSG='O Asaas não confirmou a criação da assinatura. Não refaça o pagamento; peça ao suporte para conferir este pedido.'
+const ASAAS_INDEFINIDO=e=>!(e instanceof ErroAsaas) || e.status>=500 || e.status===408
+
 // Ações que dono/administrador da organização pode pedir; o restante é exclusivo do master.
 const ACOES_CLIENTE=['assinar','trocar_plano','cancelar_assinatura','conferir_cupom','resgatar_cupom','checkout_cliente','checkout_assinatura','pagar_cartao','comprar_creditos_ia','comprar_modulo','verificar_modulo']
 
@@ -323,6 +327,9 @@ export default async function handler(req,res) {
       const {cfg}=await carregarAsaas()
       if(!cfg?.ativo) return res.status(503).json({error:'Pagamentos ainda não ativados pela plataforma. Fale com o atendimento.'})
       if(!admin && (await rpc('pode_gerir_cobranca',{p_org:body.org}))!==true) return res.status(403).json({error:'Somente o dono ou um administrador da organização contrata o plano'})
+      // Um 5xx pode ter ocorrido depois de o Asaas criar a assinatura. Preserve a referência para conferência.
+      const [emRevisao]=await sv(`/rest/v1/assinaturas?select=id&org_id=eq.${body.org}&erro=like.${encodeURIComponent(ASAAS_REVISAO_PREFIXO+'*')}&status=eq.pendente&limit=1`)
+      if(emRevisao) return res.status(409).json({error:ASAAS_REVISAO_MSG})
       // Pedido ainda não pago: mesmo plano e ciclo reaproveita a cobrança; outro plano/ciclo substitui o pedido.
       // Assim o cliente pode voltar, trocar de plano ou gerar de novo sem esbarrar em "assinatura em vigor".
       const [existente]=await sv(`/rest/v1/assinaturas?select=*&org_id=eq.${body.org}&status=eq.pendente&pago_ate=is.null&gateway_assinatura_id=not.is.null`)
@@ -368,6 +375,8 @@ export default async function handler(req,res) {
         ;[a]=await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{valor_centavos:Math.max(100,a.valor_centavos-desconto)})
       }
       let criada=null
+      let etapa='preparar'
+      let cliente=null
       try {
         const [[org],[plano],anteriores,usuario]=await Promise.all([
           sv(`/rest/v1/organizations?select=id,nome&id=eq.${a.org_id}`),
@@ -375,14 +384,19 @@ export default async function handler(req,res) {
           sv(`/rest/v1/assinaturas?select=gateway_cliente_id&org_id=eq.${a.org_id}&documento=eq.${a.documento}&gateway_cliente_id=not.is.null&limit=1`),
           banco('/auth/v1/user'),
         ])
-        let cliente=anteriores[0]?.gateway_cliente_id
+        cliente=anteriores[0]?.gateway_cliente_id
         if(!cliente) {
           const fone=String(body.telefone ?? '').replace(/\D/g,'')
+          etapa='cliente'
           const c=await asaas(cfg,'/customers',{method:'POST',body:{name:org.nome,cpfCnpj:a.documento,email:usuario?.email || undefined,mobilePhone:fone.length>=10 && fone.length<=11?fone:undefined,externalReference:a.org_id,notificationDisabled:false}})
           cliente=c.id
         }
         const retorno=`${(env.BILLING_PUBLIC_URL || URL_SITE).replace(/\/$/,'')}/obrigado?org=${a.org_id}`
         const corpo=corpoAssinatura(a,cliente,plano?.nome ?? a.plano_id)
+        // Deixe o marcador registrado antes do POST: também protege se a função cair sem responder.
+        const [emEnvio]=await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}&status=eq.pendente`,{gateway_cliente_id:cliente,erro:ASAAS_REVISAO_PREFIXO+cfg.ambiente+':enviando'})
+        if(!emEnvio) throw new Error('O pedido não está mais disponível.')
+        etapa='assinatura'
         try { criada=await asaas(cfg,'/subscriptions',{method:'POST',body:{...corpo,callback:{successUrl:retorno,autoRedirect:true}}}) }
         catch(e) {
           // O Asaas só aceita successUrl no domínio cadastrado em Minha Conta → Informações. Sem ele, a cobrança
@@ -391,6 +405,8 @@ export default async function handler(req,res) {
           console.warn('Asaas recusou o successUrl; assinatura criada sem redirecionamento:',e.message)
           criada=await asaas(cfg,'/subscriptions',{method:'POST',body:corpo})
         }
+        if(!criada?.id) { criada=null; throw new Error('O Asaas não confirmou a referência da assinatura.') }
+        etapa='vincular'
         const pagamentos=await asaas(cfg,`/subscriptions/${encodeURIComponent(criada.id)}/payments`).catch(()=>({data:[]}))
         const primeiro=(pagamentos.data ?? []).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))[0]
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,proximo_vencimento:criada.nextDueDate ?? hojeSP(),link_pagamento:primeiro?.invoiceUrl?.startsWith('https://')?primeiro.invoiceUrl:null,erro:null})
@@ -398,8 +414,18 @@ export default async function handler(req,res) {
         if(cupom) await rpc('registrar_cupom_desconto',{p_codigo:cupom.codigo,p_org:a.org_id,p_usuario:usuario?.id ?? null,p_assinatura:a.id},true).catch(()=>{})
         return res.json({id:a.id,url:primeiro?.invoiceUrl ?? null,valor_centavos:a.valor_centavos})
       } catch(e) {
-        // Sem assinatura criada no Asaas, o pedido é descartado e pode ser refeito; com assinatura criada fica para revisão.
-        await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,criada?{gateway_assinatura_id:criada.id,erro:String(e.message).slice(0,300)}:{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:'Falha ao criar no gateway',erro:String(e.message).slice(0,300)}).catch(()=>{})
+        const httpAsaas=e instanceof ErroAsaas?e.status:null
+        if(etapa==='cliente' || etapa==='assinatura' || etapa==='vincular') {
+          // Não grave documentos, chaves, e-mail ou o corpo do gateway no log.
+          console.warn('checkout_asaas_falhou',{pedido:a.id,ambiente:cfg.ambiente,etapa,statusAsaas:httpAsaas})
+        }
+        if(!criada && etapa==='assinatura' && ASAAS_INDEFINIDO(e)) {
+          // Não repita POST. A mesma referência permite confirmar a tentativa via Asaas.
+          await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,erro:ASAAS_REVISAO_PREFIXO+cfg.ambiente+':'+(httpAsaas??'sem_resposta')})
+          return res.status(502).json({error:ASAAS_REVISAO_MSG})
+        }
+        await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,criada?{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,erro:String(e.message).slice(0,300)}:{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:'Falha ao criar no gateway',erro:String(e.message).slice(0,300)}).catch(()=>{})
+        if(etapa==='cliente' && ASAAS_INDEFINIDO(e)) return res.status(502).json({error:'O Asaas não confirmou o cadastro para cobrança. Nenhuma assinatura foi solicitada nesta tentativa. Peça ao suporte para conferir o cadastro.'})
         throw e
       }
     }
@@ -413,6 +439,7 @@ export default async function handler(req,res) {
       const gid=a.gateway_assinatura_id && encodeURIComponent(a.gateway_assinatura_id)
 
       if(body.acao==='cancelar_assinatura') {
+        if(!admin && String(a.erro??'').startsWith(ASAAS_REVISAO_PREFIXO)) return res.status(409).json({error:ASAAS_REVISAO_MSG})
         if(gid) await asaas(cfg,`/subscriptions/${gid}`,{method:'DELETE'}).catch(e=>{ if(e.status!==404) throw e })
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:String(body.motivo ?? (admin?'Cancelada pelo master':'Cancelada pelo cliente')).slice(0,300)})
         return res.json({ok:true,acesso_ate:a.pago_ate})
