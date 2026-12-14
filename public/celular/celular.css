@@ -64,3 +64,10 @@ h1 { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orie
 .ajustes-conta a, .ajustes-conta button.link { display: inline-flex; align-items: center; width: auto; min-height: 44px; }
 .avisos-lista li { border-top: 1px solid var(--borda); padding: 10px 0; overflow-wrap: anywhere; }
 .avisos-lista span { display: block; color: var(--mudo); }
+
+#orientarAjustes { width: min(440px, calc(100% - 28px)); padding: 18px; max-height: calc(100% - 28px); color: var(--texto); background: var(--cartao); border: 1px solid #334155; border-radius: 16px; }
+#orientarAjustes::backdrop { background: rgba(2, 6, 23, .78); }
+#orientarAjustes li { padding-inline-start: 10px; border-inline-start: 2px solid var(--ambar); }
+#orientarAjustes .acoes button { flex: 1 1 auto; }
+.ajustes li details { margin-top: 5px; }
+.ajustes li summary { cursor: pointer; color: #7dd3fc; min-height: 32px; align-content: center; }
