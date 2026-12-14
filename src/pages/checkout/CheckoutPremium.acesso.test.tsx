@@ -67,7 +67,7 @@ it('separa escolha da forma, total e resumo no checkout público', () => {
 })
 
 it('apresenta a espera sem confundir consulta com cobrança ou confirmação', () => {
-  const markup = renderToStaticMarkup(<StaticRouter><StatusPrimeiraCobranca pedido="referencia-teste" consultando={true} reconsultar={() => {}} /></StaticRouter>)
+  const markup = renderToStaticMarkup(<StaticRouter location="/checkout"><StatusPrimeiraCobranca pedido="referencia-teste" consultando={true} reconsultar={() => {}} /></StaticRouter>)
   expect(markup).toContain('Conferindo a cobrança com o Asaas')
   expect(markup).toContain('Consultar este pagamento')
   expect(markup).toContain('Ver referência')
