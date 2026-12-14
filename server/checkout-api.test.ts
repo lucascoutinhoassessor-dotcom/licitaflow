@@ -12,7 +12,7 @@ const cartao=()=>({nome:'Teste Pagador',numero:'5162306219378829',mes:'12',ano:S
 const titular={nome:'Teste Pagador',email:'teste@example.com',documento:'24971563792',cep:'89223005',numero:'277',telefone:'47998781877'}
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 
-function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean;alternativa?:boolean}={}) {
+function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean;alternativa?:boolean;emRevisao?:boolean;registrada?:'mesma'|'outra'}={}) {
   vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','anon');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','service')
   vi.stubEnv('ASAAS_API_KEY','asaas-teste');vi.stubEnv('ASAAS_ENV','sandbox');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','asaas');vi.stubEnv('VERCEL','1')
   const fetch=vi.fn(async (url:string,options:RequestInit={})=>{
@@ -20,11 +20,16 @@ function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?
     if(u.includes('/rpc/is_platform_admin'))return Response.json(false)
     if(u.includes('/rpc/pode_gerir_cobranca'))return Response.json(op.permissao!==false)
     if(u.includes('/rpc/processar_pagamento_asaas'))return Response.json('fatura registrada')
-    if(u.includes('/rest/v1/assinaturas?'))return Response.json([a])
+    if(u.includes('/rest/v1/assinaturas?')) {
+      if(options.method==='PATCH') return Response.json([a])
+      const incerta={...a,gateway_assinatura_id:null,valor_centavos:19700,ciclo:'mensal',erro:'asaas_assinatura_incerta:sandbox:500'}
+      return Response.json([op.emRevisao?incerta:a])
+    }
     if(u.includes('/plataforma_gateways?'))return Response.json([])
     if(u.includes('/assinatura_faturas?')) {
       if(u.includes('pagamento_iniciado_em.not.is.null'))return Response.json(op.reserva?[{id:fatura}]:[])
       if(options.method==='PATCH')return Response.json(op.bloqueado?[]:[{id:fatura}])
+      if(u.includes('select=gateway_pagamento_id')) return Response.json(op.registrada?[{gateway_pagamento_id:'pay_1'}]:[])
       return Response.json(op.faturaOutra?[]:[{id:fatura,assinatura_id:id,gateway_pagamento_id:'pay_1'}])
     }
     if(u.includes('/payWithCreditCard')){
@@ -40,12 +45,17 @@ function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?
       return Response.json({hasMore:false,data:op.alternativa?[outra,pix]:[outra]})
     }
     if(u.endsWith('/payments/pay_1/pixQrCode'))return Response.json({encodedImage:'imagem',payload:'codigo-pix'})
+    if(u.includes('/subscriptions?externalReference=')) return Response.json({hasMore:false,data:[{
+      id:a.gateway_assinatura_id,customer:a.gateway_cliente_id,externalReference:a.id,status:'ACTIVE',deleted:false,value:197,cycle:'MONTHLY',
+    }]})
     if(u.endsWith('/subscriptions/sub_1'))return Response.json({id:a.gateway_assinatura_id,customer:a.gateway_cliente_id,externalReference:a.id,status:'ACTIVE',deleted:false})
     if(u.endsWith('/customers/cus_1')) {
       if(options.method==='PUT')return Response.json({...cliente,...JSON.parse(String(options.body))})
       return Response.json({...cliente,externalReference:op.clienteOutro?fatura:a.org_id})
     }
-    if(u.endsWith('/payments/pay_1'))return Response.json({...pagamento,status:op.status ?? 'PENDING'})
+    if(u.endsWith('/payments/pay_1'))return Response.json({...pagamento,status:op.status ?? 'PENDING',...(op.registrada?{
+      subscription:op.registrada==='mesma'?'sub_1':'sub_outra',billingType:'PIX',invoiceUrl:'https://www.asaas.com/i/fatura-existente',
+    }:{})})
     throw new Error('URL inesperada: '+u)
   })
   vi.stubGlobal('fetch',fetch)
@@ -87,6 +97,20 @@ describe('autorização e confirmação no checkout',()=>{
     }))
     expect(fetch.mock.calls.filter(([u,o])=>String(u).includes('asaas.com')&&o.method!=='GET')).toHaveLength(0)
     expect(fetch.mock.calls.some(([u])=>String(u).includes('pay_outra'))).toBe(false)
+  })
+  it('retoma no checkout a assinatura do erro 500 e carrega o QR da fatura registrada',async()=>{
+    const fetch=montar({emRevisao:true,vazio:true,registrada:'mesma'}),r=await chamar({acao:'checkout_assinatura'})
+    const vinculo=fetch.mock.calls.find(([u,o])=>u.includes('/assinaturas?')&&o.method==='PATCH')
+    expect(new URL(vinculo![0]).searchParams.get('erro')).toBe('eq.asaas_assinatura_incerta:sandbox:500')
+    expect(JSON.parse(String(vinculo![1].body))).toEqual({gateway_assinatura_id:'sub_1',erro:null})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({id:'pay_1',pago:false,pix:expect.objectContaining({codigo:'codigo-pix'})}))
+    expect(fetch.mock.calls.filter(([u,o])=>u.includes('asaas.com')&&o.method!=='GET')).toHaveLength(0)
+  })
+  it('valida a assinatura na resposta direta antes de usar a fatura registrada',async()=>{
+    const fetch=montar({vazio:true,registrada:'outra'}),r=await chamar({acao:'checkout_assinatura'})
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(fetch.mock.calls.some(([u])=>u.endsWith('/payments/pay_1'))).toBe(true)
+    expect(fetch.mock.calls.some(([u])=>u.includes('pixQrCode')||u.includes('processar_pagamento_asaas'))).toBe(false)
   })
   it('recupera tentativa antiga só após consultar fatura ainda pendente no Asaas',async()=>{
     const fetch=montar(),r=await chamar({acao:'checkout_assinatura'})
