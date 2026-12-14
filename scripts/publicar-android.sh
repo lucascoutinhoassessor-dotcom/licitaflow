@@ -24,12 +24,15 @@ for i in "${!apps[@]}"; do
 done
 if (( ${#mudancas[@]} == 0 )); then echo 'Nenhuma versão aumentou. APKs publicados preservados.'; exit 0; fi
 
-buildtools=$(find "${ANDROID_HOME:?}/build-tools" -mindepth 2 -maxdepth 2 -type f -name apksigner | sort -V | tail -1)
-test -x "$buildtools"
-aapt="$(dirname "$buildtools")/aapt"
+# Use a versão conhecida: o SDK 37 mudou o formato de saída de --print-certs.
+buildtools="${ANDROID_HOME:?}/build-tools/35.0.0"
+if [[ ! -x "$buildtools/apksigner" || ! -x "$buildtools/aapt" ]]; then
+  echo '::error::Instale as ferramentas Android SDK build-tools;35.0.0 para verificar a publicação.'
+  exit 1
+fi
 assinatura() {
   local saida digests
-  saida=$("$buildtools" verify --print-certs "$1") || return 1
+  saida=$("$buildtools/apksigner" verify --print-certs "$1") || return 1
   # Ferramentas recentes podem identificar o signer por faixa de SDK, não apenas por “#1”.
   digests=$(printf '%s\n' "$saida" | sed -nE 's/^[[:space:]]*Signer .+ certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f]{64})[[:space:]]*$/\1/p' | tr 'A-F' 'a-f' | sort -u)
   [[ "$digests" =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -38,7 +41,7 @@ assinatura() {
 for i in "${mudancas[@]}"; do
   nome=${arquivos[i]}
   novo=$(codigo "$dir/versoes.json" "${apps[i]}")
-  metadados=$("$aapt" dump badging "$dir/$nome" | sed -n '1p')
+  metadados=$("$buildtools/aapt" dump badging "$dir/$nome" | sed -n '1p')
   [[ "$metadados" == "package: name='${pacotes[i]}' versionCode='$novo' "* ]]
   gh release download celular --repo "$repo" --pattern "$nome" --dir "$antigo"
   publicado=$(assinatura "$antigo/$nome") || { echo "::error::$nome: não foi possível verificar um único certificado no APK publicado."; exit 1; }

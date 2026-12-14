@@ -88,5 +88,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt" ]]; then
+            sdkmanager 'build-tools;35.0.0'
+          fi
           versao=$(grep -oP 'versionName\s*=\s*"\K[\d.]+' app/build.gradle.kts | head -1)
           bash ../../scripts/publicar-android.sh "$RUNNER_TEMP" "$GITHUB_REPOSITORY" "$versao"
