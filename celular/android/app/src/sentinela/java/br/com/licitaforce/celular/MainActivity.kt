@@ -3,8 +3,6 @@ package br.com.licitaforce.celular
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +13,7 @@ import android.widget.Toast
 /** Tela do app: mostra o painel do LicitaForce, que mora no serviço do vigia (continua vivo com a tela fechada). */
 class MainActivity : Activity() {
     companion object { const val EXTRA_ATUALIZAR = "atualizar" }
+    private val pedidoNotificacoes = 1
 
     /** Aberta pela notificação "Versão nova": já começa a atualização (o Android pede um toque para confirmar). */
     private fun talvezAtualizar(i: Intent?) {
@@ -42,20 +41,19 @@ class MainActivity : Activity() {
     private lateinit var caixa: FrameLayout
     private val principal = Handler(Looper.getMainLooper())
     private var anexado = false
+    private var emPrimeiroPlano = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         talvezAtualizar(intent)
         caixa = FrameLayout(this)
         setContentView(caixa)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
         VigiaService.iniciar(this)
     }
 
     override fun onResume() {
         super.onResume()
+        emPrimeiroPlano = true
         anexar()
         conferirVersao()
     }
@@ -63,29 +61,58 @@ class MainActivity : Activity() {
     /** O serviço pode levar um instante para nascer: tenta de novo até ele existir. */
     private fun anexar() {
         val s = VigiaService.instancia
-        if (s == null) { principal.postDelayed({ if (!isFinishing) anexar() }, 150); return }
+        if (s == null) { principal.postDelayed({ if (emPrimeiroPlano && !isFinishing) anexar() }, 150); return }
         s.telaAberta = true
         val w = s.painel
-        (w.parent as? ViewGroup)?.removeView(w)
-        s.contextoPainel.value.baseContext = this
-        caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (w.parent !== caixa) {
+            (w.parent as? ViewGroup)?.removeView(w)
+            s.contextoPainel.value.baseContext = this
+            caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
         w.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou(${s.portalLogado})", null)
         anexado = true
+    }
+
+    fun solicitarAjuste(qual: String): Boolean {
+        if (!emPrimeiroPlano || isFinishing) return false
+        if (qual == "notificacoes" && Ajustes.podePedirNotificacoes(this)) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), pedidoNotificacoes)
+            return true
+        }
+        if (qual == "bateria" && Ajustes.bateria(this)) {
+            atualizarAjustes()
+            return true
+        }
+        return Ajustes.abrir(this, qual)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == pedidoNotificacoes) atualizarAjustes()
+    }
+
+    private fun atualizarAjustes() {
+        VigiaService.instancia?.painel?.evaluateJavascript("window.lfCelular?.ajustesMudaram?.()", null)
     }
 
     private fun soltar() {
         principal.removeCallbacksAndMessages(null)
         val s = VigiaService.instancia ?: return
-        if (anexado) {
+        if (anexado && s.painel.parent === caixa) {
             caixa.removeView(s.painel)
             s.contextoPainel.value.baseContext = applicationContext
-            anexado = false
         }
+        anexado = false
     }
 
     override fun onPause() {
-        soltar()
+        emPrimeiroPlano = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        soltar()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -97,6 +124,11 @@ class MainActivity : Activity() {
     @Deprecated("Volta do Android antigo; o painel trata a própria navegação.")
     override fun onBackPressed() {
         val w = VigiaService.instancia?.painel
-        if (w != null && w.canGoBack()) w.goBack() else moveTaskToBack(true)
+        if (w == null) { moveTaskToBack(true); return }
+        w.evaluateJavascript("window.lfCelular?.fecharGuiaAjuste?.() === true") { fechou ->
+            if (fechou != "true") {
+                if (w.canGoBack()) w.goBack() else moveTaskToBack(true)
+            }
+        }
     }
 }
