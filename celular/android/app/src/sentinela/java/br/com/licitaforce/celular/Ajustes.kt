@@ -18,8 +18,8 @@ import org.json.JSONObject
  * A tela "Configurar o celular" do painel lê [estado] e abre cada ajuste com [abrir].
  *
  *  - notificacoes: sem elas o Android esconde o serviço e os avisos;
- *  - bateria: fora da economia de bateria (Doze), o vigia mantém a internet e o relógio de 1 minuto;
- *  - sobrepor: "aparecer sobre outros apps" deixa o app voltar para a frente e reabrir o serviço sozinho;
+ *  - bateria: a exceção da otimização reduz restrições em segundo plano, mas não garante atividade contínua;
+ *  - sobrepor: "aparecer sobre outros apps" é opcional e não garante o reinício do serviço;
  *  - inicio: início automático das marcas que travam apps em segundo plano (Xiaomi, Oppo, Vivo, Huawei, Samsung...).
  *    O Android não informa se foi liberado: o painel marca como feito quando o cliente confirma.
  */
@@ -70,17 +70,28 @@ object Ajustes {
     @SuppressLint("BatteryLife")
     fun abrir(tela: Activity, qual: String): Boolean {
         val pacote = Uri.parse("package:${tela.packageName}")
-        val intent = when (qual) {
-            "notificacoes", "notificacoes-config" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        val detalhes = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pacote)
+        val destinos = when (qual) {
+            "notificacoes", "notificacoes-config" -> listOf(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, tela.packageName))
+            "canal" -> listOf(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, tela.packageName)
-            "canal" -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, tela.packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, VigiaService.CANAL_AVISOS)
-            "bateria" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pacote)
-            "sobrepor" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pacote)
-            "detalhes" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pacote)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, VigiaService.CANAL_AVISOS))
+            "bateria" -> listOf(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pacote),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                detalhes,
+            )
+            "sobrepor" -> {
+                // No Android 11+ o destino oficial é a lista; o sistema ignora o pacote.
+                val lista = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) listOf(lista, detalhes)
+                else listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pacote), lista, detalhes)
+            }
+            "detalhes" -> listOf(detalhes)
             else -> return false
         }
-        return runCatching { tela.startActivity(intent) }.isSuccess
+        // O fabricante pode não disponibilizar todos os destinos. Abrir a tela não concede a permissão.
+        return destinos.any { runCatching { tela.startActivity(it) }.isSuccess }
     }
 }
