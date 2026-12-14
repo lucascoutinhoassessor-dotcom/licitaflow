@@ -332,6 +332,11 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
     entrar, sair, prepararConta, sinalDeVida, carregarSessoes, itensMonitorados, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
     marcarLidaVigia: (id) => lidasVigia.add(id),
+    confirmarLeituraChatVigia: async (conta, chave) => {
+      if (!conta || conta !== contaVigia() || !computadorId || !org?.id) return
+      // A coleta existente segue funcionando antes da migração e se a telemetria falhar.
+      await sb.rpc('pav_confirmar_leitura_chat', { p_org: org.id, p_aparelho: computadorId, p_compra: chave })
+    },
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,
   }

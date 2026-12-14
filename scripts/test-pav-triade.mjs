@@ -94,5 +94,54 @@ ok(lote.length === 4 && lote.every((x) => x.payload.url === '/app/agentes/sentin
 await db.query(`update public.pav_sessoes set situacao='encerrada' where org_id=$1`, [org])
 await conferir()
 ok(!(await estado()), 'sem pregão a vigiar o estado é limpo')
-console.log(`${n} verificações da tríade concluídas`)
+
+
+// Piloto: a base inteira continuou com os avisos originais até a liberação desta organização.
+await db.query("update public.plataforma_modulos set estado='teste',orgs_teste=array[$1::uuid] where id='recurso-sentinela-avisos-3min'",[org])
+const compra='15841905900122026'
+await db.query("update public.pav_sessoes set situacao='vigia' where org_id=$1 and chave=$2",[org,compra])
+const ruptura=async()=> (await db.query('select * from licitaflow_pav.vigia_interrupcoes where org_id=$1',[org])).rows[0]
+const adiantar=async(campo,min)=>db.query("update licitaflow_pav.vigia_interrupcoes set "+campo+"="+campo+"-make_interval(mins=>$2::int) where org_id=$1",[org,min])
+async function postura(info,estado) {
+  await db.query("update public.pav_computadores set sinal_em=now()-make_interval(mins=>$2),estado=$3 where id=$1",[pc,info,JSON.stringify(estado)])
+}
+const leitura=async(user,aparelho=pc)=>como(user,"select public.pav_confirmar_leitura_chat($1,$2,$3) ok",[org,aparelho,compra])
+const logado={portais_logados:['comprasgov']}
+await postura(0,logado)
+await conferir()
+ok(!await ruptura(),'piloto: aparelho apto sem leitura nova não cria pane em intervalo longo legítimo')
+ok((await leitura(U1))[0].ok,'piloto: leitor e compra da organização registram carimbo')
+ok(!!await falha(U2,"select public.pav_confirmar_leitura_chat($1,$2,$3)",[org,pc,compra]),'piloto: outro tenant não confirma leitura')
+ok(!(await leitura(U1,'33333333-3333-3333-3333-333333333333'))[0].ok,'piloto: aparelho inexistente não confirma leitura')
+ok(!!await falha(U1,"select * from licitaflow_pav.vigia_leituras_confirmadas"),'piloto: cliente não lê tabela interna')
+
+await postura(0,{portais_logados:[],leitura_portal:'sem_login'})
+const antes=await pushes()
+ok(await conferir()===0 && (await ruptura()).motivo==='sem_login','piloto: primeira perda observada começa relógio sem avisar na hora')
+const inicio=new Date((await ruptura()).desde).getTime()
+await adiantar('desde',2)
+ok(await conferir()===0 && await pushes()===antes,'piloto: não antecipa o primeiro aviso')
+await postura(0,{portais_logados:[],leitura_portal:'sem_leitura'})
+ok(await conferir()===0 && new Date((await ruptura()).desde).getTime()<=inicio-119000 && (await ruptura()).motivo==='sem_leitura','piloto: mudar de motivo não reinicia relógio')
+await adiantar('desde',1)
+// O carimbo anterior também fica anterior ao início simulado, para simular passagem do relógio.
+await db.query("update licitaflow_pav.vigia_leituras_confirmadas set confirmada_em=now()-interval '10 minutes' where org_id=$1",[org])
+ok(await conferir(21)===0 && await conferir(6)===0,'piloto: janela silenciosa preservada até 07:00')
+const [a,b]=await Promise.all([conferir(7),conferir(7)])
+ok(a+b===1 && await pushes()===antes+1,'piloto: duas chamadas no intervalo não duplicam sino ou push')
+ok((await avisos()).at(-1)==='Sentinela sem leitura confirmada','piloto: mensagem distingue login e leitura')
+await adiantar('ultimo_aviso_em',2)
+ok(await conferir()===0,'piloto: intervalo menor que 3 minutos não repete')
+await adiantar('ultimo_aviso_em',1)
+await postura(0,logado)
+ok(await conferir()===1 && !!await ruptura(),'piloto: login e heartbeat sem leitura nova não recuperam')
+await adiantar('ultimo_aviso_em',25)
+ok(await conferir()===1 && await conferir()===0,'piloto: depois de atraso só um aviso, sem descarregar acumulados')
+ok((await leitura(U1))[0].ok && await conferir()===0 && !await ruptura(),'piloto: leitura após pane encerra imediatamente')
+ok((await db.query("select count(*)::int n from licitaflow_sentinela.chat_push where org_id=$1 and aviso like 'vigia:interrupcao:%'",[org])).rows[0].n===0,'piloto: recuperação cancela push atrasado ainda não enviado/reservado')
+await postura(10,logado)
+ok(await conferir()===0 && (await ruptura()).motivo==='desligado','piloto: nova pane rearma sem herdar aviso nem relógio')
+await db.query("update public.pav_sessoes set situacao='encerrada' where org_id=$1",[org])
+ok(await conferir()===0 && !await ruptura(),'piloto: sem compra monitorada não há repetição')
+console.log(n+' verificações da tríade e intervalo concluídas')
 await db.close()

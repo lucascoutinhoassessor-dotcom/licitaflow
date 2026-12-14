@@ -77,6 +77,7 @@ const historico = [] // lances da máquina (enviados e simulados), para a tela
 
 let vigia = null // estado do vigia do chat (criado no início, guardado em userData)
 let vigiando = false
+let leituraVigiaConta = null
 const vigiaStatus = { lidas: 0, ultimaLeitura: null, erro: '', mensagens: 0 }
 
 const portalLiberado = (id) => id === 'demo' || nuvem?.estadoPortal(id) === 'liberado'
@@ -428,7 +429,8 @@ function estadoMaquina() {
       if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
     }
   }
-  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true }
+  const leitura_portal = leituraVigiaConta?.conta === nuvem?.contaVigia() ? leituraVigiaConta?.estado : null
+  return { ...(leitura_portal ? { leitura_portal } : {}), simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true }
 }
 
 /** Registro de cada mudança feita pelo cliente num item: liga, desliga, mínimo, desconto, quando dar lances. */
@@ -560,7 +562,7 @@ async function vigiar() {
   if (!lista.length) return
   vigiando = true
   if (!reg.vigiaUrls) reg.vigiaUrls = new Set()
-  let falhaDeEnvio = false
+  let falhaDeEnvio = false, tentativas = 0, confirmadas = 0
   try {
     for (const p of lista) {
       if (!portalLiberado('comprasgov') || reg.janela.isDestroyed() || !reg.logado || conta !== nuvem.contaVigia()) break
@@ -568,6 +570,7 @@ async function vigiar() {
       if (await lerQuadro(p, conta, chaveCursor, estado[p.chave], wc, reg, agora) === 'sessao') return
       if (await lerItensMonitorados(p, conta, chaveCursor, estado[p.chave], wc, reg, agora) === 'sessao') return
       const itens = comprasgov.itensDe(reg.ctx, p.chave).map((it) => it.item)
+      tentativas++
       let lidas = null, modeloUsado = null, respostas = []
       for (const modelo of vigia.modelos()) {
         const urls = vigiaChat.urlsDe(modelo, p.origem, p.chave, itens)
@@ -625,7 +628,9 @@ async function vigiar() {
       vigiaStatus.ultimaLeitura = agora.toISOString()
       if (!falhaDeEnvio) vigiaStatus.erro = ''
       vigiaStatus.lidas++
+      confirmadas++
       nuvem.marcarLidaVigia(s.id)
+      void nuvem.confirmarLeituraChatVigia(conta, p.chave).catch(() => undefined)
       if (!novos.length) continue
       vigiaStatus.mensagens += novos.length
       const avisos = new Set(paraAvisar.map((e) => e.impressao))
@@ -639,6 +644,10 @@ async function vigiar() {
     vigiaStatus.erro = 'Não foi possível ler o chat agora: ' + (e?.message ?? e)
     registrar('vigia', vigiaStatus.erro)
   } finally {
+    if (conta === nuvem?.contaVigia()) {
+      if (!reg.logado) leituraVigiaConta = { conta, estado: 'sem_login' }
+      else if (tentativas > 0) leituraVigiaConta = { conta, estado: confirmadas ? 'sem_falha_confirmada' : 'sem_leitura' }
+    }
     vigiando = false
     vigia.salvar()
     atualizarUi()

@@ -176,6 +176,11 @@ async function lerCompras() {
         if (lido.novos.length) await gravarEventos(alvo, lido.novos)
         Object.assign(ant, { lidoEm: agora.getTime(), falhas: 0, vistos: lido.vistos })
         await marcarLeitura(alvo)
+        if (!emVigia()) return
+        // A falha de telemetria não reverte o fluxo antigo. O banco anterior não tem esta RPC.
+        void sb.rpc('pav_confirmar_leitura_chat', {
+          p_org: org, p_aparelho: st.aparelhoId, p_compra: alvo.chave,
+        }).then(() => undefined, () => undefined)
         confirmadas++
         st.loginRecusado = false
         st.logadoAntes = true
