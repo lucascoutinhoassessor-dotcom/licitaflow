@@ -12,7 +12,7 @@ import { totalItens } from '@/lib/dominio'
 import { consultarItens } from '@/lib/filtrosOportunidades'
 import { buscarCatalogo, historicoPrecos, type HistoricoPrecos, type ItemCatalogo } from '@/lib/precos'
 import { casarComIA, emLotesIA, type ResultadoIA } from '@/lib/cotadorIA'
-import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, nomeCotacao, planilhaProposta, precoMinimo, termoDeBusca, type ParametrosCotacao } from '@/lib/cotador'
+import { comparacaoOrgao, cotarItem, itemDoEdital, margemLiquida, METODO_COMPARAVEIS, nomeCotacao, planilhaProposta, precoMinimo, sugerirPreenchimento, temComprasComparaveis, termoDeBusca, unidadeCurta, type ParametrosCotacao } from '@/lib/cotador'
 import type { CompraPNCP } from '@/lib/pncp'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
@@ -32,16 +32,18 @@ async function itensDoPncp(controle: string) {
 
 type CodigoExato = { codigo: number; tipo: 'M' | 'S' }
 /** Código exato de cada item no catálogo do Compras.gov.br (CATMAT/CATSER), por número do item, como o edital informa no PNCP. */
-async function codigosDoEdital(controle: string | null | undefined): Promise<Map<number, CodigoExato>> {
-  const mapa = new Map<number, CodigoExato>()
-  if (!controle) return mapa
+async function dadosDoEdital(controle: string | null | undefined) {
+  const codigos = new Map<number, CodigoExato>()
+  const unidades = new Map<number, string>()
+  if (!controle) return { codigos, unidades }
   const itens = await itensDoPncp(controle).catch(() => [])
   for (const i of itens) {
+    if (i.unidadeMedida?.trim()) unidades.set(i.numeroItem, i.unidadeMedida.trim())
     const codigo = Number(i.catalogoCodigoItem)
     const doComprasGov = !i.catalogo || i.catalogo.id === 1 || /compras\.gov/i.test(i.catalogo.nome ?? '')
-    if (doComprasGov && Number.isInteger(codigo) && codigo > 0 && (i.materialOuServico === 'M' || i.materialOuServico === 'S')) mapa.set(i.numeroItem, { codigo, tipo: i.materialOuServico })
+    if (doComprasGov && Number.isInteger(codigo) && codigo > 0 && (i.materialOuServico === 'M' || i.materialOuServico === 'S')) codigos.set(i.numeroItem, { codigo, tipo: i.materialOuServico })
   }
-  return mapa
+  return { codigos, unidades }
 }
 
 /** Primeiro item do catálogo para a descrição, tentando com menos palavras se não achar. */
@@ -122,36 +124,37 @@ function Valor({ rotulo, valor, detalhe, destaque }: { rotulo: string; valor: nu
   )
 }
 
-function LinhaItem({ i, parametros, salvarItem, aoTrocar }: { i: ProcessoItem; parametros: ParametrosCotacao | null; salvarItem: (id: string, dados: Partial<ProcessoItem>) => Promise<void>; aoTrocar: () => void }) {
+function LinhaItem({ i, parametros, salvarItem, aplicarSugestao, aoTrocar }: { i: ProcessoItem; parametros: ParametrosCotacao | null; salvarItem: (id: string, dados: Partial<ProcessoItem>) => Promise<void>; aplicarSugestao: (id: string, preco: number) => Promise<boolean>; aoTrocar: () => void }) {
   const [custo, setCusto] = useState(txt(i.custo_unit))
   const [margem, setMargem] = useState(txt(i.margem_min_pct))
   const [preco, setPreco] = useState(txt(i.preco_proposto_unit))
   const [marca, setMarca] = useState(i.marca_modelo ?? '')
   const m = i.mercado ?? null
-  const cot = cotarItem({ valorOrgao: i.valor_ref_unit, mercado: m, custo: num(custo) ?? null, margem: num(margem) ?? null, parametros })
+  const cot = cotarItem({ mercado: m, custo: num(custo) ?? null, margem: num(margem) ?? null, parametros })
   const sit = nomeCotacao(cot.situacao)
   const gravar = (dados: Partial<ProcessoItem>) => salvarItem(i.id, dados)
   const campo = (rotulo: string, valor: string, set: (v: string) => void, aoSair: () => void, dica?: string) => (
     <label className="block min-w-0"><span className="text-[11px] text-muted-foreground">{rotulo}</span>
       <Input className="h-8 text-sm" inputMode="decimal" value={valor} placeholder={dica} onChange={(e) => set(e.target.value)} onBlur={aoSair} /></label>
   )
-  const ref = m ? (m.referencia ?? m.mediana) : null
+  const ref = cot.alvo
+  const anterior = !!m && m.metodo !== METODO_COMPARAVEIS
   const conf = m?.confianca ? NOME_CONFIANCA[m.confianca] : null
   const recortes = Object.values(m?.recortes ?? {}).filter(Boolean)
   return (
     <div className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted-foreground">Item {i.numero_item ?? '—'}{i.lote ? ` · Lote ${i.lote}` : ''} · {Number(i.quantidade).toLocaleString('pt-BR')} {i.unidade ?? ''} · Valor do órgão {i.valor_ref_unit ? formatarMoeda(i.valor_ref_unit) : 'não informado'}</p>
+          <p className="text-xs text-muted-foreground">Item {i.numero_item ?? '—'}{i.lote ? ` · Lote ${i.lote}` : ''} · {Number(i.quantidade).toLocaleString('pt-BR')} {i.unidade ?? ''} · Estimativa do órgão/TR: {i.valor_ref_unit ? formatarMoeda(i.valor_ref_unit) : 'não informada'}</p>
           <p className="line-clamp-2 text-sm font-medium">{i.descricao}</p>
         </div>
         <Badge cor={sit.cor} title={cot.texto}>{sit.rotulo}</Badge>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Valor rotulo="Proposta inicial" valor={cot.abertura} detalhe={i.valor_ref_unit ? 'No valor do órgão (teto)' : 'Faixa alta do mercado'} />
-        <Valor rotulo="Preço-alvo (onde costuma vencer)" valor={cot.alvo} destaque detalhe={cot.chance_alvo != null ? `Venceria ${pctTxt(cot.chance_alvo)} das comparáveis` : ref == null ? 'Sem compras comparáveis' : null} />
-        <Valor rotulo="Seu preço mínimo" valor={cot.piso} detalhe={cot.piso == null ? 'Informe o custo abaixo' : cot.chance_piso != null ? `Venceria ${pctTxt(cot.chance_piso)} das comparáveis` : 'Não dê lance abaixo'} />
+        <Valor rotulo="Proposta inicial sugerida" valor={cot.abertura} detalhe={cot.abertura != null ? "Faixa das compras comparáveis" : "Sem sugestão automática"} />
+        <Valor rotulo="Referência do mercado" valor={cot.alvo} destaque detalhe={cot.chance_alvo != null ? `${pctTxt(cot.chance_alvo)} da amostra ponderada acima*` : ref == null ? "Histórico insuficiente" : null} />
+        <Valor rotulo="Seu preço mínimo (piso)" valor={cot.piso} detalhe={cot.piso == null ? "Informe custo e margem/composição" : "Calculado a partir dos seus custos"} />
         <Valor rotulo="Lance final sugerido" valor={cot.lance} detalhe={cot.margem_alvo != null ? `Margem líquida no alvo: ${String(cot.margem_alvo).replace('.', ',')}%` : null} />
       </div>
       <p className={cn('mt-1.5 text-xs', ['acima_teto', 'dificil'].includes(cot.situacao) ? 'text-red-600' : cot.situacao === 'apertado' ? 'text-amber-600' : 'text-muted-foreground')}>{cot.texto}</p>
@@ -161,8 +164,11 @@ function LinhaItem({ i, parametros, salvarItem, aoTrocar }: { i: ProcessoItem; p
         {campo('Margem do item (%)', margem, setMargem, () => { const v = num(margem); if (v !== undefined && (v == null || v < 100)) gravar({ margem_min_pct: v, preco_limite_unit: precoMinimo(num(custo) ?? null, v, parametros) }) }, parametros?.margem_pct != null ? `padrão ${txt(parametros.margem_pct)}` : 'ex.: 15')}
         <label className="block min-w-0"><span className="text-[11px] text-muted-foreground">Preço da proposta (R$)</span>
           <div className="flex gap-1">
-            <Input className="h-8 text-sm" inputMode="decimal" value={preco} placeholder={cot.abertura != null ? txt(cot.abertura) : ''} onChange={(e) => setPreco(e.target.value)} onBlur={() => { const v = num(preco); if (v !== undefined) gravar({ preco_proposto_unit: v }) }} />
-            {cot.abertura != null && txt(cot.abertura) !== preco && <button type="button" title="Usar a proposta inicial sugerida" className="rounded-md border px-2 text-primary hover:bg-muted" onClick={() => { setPreco(txt(cot.abertura)); gravar({ preco_proposto_unit: cot.abertura }) }}><Wand2 className="h-3.5 w-3.5" /></button>}
+            <Input className="h-8 text-sm" inputMode="decimal" value={preco} placeholder={cot.abertura != null ? txt(cot.abertura) : ''} onChange={(e) => setPreco(e.target.value)} onBlur={() => { const v = num(preco); if (v !== undefined && v !== (i.preco_proposto_unit ?? null)) gravar({ preco_proposto_unit: v }) }} />
+            {cot.abertura != null && i.preco_proposto_unit == null && !preco.trim() && <button type="button" title="Usar a proposta inicial sugerida" className="rounded-md border px-2 text-primary hover:bg-muted" onClick={async () => {
+              const sugestao = cot.abertura
+              if (sugestao != null && await aplicarSugestao(i.id, sugestao)) setPreco(txt(sugestao))
+            }}><Wand2 className="h-3.5 w-3.5" /></button>}
           </div>
         </label>
         <label className="block min-w-0"><span className="text-[11px] text-muted-foreground">Marca / modelo</span>
@@ -172,7 +178,7 @@ function LinhaItem({ i, parametros, salvarItem, aoTrocar }: { i: ProcessoItem; p
       <details className="mt-3 rounded-lg border bg-muted/30 p-3 text-xs">
         <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
           <strong className="text-sm">Pesquisa de mercado</strong>
-          {m ? <span className="tabular-nums">{m.amostra ?? m.n} compras · referência {formatarMoeda(ref!)}</span> : <span className="text-muted-foreground">{i.catalogo_codigo ? 'Nenhuma compra comparável na mesma unidade' : 'Ainda não pesquisado'}</span>}
+          {m ? <span className="tabular-nums">{anterior ? 'Estudo anterior · recalcule' : `${m.compras_distintas ?? 0} compras distintas`}{ref != null && ` · referência ${formatarMoeda(ref)}`}</span> : <span className="text-muted-foreground">Sem compras comparáveis confirmadas no estudo atual</span>}
           {conf && <Badge cor={conf.cor}>{conf.rotulo}</Badge>}
           {m?.outra_unidade && <Badge cor="amarelo">Outra unidade</Badge>}
         </summary>
@@ -180,10 +186,10 @@ function LinhaItem({ i, parametros, salvarItem, aoTrocar }: { i: ProcessoItem; p
           <button type="button" className="text-primary hover:underline" onClick={aoTrocar}>{i.catalogo_nome ? `Catálogo: ${i.catalogo_nome.slice(0, 50)} · trocar` : 'Escolher item do catálogo'}</button>
           {m && <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div><p className="text-muted-foreground">Referência ponderada</p><p className="text-sm font-semibold tabular-nums">{formatarMoeda(ref!)}</p></div>
-              <div><p className="text-muted-foreground">Mediana simples</p><p className="text-sm tabular-nums">{formatarMoeda(m.mediana)}</p></div>
-              <div><p className="text-muted-foreground">Metade das compras entre</p><p className="text-sm tabular-nums">{m.p25 != null && m.p75 != null ? `${formatarMoeda(m.p25)} e ${formatarMoeda(m.p75)}` : m.q1 != null && m.q3 != null ? `${formatarMoeda(m.q1)} e ${formatarMoeda(m.q3)}` : '—'}</p></div>
-              <div><p className="text-muted-foreground">Base</p><p className="text-sm">{(m.amostra ?? m.n) < 3 ? 'Poucas compras' : m.base === 'item_exato' ? 'Mesmo item do edital' : 'Família do catálogo'}{m.codigo_item ? ` · ${i.catalogo_tipo === 'S' ? 'CATSER' : 'CATMAT'} ${m.codigo_item}` : ''}</p></div>
+              <div><p className="text-muted-foreground">Referência ponderada</p><p className="text-sm font-semibold tabular-nums">{ref == null ? "—" : formatarMoeda(ref)}</p></div>
+              <div><p className="text-muted-foreground">Mediana simples dos registros</p><p className="text-sm tabular-nums">{formatarMoeda(m.mediana)}</p></div>
+              <div><p className="text-muted-foreground">Faixa central ponderada</p><p className="text-sm tabular-nums">{m.p25 != null && m.p75 != null ? `${formatarMoeda(m.p25)} e ${formatarMoeda(m.p75)}` : m.q1 != null && m.q3 != null ? `${formatarMoeda(m.q1)} e ${formatarMoeda(m.q3)}` : '—'}</p></div>
+              <div><p className="text-muted-foreground">Base</p><p className="text-sm">{(m.compras_distintas ?? 0) < 3 ? 'Poucas compras comprovadas pelo estudo atual' : m.base === 'item_exato' ? 'Mesmo item do edital' : 'Família do catálogo'}{m.codigo_item ? ` · ${i.catalogo_tipo === 'S' ? 'CATSER' : 'CATMAT'} ${m.codigo_item}` : ''}</p></div>
             </div>
             {comparacaoOrgao(i.valor_ref_unit, ref) && <p className="font-medium">{comparacaoOrgao(i.valor_ref_unit, ref)!.replace('mediana', 'referência')}</p>}
             {recortes.length > 0 && <div className="flex flex-wrap gap-1.5">{recortes.map((r) => <span key={r!.rotulo} className="rounded-full border bg-card px-2 py-0.5">{r!.rotulo}: <strong className="tabular-nums">{formatarMoeda(r!.mediana)}</strong> ({r!.n})</span>)}</div>}
@@ -200,7 +206,7 @@ function LinhaItem({ i, parametros, salvarItem, aoTrocar }: { i: ProcessoItem; p
                 {(e.marca || e.fornecedor) && <p>{e.marca ? `Marca ${e.marca}` : ''}{e.marca && e.fornecedor ? ' · ' : ''}{e.fornecedor ?? ''}</p>}
                 {/^\d{15,20}$/.test(e.idCompra) && <Link to={`/app/compras/${e.idCompra}`} className="inline-block py-1 text-primary underline">Abrir compra e conferir especificação</Link>}
               </li>)}</ul></details> : <p className="text-muted-foreground">Atualize a pesquisa para guardar as compras usadas.</p>}
-            {m.metodo !== 'ponderado-v2' && <p className="text-amber-600">Pesquisa feita no método anterior: gere o estudo de novo para ter a referência ponderada e a chance de vencer.</p>}
+            {anterior && <p className="text-amber-600">Amostra anterior, apenas para consulta. Gere o estudo novamente antes de usá-la para definir preço.</p>}
           </>}
         </div>
       </details>
@@ -268,9 +274,9 @@ export default function Cotador() {
     let alvo = 0, abertura = 0, piso = 0, lucro = 0, comCusto = 0, competitivos = 0, problemas = 0, altaConfianca = 0
     for (const i of lista) {
       const q = Number(i.quantidade) || 0
-      const c = cotarItem({ valorOrgao: i.valor_ref_unit, mercado: i.mercado, custo: i.custo_unit, margem: i.margem_min_pct, parametros })
+      const c = cotarItem({ mercado: i.mercado, custo: i.custo_unit, margem: i.margem_min_pct, parametros })
       alvo += (c.alvo ?? 0) * q; abertura += (c.abertura ?? 0) * q
-      if (i.mercado?.confianca === 'alta') altaConfianca++
+      if (temComprasComparaveis(i.mercado) && i.mercado?.confianca === 'alta') altaConfianca++
       if (c.situacao === 'competitivo') competitivos++
       if (c.situacao === 'acima_teto' || c.situacao === 'dificil') problemas++
       if (c.piso != null && i.custo_unit != null) { comCusto++; piso += c.piso * q; const ml = margemLiquida(c.lance, i.custo_unit, parametros); if (ml != null && c.lance) lucro += (c.lance * ml / 100) * q }
@@ -336,16 +342,22 @@ export default function Cotador() {
     }
     try {
       setProgresso({ feito: 0, total, texto: 'Lendo os códigos de catálogo informados no edital…' })
-      const codigos = manual ? new Map<number, CodigoExato>() : await codigosDoEdital(proc.data?.pncp_controle)
+      const { codigos, unidades } = await dadosDoEdital(proc.data?.pncp_controle)
+      const itemParaEstudo = (i: ProcessoItem) => {
+        const original = i.origem === 'edital' && i.numero_item != null ? unidades.get(i.numero_item) : undefined
+        return original && i.unidade === unidadeCurta(original)
+          ? { ...i, unidade: original }
+          : i
+      }
       for (const i of alvo) {
         setProgresso({ feito: ++feito, total, texto: `Estudo de preços: item ${i.numero_item ?? ''}` })
-        const exato = i.numero_item != null ? codigos.get(i.numero_item) : undefined
+        const exato = !manual && i.numero_item != null ? codigos.get(i.numero_item) : undefined
         let melhor: EstudoPreco | null = null, catSalvar: ItemCatalogo | null = null
         const aceitar = (e: EstudoPreco | null, extra?: string) => {
           if (!e) return false
           if (extra) e.avisos = [extra, ...e.avisos]
-          if (!melhor || e.amostra > melhor.amostra) melhor = e
-          return e.amostra >= 3
+          if (!melhor || e.compras_distintas > melhor.compras_distintas) melhor = e
+          return temComprasComparaveis(e)
         }
         let pronto = false
         if (exato) {
@@ -353,7 +365,7 @@ export default function Cotador() {
             const h = await consultar(exato, true, de)
             if (!h) continue
             if (!catSalvar) catSalvar = exato.tipo === 'M' && h.pdm ? { tipo: 'M', codigo: h.pdm.codigo, nome: h.pdm.nome, classe: '' } : exato.tipo === 'S' ? { tipo: 'S', codigo: exato.codigo, nome: i.catalogo_nome ?? h.compras[0]?.descricao?.slice(0, 120) ?? `Serviço ${exato.codigo}`, classe: '' } : null
-            pronto = aceitar(estudarPrecos(h, { ...i, catalogo_nome: catSalvar?.nome ?? i.catalogo_nome }, { de, ate }, { base: 'item_exato', codigo_item: exato.codigo, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }), extra || undefined)
+            pronto = aceitar(estudarPrecos(h, { ...itemParaEstudo(i), catalogo_nome: catSalvar?.nome ?? i.catalogo_nome }, { de, ate }, { base: 'item_exato', codigo_item: exato.codigo, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }), extra || undefined)
             if (pronto) { exatos++; break }
           }
         }
@@ -363,7 +375,7 @@ export default function Cotador() {
           if (!cat && !manual && !exato) paraIA.push(i)
           if (cat && !(exato?.tipo === 'S' && cat.tipo === 'S' && cat.codigo === exato.codigo)) {
             const h = await consultar(cat, false, de12)
-            if (h) pronto = aceitar(estudarPrecos(h, { ...i, catalogo_nome: cat.nome }, { de: de12, ate }, { base: 'familia', codigo_item: exato?.codigo ?? null, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }))
+            if (h) pronto = aceitar(estudarPrecos(h, { ...itemParaEstudo(i), catalogo_nome: cat.nome }, { de: de12, ate }, { base: 'familia', codigo_item: exato?.codigo ?? null, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }))
           }
           if (!catSalvar && cat && !i.catalogo_codigo) catSalvar = cat
         }
@@ -371,7 +383,7 @@ export default function Cotador() {
         if (catSalvar && !i.catalogo_codigo) Object.assign(dados, { catalogo_tipo: catSalvar.tipo, catalogo_codigo: catSalvar.codigo, catalogo_nome: catSalvar.nome })
         const { error } = await supabase.from('processo_itens').update(dados).eq('id', i.id).eq('org_id', org!.id)
         if (error) throw error
-        if (melhor) comPreco++
+        if (temComprasComparaveis(melhor)) comPreco++
       }
       // Descrições que a busca por palavras não casou: a IA propõe os termos do catálogo e escolhe o item (limite do plano).
       for (const lote of emLotesIA(paraIA)) {
@@ -387,32 +399,40 @@ export default function Cotador() {
           const i = lote.find((x) => x.id === res.id)
           if (!i || !res.escolha) continue
           const h = await consultar(res.escolha, false, de12)
-          const e = h ? estudarPrecos(h, { ...i, catalogo_nome: res.escolha.nome }, { de: de12, ate }, { base: 'familia', codigo_item: null, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }) : null
+          const e = h ? estudarPrecos(h, { ...itemParaEstudo(i), catalogo_nome: res.escolha.nome }, { de: de12, ate }, { base: 'familia', codigo_item: null, quantidade: Number(i.quantidade) || null, uf: proc.data?.uf }) : null
           if (e) e.avisos = [`Item do catálogo escolhido pela IA (${res.confianca}% de confiança): ${res.motivo}`, ...e.avisos]
           const { error } = await supabase.from('processo_itens').update({ catalogo_tipo: res.escolha.tipo, catalogo_codigo: res.escolha.codigo, catalogo_nome: res.escolha.nome, ...(e ? { mercado: e } : {}) }).eq('id', i.id).eq('org_id', org!.id)
           if (error) throw error
           pelaIA++
-          if (e) comPreco++
+          if (temComprasComparaveis(e)) comPreco++
         }
       }
       if (pelaIA) toast.success(`A IA encontrou o item do catálogo para ${pelaIA} ${pelaIA === 1 ? 'descrição difícil' : 'descrições difíceis'}.`)
       if (comPreco) toast.success(`Estudo de preços pronto para ${comPreco} de ${alvo.length} itens${exatos ? ` (${exatos} pelo código exato do item no catálogo)` : ''}.`)
-      else toast.info('Nenhuma compra comparável encontrada no Painel de Preços. Escolha o item do catálogo à mão em "Escolher item do catálogo".')
+      else toast.info('O estudo não confirmou compras comparáveis suficientes. Confira a unidade/embalagem e tente escolher o item do catálogo à mão.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setProgresso(null); await recarregar() }
+  }
+
+  async function salvarSugestao(id: string, preco: number) {
+    const { data, error } = await supabase.from('processo_itens').update({ preco_proposto_unit: preco })
+      .eq('id', id).eq('org_id', org!.id).is('preco_proposto_unit', null).select('id').maybeSingle()
+    if (error) throw error
+    return !!data
+  }
+
+  async function aplicarSugestao(id: string, preco: number) {
+    try { return await salvarSugestao(id, preco) } catch (e) { toast.error(mensagemErro(e)); return false }
+    finally { await recarregar() }
   }
 
   async function aplicarSugestoes() {
     let n = 0
     try {
       for (const i of lista) {
-        if (i.preco_proposto_unit != null) continue
-        const c = cotarItem({ valorOrgao: i.valor_ref_unit, mercado: i.mercado, custo: i.custo_unit, margem: i.margem_min_pct, parametros })
-        if (c.abertura == null || c.situacao === 'acima_teto') continue
-        const { error } = await supabase.from('processo_itens').update({ preco_proposto_unit: c.abertura }).eq('id', i.id).eq('org_id', org!.id)
-        if (error) throw error
-        n++
+        const sugestao = sugerirPreenchimento(i, parametros)
+        if (sugestao != null && await salvarSugestao(i.id, sugestao)) n++
       }
-      toast.success(n ? `Proposta inicial preenchida em ${n} itens sem preço.` : 'Nenhum item sem preço tem valor do órgão ou pesquisa de mercado suficiente.')
+      toast.success(n ? `Proposta inicial preenchida em ${n} itens sem preço.` : 'Nenhum item sem preço tem sugestão apoiada no histórico e compatível com o piso informado.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { await recarregar() }
   }
 
@@ -440,8 +460,8 @@ export default function Cotador() {
         <h1 className="mt-1 text-xl font-bold leading-tight">{p.numero ? `${p.numero} · ` : ''}{p.objeto}</h1>
         {p.orgao_nome && <p className="mt-1 text-sm text-muted-foreground">{p.orgao_nome}</p>}
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens pesquisados</p><p className="mt-1 font-semibold">{lista.filter((i) => i.mercado?.metodo).length} de {lista.length}</p><p className="text-xs text-muted-foreground">{resumo.altaConfianca} com confiança alta</p></div>
-          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total no preço-alvo</p><p className="mt-1 font-semibold tabular-nums text-primary">{resumo.alvo ? formatarMoeda(resumo.alvo) : 'Aguardando pesquisa'}</p><p className="text-xs text-muted-foreground">Proposta inicial: {resumo.abertura ? formatarMoeda(resumo.abertura) : '—'}</p></div>
+          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Itens com referência comparável</p><p className="mt-1 font-semibold">{lista.filter((i) => temComprasComparaveis(i.mercado)).length} de {lista.length}</p><p className="text-xs text-muted-foreground">{resumo.altaConfianca} com confiança alta</p></div>
+          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total estimado pelos comparáveis</p><p className="mt-1 font-semibold tabular-nums text-primary">{resumo.alvo ? formatarMoeda(resumo.alvo) : 'Aguardando pesquisa'}</p><p className="text-xs text-muted-foreground">Proposta inicial: {resumo.abertura ? formatarMoeda(resumo.abertura) : '—'}</p></div>
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Seu total mínimo</p><p className="mt-1 font-semibold tabular-nums">{resumo.comCusto ? formatarMoeda(resumo.piso) : 'Informe os custos'}</p><p className="text-xs text-muted-foreground">{resumo.comCusto} de {lista.length} itens com custo</p></div>
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Lucro estimado no lance sugerido</p><p className={cn('mt-1 font-semibold tabular-nums', resumo.lucro < 0 ? 'text-red-600' : '')}>{resumo.comCusto ? formatarMoeda(resumo.lucro) : '—'}</p><p className="text-xs text-muted-foreground">{resumo.competitivos} competitivos · {resumo.problemas} acima do teto ou difíceis</p></div>
         </div>
@@ -464,14 +484,14 @@ export default function Cotador() {
           </div>
         )}
         {!p.pncp_controle && <div className="mt-4"><Aviso tipo="info">Este processo não tem o edital do PNCP vinculado: cadastre os itens na aba Itens do processo e depois pesquise os preços aqui.</Aviso></div>}
-        <p className="mt-3 text-xs text-muted-foreground">O estudo usa compras homologadas do catálogo na mesma unidade e embalagem (12 meses, ampliado para 24 quando há poucas). Compras com medida diferente da do item (gramatura, volume, potência...) ficam de fora; as de descrição mais parecida, quantidade parecida, mesma UF do órgão e mais recentes pesam mais na referência. A chance de vencer compara o seu preço com os preços que venceram compras comparáveis.</p>
+        <p className="mt-3 text-xs text-muted-foreground">O estudo usa compras homologadas do catálogo na mesma unidade e embalagem (12 meses, ampliado para 24 quando há poucas). Compras com medida diferente da do item (gramatura, volume, potência...) ficam de fora; as de descrição mais parecida, quantidade parecida, mesma UF do órgão e mais recentes pesam mais na referência. A estimativa do órgão/TR fica separada e não entra na sugestão. Embalagens precisam ter conteúdo confirmado nos dois lados. Se não estiver claro, confira em Itens e refaça o estudo. *Percentual histórico ponderado, com meio peso para empates. Não é previsão de vitória.</p>
       </Card>
 
       {!lista.length ? (
         <Vazio icone={Calculator} titulo="Nenhum item ainda" texto={p.pncp_controle ? 'Toque em "Importar itens do edital" para trazer os itens do PNCP.' : 'Cadastre os itens na aba Itens do processo.'}
           acao={<Link to={`/app/processos/${p.id}`}><Button variante="contorno">Abrir processo</Button></Link>} />
       ) : (
-        <Card className="divide-y">{lista.map((i) => <LinhaItem key={`${i.id}-${i.preco_proposto_unit}-${i.custo_unit}-${i.margem_min_pct}`} i={i} parametros={parametros} salvarItem={salvarItem} aoTrocar={() => setTrocando(i)} />)}</Card>
+        <Card className="divide-y">{lista.map((i) => <LinhaItem key={`${i.id}-${i.preco_proposto_unit}-${i.custo_unit}-${i.margem_min_pct}`} i={i} parametros={parametros} salvarItem={salvarItem} aplicarSugestao={aplicarSugestao} aoTrocar={() => setTrocando(i)} />)}</Card>
       )}
 
       <Modal aberto={!!trocando} aoFechar={() => setTrocando(null)} titulo="Item do catálogo para o preço de mercado" largo>
