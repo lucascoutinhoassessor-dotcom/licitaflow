@@ -12,12 +12,16 @@ name: LicitaForce no celular (Android)
 
 on:
   pull_request:
-    paths: ['celular/android/**', '.github/workflows/celular.yml']
+    paths: ['celular/android/**', '.github/workflows/celular.yml', 'scripts/publicar-android.sh', 'scripts/test-publicar-android.sh']
   # Merge no main que mexe no app: publica sozinho (sem precisar do "Run workflow").
   push:
     branches: [main]
-    paths: ['celular/android/**', '.github/workflows/celular.yml']
+    paths: ['celular/android/**', '.github/workflows/celular.yml', 'scripts/publicar-android.sh', 'scripts/test-publicar-android.sh']
   workflow_dispatch:
+
+concurrency:
+  group: licitaforce-android-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -37,6 +41,8 @@ jobs:
           # Guarda as dependências do Gradle entre execuções: menos downloads do Maven Central, que às vezes
           # responde 429 (muitas requisições) e derruba o build.
           cache: gradle
+      - name: Testar o fluxo de publicação sem enviar arquivos
+        run: bash ../../scripts/test-publicar-android.sh
       - name: Conferir a chave de assinatura
         if: github.event_name != 'pull_request'
         env:
@@ -85,9 +91,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           versao=$(grep -oP 'versionName\s*=\s*"\K[\d.]+' app/build.gradle.kts | head -1)
-          if ! gh release view celular --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create celular --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title "LicitaForce no celular (Android)" --notes "App LicitaForce para Android: vigia do Compras.gov.br quando o computador está desligado."
-          fi
-          gh release edit celular --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --title "LicitaForce no celular (Android) $versao"
-          gh release upload celular "$RUNNER_TEMP/LicitaForce-Celular.apk" "$RUNNER_TEMP/LicitaForce-App.apk" "$RUNNER_TEMP/versoes.json" --repo "$GITHUB_REPOSITORY" --clobber
+          bash ../../scripts/publicar-android.sh "$RUNNER_TEMP" "$GITHUB_REPOSITORY" "$versao"
