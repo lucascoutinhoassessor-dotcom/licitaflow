@@ -80,6 +80,7 @@ describe('gerar a cobrança de novo ou trocar plano/ciclo antes de pagar', () =>
       if (url.includes('is_platform_admin')) return Response.json(false)
       if (url.includes('pode_gerir_cobranca')) return Response.json(true)
       if (url.includes('plataforma_gateways')) return Response.json([{ ativo: true, ambiente: 'sandbox', api_key_cifrada: cifrar('asaas', env) }])
+      if (url.includes('erro=like.asaas_assinatura_incerta')) return Response.json([])
       if (url.includes('status=eq.pendente')) return Response.json([pendente])
       if (url.includes('/subscriptions/sub_old/payments')) return Response.json({ data: [{ id: 'p1', status: pagamentoAntigo }] })
       if (url.includes('processar_pagamento_asaas')) return Response.json('ok')
@@ -87,6 +88,51 @@ describe('gerar a cobrança de novo ou trocar plano/ciclo antes de pagar', () =>
     })
   }
   const assinar = (ciclo: string) => ({ method: 'POST', headers: { authorization: 'Bearer cliente' }, body: { acao: 'assinar', org, plano: 'essencial', ciclo, forma: 'UNDEFINED', documento: '52998224725' } })
+
+  it('um pedido com assinatura possivelmente criada não dispara outro POST', async () => {
+    const fetch = api(url => url.includes('erro=like.asaas_assinatura_incerta') ? Response.json([{ id: nova }]) : undefined)
+    vi.stubGlobal('fetch', fetch)
+    const r = res()
+    await handler(assinar('mensal'), r)
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(r.json).toHaveBeenCalledWith({ error: expect.stringContaining('Não refaça') })
+    expect(fetch.mock.calls.some(([u]) => u.includes('preparar_assinatura') || u.includes('asaas.com'))).toBe(false)
+  })
+
+  it.each(['/customers', '/subscriptions'])('distingue erro 500 na etapa %s sem repetir o POST', async (etapa) => {
+    const alteracoes: Record<string, unknown>[] = []
+    const fetch = api((url, o) => {
+      if (url.includes('/assinaturas?select=*&org_id=')) return Response.json([])
+      if (url.includes('preparar_assinatura')) return Response.json(nova)
+      if (url.includes('reservado_em=is.null')) return Response.json([{ id: nova, org_id: org, plano_id: 'essencial', ciclo: 'mensal', valor_centavos: 39700, forma: 'UNDEFINED', documento: '52998224725' }])
+      if (url.includes('/organizations?select=id,nome')) return Response.json([{ id: org, nome: 'Empresa' }])
+      if (url.includes('/plataforma_planos?select=nome')) return Response.json([{ nome: 'Essencial' }])
+      if (url.includes('gateway_cliente_id=not.is.null')) return Response.json([])
+      if (url.endsWith('/auth/v1/user')) return Response.json({ id: org })
+      if (url.endsWith(etapa) && o?.method === 'POST') return new Response('', { status: 500 })
+      if (url.endsWith('/customers')) return Response.json({ id: 'cus_1' })
+      if (url.includes(`/assinaturas?id=eq.${nova}`) && o?.method === 'PATCH') {
+        alteracoes.push(JSON.parse(String(o.body))); return Response.json([{}])
+      }
+    })
+    vi.stubGlobal('fetch', fetch)
+    const avisos = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const r = res()
+      await handler(assinar('mensal'), r)
+      expect(r.status).toHaveBeenCalledWith(502)
+      expect(fetch.mock.calls.filter(([u,o]) => u.endsWith(etapa) && o?.method === 'POST')).toHaveLength(1)
+      if (etapa === '/subscriptions') {
+        expect(alteracoes.at(-1)).toEqual({ gateway_cliente_id: 'cus_1', erro: 'asaas_assinatura_incerta:sandbox:500' })
+        expect(r.json).toHaveBeenCalledWith({ error: expect.stringContaining('Não refaça') })
+      } else {
+        expect(alteracoes.at(-1)).toMatchObject({ status: 'cancelada' })
+        expect(fetch.mock.calls.some(([u]) => u.endsWith('/subscriptions'))).toBe(false)
+        expect(r.json).toHaveBeenCalledWith({ error: expect.stringContaining('Nenhuma assinatura') })
+      }
+      expect(avisos).toHaveBeenCalledWith('checkout_asaas_falhou', { pedido: nova, ambiente: 'sandbox', etapa: etapa === '/customers' ? 'cliente' : 'assinatura', statusAsaas: 500 })
+    } finally { avisos.mockRestore() }
+  })
 
   it('mesmo plano e ciclo reaproveita a cobrança, sem criar outra no Asaas', async () => {
     const fetch = api(); vi.stubGlobal('fetch', fetch)
