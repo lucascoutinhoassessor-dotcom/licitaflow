@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
-import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
+import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, criarPublicacaoDeLeitura, estadoPortal } from './ciclo-vigia.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__, __CODIGO_APK_VIGIA__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
@@ -81,23 +81,36 @@ async function carregarConta() {
 // ---------- ciclo do vigia (o app chama a cada minuto) ----------
 // O portal pode demorar vários minutos. Manter o sinal separado evita expirar o aparelho por lentidão
 // de uma leitura local, sem iniciar duas leituras do portal ou publicar um sinal de leitura que não ocorreu.
+const nomeAparelho = () => String(nativo.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
+const publicacaoLeitura = criarPublicacaoDeLeitura(async ({ org, usuario, nome, aparelho, lidaEm, leituraConfirmada }) => {
+  const logado = !!nativo.portalLogado?.()
+  const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
+  const ajustes = lerAjustes()
+  const estado = { ...estadoPortal(logado, leituraConfirmada ? false : st.loginRecusado, leituraConfirmada ? false : st.leituraFalhou), celular: true, ...(lidaEm ? { ultima_leitura_confirmada_em: lidaEm } : {}), ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) }
+  const tabela = sb.from('pav_computadores')
+  const registro = aparelho
+    ? tabela.update({ estado }).eq('org_id', org).eq('user_id', usuario).eq('id', aparelho).eq('nome', nome).eq('tipo', 'android')
+    : tabela.upsert({ org_id: org, user_id: usuario, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado }, { onConflict: 'org_id,user_id,nome' })
+  const cancelador = new AbortController()
+  const relogio = setTimeout(() => cancelador.abort(), 15_000)
+  try {
+    const { data: ap, error } = await registro.select('id').abortSignal(cancelador.signal).maybeSingle()
+    if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
+    return ap
+  } finally { clearTimeout(relogio) }
+})
+
 async function sinalizar() {
   if (!sb || !nativo) return null
   await carregarConta()
   if (!st.usuario || !st.org) { mudarStatus('Entre na sua conta do LicitaForce para o celular vigiar.'); return null }
-  if (!nativo.vigiaLigado?.()) return null
-  const orgId = st.org.id
-  const logado = !!nativo.portalLogado?.()
-  const nome = String(nativo.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
-  const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
-  const ajustes = lerAjustes()
-  const { data: ap, error } = await sb.from('pav_computadores')
-    .upsert({ org_id: orgId, user_id: st.usuario.id, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado: { ...estadoPortal(logado, st.loginRecusado, st.leituraFalhou), celular: true, ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) } }, { onConflict: 'org_id,user_id,nome' })
-    .select('id').single()
-  if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
+  const orgId = st.org.id, usuario = st.usuario.id
+  const vigente = () => nativo.vigiaLigado?.() && st.org?.id === orgId && st.usuario?.id === usuario
+  const ap = await publicacaoLeitura({ org: orgId, usuario, nome: nomeAparelho(), vigente })
+  if (!ap?.id || !vigente()) return null
   st.erroSinal = ''
   st.aparelhoId = ap.id
-  return { orgId, logado }
+  return { orgId, logado: !!nativo.portalLogado?.() }
 }
 
 async function acompanhar({ orgId, logado }) {
@@ -146,7 +159,7 @@ async function lerCompras() {
   const estado = ler('estado:' + org, { modelo: null, compras: {} })
   estado.compras = L.limparEstado(estado.compras, agora)
   const ctx = { empresas: st.empresas, agora }
-  let tentativas = 0, confirmadas = 0
+  let tentativas = 0, confirmadas = 0, portalInvalido = false, falhaLicitaForce = false
   for (const alvo of L.devidosDe(alvos, estado.compras, agora)) {
     if (!emVigia()) return
     tentativas++
@@ -179,12 +192,17 @@ async function lerCompras() {
         if (lido) { estado.modelo = modelo; break }
       }
       if (lido) {
+        const lidaEm = agoraISO()
         if (lido.novos.length) await enviar(alvo, lido.novos)
         if (!emVigia()) return
         Object.assign(ant, { lidoEm: agora.getTime(), falhas: 0, vistos: lido.vistos })
         await confirmarSinalDeLeitura({
           obterSessao: () => sessaoDe(alvo, org, aparelho, emVigia),
           registrarSinal: (sessaoId) => marcarLeitura(alvo, sessaoId, org, aparelho),
+          registrarAparelho: async () => {
+            const ap = await publicacaoLeitura({ org, usuario, nome: nomeAparelho(), aparelho, lidaEm, vigente: emVigia })
+            return ap?.id === aparelho
+          },
           vigente: emVigia,
         })
         if (!emVigia()) return
@@ -192,11 +210,15 @@ async function lerCompras() {
         st.loginRecusado = false
         st.logadoAntes = true
         st.leituraFalhou = false
-        gravar(chaveUltimaLeitura(usuario, org), agoraISO())
-      } else Object.assign(ant, { lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 })
+        gravar(chaveUltimaLeitura(usuario, org), lidaEm)
+      } else {
+        portalInvalido = true
+        Object.assign(ant, { lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 })
+      }
       estado.compras[alvo.chave] = ant
     } catch {
       if (!emVigia()) return
+      falhaLicitaForce = true
       // O LicitaForce não confirmou: os vistos não avançam e a próxima leitura manda de novo (sem duplicar no banco).
       estado.compras[alvo.chave] = { ...(estado.compras[alvo.chave] ?? {}), lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 }
     }
@@ -204,7 +226,11 @@ async function lerCompras() {
   }
   if (tentativas && !confirmadas) st.leituraFalhou = true
   if (st.loginRecusado) { mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.'); return }
-  if (st.leituraFalhou) { mudarStatus('Não foi possível confirmar a leitura do Compras.gov.br. O celular vai tentar de novo.'); return }
+  if (st.leituraFalhou) {
+    if (falhaLicitaForce) mudarStatus('O LicitaForce não confirmou o registro da leitura. O celular vai tentar de novo.')
+    else if (portalInvalido) mudarStatus('O portal não devolveu um chat legível agora. O celular vai tentar de novo.')
+    return
+  }
   if (!confirmadas) { mudarStatus('Aguardando a próxima leitura confirmada do Compras.gov.br.'); return }
   mudarStatus(`Leitura confirmada no Compras.gov.br. Pregões configurados: ${alvos.length}.`)
 }
