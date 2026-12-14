@@ -12,6 +12,7 @@
 // lfCelular.portalMudou(logado).
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
+import { carregarCentralDoVigia } from './central-avisos.js'
 import { criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__ */
@@ -55,10 +56,16 @@ function respostaPortal(id, json) {
 // ---------- conta e organização ----------
 async function carregarConta() {
   const { data: { session } } = await sb.auth.getSession()
+  if (st.usuario?.id !== session?.user?.id) {
+    st.orgs = []; st.org = null; st.empresas = []
+    limparCentral()
+  }
   st.usuario = session?.user ?? null
   if (!st.usuario) { st.orgs = []; st.org = null; return }
   if (!st.orgs.length) {
+    const usuario = st.usuario.id
     const { data, error } = await sb.from('memberships').select('org_id, organizations(nome)').eq('user_id', st.usuario.id)
+    if (st.usuario?.id !== usuario) return
     if (error) throw new Error('Não foi possível carregar a sua empresa no LicitaForce.')
     st.orgs = (data ?? []).map((m) => ({ id: m.org_id, nome: m.organizations?.nome ?? 'Empresa' }))
   }
@@ -114,7 +121,7 @@ async function acompanhar({ orgId, logado }) {
 }
 
 const ciclo = criarCicloVigia({
-  sinalizar, acompanhar, concluir: desenhar,
+  sinalizar, acompanhar, concluir: () => { desenhar(); void atualizarCentral() },
   erroSinal: (e) => { st.erroSinal = e?.message ?? String(e) },
   erroLeitura: (e) => { st.erro = e?.message ?? String(e); mudarStatus(st.erro) },
 })
@@ -241,6 +248,60 @@ async function repassarAvisos() {
   if (data?.length) gravar(chave, data[data.length - 1].created_at)
 }
 
+// ---------- sino do usuário autenticado (somente leitura; não envia notificações) ----------
+let avisoConsulta = null
+let avisoRodada = 0
+let avisoChave = null
+let avisoMomento = 0
+
+function limparCentral() {
+  avisoRodada++
+  avisoConsulta = null
+  avisoChave = null
+  avisoMomento = 0
+  $('avisosTotal').hidden = true
+  $('avisosLista').replaceChildren()
+  $('avisosEstado').textContent = 'Consultando os avisos…'
+  $('avisos').open = false
+}
+
+async function atualizarCentral(forcar = false) {
+  if (!sb || !nativo || document.hidden || !st.usuario || !st.org) return
+  const usuario = st.usuario.id, org = st.org.id
+  const chave = usuario + ':' + org
+  if (avisoChave !== chave) { limparCentral(); avisoChave = chave }
+  if (avisoConsulta || (!forcar && Date.now() - avisoMomento < 60_000)) return
+  const rodada = ++avisoRodada
+  const atual = () => rodada === avisoRodada && st.usuario?.id === usuario && st.org?.id === org
+  avisoConsulta = carregarCentralDoVigia(sb, usuario, org)
+  try {
+    const dados = await avisoConsulta
+    if (!atual()) return
+    $('avisosTotal').textContent = dados.naoLidas > 99 ? '99+' : String(dados.naoLidas)
+    $('avisosTotal').hidden = dados.naoLidas === 0
+    $('avisosEstado').textContent = dados.naoLidas
+      ? 'Não lidas: ' + dados.naoLidas + (dados.naoLidas > dados.itens.length ? ' · Mostrando as mais recentes.' : '')
+      : 'Você não tem avisos não lidos.'
+    $('avisosLista').replaceChildren()
+    for (const item of dados.itens) {
+      const li = document.createElement('li')
+      const titulo = document.createElement('strong')
+      const texto = document.createElement('span')
+      titulo.textContent = item.titulo
+      texto.textContent = item.texto
+      li.append(titulo, texto)
+      $('avisosLista').append(li)
+    }
+  } catch {
+    if (!atual()) return
+    $('avisosTotal').hidden = true
+    $('avisosLista').replaceChildren()
+    $('avisosEstado').textContent = 'Não foi possível consultar os avisos. Feche e abra o sino para tentar novamente.'
+  } finally {
+    if (atual()) { avisoConsulta = null; avisoMomento = Date.now() }
+  }
+}
+
 // ---------- ajustes do Android (Configurar o celular) ----------
 function lerAjustes() {
   try { if (typeof nativo?.permissoes === 'function') return JSON.parse(nativo.permissoes() || '{}') } catch { /* app antigo */ }
@@ -254,11 +315,17 @@ function desenharAjustes() {
   if (!itens) {
     // App antigo (até 1.2.6): só a bateria.
     lista.replaceChildren(); $('botaoBateria').hidden = false
-    $('bateria').hidden = !!nativo.bateriaLiberada?.()
+    $('estadoPermissao').textContent = 'Para conferir, abra Configurações → Apps → LicitaForce Sentinela → Notificações.'
+    $('botaoNotificacoes').hidden = typeof nativo.abrirAjuste !== 'function'
     return
   }
   $('botaoBateria').hidden = true
-  $('bateria').hidden = itens.every((i) => i.feito)
+  $('estadoPermissao').textContent = p.notificacoes === true
+    ? 'Permissão do app liberada. Confira o canal “Avisos do Sentinela” se não receber na barra. O indicador no ícone depende do aparelho.'
+    : p.notificacoes === false
+      ? 'Notificações bloqueadas no Android. Seus avisos continuam no sino.'
+      : 'Não foi possível conferir a permissão de notificações neste app.'
+  $('botaoNotificacoes').hidden = typeof nativo.abrirAjuste !== 'function'
   lista.replaceChildren()
   for (const i of itens) {
     const li = document.createElement('li')
@@ -300,6 +367,8 @@ function desenhar() {
   if (!nativo || !logadoLF) return
   const versao = nativo.versao?.() ?? ''
   $('atualizar').hidden = !(CFG.versaoApp && versao && maior(CFG.versaoApp, versao))
+  $('avisos').hidden = !st.org
+  if (avisoChave && avisoChave !== st.usuario.id + ':' + st.org?.id) limparCentral()
   $('empresa').textContent = st.org?.nome ?? ''; $('empresa').title = st.org?.nome ?? ''
   $('versao').textContent = versao ? `app ${versao}` : ''
   const ligado = !!nativo.vigiaLigado?.()
@@ -343,10 +412,12 @@ async function entrar(ev) {
 
 async function sair() {
   nativo?.ligarVigia?.(false)
-  await sb.auth.signOut().catch(() => undefined)
+  const sairDaConta = sb.auth.signOut()
+  limparCentral()
   st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
   st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
   desenhar()
+  await sairDaConta.catch(() => undefined)
 }
 
 function iniciar() {
@@ -357,17 +428,27 @@ function iniciar() {
   $('formEntrar').addEventListener('submit', (e) => void entrar(e))
   $('botaoPortal').addEventListener('click', () => nativo?.abrirPortal?.())
   $('botaoLigar').addEventListener('click', () => { nativo?.ligarVigia?.(!nativo.vigiaLigado?.()); desenhar(); void ciclo() })
+  $('avisos').addEventListener('toggle', () => { if ($('avisos').open) void atualizarCentral(true) })
+  $('botaoNotificacoes').addEventListener('click', () => nativo?.abrirAjuste?.('notificacoes'))
   $('botaoBateria').addEventListener('click', () => nativo?.pedirBateria?.())
   $('botaoSite').addEventListener('click', () => nativo?.abrirSite?.(SITE + '/app/agentes/sentinela'))
   $('botaoSair').addEventListener('click', () => void sair())
   // App 1.0.1+ baixa e instala por ele mesmo; o 1.0.0 só sabe abrir o link no navegador.
   $('botaoAtualizar').addEventListener('click', () => (nativo?.atualizarApp ? nativo.atualizarApp() : nativo?.abrirSite?.(LINK_APK)))
   for (const a of document.querySelectorAll('[data-apk]')) a.setAttribute('href', LINK_APK)
-  sb.auth.onAuthStateChange(() => { desenhar() })
+  sb.auth.onAuthStateChange((_evento, sessao) => {
+    if (sessao?.user?.id !== st.usuario?.id) {
+      limparCentral()
+      st.usuario = null; st.org = null; st.orgs = []; st.empresas = []
+    }
+    desenhar()
+  })
   desenhar()
   void ciclo()
   // Ao voltar para a tela, atualiza o que mostra (o app também chama o ciclo a cada minuto).
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) desenhar() })
+  const aoVoltar = () => { if (!document.hidden) { desenhar(); void atualizarCentral() } }
+  document.addEventListener('visibilitychange', aoVoltar)
+  window.addEventListener('focus', aoVoltar)
 }
 
 if (typeof document !== 'undefined') {

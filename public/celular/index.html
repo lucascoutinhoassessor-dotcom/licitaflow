@@ -56,9 +56,17 @@
         <p><a href="/suporte?tutorial=sentinela-retomar-leitura">Ver o guia completo na Central de Ajuda</a></p>
       </details>
     </section>
+    <details class="cartao" id="avisos">
+      <summary aria-label="Sino de notificações">🔔 Notificações <span id="avisosTotal" class="selo azul" aria-live="polite" hidden></span></summary>
+      <p id="avisosEstado" class="mudo" aria-live="polite">Consultando os avisos…</p>
+      <ul id="avisosLista" class="avisos-lista"></ul>
+      <p class="mudo">Para ver o histórico completo e marcar como lido, abra o sino no LicitaForce.</p>
+    </details>
     <section class="cartao" id="bateria">
       <h2>Configurar o celular</h2>
       <p class="mudo">O Android para apps em segundo plano para economizar bateria. Libere os itens abaixo para o vigia continuar lendo o portal com a tela apagada e o app fechado. Toque em cada um e volte para cá.</p>
+      <p class="mudo" id="estadoPermissao"></p>
+      <button type="button" id="botaoNotificacoes" class="secundario" hidden>Ajustes de notificações</button>
       <ul id="ajustes" class="ajustes"></ul>
       <button type="button" id="botaoBateria" class="secundario" hidden>Liberar o LicitaForce</button>
     </section>
