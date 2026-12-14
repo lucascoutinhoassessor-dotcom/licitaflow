@@ -108,6 +108,8 @@ function Pergunta({ pergunta, resposta, categoria }: { pergunta: string; respost
 }
 
 /** Central de Ajuda do cliente: busca, tutoriais, vídeos, perguntas frequentes e contato com a equipe. */
+declare const __REVISAO_PAINEL__: string | null
+
 export function CentralAjuda({ aoContatar, children }: { aoContatar: (tipo: 'suporte' | 'sugestao', assunto?: string) => void; children: ReactNode }) {
   const versao = versaoAppNativo()
   const [busca, setBusca] = useState('')
@@ -163,6 +165,8 @@ export function CentralAjuda({ aoContatar, children }: { aoContatar: (tipo: 'sup
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Como podemos ajudar?</h1>
           <p className="mt-2 text-sm text-slate-300 sm:text-base">Tutoriais passo a passo, vídeos e respostas rápidas. Se preferir, fale direto com a nossa equipe.</p>
           {versao && <p className="mt-3 text-sm font-medium text-emerald-200">LicitaForce Android · versão instalada {versao}</p>}
+          {typeof __REVISAO_PAINEL__ === 'string' && <p className="mt-2 text-xs text-emerald-100">Revisão deste painel: {__REVISAO_PAINEL__}</p>}
+          <a href="/baixar" className="mt-3 inline-block text-sm font-medium text-emerald-200 underline underline-offset-4">Versões e downloads dos apps</a>
           <form
             className="relative mt-6"
             onSubmit={(e) => {

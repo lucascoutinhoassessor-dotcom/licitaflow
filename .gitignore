@@ -40,3 +40,4 @@ supabase/.branches
 
 __pycache__/
 public/celular/motor.js
+public/baixar/compilacao.json

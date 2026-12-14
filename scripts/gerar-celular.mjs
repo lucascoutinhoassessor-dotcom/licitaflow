@@ -4,9 +4,10 @@
 // Usa o endereço e a chave PÚBLICA (anon) do Supabase do ambiente do build, como o site. Nunca a de serviço.
 // Sem as variáveis (testes locais), gera mesmo assim e a página mostra "configuração ausente".
 import { build } from 'esbuild'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { metadadosPainel } from './versoes-android.mjs'
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..')
 function lerEnv(arquivo) {
@@ -28,7 +29,11 @@ if (anon.startsWith('sb_secret_') || papel(anon) === 'service_role') {
 }
 // Versão mais nova do app (a tela oferece o download quando o app instalado é mais antigo).
 const gradle = readFileSync(join(raiz, 'celular/android/app/build.gradle.kts'), 'utf8')
-const versaoApp = gradle.match(/versionName\s*=\s*"([\d.]+)"/)?.[1] ?? ''
+const painel = metadadosPainel(gradle, process.env, raiz)
+const versaoApp = painel.apps.sentinela?.nome ?? ''
+const pastaDownload = join(raiz, 'public/baixar')
+mkdirSync(pastaDownload, { recursive: true })
+writeFileSync(join(pastaDownload, 'compilacao.json'), JSON.stringify(painel) + '\n')
 
 const shims = {
   name: 'shims-node',
@@ -41,7 +46,7 @@ await build({
   entryPoints: [join(raiz, 'celular/motor/painel.js')],
   outfile: join(raiz, 'public/celular/motor.js'),
   bundle: true, format: 'iife', platform: 'browser', target: ['chrome90'], minify: true, legalComments: 'none',
-  define: { __SUPABASE_URL__: JSON.stringify(url), __SUPABASE_ANON__: JSON.stringify(anon), __VERSAO_APP__: JSON.stringify(versaoApp) },
+  define: { __SUPABASE_URL__: JSON.stringify(url), __SUPABASE_ANON__: JSON.stringify(anon), __VERSAO_APP__: JSON.stringify(versaoApp), __REVISAO_PAINEL__: JSON.stringify(painel.revisao), __CODIGO_APK_VIGIA__: JSON.stringify(painel.apps.sentinela?.codigo ?? null) },
   plugins: [shims], logLevel: 'warning',
 })
 console.log(`celular/motor.js pronto${url ? ' (' + new URL(url).hostname + ')' : ' (sem Supabase: só para teste)'} · app ${versaoApp}`)

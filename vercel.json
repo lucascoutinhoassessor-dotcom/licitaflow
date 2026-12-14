@@ -21,6 +21,8 @@
     }
   ],
   "rewrites": [
+    { "source": "/baixar", "destination": "/baixar/index.html" },
+    { "source": "/baixar/versoes.json", "destination": "/api/baixar-app?metadados=versoes" },
     {
       "source": "/baixar/licitaforce.apk",
       "destination": "/api/baixar-app"
@@ -42,7 +44,7 @@
       "destination": "/guias/encontrar-editais-pncp.html"
     },
     {
-      "source": "/((?!\\.well-known/|assets/|api/|sb/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|celular/|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|robots\\.txt$|sitemap\\.xml$).*)",
+      "source": "/((?!\\.well-known/|assets/|api/|sb/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|baixar/|celular/|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|robots\\.txt$|sitemap\\.xml$).*)",
       "destination": "/index.html"
     }
   ],

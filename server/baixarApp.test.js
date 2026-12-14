@@ -50,3 +50,26 @@ describe('download do app pelo domínio', () => {
     expect(res.codigo).toBe(405)
   })
 })
+
+describe('metadados públicos dos instaladores', () => {
+  it('lê o manifesto real sem repassar campos adicionais', async () => {
+    let origem
+    const res = resposta()
+    await handler({ method: 'GET', query: { metadados: 'versoes' } }, res, async (url, opcoes) => {
+      origem = url
+      expect(opcoes.signal).toBeInstanceOf(AbortSignal)
+      return { ok: true, text: async () => '{"licitaforce":8,"sentinela":10,"outra":"ignorada"}' }
+    })
+    expect(origem).toBe('https://github.com/lucascoutinhoassessor-dotcom/licitaflow/releases/download/celular/versoes.json')
+    expect(res.corpo).toEqual({ licitaforce: 8, sentinela: 10 })
+    expect(res.codigo).toBe(200)
+    expect(res.cabecalhos['Cache-Control']).toContain('s-maxage=60')
+  })
+
+  it.each([null, { licitaforce: '8', sentinela: 10 }, { licitaforce: 8, sentinela: 0 }])('nega manifesto inválido: %s', async (dados) => {
+    const res = resposta()
+    await handler({ method: 'GET', query: { metadados: 'versoes' } }, res, async () => ({ ok: true, text: async () => JSON.stringify(dados) }))
+    expect(res.codigo).toBe(503)
+    expect(res.cabecalhos['Cache-Control']).toBe('no-store')
+  })
+})

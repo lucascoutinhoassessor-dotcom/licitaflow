@@ -10,8 +10,27 @@ export const APPS = {
 }
 const LIMITE = 4 * 1024 * 1024 // resposta de função da Vercel: até 4,5 MB
 
+const CODIGO_VALIDO = (v) => Number.isSafeInteger(v) && v > 0
+
+async function versoesPublicadas(res, buscar) {
+  try {
+    const r = await buscar(RELEASE + 'versoes.json', { redirect: 'follow', signal: AbortSignal.timeout(5000) })
+    if (!r.ok) throw new Error('Manifesto indisponível')
+    const corpo = await r.text()
+    if (corpo.length > 4096) throw new Error('Manifesto inválido')
+    const d = JSON.parse(corpo)
+    if (!CODIGO_VALIDO(d?.licitaforce) || !CODIGO_VALIDO(d?.sentinela)) throw new Error('Manifesto inválido')
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60')
+    return res.status(200).json({ licitaforce: d.licitaforce, sentinela: d.sentinela })
+  } catch {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(503).json({ error: 'Não foi possível confirmar as versões dos instaladores agora.' })
+  }
+}
+
 export default async function handler(req, res, buscar = fetch) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(405).json({ error: 'Método não permitido' })
+  if (req.method === 'GET' && req.query?.metadados === 'versoes') return versoesPublicadas(res, buscar)
   const app = APPS[req.query?.app === 'sentinela' ? 'sentinela' : 'licitaforce']
   try {
     const r = await buscar(app.origem, { redirect: 'follow' })
