@@ -33,6 +33,18 @@ describe('orientações no Sentinela Android', () => {
     expect(canalBloqueado.itens.find((i) => i.id === 'canal')).toMatchObject({ liberado: false, urgente: true })
   })
 
+  it('orienta pelo destino alternativo sem presumir que abrir Ajustes deu permissão', () => {
+    const negado = prepararChecklistVigia({ permissoes: { bateria: false, sobrepor: false }, bateriaLegada: true })
+    const bateria = negado.itens.find((i) => i.id === 'bateria')
+    const sobrepor = negado.itens.find((i) => i.id === 'sobrepor')
+    expect(bateria).toMatchObject({ liberado: false, alternativa: 'detalhes', passo: expect.stringContaining('exiba todos os apps') })
+    expect(sobrepor).toMatchObject({ liberado: false, passo: expect.stringContaining('não garante') })
+    expect(sobrepor?.urgente).toBeUndefined()
+    const depoisDaVolta = prepararChecklistVigia({ permissoes: { bateria: true, sobrepor: true } })
+    expect(depoisDaVolta.itens.find((i) => i.id === 'bateria')?.liberado).toBe(true)
+    expect(depoisDaVolta.itens.find((i) => i.id === 'sobrepor')?.liberado).toBe(true)
+  })
+
   it('oferece instruções para a Samsung com conferência manual, sem atalho de fabricante', () => {
     const checklist = prepararChecklistVigia({ permissoes: { inicio: true, marca: 'samsung', sobrepor: true } })
     const inicio = checklist.itens.find((i) => i.id === 'inicio')
