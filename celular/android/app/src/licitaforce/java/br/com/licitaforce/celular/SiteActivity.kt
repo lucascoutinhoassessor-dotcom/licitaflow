@@ -153,12 +153,6 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
             }
         }
 
-        /** Não lidas do sino: a bandeja (e o número do ícone) fica só com essa quantidade, as mais novas. */
-        @JavascriptInterface fun naoLidas(n: Int) {
-            if (!doSite(urlAtual) || n < 0) return
-            principal.post { Avisos.ajustarBandeja(this@SiteActivity, n) }
-        }
-
         @JavascriptInterface fun salvar(nome: String, mime: String, base64: String) {
             principal.post {
                 if (!doSite(site.url)) return@post
