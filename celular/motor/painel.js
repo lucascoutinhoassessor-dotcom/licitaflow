@@ -13,6 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
+import { prepararChecklistVigia } from './checklist-vigia.js'
 import { criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__ */
@@ -309,38 +310,36 @@ function lerAjustes() {
 }
 
 function desenharAjustes() {
+  const ponte = typeof nativo.abrirAjuste === 'function'
   const p = lerAjustes()
-  const itens = L.itensAjustes(p, ler('inicioConfirmado', false))
+  const checklist = prepararChecklistVigia({
+    permissoes: p, bateriaLegada: nativo.bateriaLiberada?.(),
+    portalLogado: !!nativo.portalLogado?.() && !st.loginRecusado,
+    vigiaLigado: !!nativo.vigiaLigado?.(),
+    inicioConferido: ler('inicioConfirmado', false),
+  })
+  $('resumoAjustes').textContent = checklist.resumo
   const lista = $('ajustes')
-  if (!itens) {
-    // App antigo (até 1.2.6): só a bateria.
-    lista.replaceChildren(); $('botaoBateria').hidden = false
-    $('estadoPermissao').textContent = 'Para conferir, abra Configurações → Apps → LicitaForce Sentinela → Notificações.'
-    $('botaoNotificacoes').hidden = typeof nativo.abrirAjuste !== 'function'
-    return
-  }
-  $('botaoBateria').hidden = true
-  $('estadoPermissao').textContent = p.notificacoes === true
-    ? 'Permissão do app liberada. Confira o canal “Avisos do Sentinela” se não receber na barra. O indicador no ícone depende do aparelho.'
-    : p.notificacoes === false
-      ? 'Notificações bloqueadas no Android. Seus avisos continuam no sino.'
-      : 'Não foi possível conferir a permissão de notificações neste app.'
-  $('botaoNotificacoes').hidden = typeof nativo.abrirAjuste !== 'function'
   lista.replaceChildren()
-  for (const i of itens) {
+  for (const i of checklist.itens) {
     const li = document.createElement('li')
     const txt = document.createElement('div')
     const t = document.createElement('strong'); t.textContent = i.titulo
-    const d = document.createElement('span'); d.className = 'mudo'; d.textContent = i.texto
-    txt.append(t, d); li.append(txt)
-    if (i.feito) { const f = document.createElement('span'); f.className = 'feito'; f.textContent = '✓ Liberado'; li.append(f) }
-    else {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'secundario'; b.textContent = 'Liberar'
-      b.addEventListener('click', () => nativo.abrirAjuste?.(i.id)); li.append(b)
-      if (i.confirmar) {
-        const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'link'; ok.textContent = 'Já liberei'
-        ok.addEventListener('click', () => { gravar('inicioConfirmado', true); desenhar() }); li.append(ok)
-      }
+    const e = document.createElement('span'); e.className = i.urgente ? 'alerta' : 'mudo'; e.textContent = i.estado
+    const d = document.createElement('span'); d.className = 'mudo'; d.textContent = i.passo
+    txt.append(t, e, d); li.append(txt)
+    const abrir = i.id === 'portal' && typeof nativo.abrirPortal === 'function' ? () => nativo.abrirPortal()
+      : i.id === 'vigia' ? () => $('botaoLigar').focus()
+      : i.id === 'bateria' && !ponte && typeof nativo.pedirBateria === 'function' ? () => nativo.pedirBateria()
+      : i.ajuste && ponte ? () => nativo.abrirAjuste(i.ajuste) : null
+    if (abrir) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'secundario'; b.textContent = i.acao
+      b.addEventListener('click', abrir); li.append(b)
+    }
+    if (i.id === 'inicio' && p?.inicio === true) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'link'
+      b.textContent = checklist.inicioConferido ? 'Desfazer conferência' : 'Já conferi neste aparelho'
+      b.addEventListener('click', () => { gravar('inicioConfirmado', !checklist.inicioConferido); desenharAjustes() }); li.append(b)
     }
     lista.append(li)
   }
@@ -429,8 +428,6 @@ function iniciar() {
   $('botaoPortal').addEventListener('click', () => nativo?.abrirPortal?.())
   $('botaoLigar').addEventListener('click', () => { nativo?.ligarVigia?.(!nativo.vigiaLigado?.()); desenhar(); void ciclo() })
   $('avisos').addEventListener('toggle', () => { if ($('avisos').open) void atualizarCentral(true) })
-  $('botaoNotificacoes').addEventListener('click', () => nativo?.abrirAjuste?.('notificacoes'))
-  $('botaoBateria').addEventListener('click', () => nativo?.pedirBateria?.())
   $('botaoSite').addEventListener('click', () => nativo?.abrirSite?.(SITE + '/app/agentes/sentinela'))
   $('botaoSair').addEventListener('click', () => void sair())
   // App 1.0.1+ baixa e instala por ele mesmo; o 1.0.0 só sabe abrir o link no navegador.
