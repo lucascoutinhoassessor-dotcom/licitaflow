@@ -92,13 +92,15 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       const token = req.headers.authorization
       if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
       // A sessão confirmada fica 5 minutos em memória: a busca não espera o Supabase a cada página.
-      const sessao = emCache('sessao', token, 5 * 60_000, () => validarSessao(base, anon, token), 2000)
+      // Inicia apenas quando a rota aguarda a sessão: respostas antecipadas não podem
+      // deixar uma rejeição de timeout sem consumidor durante uma falha do Supabase.
+      const sessao = () => emCache('sessao', token, 5 * 60_000, () => validarSessao(base, anon, token), 2000)
 
       // Indicadores exclusivos do painel. O cache agregado no servidor evita recontagens;
       // a resposta HTTP continua no-store e só é entregue depois de validar a sessão.
       if (acao === 'turso-resumo-hoje') {
         if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
-        const usuario = await sessao
+        const usuario = await sessao()
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         if (!turso) return res.status(503).json({ error: 'Base de editais indisponível.' })
         const dia = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
@@ -122,13 +124,13 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
 
       if(acao==='turso-cobertura'){
         if(req.method!=='GET')return res.status(405).json({error:'Método não permitido'})
-        if(!await sessao||!await ehMaster())return res.status(403).json({error:'Acesso restrito ao master'})
+        if(!await sessao()||!await ehMaster())return res.status(403).json({error:'Acesso restrito ao master'})
         if(!turso)return res.status(503).json({error:'Catálogo indisponível'})
         return res.json(await emCache('turso-cobertura',env.TURSO_DATABASE_URL,5*60000,()=>coberturaTurso(turso),2))
       }
       if (acao === 'turso-mercado'||acao==='turso-mercado-admin') {
         if(req.method!=='POST')return res.status(405).json({error:'Método não permitido'})
-        const usuario=await sessao;if(!usuario)return res.status(401).json({error:'Entre na sua conta'})
+        const usuario=await sessao();if(!usuario)return res.status(401).json({error:'Entre na sua conta'})
         if(!turso||!env.SUPABASE_SERVICE_ROLE_KEY)return res.status(503).json({error:'Catálogo indisponível'})
         const b=typeof req.body==='string'?JSON.parse(req.body||'{}'):req.body??{}
         const admin=acao==='turso-mercado-admin';if(admin&&!await ehMaster())return res.status(403).json({error:'Acesso restrito ao master'})
@@ -148,7 +150,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       // Lista oficial da CAIXA importada pelo master, um estado por chamada (a CAIXA recusa servidores de nuvem).
       if (acao === 'turso-mercado-importar') {
         if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
-        if (!(await sessao) || !(await ehMaster())) return res.status(403).json({ error: 'Acesso restrito ao master' })
+        if (!(await sessao()) || !(await ehMaster())) return res.status(403).json({ error: 'Acesso restrito ao master' })
         if (!turso || !env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({ error: 'Catálogo indisponível' })
         const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
         if (!/^[A-Z]{2}$/.test(b.uf ?? '')) return res.status(400).json({ error: 'Estado inválido' })
@@ -174,13 +176,13 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         return res.status(200).json({ gravados })
       }
       if (acao === 'turso-logs') {
-        if (!(await sessao)) return res.status(401).json({ error: 'Entre na sua conta' })
+        if (!(await sessao())) return res.status(401).json({ error: 'Entre na sua conta' })
         if (!(await ehMaster())) return res.status(403).json({ error: 'Acesso restrito ao master' })
         if (!turso) return res.status(200).json({ configurado: false })
         return res.status(200).json({ configurado: true, ...(await consultarLogs(turso, req.query ?? {})) })
       }
       if (acao === 'turso-situacao') {
-        if (!(await sessao)) return res.status(401).json({ error: 'Entre na sua conta' })
+        if (!(await sessao())) return res.status(401).json({ error: 'Entre na sua conta' })
         if (!(await ehMaster())) return res.status(403).json({ error: 'Acesso restrito ao master' })
         const coletaAgendada = env.SUPABASE_SERVICE_ROLE_KEY ? (await rpcServico(fetcher, base, env.SUPABASE_SERVICE_ROLE_KEY, 'turso_coleta_ativa', {}).catch(() => false)) === true : false
         if (!turso) return res.status(200).json({ configurado: false, coletaAgendada })
@@ -196,7 +198,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
         if (!turso) return res.status(409).json({ error: 'A base rápida ainda não foi conectada.', codigo: 'turso_indisponivel' })
         const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
-        const usuario = await sessao
+        const usuario = await sessao()
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
         const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
@@ -222,7 +224,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       }
       // Processos do Portal de Compras Públicas ainda sem nenhuma proposta ("iminência de deserto"), lidos pela coleta.
       if (acao === 'turso-pcp-iminencia') {
-        if (!(await sessao)) return res.status(401).json({ error: 'Entre na sua conta' })
+        if (!(await sessao())) return res.status(401).json({ error: 'Entre na sua conta' })
         if (!turso) return res.status(409).json({ error: 'A base rápida ainda não foi conectada.', codigo: 'turso_indisponivel' })
         return res.status(200).json(await emCache('turso-pcp-iminencia', 'lista', 2 * 60_000, () => iminenciaPCPTurso(turso), 5))
       }
@@ -230,7 +232,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
         if (!turso) return res.status(409).json({ error: 'A base rápida ainda não foi conectada.', codigo: 'turso_indisponivel' })
         const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
-        const usuario = await sessao
+        const usuario = await sessao()
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
         const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
@@ -247,7 +249,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (nivelConhecido(turso)?.leituras === 'parado') return res.status(409).json({ error: 'A base rápida está economizando a cota do mês.', codigo: 'turso_cota' })
         const itens = itensTurso(turso, controle)
         itens.catch(() => undefined)
-        if (!(await sessao)) return res.status(401).json({ error: 'Entre na sua conta' })
+        if (!(await sessao())) return res.status(401).json({ error: 'Entre na sua conta' })
         const lista = await itens
         if (!lista) return res.status(404).json({ error: 'Itens ainda não coletados.' })
         res.setHeader('Cache-Control', 'private, max-age=300'); res.setHeader('Vary', 'Authorization')

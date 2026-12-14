@@ -13,6 +13,9 @@ describe('mensagens de erro do Supabase', () => {
     expect(mensagemErro({ message: '{}' })).toBe(lento)
     expect(mensagemErro({ message: '' })).toBe(lento)
     expect(mensagemErro({ message: 'Erro qualquer', status: 503 })).toBe(lento)
+    expect(mensagemErro({ message: 'upstream request timeout' })).toBe(lento)
+    expect(mensagemErro({ code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' })).toBe(lento)
+    expect(mensagemErro({ name: 'TimeoutError', message: 'The operation was aborted due to timeout' })).toBe(lento)
   })
 
   it('mantém as demais mensagens como vieram', () => {

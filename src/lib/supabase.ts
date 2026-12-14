@@ -29,8 +29,8 @@ export function enderecoPeloDominio(endereco: string): string {
 
 export const supabase = createClient(url ?? 'http://localhost:54321', anonKey ?? 'sem-chave', {
   global: {
-    // Uma renovação pendurada bloqueia também as demais consultas que aguardam o token.
-    fetch: (input, init) => String(input).includes('/auth/v1/')
+    // Limita login e dados: uma consulta pendurada não pode prender a abertura do app.
+    fetch: (input, init) => /\/(auth|rest)\/v1\//.test(String(input))
       ? consultarComLimite(signal => fetchPeloDominio(input, { ...init, signal }), init?.signal ?? undefined)
       : fetchPeloDominio(input, init),
   },
@@ -91,6 +91,7 @@ export function mensagemErro(e: unknown): string {
   for (const [k, v] of Object.entries(mapa)) if (msg.includes(k)) return v
   if (/session_id claim in JWT does not exist|session[ _]not[ _]found|JWT expired|invalid JWT/i.test(msg)) return MSG_SESSAO
   if (/rate limit/i.test(msg)) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'
+  if (/upstream|timeout|timed? ?out|schema cache/i.test(msg) || (e as { name?: string })?.name === 'TimeoutError') return 'O servidor está demorando para responder. Tente de novo em instantes.'
   if (/fetch|network/i.test(msg)) return 'Falha de conexão. Verifique sua internet.'
   // Supabase lento ou fora do ar (504/AuthRetryableFetchError): o corpo vem vazio e a mensagem vira "{}".
   const erro = e as { name?: string; status?: number }

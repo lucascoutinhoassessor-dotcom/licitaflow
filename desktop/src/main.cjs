@@ -22,6 +22,7 @@ const vigiaQuadro = require('./vigiaQuadro.cjs')
 const vigiaItens = require('./vigiaItens.cjs')
 const coletaPropostas = require('./coletaPropostas.cjs')
 const { criarSino } = require('./sino.cjs')
+const { mensagemErroDeConexao } = require('./conexao.cjs')
 let som = null
 let sino = null // sino do app: avisos do vigia dos pregões, os mesmos do sino do site
 
@@ -468,8 +469,10 @@ async function atualizarAjuste() {
 }
 
 // ---------- ciclo ----------
+let cicloPendente = false
 async function ciclo() {
-  if (!nuvem) return
+  if (!nuvem || cicloPendente) return
+  cicloPendente = true
   try {
     if (nuvem.org) {
       // Renovação independente de eventos e do motor; sem aumentar a frequência de consulta ao portal.
@@ -491,15 +494,14 @@ async function ciclo() {
       await atualizarAjuste()
       const n = await nuvem.enviarFila()
       await nuvem.enviarRegistros().catch(() => 0)
-      status.conectado = true
+      status.conectado = confirmado
       if (n) status.ultimoEnvio = new Date().toISOString()
-      if (status.erro && /internet|conex/i.test(status.erro)) status.erro = ''
+      if (confirmado && status.erro && mensagemErroDeConexao(status.erro)) status.erro = ''
     }
   } catch (e) {
     status.conectado = false
     status.erro = nuvem.erroAmigavel(e)
-  }
-  atualizarUi()
+  } finally { cicloPendente = false; atualizarUi() }
 }
 
 // ---------- concorrentes por item (pedidos do site, página pública da compra) ----------

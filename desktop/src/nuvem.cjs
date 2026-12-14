@@ -6,6 +6,7 @@ const path = require('node:path')
 const { createClient } = require('@supabase/supabase-js')
 const { criarFilaRegistros } = require('./registros.cjs')
 const { criarLiberacaoPortais, CONFIRMACAO_PORTAIS } = require('./liberacaoPortais.cjs')
+const { criarFetchComLimite, mensagemErroDeConexao } = require('./conexao.cjs')
 
 function armazenamento(arquivo, safeStorage) {
   let cache = {}
@@ -27,6 +28,7 @@ function armazenamento(arquivo, safeStorage) {
 
 function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao }) {
   const sb = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+    global: { fetch: criarFetchComLimite() },
     auth: { storage: armazenamento(arquivoSessao, safeStorage), persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   })
   let org = null
@@ -65,12 +67,14 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     const m = e?.message ?? String(e)
     if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.'
     if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail antes de entrar.'
-    if (/fetch failed|network|ENOTFOUND|ECONN/i.test(m)) return 'Sem conexão com a internet.'
+    const conexao = mensagemErroDeConexao(e)
+    if (conexao) return conexao
     return m
   }
 
   async function usuario() {
-    const { data } = await sb.auth.getSession()
+    const { data, error } = await sb.auth.getSession()
+    if (error) throw new Error(erroAmigavel(error))
     return data.session?.user ?? null
   }
 
@@ -101,6 +105,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     }
     org = proxima; usuarioId = u.id
     const emp = await sb.from('empresas').select('cnpj, razao_social, nome_fantasia').eq('org_id', org.id)
+    if (emp.error) throw new Error(erroAmigavel(emp.error))
     empresas = emp.data ?? []
     await atualizarPortais()
     await sinalDeVida()
@@ -144,8 +149,9 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
 
   async function carregarSessoes() {
     if (!org) return []
-    const { data } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', org.id)
+    const { data, error } = await sb.from('pav_sessoes').select('*, processos(objeto, numero)').eq('org_id', org.id)
       .neq('situacao', 'encerrada').order('created_at', { ascending: false }).limit(50)
+    if (error) throw new Error(erroAmigavel(error))
     sessoes.clear()
     for (const s of data ?? []) sessoes.set(`${s.portal}:${s.chave}`, s)
     return [...sessoes.values()]
