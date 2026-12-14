@@ -46,7 +46,7 @@ await build({
   entryPoints: [join(raiz, 'celular/motor/painel.js')],
   outfile: join(raiz, 'public/celular/motor.js'),
   bundle: true, format: 'iife', platform: 'browser', target: ['chrome90'], minify: true, legalComments: 'none',
-  define: { __SUPABASE_URL__: JSON.stringify(url), __SUPABASE_ANON__: JSON.stringify(anon), __VERSAO_APP__: JSON.stringify(versaoApp), __REVISAO_PAINEL__: JSON.stringify(painel.revisao) },
+  define: { __SUPABASE_URL__: JSON.stringify(url), __SUPABASE_ANON__: JSON.stringify(anon), __VERSAO_APP__: JSON.stringify(versaoApp), __REVISAO_PAINEL__: JSON.stringify(painel.revisao), __CODIGO_APK_VIGIA__: JSON.stringify(painel.apps.sentinela?.codigo ?? null) },
   plugins: [shims], logLevel: 'warning',
 })
 console.log(`celular/motor.js pronto${url ? ' (' + new URL(url).hostname + ')' : ' (sem Supabase: só para teste)'} · app ${versaoApp}`)

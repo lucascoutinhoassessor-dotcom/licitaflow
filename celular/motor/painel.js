@@ -16,7 +16,7 @@ import { carregarCentralDoVigia } from './central-avisos.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
 import { criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
-/* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__ */
+/* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__, __CODIGO_APK_VIGIA__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
 export const LINK_APK = 'https://licitaforce.com.br/baixar/sentinela.apk'
 const SITE = 'https://licitaforce.com.br'
@@ -357,6 +357,22 @@ function maior(a, b) {
   return false
 }
 
+let apkVigiaPublicado = false
+let ultimaConsultaAPK = 0
+
+async function conferirAPKVigia() {
+  const codigo = typeof __CODIGO_APK_VIGIA__ === 'number' ? __CODIGO_APK_VIGIA__ : null
+  if (!nativo || !codigo || Date.now() - ultimaConsultaAPK < 60000) return
+  ultimaConsultaAPK = Date.now()
+  apkVigiaPublicado = false
+  desenhar()
+  try {
+    const resposta = await fetch('/baixar/versoes.json', { cache: 'no-cache' })
+    if (resposta.ok) apkVigiaPublicado = (await resposta.json())?.sentinela === codigo
+  } catch { /* não anuncia o APK sem confirmação */ }
+  desenhar()
+}
+
 function desenhar() {
   if (typeof document === 'undefined') return
   const logadoLF = !!st.usuario
@@ -365,7 +381,7 @@ function desenhar() {
   $('painel').hidden = !nativo || !logadoLF
   if (!nativo || !logadoLF) return
   const versao = nativo.versao?.() ?? ''
-  $('atualizar').hidden = !(CFG.versaoApp && versao && maior(CFG.versaoApp, versao))
+  $('atualizar').hidden = !(apkVigiaPublicado && CFG.versaoApp && versao && maior(CFG.versaoApp, versao))
   $('avisos').hidden = !st.org
   if (avisoChave && avisoChave !== st.usuario.id + ':' + st.org?.id) limparCentral()
   $('empresa').textContent = st.org?.nome ?? ''; $('empresa').title = st.org?.nome ?? ''
@@ -442,9 +458,10 @@ function iniciar() {
     desenhar()
   })
   desenhar()
+  void conferirAPKVigia()
   void ciclo()
   // Ao voltar para a tela, atualiza o que mostra (o app também chama o ciclo a cada minuto).
-  const aoVoltar = () => { if (!document.hidden) { desenhar(); void atualizarCentral() } }
+  const aoVoltar = () => { if (!document.hidden) { desenhar(); void atualizarCentral(); void conferirAPKVigia() } }
   document.addEventListener('visibilitychange', aoVoltar)
   window.addEventListener('focus', aoVoltar)
 }
