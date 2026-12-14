@@ -31,10 +31,10 @@ export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLog
       passo: apps + ' → Notificações → Categorias de notificação (ou Canais) → Avisos do Sentinela. Confira se a categoria está ativa para receber os avisos do chat.',
     },
     {
-      id: 'bateria', titulo: 'Bateria e segundo plano', ajuste: 'bateria', acao: 'Pedir liberação ao Android',
-      alternativa: bateria === false ? 'detalhes' : null, liberado: bateria,
+      id: 'bateria', titulo: 'Bateria e segundo plano', ajuste: 'bateria', acao: 'Abrir ajuste de bateria',
+      alternativa: 'detalhes', liberado: bateria,
       estado: tresEstados(bateria, 'Sem otimização de bateria para este app', 'O Android está otimizando este app'),
-      passo: 'Permita que o Vigia funcione com a tela apagada. Se o Android não mostrar uma pergunta ou fechar a tela, abra ' + apps + ' → Bateria. Escolha “Sem restrições” ou “Permitir atividade em segundo plano”, conforme o aparelho.',
+      passo: 'Se aparecer uma pergunta do Android, confirme apenas se quiser reduzir as restrições em segundo plano. Se abrir uma lista de otimização, exiba todos os apps, escolha LicitaForce Sentinela e desative a otimização para ele. Você também pode abrir ' + apps + ' → Bateria e conferir “Sem restrições” ou “Permitir atividade em segundo plano”, se disponível. O Vigia confere a exceção ao voltar; ela não garante funcionamento contínuo.',
     },
   ]
   if (p?.inicio === true) itens.push({
@@ -48,7 +48,7 @@ export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLog
     id: 'sobrepor', titulo: 'Exibição sobre outros apps', ajuste: 'sobrepor', acao: 'Abrir acesso opcional',
     liberado: p.sobrepor,
     estado: p.sobrepor ? 'Acesso opcional liberado no Android' : 'Opcional · desativado no Android',
-    passo: 'Use apenas se precisar da retomada automática da tela. Em Acesso especial de apps → Exibir sobre outros apps, escolha LicitaForce Sentinela.',
+    passo: 'Se o botão abrir a lista do Android, escolha LicitaForce Sentinela. O caminho manual é Configurações → Apps → Acesso especial de apps → Exibir sobre outros apps. É opcional: no Android 15 ou mais recente, conceder esse acesso não garante que o Vigia possa reiniciar sozinho em segundo plano.',
   })
   const pendentes = itens.filter((i) => i.urgente).length
   const resumo = pendentes
