@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router-dom/server'
-import CheckoutPremium from './CheckoutPremium'
+import CheckoutPremium, { CondicoesCartao } from './CheckoutPremium'
 
 const { conta } = vi.hoisted(() => ({
   conta: { user: { id: 'user-teste', email: 'teste@example.test' } as { id: string; email: string } | null, orgInacessivel: false },
@@ -39,4 +39,15 @@ it('preserva o pedido no retorno após o login', () => {
   conta.user = null
   const html = checkout('/cliente/checkout?org=org-do-pedido')
   expect(html).toContain('/cliente/entrar?voltar=%2Fcheckout%3Forg%3Dorg-do-pedido')
+})
+
+it('apresenta condições mensais e anuais sem depender de exibir o Pix', () => {
+  const mensal = renderToStaticMarkup(<CondicoesCartao valor={39700} ciclo="mensal" />)
+  const anual = renderToStaticMarkup(<CondicoesCartao ciclo="anual" />)
+  expect(mensal).toMatch(/397,00/)
+  expect(mensal).toContain('À vista, sem parcelamento')
+  expect(mensal).toContain('Renovação mensal')
+  expect(anual).toContain('Renovação anual')
+  expect(anual).toContain('O valor será confirmado')
+  expect(anual).not.toContain('QR Code')
 })

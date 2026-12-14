@@ -6,13 +6,13 @@ const fatura='22222222-2222-2222-2222-222222222222'
 const a={id,org_id:'33333333-3333-3333-3333-333333333333',gateway:'asaas',gateway_cliente_id:'cus_1',gateway_assinatura_id:'sub_1',status:'pendente'}
 const cliente={id:a.gateway_cliente_id,externalReference:a.org_id,name:'Nome anterior',email:'anterior@example.com',cpfCnpj:'52998224725',mobilePhone:'11988887777',informacao_privada:'não retornar'}
 const novoPagador={nome:'Nome corrigido',email:'financeiro@example.com',documento:'11.222.333/0001-81',telefone:'(11) 97777-8888'}
-const pagamento={id:'pay_1',subscription:'sub_1',billingType:'CREDIT_CARD',status:'PENDING',value:197,dueDate:'2027-01-01'}
+const pagamento={id:'pay_1',subscription:'sub_1',customer:'cus_1',billingType:'CREDIT_CARD',status:'PENDING',value:197,dueDate:'2027-01-01'}
 const res=()=>({setHeader:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn()})
 const cartao=()=>({nome:'Teste Pagador',numero:'5162306219378829',mes:'12',ano:String(new Date().getFullYear()+2),cvv:'318'})
 const titular={nome:'Teste Pagador',email:'teste@example.com',documento:'24971563792',cep:'89223005',numero:'277',telefone:'47998781877'}
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 
-function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean;alternativa?:boolean;emRevisao?:boolean;registrada?:'mesma'|'outra'}={}) {
+function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean;alternativa?:boolean;emRevisao?:boolean;registrada?:'mesma'|'outra';pagadorDaFaturaOutro?:boolean;duas?:boolean;forma?:string}={}) {
   vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','anon');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','service')
   vi.stubEnv('ASAAS_API_KEY','asaas-teste');vi.stubEnv('ASAAS_ENV','sandbox');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','asaas');vi.stubEnv('VERCEL','1')
   const fetch=vi.fn(async (url:string,options:RequestInit={})=>{
@@ -38,7 +38,10 @@ function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?
       return Response.json({...pagamento,status:'CONFIRMED',creditCard:{creditCardToken:'token-privado'}})
     }
     if(u.includes('/subscriptions/sub_1/creditCard'))return Response.json({id:'sub_1'})
-    if(u.includes('/subscriptions/sub_1/payments'))return Response.json({hasMore:false,data:op.vazio?[]:[{...pagamento,status:op.status ?? 'PENDING'}]})
+    if(u.includes('/subscriptions/sub_1/payments')) {
+      const atual={...pagamento,customer:op.pagadorDaFaturaOutro?'cus_desconhecido':'cus_1',billingType:op.forma??pagamento.billingType,status:op.status??'PENDING'}
+      return Response.json({hasMore:false,data:op.vazio?[]:op.duas?[{...atual,id:'pay_futura',status:'PENDING',dueDate:'2027-02-01'},atual]:[atual]})
+    }
     if(u.includes('/payments?subscription=sub_1')) {
       const outra={...pagamento,id:'pay_outra',subscription:'sub_outra'}
       const pix={...pagamento,billingType:'PIX',invoiceUrl:'https://www.asaas.com/i/fatura-existente'}
@@ -119,6 +122,57 @@ describe('autorização e confirmação no checkout',()=>{
     const liberar=fetch.mock.calls.findIndex(([u,o])=>String(u).includes('pagamento_iniciado_em=lt.')&&o.method==='PATCH')
     expect(liberar).toBeGreaterThan(gateway)
     expect(String(fetch.mock.calls[liberar][0])).toContain('gateway_pagamento_id=eq.pay_1')
+  })
+})
+
+describe('Pix, condições do cartão e do pedido são independentes',()=>{
+  it('aguarda a primeira fatura sem enviar novo POST ao Asaas nem liberar acesso',async()=>{
+    const fetch=montar({vazio:true}),r=await chamar({acao:'checkout_assinatura',org:a.org_id,modo:'pix'})
+    expect(r.json).toHaveBeenCalledWith({aguardando_fatura:true,etapa_checkout:'aguardando_fatura',pago:false,pix:null,cartao_disponivel:false})
+    expect(fetch.mock.calls.some(([u,o])=>u.includes('asaas.com')&&o.method!=='GET')).toBe(false)
+    expect(fetch.mock.calls.some(([u])=>u.includes('pixQrCode')||u.includes('processar_pagamento_asaas'))).toBe(false)
+  })
+  it('solicita apenas o QR da fatura mais antiga do mesmo pagador quando Pix foi escolhido',async()=>{
+    const fetch=montar({forma:'UNDEFINED',duas:true}),r=await chamar({acao:'checkout_assinatura',org:a.org_id,modo:'pix'})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({id:'pay_1',pago:false,pix:expect.objectContaining({codigo:'codigo-pix'})}))
+    const getCodigos=fetch.mock.calls.map(([u])=>u).filter(u=>/pixQrCode|identificationField/.test(u))
+    expect(getCodigos).toEqual([expect.stringMatching(/pay_1\/pixQrCode$/)])
+  })
+  it.each(['cartao','status'])('não consulta QR nem boleto no modo %s',async(modo)=>{
+    const fetch=montar({forma:'UNDEFINED'}),r=await chamar({acao:'checkout_assinatura',org:a.org_id,modo})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({pago:false,pix:null,cartao_disponivel:true,valor_centavos:19700}))
+    expect(fetch.mock.calls.some(([u])=>/pixQrCode|identificationField|payWithCreditCard/.test(u))).toBe(false)
+  })
+  it('nega um pedido de outra empresa antes de chamar o Asaas',async()=>{
+    const fetch=montar(),r=await chamar({acao:'checkout_assinatura',org:fatura,modo:'pix'})
+    expect(r.status).toHaveBeenCalledWith(404)
+    expect(fetch.mock.calls.some(([u])=>u.includes('asaas.com'))).toBe(false)
+  })
+  it('não exibe Pix nem sincroniza fatura do pagador diferente',async()=>{
+    const fetch=montar({pagadorDaFaturaOutro:true}),r=await chamar({acao:'checkout_assinatura',org:a.org_id,modo:'pix'})
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(fetch.mock.calls.some(([u])=>u.includes('pixQrCode')||u.includes('processar_pagamento_asaas'))).toBe(false)
+  })
+  it('não envia o cartão quando a fatura mudou desde a confirmação do valor',async()=>{
+    const fetch=montar(),r=await chamar({acao:'pagar_cartao',org:a.org_id,modo:'cartao',fatura_gateway:'pay_outra',valor_centavos:19700,cartao:cartao(),titular})
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(fetch.mock.calls.some(([u])=>u.includes('payWithCreditCard'))).toBe(false)
+  })
+  it('rejeita alteração de valor mesmo quando o ID da fatura não muda',async()=>{
+    const fetch=montar(),r=await chamar({acao:'pagar_cartao',org:a.org_id,modo:'cartao',fatura_gateway:'pay_1',valor_centavos:19600,cartao:cartao(),titular})
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(fetch.mock.calls.some(([u])=>u.includes('payWithCreditCard'))).toBe(false)
+  })
+  it('confirma a primeira fatura paga, mesmo se a próxima recorrência já existir',async()=>{
+    const fetch=montar({forma:'PIX',duas:true,status:'CONFIRMED'}),r=await chamar({acao:'checkout_assinatura',org:a.org_id,modo:'status'})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({id:'pay_1',pago:true}))
+    expect(fetch.mock.calls.some(([u])=>u.includes('pixQrCode')||u.includes('payWithCreditCard'))).toBe(false)
+  })
+  it('confirma o cartão apenas para a fatura informada, sem buscar QR',async()=>{
+    const fetch=montar(),r=await chamar({acao:'pagar_cartao',org:a.org_id,modo:'cartao',fatura_gateway:'pay_1',valor_centavos:19700,cartao:cartao(),titular})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({id:'pay_1',pago:true,pix:null}))
+    expect(fetch.mock.calls.filter(([u])=>u.includes('payWithCreditCard'))).toHaveLength(1)
+    expect(fetch.mock.calls.some(([u])=>u.includes('pixQrCode'))).toBe(false)
   })
 })
 

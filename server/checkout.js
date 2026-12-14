@@ -66,21 +66,21 @@ export function dadosCartao(body, req) {
 }
 
 /** Só devolve campos necessários ao checkout, nunca tokens ou dados de cartão. */
-export async function apresentarPagamento(cfg, p, carregarCodigos = true) {
+export async function apresentarPagamento(cfg, p, carregarCodigos = true, modo = null) {
   const r = { id: p.id, status: p.status, pago: PAGOS.includes(p.status), valor_centavos: Math.round(p.value * 100),
     vencimento: p.dueDate, forma: p.billingType, pix: null, boleto: null, aviso: null,
     link_fatura: ABERTOS.includes(p.status) ? linkFaturaAsaas(p.invoiceUrl) : null }
   if (!carregarCodigos || !ABERTOS.includes(p.status)) return r
-  if (['PIX','UNDEFINED','BOLETO'].includes(p.billingType)) {
+  if ((!modo || modo === 'pix') && ['PIX','UNDEFINED','BOLETO'].includes(p.billingType)) {
     try {
       const pix = await asaas(cfg, `/payments/${encodeURIComponent(p.id)}/pixQrCode`)
       if (!pix?.encodedImage || !pix?.payload) throw new Error('QR incompleto')
       r.pix = { imagem: pix.encodedImage, codigo: pix.payload, expira_em: pix.expirationDate }
     } catch (e) {
-      if (p.billingType === 'PIX') r.aviso = 'O Pix ainda não está disponível. Atualize o checkout para tentar novamente.'
+      if (modo === 'pix' || p.billingType === 'PIX') r.aviso = 'O Pix ainda não está disponível. Atualize o checkout para tentar novamente.'
     }
   }
-  if (['BOLETO','UNDEFINED'].includes(p.billingType)) {
+  if (!modo && ['BOLETO','UNDEFINED'].includes(p.billingType)) {
     try {
       const boleto = await asaas(cfg, `/payments/${encodeURIComponent(p.id)}/identificationField`)
       r.boleto = { linha: boleto.identificationField, url: p.bankSlipUrl?.startsWith('https://') ? p.bankSlipUrl : null }
