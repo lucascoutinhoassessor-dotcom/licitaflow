@@ -9,7 +9,10 @@ import { cn } from '@/lib/utils'
 import { Aviso, Badge, Button, Campo, Card, Input } from '@/components/ui'
 
 type Ambiente = 'sandbox' | 'production'
-type Conferencia = { ambiente: Ambiente; referencia: string; estados: string[]; resultado_parcial: boolean }
+type Conferencia = {
+  ambiente: Ambiente; referencia: string; estados: string[]; resultado_parcial: boolean
+  faturas?: { total: number; abertas: number; pagas: number }
+}
 const ESTADOS_CONF: Record<string, string> = { ACTIVE: 'Ativa', EXPIRED: 'Vencida', INACTIVE: 'Inativa', EXCLUIDA: 'Excluída', NAO_INFORMADO: 'Não informado' }
 
 interface Status {
@@ -166,8 +169,8 @@ export function AsaasConfig() {
       {s.testado_em && <p className="text-xs text-muted-foreground">Último teste da conta em uso: {formatarDataHora(s.testado_em)}{s.conta_nome ? ` · ${s.conta_nome}` : ''}</p>}
 
       <div className="space-y-2 rounded-md border p-4">
-        <h3 className="text-sm font-medium">Conferir pedido em revisão</h3>
-        <p className="text-xs text-muted-foreground">Busca a assinatura no ambiente original. Não emite cobrança, não muda o pedido e não libera acesso.</p>
+        <h3 className="text-sm font-medium">Conferir pedido e faturas no Asaas</h3>
+        <p className="text-xs text-muted-foreground">Consulte a assinatura e as faturas disponíveis para o pedido. Esta ação é de leitura.</p>
         <Campo rotulo="Referência interna do pedido" htmlFor="asaas-ref-revisao">
           <Input id="asaas-ref-revisao" value={referenciaPedido} disabled={ocupado === 'conferir-asaas'} maxLength={36} onChange={e => { setReferenciaPedido(e.target.value); setConferencia(null); setErroConferencia('') }} />
         </Campo>
@@ -176,6 +179,9 @@ export function AsaasConfig() {
         {conferencia && <div role="status" className="text-sm">
           <p>Ambiente consultado: {INFO[conferencia.ambiente].nome}.</p>
           <p>{conferencia.estados.length ? 'Assinatura(s) encontrada(s): ' + conferencia.estados.map(e => ESTADOS_CONF[e] ?? ESTADOS_CONF.NAO_INFORMADO).join(', ') + '.' : 'Nenhuma assinatura retornou para esta referência.'}</p>
+          {conferencia.faturas && <p>{conferencia.faturas.total === 0
+            ? 'Nenhuma fatura retornada pelo Asaas para esta assinatura.'
+            : `${conferencia.faturas.total} fatura(s) · ${conferencia.faturas.abertas} em aberto · ${conferencia.faturas.pagas} paga(s)`}</p>}
           {conferencia.resultado_parcial && <p>Resultado parcial. Confira a lista no Asaas antes de decidir.</p>}
           <p className="text-xs text-muted-foreground">Esta consulta não confirma pagamento nem autoriza criar outra cobrança. Confira o pedido original antes de liberar uma nova tentativa.</p>
         </div>}

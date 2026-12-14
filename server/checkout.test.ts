@@ -29,7 +29,7 @@ describe('checkout do cliente', () => {
       if (url.includes('pode_gerir_cobranca')) return Response.json(true)
       if (url.includes('/assinaturas?select=*&')) return Response.json([{ id: assinatura, org_id: org, gateway_assinatura_id: 'sub_1', valor_centavos: 19700, plano_id: 'essencial', ciclo: 'mensal' }])
       if (url.includes('plataforma_gateways')) return Response.json([])
-      if (url.includes('/subscriptions/sub_1/payments')) return Response.json({ data: [{ id: 'pay_1', status: pago ? 'CONFIRMED' : 'PENDING', billingType: 'PIX', value: 197, invoiceUrl: 'https://asaas.com/i/1' }] })
+      if (url.includes('/subscriptions/sub_1/payments')) return Response.json({ data: [{ id: 'pay_1', subscription: 'sub_1', status: pago ? 'CONFIRMED' : 'PENDING', billingType: 'PIX', value: 197, invoiceUrl: 'https://asaas.com/i/1' }] })
       if (url.includes('processar_pagamento_asaas')) {
         expect(JSON.parse(String(options?.body)).p_evento).toBe('SYNC')
         return Response.json(pago ? 'acesso liberado' : 'fatura registrada')
