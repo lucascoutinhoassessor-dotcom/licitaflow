@@ -1,6 +1,6 @@
 import {ABERTOS,PAGOS,dadosCartao,apresentarPagamento} from '../server/checkout.js'
 import {configuracao,criarCheckout,consultarPagamento} from '../server/gateways.js'
-import {AMBIENTES,asaas,chaveDoOutroAmbiente,cifrar,corpoAssinatura,credenciaisAmbiente,ErroAsaas,hojeSP,montarConfig} from '../server/asaas.js'
+import {AMBIENTES,asaas,chaveDoOutroAmbiente,cifrar,CICLO_ASAAS,corpoAssinatura,credenciaisAmbiente,ErroAsaas,hojeSP,montarConfig} from '../server/asaas.js'
 import {emailCupomAcesso,emailTeste,enviarEmail,montarSmtp} from '../server/email.js'
 import {enviarAcessoPago} from '../server/acesso-pago.js'
 import {URL_SITE} from '../server/email.js'
@@ -15,6 +15,23 @@ const UUID=/^[0-9a-f-]{36}$/i
 const ASAAS_REVISAO_PREFIXO='asaas_assinatura_incerta:'
 const ASAAS_REVISAO_MSG='O Asaas não confirmou a criação da assinatura. Não refaça o pagamento; peça ao suporte para conferir este pedido.'
 const ASAAS_INDEFINIDO=e=>!(e instanceof ErroAsaas) || e.status>=500 || e.status===408
+const ambienteDaRevisao=pedido=>String(pedido?.erro??'').match(/^asaas_assinatura_incerta:(production|sandbox):[^:]+$/)?.[1]
+
+function listarAssinaturasAsaas(cfg,id) {
+  const query=new URLSearchParams({externalReference:id,includeDeleted:'true',limit:'20'})
+  return asaas(cfg,`/subscriptions?${query}`)
+}
+
+// Só reaproveita uma assinatura ativa e inequívoca do mesmo pedido, pagador, valor e ciclo.
+async function acharAssinaturaAsaas(cfg,pedido,cliente) {
+  if(!cliente) return null
+  const lista=await listarAssinaturasAsaas(cfg,pedido.id).catch(()=>null)
+  if(lista?.hasMore!==false || !Array.isArray(lista.data) || lista.data.length!==1) return null
+  const [s]=lista.data
+  if(s?.deleted!==false || s.status!=='ACTIVE' || !/^sub_[a-z0-9]+$/i.test(s.id??'')) return null
+  if(s.externalReference!==pedido.id || s.customer!==cliente || s.cycle!==CICLO_ASAAS[pedido.ciclo]) return null
+  return typeof s.value==='number' && Math.round(s.value*100)===pedido.valor_centavos ? s : null
+}
 
 // Ações que dono/administrador da organização pode pedir; o restante é exclusivo do master.
 const ACOES_CLIENTE=['assinar','trocar_plano','cancelar_assinatura','conferir_cupom','resgatar_cupom','checkout_cliente','checkout_assinatura','pagar_cartao','comprar_creditos_ia','comprar_modulo','verificar_modulo']
@@ -167,13 +184,12 @@ export default async function handler(req,res) {
       const id=String(body.id??'').trim().toLowerCase()
       if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return res.status(400).json({error:'Informe a referência do pedido.'})
       const [pedido]=await sv(`/rest/v1/assinaturas?select=id,erro,valor_centavos,created_at&id=eq.${id}&limit=1`)
-      const ambiente=String(pedido?.erro??'').match(/^asaas_assinatura_incerta:(production|sandbox):[^:]+$/)?.[1]
+      const ambiente=ambienteDaRevisao(pedido)
       if(!pedido || !ambiente) return res.status(404).json({error:'Não encontrei um pedido em revisão com essa referência e ambiente registrado.'})
       const [linha]=await sv('/rest/v1/plataforma_gateways?select=*&id=eq.asaas')
       if(!credenciaisAmbiente(linha,ambiente).chave) return res.status(409).json({error:'A chave do ambiente em que o pedido foi criado não está cadastrada no Master.'})
       const cfg=montarConfig(linha,env,ambiente)
-      const query=new URLSearchParams({externalReference:id,includeDeleted:'true',limit:'20'})
-      const lista=await asaas(cfg,`/subscriptions?${query}`)
+      const lista=await listarAssinaturasAsaas(cfg,id)
       if(!Array.isArray(lista.data) || lista.data.some(sub=>sub?.externalReference!==id)) return res.status(502).json({error:'O Asaas não confirmou o resultado para esta referência.'})
       const estados=lista.data.map(sub=>sub.deleted===true?'EXCLUIDA':['ACTIVE','EXPIRED','INACTIVE'].includes(sub.status)?sub.status:'NAO_INFORMADO')
       return res.json({ambiente,referencia:id,valor_centavos:pedido.valor_centavos,criado_em:pedido.created_at,estados,resultado_parcial:lista.hasMore===true})
@@ -346,8 +362,25 @@ export default async function handler(req,res) {
       if(!cfg?.ativo) return res.status(503).json({error:'Pagamentos ainda não ativados pela plataforma. Fale com o atendimento.'})
       if(!admin && (await rpc('pode_gerir_cobranca',{p_org:body.org}))!==true) return res.status(403).json({error:'Somente o dono ou um administrador da organização contrata o plano'})
       // Um 5xx pode ter ocorrido depois de o Asaas criar a assinatura. Preserve a referência para conferência.
-      const [emRevisao]=await sv(`/rest/v1/assinaturas?select=id&org_id=eq.${body.org}&erro=like.${encodeURIComponent(ASAAS_REVISAO_PREFIXO+'*')}&status=eq.pendente&limit=1`)
-      if(emRevisao) return res.status(409).json({error:ASAAS_REVISAO_MSG})
+      const [emRevisao]=await sv(`/rest/v1/assinaturas?select=id,erro,reservado_em,documento,plano_id,ciclo,gateway_cliente_id,valor_centavos&org_id=eq.${body.org}&erro=like.${encodeURIComponent(ASAAS_REVISAO_PREFIXO+'*')}&status=eq.pendente&limit=1`)
+      if(emRevisao) {
+        const ciclo=body.ciclo==='anual'?'anual':'mensal'
+        const conferivel=ambienteDaRevisao(emRevisao)===cfg.ambiente
+          && (!emRevisao.erro.endsWith(':enviando') || Date.parse(emRevisao.reservado_em)<Date.now()-120000)
+          && emRevisao.documento===String(body.documento??'').replace(/\D/g,'')
+          && emRevisao.plano_id===body.plano && emRevisao.ciclo===ciclo
+          && !String(body.cupom??'').trim()
+        if(!conferivel) return res.status(409).json({error:ASAAS_REVISAO_MSG})
+        // Um pedido descontado ainda precisa que o Master confirme o cupom antes de vincular.
+        const preco=ciclo==='anual'?'anual_centavos':'mensal_centavos'
+        const [plano]=await sv(`/rest/v1/plataforma_planos?select=${preco}&id=eq.${encodeURIComponent(emRevisao.plano_id)}`)
+        if(plano?.[preco]!==emRevisao.valor_centavos) return res.status(409).json({error:ASAAS_REVISAO_MSG})
+        const s=await acharAssinaturaAsaas(cfg,emRevisao,emRevisao.gateway_cliente_id)
+        if(!s) return res.status(409).json({error:ASAAS_REVISAO_MSG})
+        const [vinculada]=await patchSv(`/rest/v1/assinaturas?id=eq.${emRevisao.id}&org_id=eq.${body.org}&status=eq.pendente&gateway_assinatura_id=is.null&erro=eq.${encodeURIComponent(emRevisao.erro)}`,{gateway_assinatura_id:s.id,erro:null})
+        if(!vinculada) return res.status(409).json({error:'O pedido já foi atualizado. Recarregue a página para consultar a cobrança.'})
+        return res.json({id:vinculada.id,url:vinculada.link_pagamento,valor_centavos:vinculada.valor_centavos,reaproveitada:true})
+      }
       // Pedido ainda não pago: mesmo plano e ciclo reaproveita a cobrança; outro plano/ciclo substitui o pedido.
       // Assim o cliente pode voltar, trocar de plano ou gerar de novo sem esbarrar em "assinatura em vigor".
       const [existente]=await sv(`/rest/v1/assinaturas?select=*&org_id=eq.${body.org}&status=eq.pendente&pago_ate=is.null&gateway_assinatura_id=not.is.null`)
@@ -419,9 +452,13 @@ export default async function handler(req,res) {
         catch(e) {
           // O Asaas só aceita successUrl no domínio cadastrado em Minha Conta → Informações. Sem ele, a cobrança
           // segue sem o redirecionamento: a liberação vem do webhook e a tela do checkout acompanha o pagamento.
-          if(e.status!==400 || !/successUrl|dom[ií]nio/i.test(e.message)) throw e
-          console.warn('Asaas recusou o successUrl; assinatura criada sem redirecionamento:',e.message)
-          criada=await asaas(cfg,'/subscriptions',{method:'POST',body:corpo})
+          if(e.status===400 && /successUrl|dom[ií]nio/i.test(e.message)) {
+            console.warn('Asaas recusou o successUrl; assinatura criada sem redirecionamento:',e.message)
+            criada=await asaas(cfg,'/subscriptions',{method:'POST',body:corpo})
+          } else if(ASAAS_INDEFINIDO(e)) {
+            criada=await acharAssinaturaAsaas(cfg,a,cliente)
+            if(!criada) throw e
+          } else throw e
         }
         if(!criada?.id) { criada=null; throw new Error('O Asaas não confirmou a referência da assinatura.') }
         etapa='vincular'

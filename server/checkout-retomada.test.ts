@@ -88,6 +88,41 @@ describe('gerar a cobrança de novo ou trocar plano/ciclo antes de pagar', () =>
     })
   }
   const assinar = (ciclo: string) => ({ method: 'POST', headers: { authorization: 'Bearer cliente' }, body: { acao: 'assinar', org, plano: 'essencial', ciclo, forma: 'UNDEFINED', documento: '52998224725' } })
+  const incerta = { ...pendente, id: nova, gateway_assinatura_id: null, gateway_cliente_id: 'cus_1', documento: '52998224725', erro: 'asaas_assinatura_incerta:sandbox:500' }
+  const remota = { id: 'sub_confirmada', externalReference: nova, customer: 'cus_1', value: 397, cycle: 'MONTHLY', status: 'ACTIVE', deleted: false }
+
+  it.each([
+    ['correspondência única', { hasMore: false, data: [remota] }, true],
+    ['referência ainda ausente', { hasMore: false, data: [] }, false],
+    ['outra referência', { hasMore: false, data: [{ ...remota, externalReference: assinatura }] }, false],
+    ['outro pagador', { hasMore: false, data: [{ ...remota, customer: 'cus_2' }] }, false],
+    ['outra cobrança em potencial', { hasMore: false, data: [remota, { ...remota, id: 'sub_outra' }] }, false],
+    ['resultado parcial', { hasMore: true, data: [remota] }, false],
+    ['assinatura excluída', { hasMore: false, data: [{ ...remota, deleted: true }] }, false],
+    ['valor diferente', { hasMore: false, data: [{ ...remota, value: 99 }] }, false],
+  ])('retoma a assinatura em revisão com %s', async (_caso, lista, podeVincular) => {
+    const fetch = api((url, o) => {
+      if (url.includes('erro=like.asaas_assinatura_incerta')) return Response.json([incerta])
+      if (url.includes('/plataforma_planos?select=mensal_centavos')) return Response.json([{ mensal_centavos: 39700 }])
+      if (url.includes('api-sandbox.asaas.com/v3/subscriptions?')) {
+        expect(o?.method).toBe('GET')
+        expect(new URL(url).searchParams.get('externalReference')).toBe(nova)
+        return Response.json(lista)
+      }
+      if (url.includes('gateway_assinatura_id=is.null') && o?.method === 'PATCH') {
+        expect(new URL(url).searchParams.get('org_id')).toBe('eq.' + org)
+        expect(JSON.parse(String(o.body))).toEqual({ gateway_assinatura_id: remota.id, erro: null })
+        return Response.json([{ ...incerta, gateway_assinatura_id: remota.id }])
+      }
+    })
+    vi.stubGlobal('fetch', fetch)
+    const r = res()
+    await handler(assinar('mensal'), r)
+    expect(fetch.mock.calls.filter(([u,o]) => u.includes('asaas.com') && o?.method !== 'GET')).toHaveLength(0)
+    expect(fetch.mock.calls.filter(([,o]) => o?.method === 'PATCH')).toHaveLength(podeVincular ? 1 : 0)
+    if (podeVincular) expect(r.json).toHaveBeenCalledWith({ id: nova, url: null, valor_centavos: 39700, reaproveitada: true })
+    else expect(r.status).toHaveBeenCalledWith(409)
+  })
 
   it('um pedido com assinatura possivelmente criada não dispara outro POST', async () => {
     const fetch = api(url => url.includes('erro=like.asaas_assinatura_incerta') ? Response.json([{ id: nova }]) : undefined)
@@ -99,7 +134,11 @@ describe('gerar a cobrança de novo ou trocar plano/ciclo antes de pagar', () =>
     expect(fetch.mock.calls.some(([u]) => u.includes('preparar_assinatura') || u.includes('asaas.com'))).toBe(false)
   })
 
-  it.each(['/customers', '/subscriptions'])('distingue erro 500 na etapa %s sem repetir o POST', async (etapa) => {
+  it.each([
+    ['/customers', false],
+    ['/subscriptions', false],
+    ['/subscriptions', true],
+  ])('distingue erro 500 na etapa %s quando o Asaas confirma a criação depois (%s)', async (etapa, confirmou) => {
     const alteracoes: Record<string, unknown>[] = []
     const fetch = api((url, o) => {
       if (url.includes('/assinaturas?select=*&org_id=')) return Response.json([])
@@ -111,6 +150,11 @@ describe('gerar a cobrança de novo ou trocar plano/ciclo antes de pagar', () =>
       if (url.endsWith('/auth/v1/user')) return Response.json({ id: org })
       if (url.endsWith(etapa) && o?.method === 'POST') return new Response('', { status: 500 })
       if (url.endsWith('/customers')) return Response.json({ id: 'cus_1' })
+      if (url.includes('/subscriptions?')) {
+        expect(o?.method).toBe('GET')
+        return Response.json({ hasMore: false, data: confirmou ? [remota] : [] })
+      }
+      if (url.endsWith('/subscriptions/sub_confirmada/payments')) return Response.json({ data: [] })
       if (url.includes(`/assinaturas?id=eq.${nova}`) && o?.method === 'PATCH') {
         alteracoes.push(JSON.parse(String(o.body))); return Response.json([{}])
       }
@@ -120,8 +164,14 @@ describe('gerar a cobrança de novo ou trocar plano/ciclo antes de pagar', () =>
     try {
       const r = res()
       await handler(assinar('mensal'), r)
-      expect(r.status).toHaveBeenCalledWith(502)
       expect(fetch.mock.calls.filter(([u,o]) => u.endsWith(etapa) && o?.method === 'POST')).toHaveLength(1)
+      if (confirmou) {
+        expect(alteracoes.at(-1)).toMatchObject({ gateway_assinatura_id: remota.id, erro: null })
+        expect(r.json).toHaveBeenCalledWith({ id: nova, url: null, valor_centavos: 39700 })
+        expect(avisos).not.toHaveBeenCalled()
+        return
+      }
+      expect(r.status).toHaveBeenCalledWith(502)
       if (etapa === '/subscriptions') {
         expect(alteracoes.at(-1)).toEqual({ gateway_cliente_id: 'cus_1', erro: 'asaas_assinatura_incerta:sandbox:500' })
         expect(r.json).toHaveBeenCalledWith({ error: expect.stringContaining('Não refaça') })
