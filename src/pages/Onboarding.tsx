@@ -11,6 +11,8 @@ import { EmpresaForm } from '@/components/EmpresaForm'
 import type { TipoOrg } from '@/types/db'
 import { useEhAdmin } from '@/hooks/useAdmin'
 import { etapaEntrada, pularPrimeiraEmpresa, pulouPrimeiraEmpresa } from '@/lib/primeiraEmpresa'
+import { criarOrgComSessaoValida } from '@/lib/sessaoCadastro'
+import { toast } from 'sonner'
 
 export default function Onboarding() {
   const { org, empresas, carregando, recarregar, trocarOrg, trocarEmpresa } = useOrg()
@@ -39,13 +41,38 @@ export default function Onboarding() {
 
   async function criarOrg(e: FormEvent) {
     e.preventDefault()
+    if (salvando || !user) return
     setErro('')
     setSalvando(true)
-    const { data, error } = await supabase.rpc('criar_organizacao', { p_nome: nome, p_tipo: tipo })
-    setSalvando(false)
-    if (error) return setErro(mensagemErro(error))
-    trocarOrg(data as string)
-    await recarregar()
+    try {
+      const r = await criarOrgComSessaoValida(
+        user.id,
+        () => supabase.auth.getUser(),
+        () => supabase.rpc('criar_organizacao', { p_nome: nome, p_tipo: tipo }),
+      )
+      if (r.tipo === 'reentrar') {
+        const aviso = 'Esta sessão não é mais válida. Entre novamente com a conta atual para concluir o cadastro.'
+        if (await sair()) {
+          toast.info(aviso)
+          navigate('/entrar?voltar=%2Fonboarding', { replace: true })
+        } else {
+          setErro(aviso + ' Se não conseguir sair, use uma janela anônima.')
+        }
+        return
+      }
+      if (r.tipo === 'conta_mudou') {
+        setErro('A conta aberta mudou. Confira o acesso atual antes de continuar.')
+        return
+      }
+      if (r.tipo === 'criada') {
+        trocarOrg(r.id)
+        await recarregar()
+      }
+    } catch (error) {
+      setErro(mensagemErro(error))
+    } finally {
+      setSalvando(false)
+    }
   }
 
   const opcoes: { valor: TipoOrg; titulo: string; texto: string; icone: typeof Building2 }[] = [
