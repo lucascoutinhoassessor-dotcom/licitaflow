@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.webkit.CookieManager
 import android.os.Message
 import android.webkit.JavascriptInterface
@@ -55,6 +56,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         internal const val CANAL_AVISOS = "avisos_lf"
         private const val ID_FIXA = 1
         private const val CICLO_MS = 60_000L
+        private const val PRAZO_PEDIDO_PORTAL_MS = 50_000L
         private const val CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
 
         // O serviço é o único dono dos WebViews e apaga esta referência no onDestroy.
@@ -146,6 +148,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
 
     override fun onDestroy() {
         principal.removeCallbacks(ciclo)
+        pendentes.clear()
         soltarTrava()
         runCatching { painel.destroy() }
         runCatching { portal.destroy() }
@@ -367,7 +370,10 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
 
         @JavascriptInterface fun lerPortal(id: String, codigo: String) {
             if (!ok() || !Regex("^[0-9a-f-]{36}$").matches(id) || codigo.length > 200_000) return
-            pendentes[id] = System.currentTimeMillis()
+            val criado = SystemClock.elapsedRealtime()
+            pendentes[id] = criado
+            // Se o WebView for recarregado antes de chamar a ponte, a espera não fica na memória.
+            principal.postDelayed({ pendentes.remove(id, criado) }, PRAZO_PEDIDO_PORTAL_MS)
             val js = "(async()=>{let r;try{r=await ($codigo)}catch(e){r=[{url:null,ok:false,status:0,erro:String(e&&e.message||e).slice(0,200)}]}" +
                 "try{LFPortal.resposta(${JSONObject.quote(id)},JSON.stringify(r))}catch(e){}})();void 0"
             principal.post {
