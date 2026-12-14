@@ -12,6 +12,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.util.TypedValue
 import android.webkit.CookieManager
@@ -74,7 +75,6 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         }
         Avisos.criarCanal(this)
         Avisos.aoToken = { principal.post { if (!isFinishing) avisarToken() } }
-        Avisos.pedirToken(this)
         val pedido = intent?.data?.toString()
         when {
             savedInstanceState != null -> site.restoreState(savedInstanceState)
@@ -137,6 +137,21 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     inner class PonteSite {
         /** Token do Firebase deste aparelho ("" enquanto não chegou ou sem Firebase). */
         @JavascriptInterface fun tokenPush(): String = if (doSite(urlAtual)) Avisos.token else ""
+
+        @JavascriptInterface fun estadoNotificacoes(): String =
+            if (doSite(urlAtual)) Avisos.estadoNoAndroid(this@SiteActivity) else ""
+
+        @JavascriptInterface fun abrirAjustesNotificacoes() {
+            if (!doSite(urlAtual)) return
+            principal.post {
+                if (!doSite(site.url)) return@post
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                runCatching { startActivity(intent) }.onFailure {
+                    runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                }
+            }
+        }
 
         /** Não lidas do sino: a bandeja (e o número do ícone) fica só com essa quantidade, as mais novas. */
         @JavascriptInterface fun naoLidas(n: Int) {
@@ -257,6 +272,9 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     override fun onResume() {
         super.onResume()
         site.onResume()
+        // Voltar dos ajustes ou de uma conexão ruim retoma a solicitação sem exigir reinstalar.
+        if (Avisos.token.isEmpty()) Avisos.pedirToken(this)
+        avisarToken()
         Versoes.conferir(this)
     }
 
