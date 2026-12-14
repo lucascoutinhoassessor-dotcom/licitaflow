@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -20,6 +22,7 @@ import android.webkit.CookieManager
 import android.os.Message
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -55,6 +58,13 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         private const val CANAL_AVISOS = "avisos_lf"
         private const val ID_FIXA = 1
         private const val CICLO_MS = 60_000L
+        private const val PAGINA_SEM_REDE = "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>" +
+            "<body style=\"margin:0;background:#0b1220;color:#e5e7eb;font-family:sans-serif;display:flex;min-height:100vh;" +
+            "align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box\">" +
+            "<div><h2 style=\"margin:0 0 8px\">Sem conexão com o LicitaForce</h2>" +
+            "<p style=\"color:#94a3b8;margin:0\">O celular ficou sem internet por um momento. O app tenta de novo sozinho " +
+            "e volta assim que a internet voltar.</p></div></body></html>"
         private const val CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
 
         // O serviço é o único dono dos WebViews e apaga esta referência no onDestroy.
@@ -98,8 +108,34 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     private val principal = Handler(Looper.getMainLooper())
     private val pendentes = ConcurrentHashMap<String, Long>()
     private var trava: PowerManager.WakeLock? = null
+    // ---------- painel sem internet: tenta de novo sozinho ----------
+    @Volatile private var painelSemRede = false
+    private var esperaPainel = 10_000L
+    private val tentarPainel = Runnable { if (painelSemRede) painel.loadUrl(PAINEL) }
+
+    private fun agendarNovaTentativa() {
+        principal.removeCallbacks(tentarPainel)
+        principal.postDelayed(tentarPainel, esperaPainel)
+        esperaPainel = (esperaPainel * 2).coerceAtMost(60_000L)
+    }
+
+    /** A internet voltou: recarrega na hora o que ficou sem rede (painel e, se for o caso, o portal). */
+    private fun observarRede() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    principal.post {
+                        if (painelSemRede) { esperaPainel = 10_000L; principal.removeCallbacks(tentarPainel); painel.loadUrl(PAINEL) }
+                    }
+                }
+            })
+        }
+    }
+
     private val ciclo = object : Runnable {
         override fun run() {
+            if (painelSemRede) { principal.removeCallbacks(tentarPainel); painel.loadUrl(PAINEL) }
             conferirLogin()
             conferirVersao()
             if (ligado(this@VigiaService)) {
@@ -191,10 +227,26 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
                 return true
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { urlPainel = url ?: "" }
-            override fun onPageFinished(view: WebView, url: String?) { urlPainel = url ?: "" }
+            override fun onPageFinished(view: WebView, url: String?) {
+                urlPainel = url ?: ""
+                // Só conta como aberto quando o painel de verdade carregou (o Android também chama aqui na falha).
+                if (doPainel(url)) view.evaluateJavascript("!!window.lfCelular") { v ->
+                    if (v == "true") { painelSemRede = false; esperaPainel = 10_000L; principal.removeCallbacks(tentarPainel) }
+                }
+            }
+            // Sem internet na hora de abrir (DNS, 5G trocando, economia de dados): no lugar da página de erro do
+            // Android, mostra que está tentando de novo e recarrega sozinho (10 s, 20 s… até 1 min).
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame) return
+                painelSemRede = true
+                view.stopLoading()
+                view.loadDataWithBaseURL(null, PAGINA_SEM_REDE, "text/html", "utf-8", null)
+                agendarNovaTentativa()
+            }
         }
         painel.addJavascriptInterface(PontePainel(), "LFNativo")
         painel.loadUrl(PAINEL)
+        observarRede()
 
         portal = WebView(contextoPortal.value)
         configurar(portal)
@@ -211,6 +263,12 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             override fun onPageFinished(view: WebView, url: String?) {
                 conferirLogin()
                 seguirCaminho(url)
+            }
+            // Portal sem internet: recarrega em 30 s em vez de ficar na página de erro do Android.
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame) return
+                val alvo = request.url.toString()
+                principal.postDelayed({ if (doGoverno(alvo)) portal.loadUrl(alvo) else recarregarPortal() }, 30_000L)
             }
             // O Compras.gov.br novo troca de tela sem recarregar a página (ex.: "acesso não autorizado").
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
