@@ -154,11 +154,29 @@ export default async function handler(req,res) {
       if(emUso!==atual) {
         dados.conta_nome=null; dados.testado_em=null
         // Pedidos não pagos foram criados na outra conta do Asaas: cancela para o checkout gerar de novo no ambiente certo.
-        const r=await patchSv(`/rest/v1/assinaturas?status=eq.pendente&pago_ate=is.null`,{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:`Asaas trocado para ${emUso==='production'?'produção':'teste'}`})
+        // Uma tentativa com resposta incerta pertence à conta de origem, mesmo que o modo ativo mude.
+        const preserva=encodeURIComponent(`(erro.is.null,erro.not.like.${ASAAS_REVISAO_PREFIXO}*)`)
+        const r=await patchSv(`/rest/v1/assinaturas?status=eq.pendente&pago_ate=is.null&or=${preserva}`,{status:'cancelada',cancelada_em:new Date().toISOString(),motivo_cancelamento:`Asaas trocado para ${emUso==='production'?'produção':'teste'}`})
         cancelados=r?.length ?? 0
       }
       await patchSv('/rest/v1/plataforma_gateways?id=eq.asaas',dados)
       return res.json({ok:true,ambiente:emUso,pedidos_cancelados:cancelados})
+    }
+    if(body.acao==='asaas_conferir_pedido') {
+      // Apenas Master. Consultar o ambiente gravado quando o POST original saiu, não o modo atual.
+      const id=String(body.id??'').trim().toLowerCase()
+      if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return res.status(400).json({error:'Informe a referência do pedido.'})
+      const [pedido]=await sv(`/rest/v1/assinaturas?select=id,erro,valor_centavos,created_at&id=eq.${id}&limit=1`)
+      const ambiente=String(pedido?.erro??'').match(/^asaas_assinatura_incerta:(production|sandbox):[^:]+$/)?.[1]
+      if(!pedido || !ambiente) return res.status(404).json({error:'Não encontrei um pedido em revisão com essa referência e ambiente registrado.'})
+      const [linha]=await sv('/rest/v1/plataforma_gateways?select=*&id=eq.asaas')
+      if(!credenciaisAmbiente(linha,ambiente).chave) return res.status(409).json({error:'A chave do ambiente em que o pedido foi criado não está cadastrada no Master.'})
+      const cfg=montarConfig(linha,env,ambiente)
+      const query=new URLSearchParams({externalReference:id,includeDeleted:'true',limit:'20'})
+      const lista=await asaas(cfg,`/subscriptions?${query}`)
+      if(!Array.isArray(lista.data) || lista.data.some(sub=>sub?.externalReference!==id)) return res.status(502).json({error:'O Asaas não confirmou o resultado para esta referência.'})
+      const estados=lista.data.map(sub=>sub.deleted===true?'EXCLUIDA':['ACTIVE','EXPIRED','INACTIVE'].includes(sub.status)?sub.status:'NAO_INFORMADO')
+      return res.json({ambiente,referencia:id,valor_centavos:pedido.valor_centavos,criado_em:pedido.created_at,estados,resultado_parcial:lista.hasMore===true})
     }
     if(body.acao==='asaas_testar') {
       const {linha,cfg:emUso}=await carregarAsaas()
