@@ -23,19 +23,27 @@ head -1 "$3"
 MOCK
 cat > "$ANDROID_HOME/build-tools/35.0.0/apksigner" <<'MOCK'
 #!/usr/bin/env bash
-printf 'Signer #1 certificate SHA-256 digest: %s\n' "$(tail -1 "$3")"
+cert=$(tail -1 "$3")
+if [[ "$cert" == sem-certificado ]]; then echo 'Verifies, certificado não listado'; exit 0; fi
+if [[ "$3" == */lote/* ]]; then
+  printf 'Signer (minSdkVersion=28, maxSdkVersion=35) certificate SHA-256 digest: %s\n' "$cert"
+else
+  printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
+fi
 MOCK
 chmod +x "$base/bin/gh" "$ANDROID_HOME/build-tools/35.0.0/"{aapt,apksigner}
+chave=$(printf 'a%.0s' {1..64})
+outra=$(printf 'b%.0s' {1..64})
 voltar() {
   printf '%s\n' '{"sentinela":10,"licitaforce":8}' > "$RELEASE_TESTE/versoes.json"
-  printf '%s\n' 'sentinela antigo' 'mesma-chave' > "$RELEASE_TESTE/LicitaForce-Celular.apk"
-  printf '%s\n' 'licitaforce antigo' 'mesma-chave' > "$RELEASE_TESTE/LicitaForce-App.apk"
+  printf '%s\n' 'sentinela antigo' "$chave" > "$RELEASE_TESTE/LicitaForce-Celular.apk"
+  printf '%s\n' 'licitaforce antigo' "$chave" > "$RELEASE_TESTE/LicitaForce-App.apk"
   : > "$REGISTRO_TESTE"
 }
 lote() {
   printf '{"sentinela":%s,"licitaforce":%s}\n' "$1" "$2" > "$base/lote/versoes.json"
-  printf "package: name='br.com.licitaforce.celular' versionCode='%s' versionName='1.2.9'\n%s\n" "$1" "${3:-mesma-chave}" > "$base/lote/LicitaForce-Celular.apk"
-  printf "package: name='br.com.licitaforce.app' versionCode='%s' versionName='1.0.7'\nmesma-chave\n" "$2" > "$base/lote/LicitaForce-App.apk"
+  printf "package: name='br.com.licitaforce.celular' versionCode='%s' versionName='1.2.9'\n%s\n" "$1" "${3:-$chave}" > "$base/lote/LicitaForce-Celular.apk"
+  printf "package: name='br.com.licitaforce.app' versionCode='%s' versionName='1.0.7'\n%s\n" "$2" "$chave" > "$base/lote/LicitaForce-App.apk"
 }
 rodar() { bash "$script" "$base/lote" dono/repositorio 1.2.9; }
 
@@ -45,7 +53,8 @@ grep -q 'licitaforce antigo' "$RELEASE_TESTE/LicitaForce-App.apk"
 cmp "$base/lote/versoes.json" "$RELEASE_TESTE/versoes.json"
 voltar; lote 10 8; rodar; test ! -s "$REGISTRO_TESTE"
 voltar; lote 9 9; if rodar; then exit 1; fi; test ! -s "$REGISTRO_TESTE"
-voltar; lote 12 8 outra-chave; if rodar; then exit 1; fi; test ! -s "$REGISTRO_TESTE"
+voltar; lote 12 8 "$outra"; if rodar; then exit 1; fi; test ! -s "$REGISTRO_TESTE"
 voltar; lote 12 8; sed -i "s/versionCode='12'/versionCode='11'/" "$base/lote/LicitaForce-Celular.apk"
 if rodar; then exit 1; fi; test ! -s "$REGISTRO_TESTE"
-echo '5 casos do pacote Android passaram.'
+voltar; lote 12 8 sem-certificado; if rodar; then exit 1; fi; test ! -s "$REGISTRO_TESTE"
+echo '6 casos do pacote Android passaram.'
