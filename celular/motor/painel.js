@@ -1,4 +1,4 @@
-import { criarRepasseDoSino, modoDeRepasse } from './repasse-avisos.js'
+import { consultarPaginaDeAvisos, criarRepasseDoSino, modoDeRepasse } from './repasse-avisos.js'
 
 // App LicitaForce para Android: tela e motor do vigia. Roda num WebView do próprio app, aberto em
 // https://licitaforce.com.br/celular/ (a mesma origem do site, então a conta do LicitaForce é a mesma).
@@ -237,8 +237,7 @@ const repassarAvisos = criarRepasseDoSino({
   escopo: () => st.usuario?.id && st.org?.id && nativo?.vigiaLigado?.()
     ? { usuario: st.usuario.id, org: st.org.id } : null,
   modo: () => modoDeRepasse(nativo, lerAjustes()), ler, gravar, agora: agoraISO,
-  consultar: ({ usuario, org, desde }) => sb.from('notificacoes').select('id, titulo, mensagem, created_at')
-    .eq('org_id', org).or(`user_id.is.null,user_id.eq.${usuario}`).gt('created_at', desde).order('created_at').limit(20),
+  consultar: (cursor) => consultarPaginaDeAvisos(sb, cursor),
   notificar: (titulo, mensagem, id) => nativo.notificar(titulo, mensagem, id),
 })
 
