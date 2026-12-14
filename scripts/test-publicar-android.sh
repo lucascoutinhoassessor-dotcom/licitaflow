@@ -3,7 +3,7 @@ set -euo pipefail
 script=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/publicar-android.sh
 base=$(mktemp -d)
 trap 'rm -rf -- "$base"' EXIT
-mkdir -p "$base/bin" "$base/sdk/build-tools/35.0.0" "$base/lote" "$base/release"
+mkdir -p "$base/bin" "$base/sdk/build-tools/35.0.0" "$base/sdk/build-tools/37.0.0" "$base/lote" "$base/release"
 export ANDROID_HOME="$base/sdk" RELEASE_TESTE="$base/release" REGISTRO_TESTE="$base/eventos"
 export PATH="$base/bin:$PATH"
 cat > "$base/bin/gh" <<'MOCK'
@@ -31,7 +31,12 @@ else
   printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
 fi
 MOCK
-chmod +x "$base/bin/gh" "$ANDROID_HOME/build-tools/35.0.0/"{aapt,apksigner}
+cat > "$ANDROID_HOME/build-tools/37.0.0/apksigner" <<'MOCK'
+#!/usr/bin/env bash
+printf 'V2 Signer: certificate SHA-256 digest: %s\n' "$(tail -1 "$3")"
+MOCK
+cp "$ANDROID_HOME/build-tools/35.0.0/aapt" "$ANDROID_HOME/build-tools/37.0.0/aapt"
+chmod +x "$base/bin/gh" "$ANDROID_HOME/build-tools/"{35.0.0,37.0.0}/{aapt,apksigner}
 chave=$(printf 'a%.0s' {1..64})
 outra=$(printf 'b%.0s' {1..64})
 voltar() {
