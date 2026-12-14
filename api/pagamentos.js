@@ -1,4 +1,4 @@
-import {ABERTOS,PAGOS,dadosCartao,dadosPagadorAsaas,apresentarPagamento} from '../server/checkout.js'
+import {ABERTOS,PAGOS,dadosCartao,dadosPagadorAsaas,apresentarPagamento,listarFaturasAssinatura} from '../server/checkout.js'
 import {configuracao,criarCheckout,consultarPagamento} from '../server/gateways.js'
 import {AMBIENTES,asaas,chaveDoOutroAmbiente,cifrar,CICLO_ASAAS,corpoAssinatura,credenciaisAmbiente,ErroAsaas,hojeSP,montarConfig} from '../server/asaas.js'
 import {emailCupomAcesso,emailTeste,enviarEmail,montarSmtp} from '../server/email.js'
@@ -180,15 +180,28 @@ export default async function handler(req,res) {
       return res.json({ok:true,ambiente:emUso,pedidos_cancelados:cancelados})
     }
     if(body.acao==='asaas_conferir_pedido') {
-      // Apenas Master. Consultar o ambiente gravado quando o POST original saiu, não o modo atual.
+      // Apenas Master. Para um pedido em revisão, use o ambiente gravado antes do POST.
       const id=String(body.id??'').trim().toLowerCase()
       if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return res.status(400).json({error:'Informe a referência do pedido.'})
-      const [pedido]=await sv(`/rest/v1/assinaturas?select=id,erro,valor_centavos,created_at&id=eq.${id}&limit=1`)
-      const ambiente=ambienteDaRevisao(pedido)
-      if(!pedido || !ambiente) return res.status(404).json({error:'Não encontrei um pedido em revisão com essa referência e ambiente registrado.'})
+      const [pedido]=await sv(`/rest/v1/assinaturas?select=id,erro,gateway,gateway_assinatura_id,gateway_cliente_id,valor_centavos,created_at&id=eq.${id}&limit=1`)
+      const revisao=ambienteDaRevisao(pedido)
+      const vinculada=pedido?.gateway==='asaas' && pedido.gateway_assinatura_id
+      if(!pedido || (!revisao && !vinculada)) return res.status(404).json({error:'Não encontrei um pedido do Asaas com essa referência.'})
       const [linha]=await sv('/rest/v1/plataforma_gateways?select=*&id=eq.asaas')
-      if(!credenciaisAmbiente(linha,ambiente).chave) return res.status(409).json({error:'A chave do ambiente em que o pedido foi criado não está cadastrada no Master.'})
-      const cfg=montarConfig(linha,env,ambiente)
+      if(revisao && !credenciaisAmbiente(linha,revisao).chave) return res.status(409).json({error:'A chave do ambiente em que o pedido foi criado não está cadastrada no Master.'})
+      const cfg=montarConfig(linha,env,revisao)
+      if(!cfg) return res.status(409).json({error:'A conta do Asaas precisa estar configurada para esta consulta.'})
+      const ambiente=cfg.ambiente
+      if(vinculada && !revisao) {
+        const sub=await asaas(cfg,`/subscriptions/${encodeURIComponent(vinculada)}`)
+        if(sub?.externalReference!==id || sub.id!==vinculada || sub.customer!==pedido.gateway_cliente_id) {
+          return res.status(502).json({error:'O Asaas não confirmou o vínculo desta assinatura no ambiente em uso.'})
+        }
+        const faturas=await listarFaturasAssinatura(cfg,vinculada)
+        return res.json({ambiente,referencia:id,valor_centavos:pedido.valor_centavos,criado_em:pedido.created_at,
+          estados:[sub.deleted===true?'EXCLUIDA':sub.status],resultado_parcial:faturas.hasMore===true,
+          faturas:{total:faturas.data.length,abertas:faturas.data.filter(p=>ABERTOS.includes(p.status)).length,pagas:faturas.data.filter(p=>PAGOS.includes(p.status)).length}})
+      }
       const lista=await listarAssinaturasAsaas(cfg,id)
       if(!Array.isArray(lista.data) || lista.data.some(sub=>sub?.externalReference!==id)) return res.status(502).json({error:'O Asaas não confirmou o resultado para esta referência.'})
       const estados=lista.data.map(sub=>sub.deleted===true?'EXCLUIDA':['ACTIVE','EXPIRED','INACTIVE'].includes(sub.status)?sub.status:'NAO_INFORMADO')
@@ -321,11 +334,11 @@ export default async function handler(req,res) {
         if(!f) return res.status(404).json({error:'Fatura não encontrada nesta assinatura'})
         pagamento=await asaas(cfg,'/payments/'+encodeURIComponent(f.gateway_pagamento_id))
       } else {
-        const lista=await asaas(cfg,'/subscriptions/'+encodeURIComponent(a.gateway_assinatura_id)+'/payments?limit=100')
-        const ordenada=(lista.data ?? []).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))
+        const lista=await listarFaturasAssinatura(cfg,a.gateway_assinatura_id)
+        const ordenada=lista.data.sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))
         pagamento=ordenada.find(p=>ABERTOS.includes(p.status)) ?? ordenada.filter(p=>PAGOS.includes(p.status)).at(-1)
       }
-      if(!pagamento) return res.status(409).json({error:'A primeira fatura ainda está sendo emitida. Atualize em instantes.'})
+      if(!pagamento) return res.status(409).json({error:'O Asaas ainda não disponibilizou uma fatura com pagamento disponível para esta assinatura.'})
       if(pagamento.subscription!==a.gateway_assinatura_id) return res.status(409).json({error:'Fatura não pertence à assinatura'})
       await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:pagamento},true)
       if(PAGOS.includes(pagamento.status)) await enviarAcessoPago(sv,pagamento,env).catch(()=>{})
@@ -373,7 +386,7 @@ export default async function handler(req,res) {
       if(!a?.gateway_assinatura_id) return res.status(409).json({error:'Escolha um plano para iniciar o pagamento.'})
       const {cfg}=await carregarAsaas()
       if(!cfg?.ativo) return res.status(503).json({error:'Pagamentos temporariamente indisponíveis.'})
-      const pagamentos=await asaas(cfg,`/subscriptions/${encodeURIComponent(a.gateway_assinatura_id)}/payments?limit=100`)
+      const pagamentos=await listarFaturasAssinatura(cfg,a.gateway_assinatura_id)
       let emailResultado=''
       for(const p of pagamentos.data ?? []) {
         const resultado=await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:p},true)
@@ -506,7 +519,7 @@ export default async function handler(req,res) {
         }
         if(!criada?.id) { criada=null; throw new Error('O Asaas não confirmou a referência da assinatura.') }
         etapa='vincular'
-        const pagamentos=await asaas(cfg,`/subscriptions/${encodeURIComponent(criada.id)}/payments`).catch(()=>({data:[]}))
+        const pagamentos=await listarFaturasAssinatura(cfg,criada.id).catch(()=>({data:[]}))
         const primeiro=(pagamentos.data ?? []).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)))[0]
         await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{gateway_cliente_id:cliente,gateway_assinatura_id:criada.id,proximo_vencimento:criada.nextDueDate ?? hojeSP(),link_pagamento:primeiro?.invoiceUrl?.startsWith('https://')?primeiro.invoiceUrl:null,erro:null})
         for(const p of pagamentos.data ?? []) await rpc('processar_pagamento_asaas',{p_evento:'SYNC',p_pagamento:p},true)

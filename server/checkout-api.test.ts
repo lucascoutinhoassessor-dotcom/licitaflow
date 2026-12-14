@@ -12,7 +12,7 @@ const cartao=()=>({nome:'Teste Pagador',numero:'5162306219378829',mes:'12',ano:S
 const titular={nome:'Teste Pagador',email:'teste@example.com',documento:'24971563792',cep:'89223005',numero:'277',telefone:'47998781877'}
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 
-function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean}={}) {
+function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean;alternativa?:boolean}={}) {
   vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','anon');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','service')
   vi.stubEnv('ASAAS_API_KEY','asaas-teste');vi.stubEnv('ASAAS_ENV','sandbox');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','asaas');vi.stubEnv('VERCEL','1')
   const fetch=vi.fn(async (url:string,options:RequestInit={})=>{
@@ -34,6 +34,12 @@ function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?
     }
     if(u.includes('/subscriptions/sub_1/creditCard'))return Response.json({id:'sub_1'})
     if(u.includes('/subscriptions/sub_1/payments'))return Response.json({hasMore:false,data:op.vazio?[]:[{...pagamento,status:op.status ?? 'PENDING'}]})
+    if(u.includes('/payments?subscription=sub_1')) {
+      const outra={...pagamento,id:'pay_outra',subscription:'sub_outra'}
+      const pix={...pagamento,billingType:'PIX',invoiceUrl:'https://www.asaas.com/i/fatura-existente'}
+      return Response.json({hasMore:false,data:op.alternativa?[outra,pix]:[outra]})
+    }
+    if(u.endsWith('/payments/pay_1/pixQrCode'))return Response.json({encodedImage:'imagem',payload:'codigo-pix'})
     if(u.endsWith('/subscriptions/sub_1'))return Response.json({id:a.gateway_assinatura_id,customer:a.gateway_cliente_id,externalReference:a.id,status:'ACTIVE',deleted:false})
     if(u.endsWith('/customers/cus_1')) {
       if(options.method==='PUT')return Response.json({...cliente,...JSON.parse(String(options.body))})
@@ -72,6 +78,15 @@ describe('autorização e confirmação no checkout',()=>{
     const fetch=montar({vazio:true}),r=await chamar({acao:'checkout_assinatura'})
     expect(r.status).toHaveBeenCalledWith(409)
     expect(fetch.mock.calls.some(([u,o])=>String(u).includes('asaas.com')&&o.method==='POST')).toBe(false)
+    expect(fetch.mock.calls.some(([u])=>String(u).includes('/payments?subscription=sub_1'))).toBe(true)
+  })
+  it('obtém o QR de uma fatura existente na consulta alternativa do Asaas',async()=>{
+    const fetch=montar({vazio:true,alternativa:true}),r=await chamar({acao:'checkout_assinatura'})
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({
+      id:'pay_1',pix:{imagem:'imagem',codigo:'codigo-pix',expira_em:undefined},link_fatura:'https://www.asaas.com/i/fatura-existente',
+    }))
+    expect(fetch.mock.calls.filter(([u,o])=>String(u).includes('asaas.com')&&o.method!=='GET')).toHaveLength(0)
+    expect(fetch.mock.calls.some(([u])=>String(u).includes('pay_outra'))).toBe(false)
   })
   it('recupera tentativa antiga só após consultar fatura ainda pendente no Asaas',async()=>{
     const fetch=montar(),r=await chamar({acao:'checkout_assinatura'})

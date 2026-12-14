@@ -7,6 +7,30 @@ export const ABERTOS = ['PENDING', 'OVERDUE']
 const digitos = v => String(v ?? '').replace(/\D/g, '')
 const invalido = msg => Object.assign(new Error(msg), { status: 400 })
 
+export async function listarFaturasAssinatura(cfg, id) {
+  const listar = resposta => {
+    if (!Array.isArray(resposta?.data)) throw Object.assign(new Error('O Asaas não confirmou a lista de faturas.'), { status: 502 })
+    return resposta.data.filter(p => p?.id && p.subscription === id)
+  }
+  const principal = await asaas(cfg, `/subscriptions/${encodeURIComponent(id)}/payments?limit=100`)
+  const faturas = listar(principal)
+  if (faturas.some(p => ABERTOS.includes(p.status) || PAGOS.includes(p.status))) return { ...principal, data: faturas }
+
+  // A listagem geral também permite consultar somente a assinatura, sem criar outra cobrança.
+  const query = new URLSearchParams({ subscription: id, limit: '100' })
+  const alternativa = await asaas(cfg, `/payments?${query}`)
+  const porId = new Map([...faturas, ...listar(alternativa)].map(p => [p.id, p]))
+  return { data: [...porId.values()], hasMore: principal.hasMore === true || alternativa.hasMore === true }
+}
+
+function linkFaturaAsaas(valor) {
+  try {
+    const url = new URL(valor)
+    return url.protocol === 'https:' && ['www.asaas.com', 'asaas.com', 'sandbox.asaas.com'].includes(url.host) && !url.username && !url.password
+      ? url.href : null
+  } catch { return null }
+}
+
 export function dadosPagadorAsaas(dados) {
   const name = String(dados.nome ?? '').trim(), email = String(dados.email ?? '').trim()
   const cpfCnpj = digitos(dados.documento), mobilePhone = digitos(dados.telefone)
@@ -44,11 +68,13 @@ export function dadosCartao(body, req) {
 /** Só devolve campos necessários ao checkout, nunca tokens ou dados de cartão. */
 export async function apresentarPagamento(cfg, p, carregarCodigos = true) {
   const r = { id: p.id, status: p.status, pago: PAGOS.includes(p.status), valor_centavos: Math.round(p.value * 100),
-    vencimento: p.dueDate, forma: p.billingType, pix: null, boleto: null, aviso: null }
+    vencimento: p.dueDate, forma: p.billingType, pix: null, boleto: null, aviso: null,
+    link_fatura: ABERTOS.includes(p.status) ? linkFaturaAsaas(p.invoiceUrl) : null }
   if (!carregarCodigos || !ABERTOS.includes(p.status)) return r
   if (['PIX','UNDEFINED','BOLETO'].includes(p.billingType)) {
     try {
       const pix = await asaas(cfg, `/payments/${encodeURIComponent(p.id)}/pixQrCode`)
+      if (!pix?.encodedImage || !pix?.payload) throw new Error('QR incompleto')
       r.pix = { imagem: pix.encodedImage, codigo: pix.payload, expira_em: pix.expirationDate }
     } catch (e) {
       if (p.billingType === 'PIX') r.aviso = 'O Pix ainda não está disponível. Atualize o checkout para tentar novamente.'

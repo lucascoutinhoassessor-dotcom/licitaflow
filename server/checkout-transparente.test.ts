@@ -45,4 +45,12 @@ describe('checkout transparente', () => {
     const r=await apresentarPagamento(cfg,{id:'pay_4',value:10,status:'PENDING',billingType:'PIX'})
     expect(r.pix).toBeNull();expect(r.aviso).toMatch(/Atualize/)
   })
+  it.each([
+    ['https://www.asaas.com/i/1', 'https://www.asaas.com/i/1'],
+    ['https://asaas.com.exemplo.test/i/1', null],
+  ])('aceita somente o link oficial da fatura existente quando falta o QR (%s)',async (invoiceUrl,link) => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({encodedImage:null,payload:null})))
+    const r=await apresentarPagamento(cfg,{id:'pay_5',value:10,status:'PENDING',billingType:'PIX',invoiceUrl})
+    expect(r).toMatchObject({pix:null,link_fatura:link})
+  })
 })

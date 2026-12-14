@@ -77,6 +77,26 @@ describe('API de pagamentos',()=>{
     expect(r.status).toHaveBeenCalledWith(404);expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it('mostra se a assinatura vinculada tem faturas, com consultas apenas de leitura',async()=>{
+    ambiente()
+    const fetch=vi.fn(async(u:string,o?:RequestInit)=>{
+      if(u.includes('is_platform_admin'))return Response.json(true)
+      if(u.includes('/assinaturas?'))return Response.json([{id:pedido,gateway:'asaas',gateway_assinatura_id:'sub_pago',gateway_cliente_id:'cus_privado'}])
+      if(u.includes('/plataforma_gateways?'))return Response.json([configAsaas()])
+      expect(o?.method).toBe('GET')
+      const path=new URL(u).pathname
+      if(path==='/v3/subscriptions/sub_pago') return Response.json({id:'sub_pago',externalReference:pedido,customer:'cus_privado',status:'ACTIVE'})
+      if(path==='/v3/subscriptions/sub_pago/payments') return Response.json({data:[],hasMore:false})
+      if(path==='/v3/payments') return Response.json({data:[{id:'pay_privada',subscription:'sub_pago',status:'PENDING',invoiceUrl:'https://www.asaas.com/i/teste'}],hasMore:false})
+      throw new Error('Consulta inesperada')
+    })
+    vi.stubGlobal('fetch',fetch);const r=res()
+    await handler(conferirReq,r)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ambiente:'sandbox',estados:['ACTIVE'],faturas:{total:1,abertas:1,pagas:0},resultado_parcial:false}))
+    expect(JSON.stringify(r.json.mock.calls)).not.toMatch(/cus_privado|pay_privada|asaas.com\/i/)
+    expect(fetch.mock.calls.some(([,o])=>o?.method==='PATCH'||o?.method==='DELETE')).toBe(false)
+  })
+
   it('troca de ambiente preserva pedidos do Asaas ainda em revisão',async()=>{
     ambiente()
     const fetch=vi.fn(async(u:string,o?:RequestInit)=>{

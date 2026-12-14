@@ -22,6 +22,7 @@ interface PagamentoAsaas {
   id: string; pago: boolean; status: string; forma: string; valor_centavos: number; vencimento: string
   pix: { imagem: string; codigo: string; expira_em: string } | null
   aviso: string | null
+  link_fatura?: string | null
 }
 type Metodo = 'pix' | 'cartao'
 type DadosCobranca = { nome: string; email: string; documento: string; telefone: string }
@@ -157,7 +158,7 @@ export default function CheckoutPremium() {
     queryKey: ['checkout-premium', pedido?.id],
     enabled: !!pedido && !desatualizado,
     queryFn: () => pagamentoAPI({ acao: 'checkout_assinatura', id: pedido!.id }),
-    retry: (n, e) => n < 4 && /emitida|processamento/i.test(String((e as Error)?.message)),
+    retry: (n, e) => n < 4 && /ainda não disponibilizou|processamento/i.test(String((e as Error)?.message)),
     retryDelay: 2500, staleTime: 60_000, refetchOnWindowFocus: false,
   })
   // Confirmação do Pix: consulta leve a cada 5 s, sem gerar o QR de novo.
@@ -373,7 +374,7 @@ export default function CheckoutPremium() {
                     </button>)}
                 </div>
                 {cobranca.isLoading && <div className="flex items-center gap-3 py-10 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Gerando sua cobrança com segurança…</div>}
-                {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button className="font-medium underline" onClick={() => cobranca.refetch()}>Tentar novamente</button></Erro>}
+                {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button className="font-medium underline" onClick={() => cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button></Erro>}
                 {pago && <div className="flex items-center gap-3 rounded-xl border border-success/30 bg-success/10 p-4 text-success"><CheckCircle2 className="h-6 w-6" /><span className="font-medium">Pagamento confirmado! Liberando seu acesso…</span></div>}
                 {cobranca.data && !pago && (metodo === 'pix'
                   ? <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />
@@ -488,8 +489,11 @@ function PainelPix({ p, recarregar, recarregando }: { p: PagamentoAsaas; recarre
     try { await navigator.clipboard.writeText(p.pix!.codigo); setCopiado(true); toast.success('Código Pix copiado'); setTimeout(() => setCopiado(false), 2500) }
     catch { toast.error('Selecione e copie o código manualmente.') }
   }
-  if (!p.pix) return <div className="space-y-3 text-sm"><p className="text-muted-foreground">{p.aviso || 'O QR Code ainda está sendo gerado pelo banco.'}</p>
-    <button onClick={recarregar} className="font-medium text-primary hover:underline" disabled={recarregando}>{recarregando ? 'Gerando…' : 'Gerar QR Code'}</button></div>
+  if (!p.pix) return <div className="space-y-3 text-sm"><p className="text-muted-foreground">{p.aviso || 'O Asaas ainda não disponibilizou o QR Code desta fatura.'}</p>
+    <div className="flex flex-wrap gap-x-4 gap-y-2">
+      <button onClick={recarregar} className="font-medium text-primary hover:underline" disabled={recarregando}>{recarregando ? 'Consultando…' : 'Consultar QR Code'}</button>
+      {p.link_fatura && <a href={p.link_fatura} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">Abrir fatura no Asaas</a>}
+    </div></div>
   return <div className="grid items-center gap-6 sm:grid-cols-[200px_1fr]">
     <div className="mx-auto rounded-2xl border border-border bg-white p-3 shadow-sm">
       <img src={`data:image/png;base64,${p.pix.imagem}`} alt="QR Code do Pix" className="h-44 w-44" />
