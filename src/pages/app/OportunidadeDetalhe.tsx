@@ -207,7 +207,7 @@ export default function OportunidadeDetalhe() {
     if (!podeImportar || !podeEditar) return
     const empresa = empresaId || padrao
     if (!empresa) { toast.error('Selecione a empresa.'); return }
-    try { const p = await importacao.adicionar(compra!, empresa); navigate(`/app/processos/${p.id}`) } catch { /* useSalvar mostra o erro */ }
+    try { await importacao.adicionar(compra!, empresa) } catch { /* useSalvar mostra o erro */ }
   }
   // Link público: quem recebe vê o resumo com valores e itens, sem login e sem os arquivos.
   async function compartilhar() {

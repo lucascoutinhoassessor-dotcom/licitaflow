@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { diaBrasilia, filtrosResumoHoje } from '@/lib/resumoEditais'
 import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ExternalLink, Package, Radar, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge, Button, CabecalhoPagina, Campo, Card, Input, Select, Vazio } from '@/components/ui'
@@ -99,7 +99,6 @@ export default function Oportunidades() {
   }
   useEffect(()=>{try{sessionStorage.setItem(CHAVE_ABA,aba)}catch{/* armazenamento indisponível */}},[aba])
   useEffect(()=>{try{sessionStorage.setItem(CHAVE_BUSCA,JSON.stringify({f,consulta,pagina,rapidoF:periodoRapidoDe(f),rapidoC:consulta?periodoRapidoDe(consulta):undefined}))}catch{/* armazenamento indisponível */}},[f,consulta,pagina])
-  const navigate=useNavigate()
   const processos=useLista<Processo>('processos',{porEmpresa:false})
   const importacao=useAdicionarOportunidade()
   // Filtros que o master não liberou voltam ao padrão (ex.: valor guardado de uma busca anterior).
@@ -157,7 +156,7 @@ export default function Oportunidades() {
   const periodoAtual=periodoRapidoDe(fv)
   async function importar(c:CompraPNCP) {
     if(!empresaId){toast.error('Selecione a empresa para importar.');return}
-    try{const p=await importacao.adicionar(c,empresaId);navigate(`/app/processos/${p.id}`)}catch{/* useSalvar apresenta o erro */}
+    try{await importacao.adicionar(c,empresaId)}catch{/* useSalvar apresenta o erro */}
   }
   return <>
     <CabecalhoPagina titulo="Oportunidades" descricao="Encontre editais e consulte seus itens." acoes={<AtalhosOportunidades aoEscolher={usarAtalho} />} />
