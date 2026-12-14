@@ -46,13 +46,6 @@ class Avisos : FirebaseMessagingService() {
 
         private fun novo(t: String) { token = t; aoToken?.invoke(t) }
 
-        /** Deixa na bandeja só as `n` notificações mais novas do app (o número do ícone vem delas). */
-        fun ajustarBandeja(ctx: Context, n: Int) {
-            val nm = ctx.getSystemService(NotificationManager::class.java)
-            val ativas = runCatching { nm.activeNotifications.sortedByDescending { it.postTime } }.getOrDefault(emptyList())
-            ativas.drop(n).forEach { runCatching { nm.cancel(it.tag, it.id) } }
-        }
-
         fun criarCanal(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL, "Avisos do LicitaForce", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -66,12 +59,16 @@ class Avisos : FirebaseMessagingService() {
 
     override fun onMessageReceived(m: RemoteMessage) {
         val d = m.data
-        // Leitura em outro aparelho (computador): a barra e o número do ícone seguem o sino, sem notificação nova.
-        if (d["tipo"] == "sincronizar") { d["nao_lidas"]?.toIntOrNull()?.let { ajustarBandeja(this, it) }; return }
+        // APKs antigos aceitavam uma contagem sem saber quais avisos foram realmente lidos.
+        // Ignore mensagens em trânsito do protocolo antigo; não há publicação nem som.
+        if (d["tipo"] == "sincronizar") return
         val titulo = d["titulo"]?.trim().orEmpty()
         val texto = d["texto"]?.trim().orEmpty()
         if (titulo.isEmpty() && texto.isEmpty()) return
         criarCanal(this)
+        val nm = getSystemService(NotificationManager::class.java)
+        val importancia = nm.getNotificationChannel(CANAL)?.importance ?: return
+        if (!nm.areNotificationsEnabled() || importancia <= NotificationManager.IMPORTANCE_NONE) return
         // Só caminhos do próprio site: o link da notificação nunca leva para fora.
         val caminho = d["url"]?.takeIf { it.startsWith("/") && !it.startsWith("//") } ?: "/app/avisos"
         val abrir = Intent(this, SiteActivity::class.java).setData(Uri.parse("https://licitaforce.com.br$caminho"))
@@ -86,8 +83,11 @@ class Avisos : FirebaseMessagingService() {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        runCatching { getSystemService(NotificationManager::class.java).notify(tag, 1, n) }
-        // O som que o aviso escolheu (o do master, por padrão), como no site.
-        Som.tocar(this, d["som"])
+        val publicado = runCatching { nm.notify(tag, 1, n) }.isSuccess
+        // O áudio do master é tocado pelo app. Não contorne o canal silencioso ou bloqueado do Android.
+        if (publicado && nm.areNotificationsEnabled() &&
+            (nm.getNotificationChannel(CANAL)?.importance ?: NotificationManager.IMPORTANCE_NONE) >= NotificationManager.IMPORTANCE_DEFAULT) {
+            Som.tocar(this, d["som"])
+        }
     }
 }
