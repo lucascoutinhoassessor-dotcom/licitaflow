@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Check, CheckCircle2, Copy, CreditCard, Loader2, Lock, Pencil, QrCode, ShieldCheck, Sparkles, Ticket, Zap } from 'lucide-react'
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, Copy, CreditCard, Loader2, Lock, Pencil, QrCode, ShieldCheck, Ticket } from 'lucide-react'
 import { descontoCupom, guardarCupomPendente, lerCupomPendente, normalizarCupom, previaCupom, rotuloCupomCliente } from '@/lib/cupom'
 import { useAuth } from '@/providers/AuthProvider'
 import { useCatalogoPlanos, type PlanoCatalogo } from '@/hooks/useCatalogoPlanos'
@@ -17,6 +17,7 @@ import {
   bandeira, cartaoValido, documentoValido, lerValidade, mascaraCartao, mascaraCep, mascaraDocumento,
   mascaraTelefone, mascaraValidade, precoCiclo, type Ciclo,
 } from '@/lib/checkout'
+import './CheckoutPremium.css'
 
 interface PagamentoAsaas {
   id: string; pago: boolean; status: string; forma: string; valor_centavos: number; vencimento: string
@@ -39,15 +40,15 @@ function Rotulo({ htmlFor, children, extra }: { htmlFor: string; children: React
 function Entrada(props: React.InputHTMLAttributes<HTMLInputElement> & { invalido?: boolean }) {
   const { invalido, className, ...resto } = props
   return <input {...resto} aria-invalid={invalido || undefined} className={cn(
-    'h-11 w-full rounded-lg border bg-background/60 px-3.5 text-[15px] outline-none transition placeholder:text-muted-foreground/60',
+    'lf-checkout-input h-12 w-full rounded-lg border px-3.5 text-base outline-none transition placeholder:text-muted-foreground/60',
     'focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:opacity-60',
     invalido ? 'border-destructive/70' : 'border-border', className)} />
 }
 function Bloco({ numero, titulo, children, acao, apagado }: { numero: number; titulo: string; children: ReactNode; acao?: ReactNode; apagado?: boolean }) {
-  return <section className={cn('rounded-2xl border border-border/70 bg-card/80 p-5 shadow-sm backdrop-blur sm:p-7', apagado && 'opacity-60')}>
+  return <section className={cn('lf-checkout-section min-w-0', apagado && 'lf-checkout-section-pending')}>
     <div className="mb-5 flex flex-wrap items-center gap-3">
-      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">{numero}</span>
-      <h2 className="flex-1 whitespace-nowrap text-[17px] font-semibold tracking-tight">{titulo}</h2>
+      <span aria-hidden className="lf-checkout-step">{String(numero).padStart(2, '0')}</span>
+      <h2 className="min-w-0 flex-1 text-lg font-semibold tracking-tight">{titulo}</h2>
       {acao}
     </div>
     {children}
@@ -328,36 +329,45 @@ export default function CheckoutPremium() {
   </div></Moldura>
 
   const marcarInvalido = (ok: boolean) => tentouEnviar && !ok
+  const totalPrevisto = preco!.cobrado - desconto
+  const totalConfirmado = pedidoAutorizado && !cobranca.data?.aguardando_fatura
+    && Number.isSafeInteger(cobranca.data?.valor_centavos) ? cobranca.data!.valor_centavos : null
 
   return <Moldura>
-    <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10">
-      <div className="space-y-5">
-        <header className="pb-1">
-          <h1 className="text-[28px] font-semibold tracking-tight sm:text-[32px]">Finalize sua assinatura</h1>
-          <p className="mt-1.5 text-muted-foreground">Acesso liberado automaticamente assim que o pagamento é confirmado.</p>
-        </header>
+    <header className="lf-checkout-hero mx-auto max-w-6xl">
+      <p className="lf-checkout-eyebrow"><span aria-hidden /> LicitaForce · Assinatura</p>
+      <h1>Finalize sua assinatura</h1>
+      <p className="max-w-lg text-sm leading-relaxed text-muted-foreground sm:text-base">Escolha seu plano, confira seus dados e pague com Pix ou cartão.</p>
+    </header>
+    <div className="mx-auto grid max-w-6xl items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:gap-10">
+      <div className="min-w-0 space-y-4 sm:space-y-5">
+        <a href="#resumo-assinatura" className="lf-checkout-mobile-summary lg:hidden">
+          <span className="flex min-w-0 flex-col"><span className="text-xs text-muted-foreground">Total hoje</span><span className="truncate text-sm font-medium">Plano {plano!.nome} · {ciclo}</span></span>
+          <span className="flex shrink-0 items-center gap-2 font-semibold tabular-nums">{brl(totalConfirmado ?? totalPrevisto)}<ChevronDown aria-hidden className="h-4 w-4 text-muted-foreground" /></span>
+        </a>
 
         {/* 1 · plano */}
         <Bloco numero={1} titulo="Escolha o plano" acao={<SeletorCiclo ciclo={ciclo} aoTrocar={setCiclo} pct={melhorPct} />}>
-          <div role="radiogroup" aria-label="Plano" className="grid gap-3 sm:grid-cols-3">
+          <fieldset className="grid gap-2.5" disabled={enviando || atualizando}>
+            <legend className="sr-only">Plano da assinatura</legend>
             {planos.map(p => {
               const pc = precoCiclo(p, ciclo), ativo = p.id === plano?.id
-              return <button key={p.id} type="button" role="radio" aria-checked={ativo} onClick={() => setPlanoId(p.id)}
-                className={cn('group relative rounded-xl border p-4 text-left transition',
-                  ativo ? 'border-primary bg-primary/[0.06] ring-1 ring-primary' : 'border-border hover:border-foreground/25')}>
-                {p.id === 'profissional' && <span className="absolute -top-2.5 right-3 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">Mais escolhido</span>}
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">{p.nome}</span>
-                  <span className={cn('flex h-4 w-4 items-center justify-center rounded-full border', ativo ? 'border-primary bg-primary' : 'border-muted-foreground/40')}>{ativo && <Check className="h-3 w-3 text-primary-foreground" strokeWidth={3} />}</span>
-                </div>
-                <div className="mt-3 flex items-baseline gap-1">
-                  <span className="text-2xl font-semibold tabular-nums tracking-tight">{brl(pc.porMes)}</span><span className="text-sm text-muted-foreground">/mês</span>
-                </div>
-                <p className="mt-0.5 h-4 text-xs text-muted-foreground">{ciclo === 'anual' ? `${brl(pc.cobrado)} por ano` : 'cobrado todo mês'}</p>
-                <p className="mt-3 text-xs text-muted-foreground">{textoEmpresas(p.limite_empresas)} · {textoUsuarios(p.limite_usuarios)}</p>
-              </button>
+              return <label key={p.id} className={cn('lf-checkout-plan', ativo && 'lf-checkout-selected')}>
+                <input type="radio" name="checkout-plano" className="sr-only peer" checked={ativo} onChange={() => setPlanoId(p.id)} />
+                <span className="lf-checkout-radio" aria-hidden>{ativo && <Check className="h-3 w-3" strokeWidth={2.6} />}</span>
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1.5 text-sm font-semibold sm:text-base">
+                    {p.nome}{p.id === 'profissional' && <span className="lf-checkout-tag">Mais escolhido</span>}
+                  </span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{textoEmpresas(p.limite_empresas)} · {textoUsuarios(p.limite_usuarios)}</span>
+                </span>
+                <span className="text-right tabular-nums">
+                  <span className="block whitespace-nowrap text-sm font-semibold sm:text-base">{brl(pc.cobrado)}</span>
+                  <span className="block whitespace-nowrap text-[11px] text-muted-foreground">{ciclo === 'anual' ? 'por ano' : 'por mês'}</span>
+                </span>
+              </label>
             })}
-          </div>
+          </fieldset>
         </Bloco>
 
         {/* 2 · dados */}
@@ -380,22 +390,28 @@ export default function CheckoutPremium() {
                 </div>
               </div>
             </>}
-            {user && <p className="text-sm text-muted-foreground">Conta <strong className="text-foreground">{user.email}</strong>{conta.data?.nome && <> · {conta.data.nome}</>}</p>}
+            {user && <div className="lf-checkout-account">
+              <ShieldCheck aria-hidden className="h-4 w-4 shrink-0 text-accent" />
+              <span className="min-w-0"><span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Conta vinculada</span><span className="block break-words text-sm">{user.email}{conta.data?.nome && <> · {conta.data.nome}</>}</span></span>
+            </div>}
             {(!pedido || rascunhoCobranca) && <CamposCobranca
               dados={rascunhoCobranca ?? dados}
               mudar={v => rascunhoCobranca ? setRascunhoCobranca(v) : setDados(d => ({ ...d, ...v }))}
               contato={!!user} validar={tentouEnviar} ocupado={enviando || !!acaoCobranca}
             />}
             {!pedido && tentouEnviar && !dadosOk && <p className="text-sm text-destructive">Confira os campos destacados{!docOk && dados.documento ? ' (CPF/CNPJ inválido)' : ''}.</p>}
-            {!pedido && <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Como você quer pagar?</legend>
-              <div className="grid grid-cols-2 gap-2">
-                {(['pix', 'cartao'] as const).map(m => <label key={m} className="flex items-center gap-2 rounded-lg border p-3 text-sm">
-                  <input type="radio" name="checkout-forma-inicial" value={m} checked={escolhaInicial === m} disabled={enviando} onChange={() => { setEscolhaInicial(m); setErroDados('') }} />
-                  {m === 'pix' ? 'Pix' : 'Cartão de crédito'}
-                </label>)}
+            {!pedido && <fieldset className="lf-checkout-methods">
+              <legend className="text-sm font-semibold">Forma de pagamento</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {([['pix', 'Pix', 'Pague com QR Code ou Copia e Cola', QrCode], ['cartao', 'Cartão de crédito', 'Renovação automática no cartão', CreditCard]] as const).map(([m, titulo, descricao, Icone]) =>
+                  <label key={m} className={cn('lf-checkout-method', escolhaInicial === m && 'lf-checkout-selected')}>
+                    <input className="sr-only peer" type="radio" name="checkout-forma-inicial" value={m} checked={escolhaInicial === m} disabled={enviando} onChange={() => { setEscolhaInicial(m); setErroDados('') }} />
+                    <Icone aria-hidden className="h-5 w-5 shrink-0" />
+                    <span className="flex-1"><span className="block text-sm font-semibold">{titulo}</span><span className="block text-xs leading-snug text-muted-foreground">{descricao}</span></span>
+                    <span className="lf-checkout-radio" aria-hidden>{escolhaInicial === m && <Check className="h-3 w-3" strokeWidth={2.6} />}</span>
+                  </label>)}
               </div>
-              {escolhaInicial === 'cartao' && <p className="text-xs text-muted-foreground">À vista, com renovação {ciclo === 'anual' ? 'anual' : 'mensal'}. Continuar não envia dados de cartão nem confirma pagamento.</p>}
+              {escolhaInicial === 'cartao' && <p className="text-xs leading-relaxed text-muted-foreground">À vista, com renovação {ciclo === 'anual' ? 'anual' : 'mensal'}. Você confere o valor antes de pagar.</p>}
             </fieldset>}
             {erroDados && <Erro>{erroDados}</Erro>}
             {rascunhoCobranca && <div className="flex flex-wrap gap-2">
@@ -411,7 +427,7 @@ export default function CheckoutPremium() {
         </Bloco>
 
         {/* 3 · pagamento */}
-        <div id="pagamento" className="scroll-mt-6">
+        <div id="pagamento" className="scroll-mt-6" hidden={!pedido}>
           <Bloco numero={3} titulo="Pagamento" apagado={!pedido || desatualizado || !!rascunhoCobranca || !!acaoCobranca}>
             {rascunhoCobranca || acaoCobranca ? <p className="text-sm text-muted-foreground">Conclua a edição dos dados de cobrança para continuar.</p>
               : !pedido ? <p className="text-sm text-muted-foreground">Preencha seus dados para liberar Pix e cartão de crédito.</p>
@@ -441,11 +457,9 @@ export default function CheckoutPremium() {
                   : cobranca.data && !cobranca.data.aguardando_fatura && (cobranca.data.forma === 'CREDIT_CARD'
                     ? <p className="text-sm text-muted-foreground">Esta cobrança foi emitida para cartão. Use a aba Cartão de crédito para continuar com o mesmo pedido.</p>
                     : <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />))}
-                {!pago && cobranca.data?.aguardando_fatura && <div role="status" className="my-3 space-y-2 rounded-lg border bg-muted/40 p-4 text-sm">
-                  <p>Pedido registrado. Aguardando o Asaas disponibilizar a primeira cobrança. Nenhum novo pedido será criado nesta consulta.</p>
-                  <button type="button" className="font-medium text-primary underline" onClick={() => void cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button>
-                  <span className="block break-all text-xs text-muted-foreground">Referência do pedido {pedido.id}</span>
-                </div>}
+                {!pago && cobranca.data?.aguardando_fatura && <StatusPrimeiraCobranca
+                  key={pedido.id} pedido={pedido.id} consultando={cobranca.isFetching}
+                  reconsultar={() => void cobranca.refetch()} />}
                 {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button type="button" className="font-medium underline" onClick={() => void cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button><span className="mt-2 block break-all text-xs text-muted-foreground">Referência do pedido {pedido.id}</span></Erro>}
 
               </>}
@@ -454,9 +468,11 @@ export default function CheckoutPremium() {
       </div>
 
       {/* resumo */}
-      <aside className="lg:sticky lg:top-6 lg:self-start">
-        <Resumo plano={plano!} ciclo={ciclo} preco={preco!} desconto={desconto} cupom={cupomNoPedido}>
-          <div className="space-y-2 border-t border-border/70 p-6">
+      <aside id="resumo-assinatura" aria-label="Resumo da assinatura" className="min-w-0 scroll-mt-6 lg:sticky lg:top-6 lg:self-start">
+        <Resumo plano={plano!} ciclo={ciclo} preco={preco!} desconto={desconto} cupom={cupomNoPedido} totalConfirmado={totalConfirmado}>
+          <details className="lf-checkout-coupon" open={cupomCodigo ? true : undefined}>
+            <summary><span className="flex items-center gap-2"><Ticket aria-hidden className="h-4 w-4" />Cupom de desconto</span><ChevronDown aria-hidden className="h-4 w-4" /></summary>
+            <div className="space-y-2 pt-3">
             {!cupomCodigo || previa.isError ? <form onSubmit={aplicarCupom} className="space-y-1.5">
               <Rotulo htmlFor="ck-cupom">Cupom</Rotulo>
               <div className="flex gap-2">
@@ -476,7 +492,8 @@ export default function CheckoutPremium() {
                 ? <BotaoPrincipal type="button" carregando={ativandoDias} onClick={ativarDias}>Ativar {cupomInfo.valor} dias grátis</BotaoPrincipal>
                 : <p className="text-xs text-muted-foreground">Este cupom libera dias de acesso grátis. <Link className="font-medium text-primary underline" to={`/cadastro?cupom=${encodeURIComponent(cupomInfo.codigo)}`}>Crie sua conta</Link> ou <Link className="font-medium text-primary underline" to={`/entrar?voltar=${encodeURIComponent(`/checkout?cupom=${cupomInfo.codigo}`)}`}>entre</Link> para usar.</p>)}
             </div>}
-          </div>
+            </div>
+          </details>
         </Resumo>
       </aside>
     </div>
@@ -485,15 +502,14 @@ export default function CheckoutPremium() {
 
 // ---------------------------------------------------------------- moldura e resumo
 function Moldura({ children }: { children: ReactNode }) {
-  return <div className="relative min-h-screen overflow-hidden bg-background">
-    <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(60%_60%_at_50%_0%,hsl(var(--primary)/0.10),transparent)]" />
-    <div className="relative px-4 pb-16 pt-6 sm:px-6">
-      <div className="mx-auto mb-8 flex max-w-6xl items-center justify-between">
-        <Link to="/" aria-label="Voltar ao site"><Logo /></Link>
-        <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Lock className="h-3.5 w-3.5" />Checkout seguro</span>
+  return <div className="lf-checkout-shell min-h-screen">
+    <div className="lf-checkout-top">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
+        <Link to="/" aria-label="Voltar ao site" className="lf-checkout-brand"><ArrowLeft aria-hidden className="h-4 w-4 text-muted-foreground" /><Logo /></Link>
+        <span className="lf-checkout-secure"><Lock aria-hidden className="h-3.5 w-3.5" /> Ambiente seguro</span>
       </div>
-      {children}
     </div>
+    <main className="px-4 pb-14 sm:px-6">{children}</main>
   </div>
 }
 
@@ -506,23 +522,22 @@ function SeletorCiclo({ ciclo, aoTrocar, pct }: { ciclo: Ciclo; aoTrocar: (c: Ci
   </div>
 }
 
-function Resumo({ plano, ciclo, preco, desconto, cupom, children }: { plano: PlanoCatalogo; ciclo: Ciclo; preco: ReturnType<typeof precoCiclo>; desconto: number; cupom: string | null; children?: ReactNode }) {
+function Resumo({ plano, ciclo, preco, desconto, cupom, totalConfirmado, children }: { plano: PlanoCatalogo; ciclo: Ciclo; preco: ReturnType<typeof precoCiclo>; desconto: number; cupom: string | null; totalConfirmado: number | null; children?: ReactNode }) {
   const itens = [
     plano.limite_empresas == null ? 'Empresas (CNPJs) ilimitadas' : textoEmpresas(plano.limite_empresas).replace(/empresas?$/, (e) => `${e} (${e === 'empresa' ? 'CNPJ' : 'CNPJs'})`),
     textoUsuarios(plano.limite_usuarios),
     plano.limite_processos == null ? 'Processos ilimitados' : `Até ${textoProcessos(plano.limite_processos)}`,
-    'Radar de oportunidades em todos os portais', 'Alertas de prazos, certidões e disputas',
   ]
-  return <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm">
-    <div className="space-y-4 p-6">
-      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Resumo do pedido</p>
-      <div className="flex items-start justify-between gap-3">
-        <div><p className="text-lg font-semibold">Plano {plano.nome}</p><p className="text-sm text-muted-foreground">Assinatura {ciclo}</p></div>
-        <Sparkles className="h-5 w-5 text-accent" />
+  return <div className="lf-checkout-summary">
+    <div className="space-y-4 p-5 sm:p-6">
+      <h2 className="lf-checkout-eyebrow">Resumo da assinatura</h2>
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="lf-checkout-summary-icon"><ShieldCheck className="h-5 w-5" /></span>
+        <div><p className="text-lg font-semibold tracking-tight">Plano {plano.nome}</p><p className="text-xs text-muted-foreground">Assinatura {ciclo}</p></div>
       </div>
       <ul className="space-y-2">{itens.map(i => <li key={i} className="flex gap-2.5 text-sm text-foreground/85"><Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" />{i}</li>)}</ul>
     </div>
-    <div className="space-y-2.5 border-t border-border/70 bg-muted/30 p-6 text-sm">
+    <div className="lf-checkout-total space-y-2.5 p-5 text-sm sm:p-6">
       {ciclo === 'anual' && preco.economia > 0 && <>
         <div className="flex justify-between text-muted-foreground"><span>12 × {brl(plano.mensal_centavos)}</span><span className="tabular-nums line-through">{brl(plano.mensal_centavos * 12)}</span></div>
         <div className="flex justify-between text-success"><span>Desconto do plano anual</span><span className="tabular-nums">−{brl(preco.economia)}</span></div>
@@ -530,16 +545,37 @@ function Resumo({ plano, ciclo, preco, desconto, cupom, children }: { plano: Pla
       {desconto > 0 && <div className="flex justify-between text-success"><span>Cupom {cupom}</span><span className="tabular-nums">−{brl(desconto)}</span></div>}
       <div className="flex items-baseline justify-between pt-1">
         <span className="font-medium">Total hoje</span>
-        <span className="text-2xl font-semibold tabular-nums tracking-tight">{brl(preco.cobrado - desconto)}</span>
+        <strong className="lf-checkout-total-value tabular-nums">{brl(totalConfirmado ?? preco.cobrado - desconto)}</strong>
       </div>
-      <p className="text-xs text-muted-foreground">{ciclo === 'anual' ? `Equivale a ${brl(Math.round((preco.cobrado - desconto) / 12))}/mês. Renova a cada 12 meses.` : 'Renova todo mês.'}{desconto > 0 && ' O desconto do cupom vale em todas as renovações.'} Cancele quando quiser, sem multa.</p>
+      <p className="text-xs leading-relaxed text-muted-foreground">{ciclo === 'anual' ? 'Cobrança anual em única vez. Renovação a cada 12 meses.' : 'Cobrança e renovação mensais.'} Cancele quando quiser, sem multa.</p>
     </div>
     {children}
-    <div className="grid gap-3 border-t border-border/70 p-6 text-xs text-muted-foreground">
-      <span className="flex items-center gap-2"><Zap className="h-4 w-4 text-accent" />Acesso liberado na hora após a confirmação</span>
-      <span className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-accent" />Pagamento processado pelo Asaas, instituição autorizada pelo Banco Central</span>
-      <span className="flex items-center gap-2"><Lock className="h-4 w-4 text-accent" />Dados do cartão criptografados e nunca armazenados por nós</span>
+    <div className="lf-checkout-assurance">
+      <Lock aria-hidden className="h-4 w-4 shrink-0 text-accent" />
+      <span>Acesso liberado após a confirmação do pagamento.</span>
     </div>
+  </div>
+}
+
+export function StatusPrimeiraCobranca({ pedido, consultando, reconsultar }: {
+  pedido: string; consultando: boolean; reconsultar: () => void
+}) {
+  const [prazoEncerrado, setPrazoEncerrado] = useState(false)
+  useEffect(() => {
+    const limite = window.setTimeout(() => setPrazoEncerrado(true), 15_000)
+    return () => window.clearTimeout(limite)
+  }, [pedido])
+  const aguardando = consultando || !prazoEncerrado
+  return <div className="lf-checkout-status">
+    <div role="status" aria-live="polite" className="space-y-1">
+      <p className="font-semibold">{aguardando ? 'Conferindo a cobrança com o Asaas' : 'Pagamento indisponível para este pedido'}</p>
+      <p className="text-muted-foreground">{aguardando ? 'O QR Code ou o cartão aparecerá aqui se a cobrança ficar disponível.' : 'O Asaas não retornou a primeira cobrança. Não faça outro pedido para tentar pagar este.'}</p>
+    </div>
+    <div className="flex flex-wrap gap-x-4 gap-y-2">
+      <button type="button" className="text-sm font-semibold text-primary underline underline-offset-4 disabled:opacity-60" onClick={reconsultar} disabled={consultando}>Consultar este pagamento</button>
+      {!aguardando && <Link className="text-sm font-semibold underline underline-offset-4" to="/suporte">Falar com o suporte</Link>}
+    </div>
+    <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Ver referência</summary><span className="mt-1 block break-all font-mono">{pedido}</span></details>
   </div>
 }
 
