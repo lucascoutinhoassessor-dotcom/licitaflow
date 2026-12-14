@@ -3,14 +3,16 @@ import handler from '../api/pagamentos.js'
 
 const id='11111111-1111-1111-1111-111111111111'
 const fatura='22222222-2222-2222-2222-222222222222'
-const a={id,org_id:'33333333-3333-3333-3333-333333333333',gateway_assinatura_id:'sub_1',status:'pendente'}
+const a={id,org_id:'33333333-3333-3333-3333-333333333333',gateway:'asaas',gateway_cliente_id:'cus_1',gateway_assinatura_id:'sub_1',status:'pendente'}
+const cliente={id:a.gateway_cliente_id,externalReference:a.org_id,name:'Nome anterior',email:'anterior@example.com',cpfCnpj:'52998224725',mobilePhone:'11988887777',informacao_privada:'não retornar'}
+const novoPagador={nome:'Nome corrigido',email:'financeiro@example.com',documento:'11.222.333/0001-81',telefone:'(11) 97777-8888'}
 const pagamento={id:'pay_1',subscription:'sub_1',billingType:'CREDIT_CARD',status:'PENDING',value:197,dueDate:'2027-01-01'}
 const res=()=>({setHeader:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn()})
 const cartao=()=>({nome:'Teste Pagador',numero:'5162306219378829',mes:'12',ano:String(new Date().getFullYear()+2),cvv:'318'})
 const titular={nome:'Teste Pagador',email:'teste@example.com',documento:'24971563792',cep:'89223005',numero:'277',telefone:'47998781877'}
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 
-function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean}={}) {
+function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?:number|'timeout';faturaOutra?:boolean;vazio?:boolean;clienteOutro?:boolean;reserva?:boolean}={}) {
   vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','anon');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','service')
   vi.stubEnv('ASAAS_API_KEY','asaas-teste');vi.stubEnv('ASAAS_ENV','sandbox');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','asaas');vi.stubEnv('VERCEL','1')
   const fetch=vi.fn(async (url:string,options:RequestInit={})=>{
@@ -21,6 +23,7 @@ function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?
     if(u.includes('/rest/v1/assinaturas?'))return Response.json([a])
     if(u.includes('/plataforma_gateways?'))return Response.json([])
     if(u.includes('/assinatura_faturas?')) {
+      if(u.includes('pagamento_iniciado_em.not.is.null'))return Response.json(op.reserva?[{id:fatura}]:[])
       if(options.method==='PATCH')return Response.json(op.bloqueado?[]:[{id:fatura}])
       return Response.json(op.faturaOutra?[]:[{id:fatura,assinatura_id:id,gateway_pagamento_id:'pay_1'}])
     }
@@ -30,7 +33,12 @@ function montar(op: {permissao?:boolean;bloqueado?:boolean;status?:string;falha?
       return Response.json({...pagamento,status:'CONFIRMED',creditCard:{creditCardToken:'token-privado'}})
     }
     if(u.includes('/subscriptions/sub_1/creditCard'))return Response.json({id:'sub_1'})
-    if(u.includes('/subscriptions/sub_1/payments'))return Response.json({data:op.vazio?[]:[{...pagamento,status:op.status ?? 'PENDING'}]})
+    if(u.includes('/subscriptions/sub_1/payments'))return Response.json({hasMore:false,data:op.vazio?[]:[{...pagamento,status:op.status ?? 'PENDING'}]})
+    if(u.endsWith('/subscriptions/sub_1'))return Response.json({id:a.gateway_assinatura_id,customer:a.gateway_cliente_id,externalReference:a.id,status:'ACTIVE',deleted:false})
+    if(u.endsWith('/customers/cus_1')) {
+      if(options.method==='PUT')return Response.json({...cliente,...JSON.parse(String(options.body))})
+      return Response.json({...cliente,externalReference:op.clienteOutro?fatura:a.org_id})
+    }
     if(u.endsWith('/payments/pay_1'))return Response.json({...pagamento,status:op.status ?? 'PENDING'})
     throw new Error('URL inesperada: '+u)
   })
@@ -74,6 +82,33 @@ describe('autorização e confirmação no checkout',()=>{
     expect(String(fetch.mock.calls[liberar][0])).toContain('gateway_pagamento_id=eq.pay_1')
   })
 })
+
+describe('dados do pagador no checkout',()=>{
+  it('consulta apenas os campos de cobrança para a organização autorizada',async()=>{
+    const fetch=montar(),r=await chamar({acao:'dados_cobranca_assinatura'})
+    expect(r.json).toHaveBeenCalledWith({nome:cliente.name,email:cliente.email,documento:cliente.cpfCnpj,telefone:cliente.mobilePhone})
+    expect(fetch.mock.calls.filter(([u,o])=>u.includes('asaas.com')&&o.method!=='GET')).toHaveLength(0)
+  })
+  it('corrige o pagador no mesmo cadastro e não cria cobrança, assinatura ou login',async()=>{
+    const fetch=montar(),r=await chamar({acao:'dados_cobranca_assinatura',dados:novoPagador})
+    expect(r.json).toHaveBeenCalledWith({...novoPagador,documento:'11222333000181',telefone:'11977778888'})
+    const mutacoes=fetch.mock.calls.filter(([u,o])=>u.includes('asaas.com')&&o.method!=='GET')
+    expect(mutacoes).toHaveLength(1)
+    expect(mutacoes[0]).toEqual([expect.stringMatching(/\/customers\/cus_1$/),expect.objectContaining({method:'PUT'})])
+    expect(JSON.parse(String(mutacoes[0][1].body))).toEqual({name:novoPagador.nome,email:novoPagador.email,cpfCnpj:'11222333000181',mobilePhone:'11977778888'})
+  })
+  it.each([
+    [{permissao:false},403],
+    [{clienteOutro:true},409],
+    [{status:'CONFIRMED'},409],
+    [{reserva:true},409],
+  ])('não altera dados quando o pedido não está apto (%j)',async(op,status)=>{
+    const fetch=montar(op),r=await chamar({acao:'dados_cobranca_assinatura',dados:novoPagador})
+    expect(r.status).toHaveBeenCalledWith(status)
+    expect(fetch.mock.calls.some(([u,o])=>u.includes('asaas.com')&&o.method==='PUT')).toBe(false)
+  })
+})
+
 describe('cartão sem duplicação nem vazamento',()=>{
   it('só uma sessão consegue reservar a fatura antes de pagar',async()=>{
     const fetch=montar({bloqueado:true}),r=await chamar({acao:'pagar_cartao',cartao:cartao(),titular})

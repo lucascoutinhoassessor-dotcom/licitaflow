@@ -1,4 +1,4 @@
-import {ABERTOS,PAGOS,dadosCartao,apresentarPagamento} from '../server/checkout.js'
+import {ABERTOS,PAGOS,dadosCartao,dadosPagadorAsaas,apresentarPagamento} from '../server/checkout.js'
 import {configuracao,criarCheckout,consultarPagamento} from '../server/gateways.js'
 import {AMBIENTES,asaas,chaveDoOutroAmbiente,cifrar,CICLO_ASAAS,corpoAssinatura,credenciaisAmbiente,ErroAsaas,hojeSP,montarConfig} from '../server/asaas.js'
 import {emailCupomAcesso,emailTeste,enviarEmail,montarSmtp} from '../server/email.js'
@@ -34,7 +34,7 @@ async function acharAssinaturaAsaas(cfg,pedido,cliente) {
 }
 
 // Ações que dono/administrador da organização pode pedir; o restante é exclusivo do master.
-const ACOES_CLIENTE=['assinar','trocar_plano','cancelar_assinatura','conferir_cupom','resgatar_cupom','checkout_cliente','checkout_assinatura','pagar_cartao','comprar_creditos_ia','comprar_modulo','verificar_modulo']
+const ACOES_CLIENTE=['assinar','trocar_plano','cancelar_assinatura','conferir_cupom','resgatar_cupom','checkout_cliente','checkout_assinatura','dados_cobranca_assinatura','pagar_cartao','comprar_creditos_ia','comprar_modulo','verificar_modulo']
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store')
@@ -270,6 +270,42 @@ export default async function handler(req,res) {
       return res.json({...r,emailEnviado})
     }
 
+    if(body.acao==='dados_cobranca_assinatura') {
+      if(!UUID.test(body.id??'')) return res.status(400).json({error:'Assinatura inválida.'})
+      const [a]=await sv('/rest/v1/assinaturas?select=id,org_id,documento,status,pago_ate,gateway,gateway_cliente_id,gateway_assinatura_id&id=eq.'+body.id)
+      if(!a) return res.status(404).json({error:'Assinatura não encontrada.'})
+      if(!admin && (await rpc('pode_gerir_cobranca',{p_org:a.org_id}))!==true) return res.status(403).json({error:'Somente o dono ou administrador pode editar os dados de cobrança.'})
+      if(a.status!=='pendente' || a.pago_ate || a.gateway!=='asaas' || !a.gateway_assinatura_id || !a.gateway_cliente_id) {
+        return res.status(409).json({error:'A edição no checkout está disponível para cobranças abertas e confirmadas pelo Asaas.'})
+      }
+      const dados=body.dados==null?null:dadosPagadorAsaas(body.dados)
+      const {cfg}=await carregarAsaas()
+      if(!cfg?.ativo) return res.status(503).json({error:'Não foi possível consultar os dados de cobrança agora.'})
+      const subPath='/subscriptions/'+encodeURIComponent(a.gateway_assinatura_id)
+      const sub=await asaas(cfg,subPath)
+      if(sub.deleted || sub.status!=='ACTIVE' || sub.id!==a.gateway_assinatura_id || sub.externalReference!==a.id || sub.customer!==a.gateway_cliente_id) {
+        return res.status(409).json({error:'O Asaas não confirmou o vínculo entre o pagador e este pedido.'})
+      }
+      const clientePath='/customers/'+encodeURIComponent(a.gateway_cliente_id)
+      let cliente=await asaas(cfg,clientePath)
+      if(cliente.deleted || cliente.id!==a.gateway_cliente_id || cliente.externalReference!==a.org_id) {
+        return res.status(409).json({error:'O cadastro do pagador não pôde ser confirmado para esta organização.'})
+      }
+      if(dados) {
+        const [{data:pagamentos,hasMore},emProcessamento]=await Promise.all([
+          asaas(cfg,subPath+'/payments?limit=100'),
+          sv(`/rest/v1/assinatura_faturas?select=id&assinatura_id=eq.${a.id}&or=(status.eq.paga,pagamento_iniciado_em.not.is.null)&limit=1`),
+        ])
+        if(!Array.isArray(pagamentos) || hasMore!==false || emProcessamento.length || pagamentos.some(p=>!ABERTOS.includes(p.status))) {
+          return res.status(409).json({error:'Aguarde a confirmação do pagamento para evitar alterar uma cobrança em processamento.'})
+        }
+        cliente=await asaas(cfg,clientePath,{method:'PUT',body:dados})
+        if(cliente.id!==a.gateway_cliente_id || cliente.cpfCnpj!==dados.cpfCnpj) return res.status(502).json({error:'O Asaas não confirmou os dados corrigidos.'})
+      }
+      const telefone=String(cliente.mobilePhone||cliente.phone||'').replace(/\D/g,'')
+      return res.json({nome:cliente.name??'',email:cliente.email??'',documento:cliente.cpfCnpj??a.documento,telefone:telefone.length>11&&telefone.startsWith('55')?telefone.slice(2):telefone})
+    }
+
     // Checkout da organização: autorização antes de acessar o gateway ou cobrar.
     if(['checkout_assinatura','pagar_cartao'].includes(body.acao)) {
       if(!UUID.test(body.id ?? '') || (body.fatura && !UUID.test(body.fatura))) return res.status(400).json({error:'Assinatura ou fatura inválida'})
@@ -361,6 +397,7 @@ export default async function handler(req,res) {
       const {cfg}=await carregarAsaas()
       if(!cfg?.ativo) return res.status(503).json({error:'Pagamentos ainda não ativados pela plataforma. Fale com o atendimento.'})
       if(!admin && (await rpc('pode_gerir_cobranca',{p_org:body.org}))!==true) return res.status(403).json({error:'Somente o dono ou um administrador da organização contrata o plano'})
+      const pagador=body.pagador==null?null:dadosPagadorAsaas({...body.pagador,documento:body.documento,telefone:body.telefone})
       // Um 5xx pode ter ocorrido depois de o Asaas criar a assinatura. Preserve a referência para conferência.
       const [emRevisao]=await sv(`/rest/v1/assinaturas?select=id,erro,reservado_em,documento,plano_id,ciclo,gateway_cliente_id,valor_centavos&org_id=eq.${body.org}&erro=like.${encodeURIComponent(ASAAS_REVISAO_PREFIXO+'*')}&status=eq.pendente&limit=1`)
       if(emRevisao) {
@@ -436,10 +473,17 @@ export default async function handler(req,res) {
           banco('/auth/v1/user'),
         ])
         cliente=anteriores[0]?.gateway_cliente_id
+        if(cliente && pagador) {
+          etapa='cliente'
+          const perfil=await asaas(cfg,`/customers/${encodeURIComponent(cliente)}`).catch(e=>{ if(e.status===404) return null; throw e })
+          if(!perfil || perfil.deleted || perfil.externalReference!==a.org_id || perfil.id!==cliente
+            || Object.entries(pagador).some(([campo,valor])=>perfil[campo]!==valor)) cliente=null
+        }
         if(!cliente) {
           const fone=String(body.telefone ?? '').replace(/\D/g,'')
           etapa='cliente'
-          const c=await asaas(cfg,'/customers',{method:'POST',body:{name:org.nome,cpfCnpj:a.documento,email:usuario?.email || undefined,mobilePhone:fone.length>=10 && fone.length<=11?fone:undefined,externalReference:a.org_id,notificationDisabled:false}})
+          const contato=pagador??{name:org.nome,cpfCnpj:a.documento,email:usuario?.email || undefined,mobilePhone:fone.length>=10 && fone.length<=11?fone:undefined}
+          const c=await asaas(cfg,'/customers',{method:'POST',body:{...contato,externalReference:a.org_id,notificationDisabled:false}})
           cliente=c.id
         }
         const retorno=`${(env.BILLING_PUBLIC_URL || URL_SITE).replace(/\/$/,'')}/obrigado?org=${a.org_id}`
