@@ -75,9 +75,7 @@ jobs:
           ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
         run: |
           ./gradlew --no-daemon assembleRelease
-          for app in sentinela licitaforce; do
-            "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/$app/release/app-$app-release.apk | head -3
-          done
+          # O passo de publicação verifica o APK escolhido com um único apksigner.
           cp app/build/outputs/apk/sentinela/release/app-sentinela-release.apk "$RUNNER_TEMP/LicitaForce-Celular.apk"
           cp app/build/outputs/apk/licitaforce/release/app-licitaforce-release.apk "$RUNNER_TEMP/LicitaForce-App.apk"
           # versionCode de cada app, na ordem em que aparecem no build.gradle.kts (sentinela, depois licitaforce).
