@@ -9,6 +9,9 @@ import { cn } from '@/lib/utils'
 import { Aviso, Badge, Button, Campo, Card, Input } from '@/components/ui'
 
 type Ambiente = 'sandbox' | 'production'
+type Conferencia = { ambiente: Ambiente; referencia: string; estados: string[]; resultado_parcial: boolean }
+const ESTADOS_CONF: Record<string, string> = { ACTIVE: 'Ativa', EXPIRED: 'Vencida', INACTIVE: 'Inativa', EXCLUIDA: 'Excluída', NAO_INFORMADO: 'Não informado' }
+
 interface Status {
   ativo: boolean; ambiente: Ambiente; tem_chave: boolean; tem_token: boolean; dias_tolerancia: number; bloquear_inadimplente: boolean
   conta_nome: string | null; testado_em: string | null
@@ -37,6 +40,9 @@ export function AsaasConfig() {
   const [regras, setRegras] = useState({ dias: '5', bloquear: true })
   const [ocupado, setOcupado] = useState('')
   const [teste, setTeste] = useState<Partial<Record<Ambiente, { saldo: number | null; conta: string | null }>>>({})
+  const [referenciaPedido, setReferenciaPedido] = useState('')
+  const [conferencia, setConferencia] = useState<Conferencia | null>(null)
+  const [erroConferencia, setErroConferencia] = useState('')
   const urlWebhook = `${window.location.origin}/api/asaas-webhook`
   useEffect(() => { if (q.data) setRegras({ dias: String(q.data.dias_tolerancia), bloquear: q.data.bloquear_inadimplente }) }, [q.data])
   const recarregar = () => Promise.all([qc.invalidateQueries({ queryKey: ['asaas-status'] }), qc.invalidateQueries({ queryKey: ['admin-financeiro'] }), qc.invalidateQueries({ queryKey: ['gateways-config'] })])
@@ -80,6 +86,14 @@ export function AsaasConfig() {
     setOcupado('testar-' + a)
     try { const r = await pagamentoAPI({ acao: 'asaas_testar', ambiente: a }); setTeste(t => ({ ...t, [a]: r })); await recarregar(); toast.success('Conexão com o Asaas funcionando.') }
     catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado('') }
+  }
+  async function conferirPedido() {
+    if (ocupado) return
+    setConferencia(null); setErroConferencia(''); setOcupado('conferir-asaas')
+    try {
+      const r = await pagamentoAPI({ acao: 'asaas_conferir_pedido', id: referenciaPedido.trim() }) as Conferencia
+      setConferencia(r)
+    } catch (e) { setErroConferencia(mensagemErro(e)) } finally { setOcupado('') }
   }
   async function salvarRegras() {
     setOcupado('regras')
@@ -150,6 +164,22 @@ export function AsaasConfig() {
         })}
       </div>
       {s.testado_em && <p className="text-xs text-muted-foreground">Último teste da conta em uso: {formatarDataHora(s.testado_em)}{s.conta_nome ? ` · ${s.conta_nome}` : ''}</p>}
+
+      <div className="space-y-2 rounded-md border p-4">
+        <h3 className="text-sm font-medium">Conferir pedido em revisão</h3>
+        <p className="text-xs text-muted-foreground">Busca a assinatura no ambiente original. Não emite cobrança, não muda o pedido e não libera acesso.</p>
+        <Campo rotulo="Referência interna do pedido" htmlFor="asaas-ref-revisao">
+          <Input id="asaas-ref-revisao" value={referenciaPedido} disabled={ocupado === 'conferir-asaas'} maxLength={36} onChange={e => { setReferenciaPedido(e.target.value); setConferencia(null); setErroConferencia('') }} />
+        </Campo>
+        <Button type="button" tamanho="sm" variante="contorno" carregando={ocupado === 'conferir-asaas'} disabled={!!ocupado || !referenciaPedido.trim()} onClick={conferirPedido}>Consultar no Asaas</Button>
+        {erroConferencia && <p role="alert" className="text-sm text-destructive">{erroConferencia}</p>}
+        {conferencia && <div role="status" className="text-sm">
+          <p>Ambiente consultado: {INFO[conferencia.ambiente].nome}.</p>
+          <p>{conferencia.estados.length ? 'Assinatura(s) encontrada(s): ' + conferencia.estados.map(e => ESTADOS_CONF[e] ?? ESTADOS_CONF.NAO_INFORMADO).join(', ') + '.' : 'Nenhuma assinatura retornou para esta referência.'}</p>
+          {conferencia.resultado_parcial && <p>Resultado parcial. Confira a lista no Asaas antes de decidir.</p>}
+          <p className="text-xs text-muted-foreground">Esta consulta não confirma pagamento nem autoriza criar outra cobrança. Confira o pedido original antes de liberar uma nova tentativa.</p>
+        </div>}
+      </div>
 
       <div className="space-y-2 rounded-md border p-4">
         <h3 className="text-sm font-medium">Webhook (o Asaas avisa os pagamentos)</h3>

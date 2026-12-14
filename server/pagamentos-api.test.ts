@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import handler from '../api/pagamentos.js'
+import { cifrar } from '../server/asaas.js'
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs()})
 function res() {return {setHeader:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn()}}
 function ambiente(){vi.stubEnv('SUPABASE_URL','https://teste.supabase.co');vi.stubEnv('SUPABASE_ANON_KEY','publica');vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','privada');vi.stubEnv('BILLING_PUBLIC_URL','https://exemplo.com');vi.stubEnv('PAYMENTS_ENABLED_PROVIDERS','stripe');vi.stubEnv('STRIPE_SECRET_KEY','segredo')}
@@ -33,6 +34,66 @@ describe('API de pagamentos',()=>{
     const corpo=fetch.mock.calls[2][1].body
     expect(corpo).not.toContain(chave);expect(JSON.parse(corpo).api_key_cifrada).toMatch(/^v1:/);expect(JSON.parse(corpo).api_key_sandbox_cifrada).toBe(JSON.parse(corpo).api_key_cifrada)
   })
+  const pedido = '11111111-1111-1111-1111-111111111111'
+  const chaveCifrada = (chave: string) => cifrar(chave, {SUPABASE_SERVICE_ROLE_KEY:'privada'})
+  const configAsaas = () => ({ id:'asaas', ativo:true, ambiente:'sandbox', api_key_sandbox_cifrada:chaveCifrada('teste'), api_key_production_cifrada:chaveCifrada('real') })
+  const conferirReq = {method:'POST',headers:{authorization:'Bearer master'},body:{acao:'asaas_conferir_pedido',id:pedido}}
+
+  it('não permite consultar referência Asaas para conta comum',async()=>{
+    ambiente()
+    const fetch=vi.fn().mockResolvedValue(Response.json(false));vi.stubGlobal('fetch',fetch);const r=res()
+    await handler(conferirReq,r)
+    expect(r.status).toHaveBeenCalledWith(403);expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('confere na conta de origem, sem criar cobrança nem mostrar dados da conta',async()=>{
+    ambiente()
+    const fetch=vi.fn(async(u:string,o?:RequestInit)=>{
+      if(u.includes('is_platform_admin'))return Response.json(true)
+      if(u.includes('/assinaturas?'))return Response.json([{id:pedido,erro:'asaas_assinatura_incerta:production:500',valor_centavos:39700}])
+      if(u.includes('/plataforma_gateways?'))return Response.json([configAsaas()])
+      const url=new URL(u)
+      expect(url.origin).toBe('https://api.asaas.com')
+      expect(url.pathname).toBe('/v3/subscriptions')
+      expect(url.searchParams.get('externalReference')).toBe(pedido)
+      expect(o?.method).toBe('GET')
+      expect((o?.headers as Record<string,string>).access_token).toBe('real')
+      return Response.json({data:[{id:'sub_privada',externalReference:pedido,status:'ACTIVE',customer:'cus_privado'}],hasMore:false})
+    })
+    vi.stubGlobal('fetch',fetch);const r=res()
+    await handler(conferirReq,r)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ambiente:'production',estados:['ACTIVE'],resultado_parcial:false}))
+    const saida=JSON.stringify(r.json.mock.calls)
+    expect(saida).not.toContain('sub_privada');expect(saida).not.toContain('cus_privado')
+    expect(fetch.mock.calls.filter(([u])=>u.includes('asaas.com'))).toHaveLength(1)
+    expect(fetch.mock.calls.some(([,o])=>o?.method==='PATCH'||o?.method==='DELETE')).toBe(false)
+  })
+
+  it('não adivinha ambiente para registro antigo sem indicação',async()=>{
+    ambiente()
+    const fetch=vi.fn().mockResolvedValueOnce(Response.json(true)).mockResolvedValueOnce(Response.json([{id:pedido,erro:'Asaas respondeu 500'}]))
+    vi.stubGlobal('fetch',fetch);const r=res()
+    await handler(conferirReq,r)
+    expect(r.status).toHaveBeenCalledWith(404);expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('troca de ambiente preserva pedidos do Asaas ainda em revisão',async()=>{
+    ambiente()
+    const fetch=vi.fn(async(u:string,o?:RequestInit)=>{
+      if(u.includes('is_platform_admin'))return Response.json(true)
+      if(u.includes('/plataforma_gateways?'))return Response.json([configAsaas()])
+      if(u.includes('/assinaturas?') && o?.method==='PATCH'){
+        expect(new URL(u).searchParams.get('or')).toBe('(erro.is.null,erro.not.like.asaas_assinatura_incerta:*)')
+        return Response.json([])
+      }
+      throw new Error('Rota inesperada')
+    })
+    vi.stubGlobal('fetch',fetch);const r=res()
+    await handler({...conferirReq,body:{acao:'asaas_salvar',ambiente:'production'}},r)
+    expect(r.json).toHaveBeenCalledWith({ok:true,ambiente:'production',pedidos_cancelados:0})
+    expect(fetch.mock.calls.some(([u])=>u.includes('asaas.com'))).toBe(false)
+  })
+
   it('cliente só assina com o Asaas ativado pela plataforma',async()=>{
     ambiente();const fetch=vi.fn().mockResolvedValueOnce(Response.json(false)).mockResolvedValueOnce(Response.json([{id:'asaas',ativo:false}]));vi.stubGlobal('fetch',fetch);const r=res()
     await handler({method:'POST',headers:{authorization:'Bearer usuario'},body:{acao:'assinar',org:'11111111-1111-1111-1111-111111111111',plano:'essencial',ciclo:'mensal',documento:'12345678909'}},r)
