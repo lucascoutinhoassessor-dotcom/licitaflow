@@ -26,3 +26,16 @@ export function estadoPortal(logado, loginRecusado, leituraFalhou) {
   const saude = !logado || loginRecusado ? 'sem_login' : leituraFalhou ? 'sem_leitura' : 'sem_falha_confirmada'
   return { portais_logados: saude === 'sem_falha_confirmada' ? ['comprasgov'] : [], leitura_portal: saude }
 }
+
+// Só uma sessão Vigia ainda ativa pode receber o sinal. Escrita com zero linhas também é falha:
+// a sala pode ter assumido o pregão entre a leitura no portal e a gravação.
+export async function confirmarSinalDeLeitura({ obterSessao, registrarSinal, vigente }) {
+  const erro = () => new Error('Não foi possível confirmar a leitura no LicitaForce.')
+  if (!vigente()) throw erro()
+  const sessao = await obterSessao()
+  if (!vigente() || sessao?.situacao !== 'vigia' || !sessao.id) throw erro()
+  const { data, error } = await registrarSinal(sessao.id)
+  if (error || data?.id !== sessao.id || !vigente()) throw erro()
+}
+
+export const chaveUltimaLeitura = (usuario, org) => 'ultimaLeitura:' + usuario + ':' + org
