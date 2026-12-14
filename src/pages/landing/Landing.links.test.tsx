@@ -7,6 +7,7 @@ import Landing, { PaginaLanding } from './Landing'
 vi.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/hooks/useDiasTeste', () => ({ useDiasTeste: () => 0 }))
 vi.mock('@/hooks/useConteudoSite', () => ({ useConteudoSite: () => ({ conteudo: conteudoPadrao(), carregando: true }) }))
+vi.mock('@/hooks/useCatalogoPlanos', () => ({ useCatalogoPlanos: () => ({ data: undefined, isLoading: true }) }))
 vi.mock('@/components/InstalarApp', () => ({ InstalarApp: () => null }))
 
 it('abre checkout e painel editáveis na aba atual, inclusive sob /cliente', () => {
@@ -25,9 +26,11 @@ it('abre checkout e painel editáveis na aba atual, inclusive sob /cliente', () 
   expect(link('Externo')).toContain('target="_blank"')
 })
 
-it('mantém acesso à conta visível antes do conteúdo público responder', () => {
+it('renderiza a página inicial completa sem tela intermediária enquanto o conteúdo público carrega', () => {
   const html = renderToStaticMarkup(<StaticRouter location="/"><Landing /></StaticRouter>)
-  expect(html).toContain('role="status"')
-  expect(html).toContain('href="/cliente/entrar?voltar=%2Fapp"')
-  expect(html).toContain('Entrar no LicitaForce')
+  expect(html).toContain('<header')
+  expect(html).toContain('<footer')
+  expect(html).toContain('href="/cliente/entrar"')
+  expect(html).not.toContain('Carregando a página inicial')
+  expect(html).not.toContain('Entrar no LicitaForce')
 })

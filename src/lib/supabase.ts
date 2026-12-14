@@ -41,6 +41,17 @@ export const supabase = createClient(url ?? 'http://localhost:54321', anonKey ??
   },
 })
 
+/** Conteúdo público não pode aguardar a renovação ou a trava da sessão do usuário. */
+export const supabasePublico = createClient(url ?? 'http://localhost:54321', anonKey ?? 'sem-chave', {
+  global: { fetch: fetchPeloDominio },
+  auth: {
+    storageKey: 'lf-conteudo-publico',
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+  },
+})
+
 /** Login encerrado no servidor (saiu em outro aparelho, sessão revogada ou expirada) com o token ainda guardado no navegador. */
 export const SESSAO_ENCERRADA = /session_id claim in JWT does not exist|session[ _]not[ _]found|invalid JWT|JWT expired|refresh token|sess[aã]o (expirou|encerrada)|Entre na sua conta/i
 const MSG_SESSAO = 'Sua sessão foi encerrada. Entre novamente para continuar.'

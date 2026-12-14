@@ -1,26 +1,20 @@
 import { ATUALIZACAO_SITE } from '@/lib/configuracoesSite'
 import { useQuery } from '@tanstack/react-query'
-import { supabase } from '@/lib/supabase'
+import { supabasePublico } from '@/lib/supabase'
+import { consultarComLimite } from '@/lib/conexao'
 import { lerConteudo } from '@/lib/conteudoSite'
 
 /** Conteúdo publicado no master (Landing page): landing e tela de login. */
 export function useConteudoSite() {
   const q = useQuery({
-    ...ATUALIZACAO_SITE, queryKey: ['site-publico'], retry: 1,
+    ...ATUALIZACAO_SITE, queryKey: ['site-publico'], retry: false,
     queryFn: async ({ signal }) => {
-      const controlador = new AbortController()
-      const cancelar = () => controlador.abort()
-      if (signal.aborted) cancelar()
-      else signal.addEventListener('abort', cancelar, { once: true })
-      const prazo = setTimeout(cancelar, 8_000)
-      try {
-        const { data, error } = await supabase.rpc('site_publico').abortSignal(controlador.signal)
-        if (error) throw error
-        return data
-      } finally {
-        clearTimeout(prazo)
-        signal.removeEventListener('abort', cancelar)
-      }
+      // Abort sozinho não encerra uma Promise presa antes do fetch (por exemplo, na sessão).
+      const { data, error } = await consultarComLimite(
+        sinal => supabasePublico.rpc('site_publico').abortSignal(sinal), signal, 8_000,
+      )
+      if (error) throw error
+      return data
     },
   })
   return { conteudo: lerConteudo(q.data), carregando: q.isLoading }
