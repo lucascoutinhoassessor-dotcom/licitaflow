@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router-dom/server'
-import CheckoutPremium, { CondicoesCartao } from './CheckoutPremium'
+import CheckoutPremium, { CondicoesCartao, StatusPrimeiraCobranca } from './CheckoutPremium'
 
 const { conta } = vi.hoisted(() => ({
   conta: { user: { id: 'user-teste', email: 'teste@example.test' } as { id: string; email: string } | null, orgInacessivel: false },
@@ -50,4 +50,27 @@ it('apresenta condições mensais e anuais sem depender de exibir o Pix', () => 
   expect(anual).toContain('Renovação anual')
   expect(anual).toContain('O valor será confirmado')
   expect(anual).not.toContain('QR Code')
+})
+
+it('separa escolha da forma, total e resumo no checkout público', () => {
+  conta.user = null
+  const html = checkout()
+  expect(html).toContain('Finalize sua assinatura')
+  expect(html).toContain('Forma de pagamento')
+  expect(html).toContain('Pague com QR Code ou Copia e Cola')
+  expect(html).toContain('Renovação automática no cartão')
+  expect(html).toContain('Resumo da assinatura')
+  expect(html).toContain('R$')
+  expect(html).not.toContain('Pedido registrado')
+  expect(html).not.toContain('Efí')
+  expect(html).toMatch(/<div id="pagamento"[^>]*hidden/)
+})
+
+it('apresenta a espera sem confundir consulta com cobrança ou confirmação', () => {
+  const markup = renderToStaticMarkup(<StaticRouter><StatusPrimeiraCobranca pedido="referencia-teste" consultando={true} reconsultar={() => {}} /></StaticRouter>)
+  expect(markup).toContain('Conferindo a cobrança com o Asaas')
+  expect(markup).toContain('Consultar este pagamento')
+  expect(markup).toContain('Ver referência')
+  expect(markup).not.toContain('Pedido registrado')
+  expect(markup).not.toContain('Pagamento confirmado')
 })
