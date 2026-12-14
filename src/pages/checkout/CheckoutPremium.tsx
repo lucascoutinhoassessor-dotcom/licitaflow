@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Check, CheckCircle2, Copy, CreditCard, Loader2, Lock, QrCode, ShieldCheck, Sparkles, Ticket, Zap } from 'lucide-react'
+import { Check, CheckCircle2, Copy, CreditCard, Loader2, Lock, Pencil, QrCode, ShieldCheck, Sparkles, Ticket, Zap } from 'lucide-react'
 import { descontoCupom, guardarCupomPendente, lerCupomPendente, normalizarCupom, previaCupom, rotuloCupomCliente } from '@/lib/cupom'
 import { useAuth } from '@/providers/AuthProvider'
 import { useCatalogoPlanos, type PlanoCatalogo } from '@/hooks/useCatalogoPlanos'
@@ -24,8 +24,11 @@ interface PagamentoAsaas {
   aviso: string | null
 }
 type Metodo = 'pix' | 'cartao'
+type DadosCobranca = { nome: string; email: string; documento: string; telefone: string }
 const CHAVE_PEDIDO = (email: string) => `lf-pedido:${email.trim().toLowerCase()}`
 const brl = (c: number) => formatarMoeda(c / 100)
+const emailValido = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
+const telefoneValido = (v: string) => [10, 11].includes(apenasDigitos(v).length)
 
 // ---------------------------------------------------------------- peças visuais
 function Rotulo({ htmlFor, children, extra }: { htmlFor: string; children: ReactNode; extra?: ReactNode }) {
@@ -52,6 +55,19 @@ function Erro({ children }: { children: ReactNode }) {
   return <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{children}</div>
 }
 
+function CamposCobranca({ dados, mudar, contato, validar, ocupado }: {
+  dados: DadosCobranca; mudar: (dados: DadosCobranca) => void; contato: boolean; validar: boolean; ocupado: boolean
+}) {
+  return <fieldset disabled={ocupado} className="grid gap-4 sm:grid-cols-2">
+    {contato && <>
+      <div><Rotulo htmlFor="ck-pagador">Nome ou razão social do pagador</Rotulo><Entrada id="ck-pagador" autoComplete="billing name" maxLength={150} value={dados.nome} invalido={validar && dados.nome.trim().length < 2} onChange={e => mudar({ ...dados, nome: e.target.value })} /></div>
+      <div><Rotulo htmlFor="ck-email-cobranca">E-mail da cobrança</Rotulo><Entrada id="ck-email-cobranca" type="email" autoComplete="billing email" maxLength={254} value={dados.email} invalido={validar && !emailValido(dados.email)} onChange={e => mudar({ ...dados, email: e.target.value })} /></div>
+    </>}
+    <div><Rotulo htmlFor="ck-doc" extra={<span className="text-xs font-normal text-muted-foreground">de quem paga</span>}>CPF ou CNPJ</Rotulo><Entrada id="ck-doc" inputMode="numeric" value={dados.documento} invalido={validar && !documentoValido(dados.documento)} onChange={e => mudar({ ...dados, documento: mascaraDocumento(e.target.value) })} placeholder="000.000.000-00" /></div>
+    <div><Rotulo htmlFor="ck-tel">WhatsApp</Rotulo><Entrada id="ck-tel" inputMode="tel" autoComplete="billing tel" value={dados.telefone} invalido={validar && !telefoneValido(dados.telefone)} onChange={e => mudar({ ...dados, telefone: mascaraTelefone(e.target.value) })} placeholder="(00) 00000-0000" /></div>
+  </fieldset>
+}
+
 // ---------------------------------------------------------------- página
 export default function CheckoutPremium() {
   const { user, carregando: carregandoAuth } = useAuth()
@@ -74,6 +90,8 @@ export default function CheckoutPremium() {
   const [org, setOrg] = useState(params.get('org') || '')
   const [pedido, setPedido] = useState<{ id: string; plano: string; ciclo: Ciclo; cupom: string | null } | null>(null)
   const [metodo, setMetodo] = useState<Metodo>('pix')
+  const [rascunhoCobranca, setRascunhoCobranca] = useState<DadosCobranca | null>(null)
+  const [acaoCobranca, setAcaoCobranca] = useState<'abrir' | 'salvar' | null>(null)
 
   // ------------------------------------------------ cupom (digitado ou vindo do link ?cupom=)
   const [cupomCodigo, setCupomCodigo] = useState<string | null>(() => normalizarCupom(params.get('cupom')) ?? lerCupomPendente())
@@ -117,8 +135,11 @@ export default function CheckoutPremium() {
     }
   }, [conta.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (user?.email && !dados.email) setDados(d => ({ ...d, email: user.email!, nome: d.nome || String(user.user_metadata?.nome ?? '') }))
-  }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (user) setDados(d => ({
+      ...d, email: d.email || user.email || '',
+      nome: d.nome || String(user.user_metadata?.nome || conta.data?.nome || ''),
+    }))
+  }, [user, conta.data?.nome])
   useEffect(() => { // mantém plano e ciclo no endereço (voltar/atualizar a página não perde a escolha)
     if (!plano) return
     const p = new URLSearchParams(params)
@@ -159,14 +180,46 @@ export default function CheckoutPremium() {
 
   // ------------------------------------------------ dados → pedido
   const docOk = documentoValido(dados.documento)
-  const telOk = apenasDigitos(dados.telefone).length >= 10
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email.trim())
-  const dadosOk = docOk && telOk && (!!user || (dados.nome.trim().length >= 2 && emailOk && dados.empresa.trim().length >= 2))
+  const telOk = telefoneValido(dados.telefone)
+  const emailOk = emailValido(dados.email)
+  const dadosOk = docOk && telOk && dados.nome.trim().length >= 2 && emailOk && (!!user || dados.empresa.trim().length >= 2)
 
   async function gerarPedido(orgId: string) {
-    const r = await pagamentoAPI({ acao: 'assinar', org: orgId, plano: plano!.id, ciclo, forma: 'UNDEFINED', documento: apenasDigitos(dados.documento), telefone: apenasDigitos(dados.telefone), cupom: cupomNoPedido ?? undefined })
+    const r = await pagamentoAPI({ acao: 'assinar', org: orgId, plano: plano!.id, ciclo, forma: 'UNDEFINED',
+      documento: apenasDigitos(dados.documento), telefone: apenasDigitos(dados.telefone), cupom: cupomNoPedido ?? undefined,
+      pagador: { nome: dados.nome.trim(), email: dados.email.trim() } })
     setPedido({ id: r.id, plano: plano!.id, ciclo, cupom: cupomNoPedido })
     void qc.invalidateQueries({ queryKey: ['checkout-conta'] })
+  }
+  async function editarCobranca() {
+    if (!pedido || acaoCobranca || pago) return
+    setAcaoCobranca('abrir'); setErroDados(''); setTentouEnviar(false)
+    try {
+      const p: DadosCobranca = await pagamentoAPI({ acao: 'dados_cobranca_assinatura', id: pedido.id })
+      const contato = { ...p, documento: mascaraDocumento(p.documento), telefone: mascaraTelefone(p.telefone) }
+      setDados(d => ({ ...d, ...contato }))
+      setRascunhoCobranca(contato)
+    } catch (err) { setErroDados(mensagemErro(err)) }
+    finally { setAcaoCobranca(null) }
+  }
+  async function salvarCobranca(e: FormEvent) {
+    e.preventDefault()
+    if (!pedido || !rascunhoCobranca || acaoCobranca || pago) return
+    setTentouEnviar(true); setErroDados('')
+    const { nome, email, documento, telefone } = rascunhoCobranca
+    if (nome.trim().length < 2 || !emailValido(email) || !documentoValido(documento) || !telefoneValido(telefone)) {
+      setErroDados('Confira os campos destacados antes de salvar.')
+      return
+    }
+    setAcaoCobranca('salvar')
+    try {
+      const p: DadosCobranca = await pagamentoAPI({ acao: 'dados_cobranca_assinatura', id: pedido.id, dados: rascunhoCobranca })
+      setDados(d => ({ ...d, ...p, documento: mascaraDocumento(p.documento), telefone: mascaraTelefone(p.telefone) }))
+      setRascunhoCobranca(null)
+      void qc.invalidateQueries({ queryKey: ['checkout-premium', pedido.id] })
+      toast.success('Dados de cobrança atualizados.')
+    } catch (err) { setErroDados(mensagemErro(err)) }
+    finally { setAcaoCobranca(null) }
   }
   async function continuar(e?: FormEvent) {
     e?.preventDefault()
@@ -213,7 +266,12 @@ export default function CheckoutPremium() {
   // Troca de plano ou ciclo depois do pedido criado: refaz a cobrança com o valor novo.
   const [atualizando, setAtualizando] = useState(false)
   async function atualizarPedido() {
-    if (!org || !plano) return
+    if (!org || !plano || acaoCobranca || rascunhoCobranca) return
+    if (!dadosOk) {
+      setTentouEnviar(true)
+      await editarCobranca()
+      return
+    }
     setAtualizando(true)
     try { await gerarPedido(org) } catch (err) { toast.error(mensagemErro(err)) } finally { setAtualizando(false) }
   }
@@ -261,8 +319,10 @@ export default function CheckoutPremium() {
         </Bloco>
 
         {/* 2 · dados */}
-        <Bloco numero={2} titulo={user ? 'Dados para a cobrança' : 'Seus dados'} acao={pedido && !desatualizado ? <span className="flex items-center gap-1 text-xs font-medium text-success"><CheckCircle2 className="h-4 w-4" />Confirmado</span> : undefined}>
-          <form onSubmit={continuar} noValidate className="space-y-4">
+        <Bloco numero={2} titulo={user ? 'Dados para a cobrança' : 'Seus dados'} acao={pedido && !rascunhoCobranca && !pago ? <button type="button" disabled={!!acaoCobranca || atualizando} onClick={editarCobranca} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60">
+          {acaoCobranca === 'abrir' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}Editar dados de cobrança
+        </button> : undefined}>
+          <form onSubmit={rascunhoCobranca ? salvarCobranca : continuar} noValidate className="space-y-4">
             {!user && <>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div><Rotulo htmlFor="ck-nome">Nome completo</Rotulo><Entrada id="ck-nome" autoComplete="name" value={dados.nome} invalido={marcarInvalido(dados.nome.trim().length >= 2)} onChange={e => setDados({ ...dados, nome: e.target.value })} /></div>
@@ -279,14 +339,19 @@ export default function CheckoutPremium() {
               </div>
             </>}
             {user && <p className="text-sm text-muted-foreground">Conta <strong className="text-foreground">{user.email}</strong>{conta.data?.nome && <> · {conta.data.nome}</>}</p>}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div><Rotulo htmlFor="ck-doc" extra={<span className="text-xs font-normal text-muted-foreground">de quem paga</span>}>CPF ou CNPJ</Rotulo><Entrada id="ck-doc" inputMode="numeric" value={dados.documento} invalido={marcarInvalido(docOk)} onChange={e => setDados({ ...dados, documento: mascaraDocumento(e.target.value) })} placeholder="000.000.000-00" /></div>
-              <div><Rotulo htmlFor="ck-tel">WhatsApp</Rotulo><Entrada id="ck-tel" inputMode="tel" autoComplete="tel" value={dados.telefone} invalido={marcarInvalido(telOk)} onChange={e => setDados({ ...dados, telefone: mascaraTelefone(e.target.value) })} placeholder="(00) 00000-0000" /></div>
-            </div>
-            {tentouEnviar && !dadosOk && <p className="text-sm text-destructive">Confira os campos destacados{!docOk && dados.documento ? ' (CPF/CNPJ inválido)' : ''}.</p>}
+            {(!pedido || rascunhoCobranca) && <CamposCobranca
+              dados={rascunhoCobranca ?? dados}
+              mudar={v => rascunhoCobranca ? setRascunhoCobranca(v) : setDados(d => ({ ...d, ...v }))}
+              contato={!!user} validar={tentouEnviar} ocupado={enviando || !!acaoCobranca}
+            />}
+            {!pedido && tentouEnviar && !dadosOk && <p className="text-sm text-destructive">Confira os campos destacados{!docOk && dados.documento ? ' (CPF/CNPJ inválido)' : ''}.</p>}
             {erroDados && <Erro>{erroDados}</Erro>}
-            {(!pedido || desatualizado) && preco && <div className="flex items-baseline justify-between rounded-lg bg-muted/40 px-4 py-2.5 text-sm lg:hidden"><span className="text-muted-foreground">Total hoje · {plano?.nome} {ciclo}</span><strong className="tabular-nums">{brl(preco.cobrado - desconto)}</strong></div>}
-            {(!pedido || desatualizado) && <BotaoPrincipal carregando={enviando || atualizando} onClick={pedido ? atualizarPedido : undefined} type={pedido ? 'button' : 'submit'}>
+            {rascunhoCobranca && <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={!!acaoCobranca || pago} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">{acaoCobranca === 'salvar' && <Loader2 className="h-4 w-4 animate-spin" />}Salvar dados de cobrança</button>
+              <button type="button" disabled={!!acaoCobranca} onClick={() => { setRascunhoCobranca(null); setErroDados(''); setTentouEnviar(false) }} className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-muted">Cancelar</button>
+            </div>}
+            {!rascunhoCobranca && (!pedido || desatualizado) && preco && <div className="flex items-baseline justify-between rounded-lg bg-muted/40 px-4 py-2.5 text-sm lg:hidden"><span className="text-muted-foreground">Total hoje · {plano?.nome} {ciclo}</span><strong className="tabular-nums">{brl(preco.cobrado - desconto)}</strong></div>}
+            {!rascunhoCobranca && (!pedido || desatualizado) && <BotaoPrincipal carregando={enviando || atualizando} disabled={!!acaoCobranca} onClick={pedido ? atualizarPedido : undefined} type={pedido ? 'button' : 'submit'}>
               {!pedido ? 'Continuar para o pagamento' : cupomMudou && pedido.plano === plano?.id && pedido.ciclo === ciclo ? (cupomNoPedido ? 'Atualizar o pedido com o cupom' : 'Atualizar o pedido sem cupom') : `Atualizar para ${plano?.nome} ${ciclo}`}
             </BotaoPrincipal>}
             {!user && !pedido && <p className="text-center text-xs text-muted-foreground">Já tem conta? <Link className="text-primary hover:underline" to={`/entrar?voltar=${encodeURIComponent(`/checkout?plano=${plano?.id ?? ''}&ciclo=${ciclo}`)}`}>Entre para assinar</Link></p>}
@@ -295,8 +360,9 @@ export default function CheckoutPremium() {
 
         {/* 3 · pagamento */}
         <div id="pagamento" className="scroll-mt-6">
-          <Bloco numero={3} titulo="Pagamento" apagado={!pedido || desatualizado}>
-            {!pedido ? <p className="text-sm text-muted-foreground">Preencha seus dados para liberar Pix e cartão de crédito.</p>
+          <Bloco numero={3} titulo="Pagamento" apagado={!pedido || desatualizado || !!rascunhoCobranca || !!acaoCobranca}>
+            {rascunhoCobranca || acaoCobranca ? <p className="text-sm text-muted-foreground">Conclua a edição dos dados de cobrança para continuar.</p>
+              : !pedido ? <p className="text-sm text-muted-foreground">Preencha seus dados para liberar Pix e cartão de crédito.</p>
               : desatualizado ? <p className="text-sm text-muted-foreground">Você mudou o plano, o ciclo ou o cupom. Atualize o pedido acima para gerar a cobrança com o novo valor.</p>
               : <>
                 <div role="tablist" className="mb-5 grid grid-cols-2 gap-2 rounded-xl bg-muted/60 p-1">

@@ -7,6 +7,16 @@ export const ABERTOS = ['PENDING', 'OVERDUE']
 const digitos = v => String(v ?? '').replace(/\D/g, '')
 const invalido = msg => Object.assign(new Error(msg), { status: 400 })
 
+export function dadosPagadorAsaas(dados) {
+  const name = String(dados.nome ?? '').trim(), email = String(dados.email ?? '').trim()
+  const cpfCnpj = digitos(dados.documento), mobilePhone = digitos(dados.telefone)
+  if (name.length < 2 || name.length > 150 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      || ![11, 14].includes(cpfCnpj.length) || ![10, 11].includes(mobilePhone.length)) {
+    throw invalido('Confira o nome, e-mail, CPF ou CNPJ e WhatsApp de quem paga.')
+  }
+  return { name, email, cpfCnpj, mobilePhone }
+}
+
 export function dadosCartao(body, req) {
   const c = body.cartao ?? {}, t = body.titular ?? {}
   const numero = digitos(c.numero), mes = Number(c.mes), ano = Number(c.ano), cvv = String(c.cvv ?? '')
