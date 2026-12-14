@@ -13,6 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
+import { abrirPortalPelaPonte } from './abrir-portal.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
 import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
 
@@ -239,6 +240,8 @@ function marcarLeitura(alvo, sessaoId, org, aparelho) {
     .select('id').maybeSingle()
 }
 
+const abrirPortal = () => abrirPortalPelaPonte(nativo, st.loginRecusado)
+
 function sessaoCaiu() {
   const novaRecusa = !st.loginRecusado
   st.loginRecusado = true
@@ -407,8 +410,8 @@ function desenharGuiaAjuste(checklist) {
   if (i.confirmacaoManual) {
     texto = checklist.inicioConferido ? 'Desfazer conferência' : 'Já conferi neste aparelho'
     acao = () => { gravar('inicioConfirmado', !checklist.inicioConferido); desenhar() }
-  } else if (i.id === 'portal' && typeof nativo.abrirPortal === 'function') {
-    acao = () => { fecharGuiaAjuste(); nativo.abrirPortal() }
+  } else if (i.id === 'portal' && (typeof nativo.abrirPortalModo === 'function' || typeof nativo.abrirPortal === 'function')) {
+    acao = () => { fecharGuiaAjuste(); abrirPortal() }
   } else if (i.id === 'vigia') {
     acao = () => { fecharGuiaAjuste(); mostrarPainelTopo(null); $('botaoLigar').focus() }
   } else if (i.ajuste && i.liberado !== true) {
@@ -577,7 +580,7 @@ function iniciar() {
     avisoAtualizacao: (m) => { const b = $('botaoAtualizar'); b.textContent = 'Atualizar'; b.title = String(m); $('atualizarMsg').textContent = String(m) } }
   if (!sb) { $('semApp').hidden = false; $('semApp').textContent = 'Configuração do LicitaForce ausente nesta página.'; return }
   $('formEntrar').addEventListener('submit', (e) => void entrar(e))
-  $('botaoPortal').addEventListener('click', () => nativo?.abrirPortal?.())
+  $('botaoPortal').addEventListener('click', abrirPortal)
   $('botaoLigar').addEventListener('click', () => { nativo?.ligarVigia?.(!nativo.vigiaLigado?.()); desenhar(); void ciclo() })
   $('abrirAvisos').addEventListener('click', () => {
     if (!st.org) return

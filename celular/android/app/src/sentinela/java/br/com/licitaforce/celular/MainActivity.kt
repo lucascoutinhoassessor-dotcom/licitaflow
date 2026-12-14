@@ -73,6 +73,14 @@ class MainActivity : Activity() {
         anexado = true
     }
 
+    /** Abre o portal no mesmo fluxo da tela que recebeu o toque, nunca do serviço em segundo plano. */
+    fun mostrarPortal(entrar: Boolean) {
+        if (!emPrimeiroPlano || isFinishing || isDestroyed) return
+        startActivity(Intent(this, PortalActivity::class.java)
+            .putExtra(PortalActivity.EXTRA_ENTRAR, entrar)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
     fun solicitarAjuste(qual: String): Boolean {
         if (!emPrimeiroPlano || isFinishing) return false
         if (qual == "notificacoes" && Ajustes.podePedirNotificacoes(this)) {
