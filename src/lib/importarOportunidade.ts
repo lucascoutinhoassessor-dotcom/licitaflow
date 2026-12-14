@@ -68,16 +68,26 @@ export function resumoPreenchimento(r: ResultadoPreenchimento) {
   return partes.length ? `Trouxe ${partes.join(', ')} do edital.` : 'O processo já tinha tudo o que o edital informa.'
 }
 
+type ProcessoImportavel = { id: string; org_id: string; empresa_id: string; modalidade: Modalidade; data_abertura: string | null }
+type OpcoesPreenchimento = { signal?: AbortSignal; itens?: ItemCompra[] }
+// Neste app, a busca manual e a automática no mesmo processo aguardam uma única escrita.
+const preenchimentos = new Map<string, Promise<ResultadoPreenchimento>>()
+
 /**
  * Leva ao processo o que já se sabe da oportunidade: itens com o valor de referência do órgão, a checklist pronta
  * (tarefas e prazos com datas contadas da sessão, as já vencidas ficam de fora) e o registro no histórico.
  * Pode rodar de novo: não repete item (pelo número) nem tarefa/prazo (pelo título).
  */
-export async function preencherProcesso(
-  processo: { id: string; org_id: string; empresa_id: string; modalidade: Modalidade; data_abertura: string | null },
-  compra: CompraPNCP,
-  opcoes: { signal?: AbortSignal; itens?: ItemCompra[] } = {},
-): Promise<ResultadoPreenchimento> {
+export function preencherProcesso(processo: ProcessoImportavel, compra: CompraPNCP, opcoes: OpcoesPreenchimento = {}): Promise<ResultadoPreenchimento> {
+  const chave = JSON.stringify([processo.org_id, processo.id])
+  const emCurso = preenchimentos.get(chave)
+  if (emCurso) return emCurso
+  const pedido = preencher(processo, compra, opcoes).finally(() => preenchimentos.delete(chave))
+  preenchimentos.set(chave, pedido)
+  return pedido
+}
+
+async function preencher(processo: ProcessoImportavel, compra: CompraPNCP, opcoes: OpcoesPreenchimento): Promise<ResultadoPreenchimento> {
   const base = { org_id: processo.org_id, processo_id: processo.id }
   const r: ResultadoPreenchimento = { itens: 0, prazos: 0, tarefas: 0 }
 

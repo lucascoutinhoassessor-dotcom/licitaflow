@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { checklistDaImportacao, partesControle, resumoPreenchimento, sessaoDaCompra } from './importarOportunidade'
+import { describe, expect, it, vi } from 'vitest'
+import { checklistDaImportacao, partesControle, preencherProcesso, resumoPreenchimento, sessaoDaCompra } from './importarOportunidade'
 import { sugestoesPadrao } from './tarefasModelo'
+import { supabase } from './supabase'
 import { dadosProcesso, dataPncp, dataPncpComoUtc, type CompraPNCP } from './pncp'
 
 const compra: CompraPNCP = {
@@ -43,5 +44,25 @@ describe('importar oportunidade', () => {
   it('resume o que trouxe', () => {
     expect(resumoPreenchimento({ itens: 3, prazos: 1, tarefas: 0 })).toBe('Trouxe 3 itens, 1 prazo do edital.')
     expect(resumoPreenchimento({ itens: 0, prazos: 0, tarefas: 0 })).toMatch(/já tinha/)
+  })
+  it('compartilha o preenchimento em curso só para a mesma organização e processo e libera nova tentativa', async () => {
+    const processo = { id: 'processo-teste', org_id: 'org-teste', empresa_id: 'empresa-teste', modalidade: 'pregao_eletronico' as const, data_abertura: compra.dataAberturaProposta }
+    const erro = new Error('Falha simulada')
+    let concluir!: (valor: { error: Error }) => void
+    const resultado = new Promise<{ error: Error }>(resolve => { concluir = resolve })
+    const from = vi.spyOn(supabase, 'from').mockReturnValue({ update: () => ({ eq: () => resultado }) } as never)
+    try {
+      const auto = preencherProcesso(processo, compra)
+      const manual = preencherProcesso(processo, compra)
+      const outraOrg = preencherProcesso({ ...processo, org_id: 'outra-org' }, compra)
+      expect(auto).toBe(manual)
+      expect(auto).not.toBe(outraOrg)
+      expect(from).toHaveBeenCalledTimes(2)
+      const rejeitou = Promise.allSettled([auto, manual, outraOrg])
+      concluir({ error: erro })
+      expect((await rejeitou).every(r => r.status === 'rejected')).toBe(true)
+      await expect(preencherProcesso(processo, compra)).rejects.toThrow('Falha simulada')
+      expect(from).toHaveBeenCalledTimes(3)
+    } finally { from.mockRestore() }
   })
 })
