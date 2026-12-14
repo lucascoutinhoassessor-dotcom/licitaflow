@@ -24,6 +24,7 @@ interface PagamentoAsaas {
   aviso: string | null
   link_fatura?: string | null
 }
+type ConsultaPagamento = PagamentoAsaas & { aguardando_fatura?: boolean; cartao_disponivel?: boolean }
 type Metodo = 'pix' | 'cartao'
 type DadosCobranca = { nome: string; email: string; documento: string; telefone: string }
 const CHAVE_PEDIDO = (email: string) => `lf-pedido:${email.trim().toLowerCase()}`
@@ -89,9 +90,11 @@ export default function CheckoutPremium() {
   const [enviando, setEnviando] = useState(false)
   const [tentouEnviar, setTentouEnviar] = useState(false)
   const [org, setOrg] = useState(params.get('org') || '')
-  const [pedido, setPedido] = useState<{ id: string; plano: string; ciclo: Ciclo; cupom: string | null } | null>(null)
+  const [pedido, setPedido] = useState<{ id: string; org: string; plano: string; ciclo: Ciclo; cupom: string | null } | null>(null)
   const [metodo, setMetodo] = useState<Metodo>('pix')
+  const [pedidoPix, setPedidoPix] = useState<string | null>(null)
   const [rascunhoCobranca, setRascunhoCobranca] = useState<DadosCobranca | null>(null)
+  const ultimoUsuario = useRef<string | null>(null)
   const [acaoCobranca, setAcaoCobranca] = useState<'abrir' | 'salvar' | null>(null)
 
   // ------------------------------------------------ cupom (digitado ou vindo do link ?cupom=)
@@ -130,12 +133,23 @@ export default function CheckoutPremium() {
     if (!c?.org) return
     if (c.org !== org) setOrg(c.org)
     const a = c.assinatura
-    if (a && a.status === 'pendente' && (a.gateway_assinatura_id || a.erro?.startsWith('asaas_assinatura_incerta:')) && !pedido) {
-      setPedido({ id: a.id, plano: a.plano_id, ciclo: a.ciclo, cupom: null })
+    if (a && a.status === 'pendente' && (a.gateway_assinatura_id || a.erro?.startsWith('asaas_assinatura_incerta:')) && pedido?.org !== c.org) {
+      setPedido({ id: a.id, org: c.org, plano: a.plano_id, ciclo: a.ciclo, cupom: null })
       if (!params.get('plano')) { setPlanoId(a.plano_id); setCiclo(a.ciclo) }
     }
   }, [conta.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    const anterior = ultimoUsuario.current
+    ultimoUsuario.current = user?.id ?? null
+    if (anterior && anterior !== user?.id) {
+      setPedido(null)
+      setPedidoPix(null)
+      setRascunhoCobranca(null)
+      setErroDados('')
+      setTentouEnviar(false)
+      setDados({ nome: '', email: user?.email ?? '', empresa: '', documento: '', telefone: '', tipo: 'fornecedor' })
+      return
+    }
     if (user) setDados(d => ({
       ...d, email: d.email || user.email || '',
       nome: d.nome || String(user.user_metadata?.nome || conta.data?.nome || ''),
@@ -153,22 +167,32 @@ export default function CheckoutPremium() {
   const desatualizado = !!pedido && !!plano && (pedido.plano !== plano.id || pedido.ciclo !== ciclo || cupomMudou)
   const desconto = plano && preco ? descontoCupom(cupomInfo, preco.cobrado, plano.id) : 0
 
-  // ------------------------------------------------ cobrança (Asaas)
-  const cobranca = useQuery<PagamentoAsaas>({
-    queryKey: ['checkout-premium', pedido?.id],
-    enabled: !!pedido && !desatualizado,
-    queryFn: () => pagamentoAPI({ acao: 'checkout_assinatura', id: pedido!.id }),
-    retry: (n, e) => n < 4 && /ainda não disponibilizou|processamento/i.test(String((e as Error)?.message)),
-    retryDelay: 2500, staleTime: 60_000, refetchOnWindowFocus: false,
+  // A aba de cartão e o acompanhamento do status nunca pedem o QR.
+  const escopo = [pedido?.id, pedido?.org, user?.id]
+  const pedidoAutorizado = !!user && !!pedido && pedido.org === org && pedido.org === conta.data?.org && !desatualizado
+  const solicitouPix = pedidoPix === pedido?.id
+  const modo = metodo === 'pix' && solicitouPix ? 'pix' : metodo === 'cartao' ? 'cartao' : 'status'
+  const chaveCobranca = ['checkout-premium', ...escopo, modo]
+  const cobranca = useQuery<ConsultaPagamento>({
+    queryKey: chaveCobranca,
+    enabled: pedidoAutorizado,
+    queryFn: () => pagamentoAPI({ acao: 'checkout_assinatura', id: pedido!.id, org: pedido!.org, modo }),
+    retry: false, staleTime: 30_000, refetchOnWindowFocus: false,
+    refetchInterval: q => !q.state.dataUpdateCount || q.state.dataUpdateCount > 4 || !q.state.data?.aguardando_fatura ? false : 3500,
   })
-  // Confirmação do Pix: consulta leve a cada 5 s, sem gerar o QR de novo.
-  const situacao = useQuery<PagamentoAsaas>({
-    queryKey: ['checkout-premium-status', pedido?.id],
-    enabled: !!pedido && !desatualizado && !!cobranca.data && !cobranca.data.pago,
-    queryFn: () => pagamentoAPI({ acao: 'checkout_assinatura', id: pedido!.id, codigos: false }),
-    refetchInterval: 5000, refetchIntervalInBackground: true, retry: false,
+  const situacao = useQuery<ConsultaPagamento>({
+    queryKey: ['checkout-premium-status', ...escopo],
+    enabled: pedidoAutorizado && !!cobranca.data?.id && !cobranca.data.pago && !cobranca.data.aguardando_fatura,
+    queryFn: () => pagamentoAPI({ acao: 'checkout_assinatura', id: pedido!.id, org: pedido!.org, modo: 'status' }),
+    refetchInterval: 5000, refetchIntervalInBackground: false, retry: false,
   })
-  const pago = !!(cobranca.data?.pago || situacao.data?.pago)
+  const pagador = useQuery<DadosCobranca>({
+    queryKey: ['checkout-pagador', ...escopo],
+    enabled: pedidoAutorizado && metodo === 'cartao' && cobranca.data?.cartao_disponivel === true,
+    queryFn: () => pagamentoAPI({ acao: 'dados_cobranca_assinatura', id: pedido!.id, org: pedido!.org }),
+    retry: false, refetchOnWindowFocus: false, staleTime: 30_000,
+  })
+  const pago = pedidoAutorizado && !!(cobranca.data?.pago || situacao.data?.pago)
   const concluiu = useRef(false)
   useEffect(() => {
     if (!pago || concluiu.current) return
@@ -189,7 +213,7 @@ export default function CheckoutPremium() {
     const r = await pagamentoAPI({ acao: 'assinar', org: orgId, plano: plano!.id, ciclo, forma: 'UNDEFINED',
       documento: apenasDigitos(dados.documento), telefone: apenasDigitos(dados.telefone), cupom: cupomNoPedido ?? undefined,
       pagador: { nome: dados.nome.trim(), email: dados.email.trim() } })
-    setPedido({ id: r.id, plano: plano!.id, ciclo, cupom: cupomNoPedido })
+    setPedido({ id: r.id, org: orgId, plano: plano!.id, ciclo, cupom: cupomNoPedido })
     void qc.invalidateQueries({ queryKey: ['checkout-conta'] })
   }
   async function editarCobranca() {
@@ -218,6 +242,7 @@ export default function CheckoutPremium() {
       setDados(d => ({ ...d, ...p, documento: mascaraDocumento(p.documento), telefone: mascaraTelefone(p.telefone) }))
       setRascunhoCobranca(null)
       void qc.invalidateQueries({ queryKey: ['checkout-premium', pedido.id] })
+      void qc.invalidateQueries({ queryKey: ['checkout-pagador', pedido.id] })
       toast.success('Dados de cobrança atualizados.')
     } catch (err) { setErroDados(mensagemErro(err)) }
     finally { setAcaoCobranca(null) }
@@ -382,13 +407,28 @@ export default function CheckoutPremium() {
                       <I className="h-4 w-4" /><span className="text-left leading-tight">{t}<span className="hidden text-[11px] font-normal text-muted-foreground sm:block">{sub}</span></span>
                     </button>)}
                 </div>
-                {cobranca.isLoading && <div className="flex items-center gap-3 py-10 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Gerando sua cobrança com segurança…</div>}
-                {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button className="font-medium underline" onClick={() => cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button><span className="mt-2 block break-all text-xs text-muted-foreground">Referência do pedido {pedido.id}</span></Erro>}
+                {cobranca.isLoading && <div role="status" className="flex items-center gap-3 py-4 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Consultando o pedido no Asaas…</div>}
                 {pago && <div className="flex items-center gap-3 rounded-xl border border-success/30 bg-success/10 p-4 text-success"><CheckCircle2 className="h-6 w-6" /><span className="font-medium">Pagamento confirmado! Liberando seu acesso…</span></div>}
-                {cobranca.data && !pago && (metodo === 'pix'
-                  ? <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />
-                  : <PainelCartao pedido={pedido.id} valor={cobranca.data.valor_centavos} ciclo={ciclo} dados={dados}
-                      aoPagar={r => { qc.setQueryData(['checkout-premium', pedido.id], r) }} />)}
+                {!pago && pedidoAutorizado && metodo === 'cartao' && <div className="space-y-4">
+                  <CondicoesCartao valor={cobranca.data?.aguardando_fatura ? undefined : cobranca.data?.valor_centavos} ciclo={pedido.ciclo} />
+                  {cobranca.data?.cartao_disponivel === true && (pagador.data
+                    ? <PainelCartao key={`${user?.id ?? ''}:${cobranca.data.id}`} pedido={pedido.id} org={pedido.org} fatura={cobranca.data.id} valor={cobranca.data.valor_centavos} dados={pagador.data}
+                        aoPagar={r => { qc.setQueryData(chaveCobranca, r) }} />
+                    : pagador.isError
+                      ? <Erro>Não foi possível confirmar os dados do pagador para este pedido. <button type="button" className="underline" onClick={() => void pagador.refetch()}>Consultar novamente</button></Erro>
+                      : <p role="status" className="text-sm text-muted-foreground">Conferindo os dados do pagador…</p>)}
+                  {cobranca.data?.cartao_disponivel === false && !cobranca.data?.aguardando_fatura && <p className="text-sm text-muted-foreground">A cobrança consultada não está disponível para pagamento por cartão.</p>}
+                </div>}
+                {!pago && pedidoAutorizado && metodo === 'pix' && (!solicitouPix
+                  ? <BotaoPrincipal type="button" onClick={() => setPedidoPix(pedido.id)}><QrCode className="h-4 w-4" />Exibir QR Code Pix</BotaoPrincipal>
+                  : cobranca.data && !cobranca.data.aguardando_fatura && <PainelPix p={cobranca.data} recarregar={() => cobranca.refetch()} recarregando={cobranca.isFetching} />)}
+                {!pago && cobranca.data?.aguardando_fatura && <div role="status" className="my-3 space-y-2 rounded-lg border bg-muted/40 p-4 text-sm">
+                  <p>Pedido registrado. Aguardando o Asaas disponibilizar a primeira cobrança. Nenhum novo pedido será criado nesta consulta.</p>
+                  <button type="button" className="font-medium text-primary underline" onClick={() => void cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button>
+                  <span className="block break-all text-xs text-muted-foreground">Referência do pedido {pedido.id}</span>
+                </div>}
+                {cobranca.isError && <Erro>{mensagemErro(cobranca.error)} <button type="button" className="font-medium underline" onClick={() => void cobranca.refetch()} disabled={cobranca.isFetching}>Consultar novamente</button><span className="mt-2 block break-all text-xs text-muted-foreground">Referência do pedido {pedido.id}</span></Erro>}
+
               </>}
           </Bloco>
         </div>
@@ -529,8 +569,15 @@ function PainelPix({ p, recarregar, recarregando }: { p: PagamentoAsaas; recarre
 }
 
 // ---------------------------------------------------------------- Cartão
-function PainelCartao({ pedido, valor, ciclo, dados, aoPagar }: {
-  pedido: string; valor: number; ciclo: Ciclo; dados: { nome: string; email: string; documento: string; telefone: string }
+export function CondicoesCartao({ valor, ciclo }: { valor?: number; ciclo: Ciclo }) {
+  return <div className="space-y-1 rounded-lg border bg-muted/40 p-4 text-sm">
+    <p><strong>Condições no cartão</strong></p>
+    <p>{valor === undefined ? 'O valor será confirmado quando a primeira cobrança estiver disponível.' : <>Total a pagar agora: <strong>{brl(valor)}</strong>.</>} À vista, sem parcelamento.</p>
+    <p>Renovação {ciclo === 'anual' ? 'anual' : 'mensal'} no mesmo cartão. A cobrança só é iniciada quando você confirmar.</p>
+  </div>
+}
+function PainelCartao({ pedido, org, fatura, valor, dados, aoPagar }: {
+  pedido: string; org: string; fatura: string; valor: number; dados: { nome: string; email: string; documento: string; telefone: string }
   aoPagar: (r: PagamentoAsaas) => void
 }) {
   const [c, setC] = useState({ numero: '', nome: '', validade: '', cvv: '', cep: '', endereco: '' })
@@ -552,7 +599,7 @@ function PainelCartao({ pedido, valor, ciclo, dados, aoPagar }: {
     setOcupado(true); setErro('')
     try {
       const r = await pagamentoAPI({
-        acao: 'pagar_cartao', id: pedido,
+        acao: 'pagar_cartao', id: pedido, org, modo: 'cartao', fatura_gateway: fatura, valor_centavos: valor,
         cartao: { nome: c.nome, numero: apenasDigitos(c.numero), mes: validade!.mes, ano: validade!.ano, cvv: c.cvv },
         titular: { nome: dados.nome || c.nome, email: dados.email, documento: apenasDigitos(dados.documento), cep: apenasDigitos(c.cep), numero: c.endereco, telefone: apenasDigitos(dados.telefone) },
       }) as PagamentoAsaas
@@ -565,6 +612,7 @@ function PainelCartao({ pedido, valor, ciclo, dados, aoPagar }: {
   }
 
   return <form onSubmit={pagar} noValidate className="space-y-5">
+    <p className="text-sm text-muted-foreground">Pagador deste pedido: <strong className="text-foreground">{dados.nome}</strong></p>
     <CartaoVisual numero={c.numero} nome={c.nome} validade={c.validade} bandeira={b} />
     <div className="space-y-4">
       <div><Rotulo htmlFor="cc-num" extra={b && <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{b}</span>}>Número do cartão</Rotulo>
@@ -583,7 +631,6 @@ function PainelCartao({ pedido, valor, ciclo, dados, aoPagar }: {
     {tentou && !tudoOk && <p className="text-sm text-destructive">Confira os campos destacados.</p>}
     {erro && <Erro>{erro}</Erro>}
     <BotaoPrincipal type="submit" carregando={ocupado}>{ocupado ? 'Processando…' : <><Lock className="h-4 w-4" />Pagar {brl(valor)}</>}</BotaoPrincipal>
-    <p className="text-center text-xs text-muted-foreground">À vista no cartão. {ciclo === 'anual' ? 'Renovação anual' : 'Renovação mensal'} automática no mesmo cartão — cancele quando quiser.</p>
   </form>
 }
 

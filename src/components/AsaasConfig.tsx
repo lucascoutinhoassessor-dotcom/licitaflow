@@ -11,6 +11,7 @@ import { Aviso, Badge, Button, Campo, Card, Input } from '@/components/ui'
 type Ambiente = 'sandbox' | 'production'
 type Conferencia = {
   ambiente: Ambiente; referencia: string; estados: string[]; resultado_parcial: boolean
+  etapa_checkout?: 'assinatura_excluida' | 'aguardando_fatura' | 'cobranca_disponivel' | 'pagamento_confirmado'
   faturas?: { total: number; abertas: number; pagas: number }
 }
 const ESTADOS_CONF: Record<string, string> = { ACTIVE: 'Ativa', EXPIRED: 'Vencida', INACTIVE: 'Inativa', EXCLUIDA: 'Excluída', NAO_INFORMADO: 'Não informado' }
@@ -182,6 +183,9 @@ export function AsaasConfig() {
           {conferencia.faturas && <p>{conferencia.faturas.total === 0
             ? 'Nenhuma fatura retornada pelo Asaas para esta assinatura.'
             : `${conferencia.faturas.total} fatura(s) · ${conferencia.faturas.abertas} em aberto · ${conferencia.faturas.pagas} paga(s)`}</p>}
+          {conferencia.etapa_checkout === 'aguardando_fatura' && !conferencia.resultado_parcial && <p>Etapa do checkout: aguardando a primeira cobrança. A assinatura está vinculada, mas ainda não há cobrança disponível para emitir Pix ou pagar com cartão.</p>}
+          {conferencia.etapa_checkout === 'cobranca_disponivel' && !conferencia.resultado_parcial && <p>Etapa do checkout: cobrança disponível. Esta conferência não testa a emissão do QR Code.</p>}
+          {conferencia.etapa_checkout === 'pagamento_confirmado' && !conferencia.resultado_parcial && <p>O Asaas retornou pagamento confirmado. Confira a liberação do acesso neste pedido.</p>}
           {conferencia.resultado_parcial && <p>Resultado parcial. Confira a lista no Asaas antes de decidir.</p>}
           <p className="text-xs text-muted-foreground">Esta consulta não confirma pagamento nem autoriza criar outra cobrança. Confira o pedido original antes de liberar uma nova tentativa.</p>
         </div>}
