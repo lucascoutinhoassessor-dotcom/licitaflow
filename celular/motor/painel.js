@@ -1,3 +1,5 @@
+import { consultarPaginaDeAvisos, criarRepasseDoSino, modoDeRepasse } from './repasse-avisos.js'
+
 // App LicitaForce para Android: tela e motor do vigia. Roda num WebView do próprio app, aberto em
 // https://licitaforce.com.br/celular/ (a mesma origem do site, então a conta do LicitaForce é a mesma).
 //
@@ -13,8 +15,9 @@
 import { createClient } from '@supabase/supabase-js'
 import * as L from './logica.js'
 import { carregarCentralDoVigia } from './central-avisos.js'
+import { abrirPortalPelaPonte } from './abrir-portal.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
-import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, estadoPortal } from './ciclo-vigia.js'
+import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, criarPublicacaoDeLeitura, estadoPortal } from './ciclo-vigia.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__, __CODIGO_APK_VIGIA__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
@@ -81,23 +84,36 @@ async function carregarConta() {
 // ---------- ciclo do vigia (o app chama a cada minuto) ----------
 // O portal pode demorar vários minutos. Manter o sinal separado evita expirar o aparelho por lentidão
 // de uma leitura local, sem iniciar duas leituras do portal ou publicar um sinal de leitura que não ocorreu.
+const nomeAparelho = () => String(nativo.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
+const publicacaoLeitura = criarPublicacaoDeLeitura(async ({ org, usuario, nome, aparelho, lidaEm, leituraConfirmada }) => {
+  const logado = !!nativo.portalLogado?.()
+  const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
+  const ajustes = lerAjustes()
+  const estado = { ...estadoPortal(logado, leituraConfirmada ? false : st.loginRecusado, leituraConfirmada ? false : st.leituraFalhou), celular: true, ...(lidaEm ? { ultima_leitura_confirmada_em: lidaEm } : {}), ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) }
+  const tabela = sb.from('pav_computadores')
+  const registro = aparelho
+    ? tabela.update({ estado }).eq('org_id', org).eq('user_id', usuario).eq('id', aparelho).eq('nome', nome).eq('tipo', 'android')
+    : tabela.upsert({ org_id: org, user_id: usuario, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado }, { onConflict: 'org_id,user_id,nome' })
+  const cancelador = new AbortController()
+  const relogio = setTimeout(() => cancelador.abort(), 15_000)
+  try {
+    const { data: ap, error } = await registro.select('id').abortSignal(cancelador.signal).maybeSingle()
+    if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
+    return ap
+  } finally { clearTimeout(relogio) }
+})
+
 async function sinalizar() {
   if (!sb || !nativo) return null
   await carregarConta()
   if (!st.usuario || !st.org) { mudarStatus('Entre na sua conta do LicitaForce para o celular vigiar.'); return null }
-  if (!nativo.vigiaLigado?.()) return null
-  const orgId = st.org.id
-  const logado = !!nativo.portalLogado?.()
-  const nome = String(nativo.nomeAparelho?.() ?? 'Celular Android').slice(0, 80)
-  const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
-  const ajustes = lerAjustes()
-  const { data: ap, error } = await sb.from('pav_computadores')
-    .upsert({ org_id: orgId, user_id: st.usuario.id, nome, tipo: 'android', versao, sinal_em: agoraISO(), estado: { ...estadoPortal(logado, st.loginRecusado, st.leituraFalhou), celular: true, ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) } }, { onConflict: 'org_id,user_id,nome' })
-    .select('id').single()
-  if (error) throw new Error(/liberad|permiss|policy/i.test(error.message) ? 'O Pregão ao Vivo não está liberado no plano desta empresa.' : 'Sem conexão com o LicitaForce agora.')
+  const orgId = st.org.id, usuario = st.usuario.id
+  const vigente = () => nativo.vigiaLigado?.() && st.org?.id === orgId && st.usuario?.id === usuario
+  const ap = await publicacaoLeitura({ org: orgId, usuario, nome: nomeAparelho(), vigente })
+  if (!ap?.id || !vigente()) return null
   st.erroSinal = ''
   st.aparelhoId = ap.id
-  return { orgId, logado }
+  return { orgId, logado: !!nativo.portalLogado?.() }
 }
 
 async function acompanhar({ orgId, logado }) {
@@ -146,7 +162,7 @@ async function lerCompras() {
   const estado = ler('estado:' + org, { modelo: null, compras: {} })
   estado.compras = L.limparEstado(estado.compras, agora)
   const ctx = { empresas: st.empresas, agora }
-  let tentativas = 0, confirmadas = 0
+  let tentativas = 0, confirmadas = 0, portalInvalido = false, falhaLicitaForce = false
   for (const alvo of L.devidosDe(alvos, estado.compras, agora)) {
     if (!emVigia()) return
     tentativas++
@@ -179,12 +195,17 @@ async function lerCompras() {
         if (lido) { estado.modelo = modelo; break }
       }
       if (lido) {
+        const lidaEm = agoraISO()
         if (lido.novos.length) await enviar(alvo, lido.novos)
         if (!emVigia()) return
         Object.assign(ant, { lidoEm: agora.getTime(), falhas: 0, vistos: lido.vistos })
         await confirmarSinalDeLeitura({
           obterSessao: () => sessaoDe(alvo, org, aparelho, emVigia),
           registrarSinal: (sessaoId) => marcarLeitura(alvo, sessaoId, org, aparelho),
+          registrarAparelho: async () => {
+            const ap = await publicacaoLeitura({ org, usuario, nome: nomeAparelho(), aparelho, lidaEm, vigente: emVigia })
+            return ap?.id === aparelho
+          },
           vigente: emVigia,
         })
         if (!emVigia()) return
@@ -192,11 +213,15 @@ async function lerCompras() {
         st.loginRecusado = false
         st.logadoAntes = true
         st.leituraFalhou = false
-        gravar(chaveUltimaLeitura(usuario, org), agoraISO())
-      } else Object.assign(ant, { lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 })
+        gravar(chaveUltimaLeitura(usuario, org), lidaEm)
+      } else {
+        portalInvalido = true
+        Object.assign(ant, { lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 })
+      }
       estado.compras[alvo.chave] = ant
     } catch {
       if (!emVigia()) return
+      falhaLicitaForce = true
       // O LicitaForce não confirmou: os vistos não avançam e a próxima leitura manda de novo (sem duplicar no banco).
       estado.compras[alvo.chave] = { ...(estado.compras[alvo.chave] ?? {}), lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 }
     }
@@ -204,7 +229,11 @@ async function lerCompras() {
   }
   if (tentativas && !confirmadas) st.leituraFalhou = true
   if (st.loginRecusado) { mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.'); return }
-  if (st.leituraFalhou) { mudarStatus('Não foi possível confirmar a leitura do Compras.gov.br. O celular vai tentar de novo.'); return }
+  if (st.leituraFalhou) {
+    if (falhaLicitaForce) mudarStatus('O LicitaForce não confirmou o registro da leitura. O celular vai tentar de novo.')
+    else if (portalInvalido) mudarStatus('O portal não devolveu um chat legível agora. O celular vai tentar de novo.')
+    return
+  }
   if (!confirmadas) { mudarStatus('Aguardando a próxima leitura confirmada do Compras.gov.br.'); return }
   mudarStatus(`Leitura confirmada no Compras.gov.br. Pregões configurados: ${alvos.length}.`)
 }
@@ -239,6 +268,8 @@ function marcarLeitura(alvo, sessaoId, org, aparelho) {
     .select('id').maybeSingle()
 }
 
+const abrirPortal = () => abrirPortalPelaPonte(nativo, st.loginRecusado)
+
 function sessaoCaiu() {
   const novaRecusa = !st.loginRecusado
   st.loginRecusado = true
@@ -247,24 +278,14 @@ function sessaoCaiu() {
   mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.')
 }
 
-/**
- * Sino no celular. Com o app LicitaForce instalado, os avisos chegam por ele (push do Firebase) e o Sentinela só avisa
- * o que é dele (login do portal que caiu): repetir aqui duplicava cada notificação. Sem o app LicitaForce, o Sentinela
- * é o único app do LicitaForce no celular, então os avisos do sino viram notificação por ele.
- * App Sentinela antigo (sem temAppLicitaforce) mantém o comportamento de antes: não repassa.
- */
-async function repassarAvisos() {
-  if (!nativo?.notificar || typeof nativo.temAppLicitaforce !== 'function' || nativo.temAppLicitaforce()) return
-  const chave = 'avisosDesde:' + st.usuario.id + ':' + st.org.id
-  const desde = ler(chave, null)
-  // Primeira vez: começa de agora (não despeja o histórico antigo do sino).
-  if (!desde) { gravar(chave, agoraISO()); return }
-  const { data, error } = await sb.from('notificacoes').select('id, titulo, mensagem, created_at')
-    .eq('org_id', st.org.id).or(`user_id.is.null,user_id.eq.${st.usuario.id}`).gt('created_at', desde).order('created_at').limit(20)
-  if (error) return
-  for (const n of data ?? []) nativo.notificar(String(n.titulo ?? 'LicitaForce').slice(0, 120), String(n.mensagem ?? '').slice(0, 400), 'lf-' + n.id)
-  if (data?.length) gravar(chave, data[data.length - 1].created_at)
-}
+// O Sentinela só replica avisos quando o app normal está ausente ou o Android nega a permissão global.
+const repassarAvisos = criarRepasseDoSino({
+  escopo: () => st.usuario?.id && st.org?.id && nativo?.vigiaLigado?.()
+    ? { usuario: st.usuario.id, org: st.org.id } : null,
+  modo: () => modoDeRepasse(nativo, lerAjustes()), ler, gravar, agora: agoraISO,
+  consultar: (cursor) => consultarPaginaDeAvisos(sb, cursor),
+  notificar: (titulo, mensagem, id) => nativo.notificar(titulo, mensagem, id),
+})
 
 // ---------- sino do usuário autenticado (somente leitura; não envia notificações) ----------
 let avisoConsulta = null
@@ -407,8 +428,8 @@ function desenharGuiaAjuste(checklist) {
   if (i.confirmacaoManual) {
     texto = checklist.inicioConferido ? 'Desfazer conferência' : 'Já conferi neste aparelho'
     acao = () => { gravar('inicioConfirmado', !checklist.inicioConferido); desenhar() }
-  } else if (i.id === 'portal' && typeof nativo.abrirPortal === 'function') {
-    acao = () => { fecharGuiaAjuste(); nativo.abrirPortal() }
+  } else if (i.id === 'portal' && (typeof nativo.abrirPortalModo === 'function' || typeof nativo.abrirPortal === 'function')) {
+    acao = () => { fecharGuiaAjuste(); abrirPortal() }
   } else if (i.id === 'vigia') {
     acao = () => { fecharGuiaAjuste(); mostrarPainelTopo(null); $('botaoLigar').focus() }
   } else if (i.ajuste && i.liberado !== true) {
@@ -428,10 +449,13 @@ function orientarPendencias(checklist) {
   const chave = st.org ? st.usuario.id + ':' + st.org.id : null
   const pendentes = checklist.itens.filter((i) => i.urgente)
   if (!chave || !pendentes.length) {
+    orientadoPara = null
     dialogo.close?.()
     return
   }
-  if (orientadoPara === chave && !dialogo.open) return
+  // Dispensar um aviso não dispensa uma permissão revogada depois (nem outro conjunto de pendências).
+  const conjunto = chave + ':' + pendentes.map((i) => i.id).sort().join(',')
+  if (orientadoPara === conjunto && !dialogo.open) return
   if (document.hidden || $('guiaAjuste').open || typeof dialogo.showModal !== 'function') return
   const lista = $('ajustesPendentes')
   lista.replaceChildren(...pendentes.map((i) => {
@@ -439,10 +463,8 @@ function orientarPendencias(checklist) {
     li.textContent = i.titulo + ': ' + i.estado
     return li
   }))
-  if (!dialogo.open) {
-    orientadoPara = chave
-    dialogo.showModal()
-  }
+  orientadoPara = conjunto
+  if (!dialogo.open) dialogo.showModal()
 }
 
 function mudarStatus(texto) {
@@ -552,13 +574,29 @@ async function entrar(ev) {
 }
 
 async function sair() {
-  nativo?.ligarVigia?.(false)
-  const sairDaConta = sb.auth.signOut()
-  limparCentral()
-  st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
-  st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
-  desenhar()
-  await sairDaConta.catch(() => undefined)
+  const botao = $('botaoSair')
+  const aviso = $('erroSair')
+  if (botao.disabled) return
+  botao.disabled = true
+  aviso.hidden = true
+  try {
+    nativo?.ligarVigia?.(false)
+    // Encerra só este dispositivo, sem derrubar a sessão do LicitaForce nos outros aparelhos.
+    const { error } = await sb.auth.signOut({ scope: 'local' })
+    if (error) {
+      const atual = await sb.auth.getSession()
+      if (atual.error || atual.data?.session) throw error
+    }
+    limparCentral()
+    st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
+    st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
+  } catch {
+    aviso.textContent = 'Não foi possível confirmar a saída. Confira a conexão e tente de novo.'
+    aviso.hidden = false
+  } finally {
+    botao.disabled = false
+    desenhar()
+  }
 }
 
 function iniciar() {
@@ -577,7 +615,7 @@ function iniciar() {
     avisoAtualizacao: (m) => { const b = $('botaoAtualizar'); b.textContent = 'Atualizar'; b.title = String(m); $('atualizarMsg').textContent = String(m) } }
   if (!sb) { $('semApp').hidden = false; $('semApp').textContent = 'Configuração do LicitaForce ausente nesta página.'; return }
   $('formEntrar').addEventListener('submit', (e) => void entrar(e))
-  $('botaoPortal').addEventListener('click', () => nativo?.abrirPortal?.())
+  $('botaoPortal').addEventListener('click', abrirPortal)
   $('botaoLigar').addEventListener('click', () => { nativo?.ligarVigia?.(!nativo.vigiaLigado?.()); desenhar(); void ciclo() })
   $('abrirAvisos').addEventListener('click', () => {
     if (!st.org) return

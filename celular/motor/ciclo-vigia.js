@@ -29,13 +29,38 @@ export function estadoPortal(logado, loginRecusado, leituraFalhou) {
 
 // Só uma sessão Vigia ainda ativa pode receber o sinal. Escrita com zero linhas também é falha:
 // a sala pode ter assumido o pregão entre a leitura no portal e a gravação.
-export async function confirmarSinalDeLeitura({ obterSessao, registrarSinal, vigente }) {
+export async function confirmarSinalDeLeitura({ obterSessao, registrarSinal, registrarAparelho, vigente }) {
   const erro = () => new Error('Não foi possível confirmar a leitura no LicitaForce.')
   if (!vigente()) throw erro()
   const sessao = await obterSessao()
-  if (!vigente() || sessao?.situacao !== 'vigia' || !sessao.id) throw erro()
+  if (!vigente() || !sessao?.id) throw erro()
+  if (sessao.situacao === 'acompanhando' && registrarAparelho) {
+    // A sala permanece do PC; a leitura do Android é comprovada na própria linha de dispositivo.
+    if (!await registrarAparelho() || !vigente()) throw erro()
+    return
+  }
+  if (sessao.situacao !== 'vigia') throw erro()
   const { data, error } = await registrarSinal(sessao.id)
   if (error || data?.id !== sessao.id || !vigente()) throw erro()
 }
 
 export const chaveUltimaLeitura = (usuario, org) => 'ultimaLeitura:' + usuario + ':' + org
+
+// A pulsação normal e a prova de leitura compartilham o JSON do aparelho. Serializar evita
+// que uma pulsação atrasada apague a prova nova. Só guardamos carimbo após resposta da linha certa.
+export function criarPublicacaoDeLeitura(gravar) {
+  let fila = Promise.resolve()
+  let ultima = null
+  return ({ org, usuario, nome, aparelho, lidaEm, vigente }) => {
+    const tarefa = fila.then(async () => {
+      if (!vigente()) return null
+      const anterior = ultima?.org === org && ultima?.usuario === usuario && ultima?.nome === nome ? ultima.lidaEm : null
+      const ap = await gravar({ org, usuario, nome, aparelho, lidaEm: lidaEm ?? anterior, leituraConfirmada: !!lidaEm })
+      if (!vigente() || (aparelho && ap?.id !== aparelho)) return null
+      if (ap?.id && lidaEm) ultima = { org, usuario, nome, lidaEm }
+      return ap
+    })
+    fila = tarefa.catch(() => null)
+    return tarefa
+  }
+}
