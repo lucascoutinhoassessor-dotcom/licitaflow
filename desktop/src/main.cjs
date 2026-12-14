@@ -595,6 +595,8 @@ async function vigiar() {
         if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) { vigia.esquecerModelo(); registrar('vigia', 'endereço de teste do chat descartado após 3 falhas') }
         continue
       }
+      // A idade da leitura começa na resposta real do portal, não no heartbeat nem na tentativa futura.
+      const lidaEm = Date.now()
       if (!vigia.modelo || vigia.fonteModelo !== 'portal') vigia.confirmar(modeloUsado)
       const ctx = { ...reg.ctx, empresas: nuvem?.empresas ?? [], agora }
       const eventos = lidas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
@@ -622,10 +624,10 @@ async function vigiar() {
         continue
       }
       if (conta !== nuvem.contaVigia()) break
-      vigiaStatus.ultimaLeitura = agora.toISOString()
+      vigiaStatus.ultimaLeitura = new Date(lidaEm).toISOString()
       if (!falhaDeEnvio) vigiaStatus.erro = ''
       vigiaStatus.lidas++
-      nuvem.marcarLidaVigia(s.id)
+      if (s.situacao === 'vigia') nuvem.marcarLidaVigia(s.id, lidaEm)
       if (!novos.length) continue
       vigiaStatus.mensagens += novos.length
       const avisos = new Set(paraAvisar.map((e) => e.impressao))
