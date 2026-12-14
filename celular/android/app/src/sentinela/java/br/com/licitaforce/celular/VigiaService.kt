@@ -376,9 +376,16 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             }
         }
 
-        @JavascriptInterface fun abrirPortal() {
+        @JavascriptInterface fun abrirPortal() = mostrarPortal(null)
+
+        @JavascriptInterface fun abrirPortalModo(entrar: Boolean) = mostrarPortal(entrar)
+
+        private fun mostrarPortal(entrar: Boolean?) {
             if (!ok()) return
-            principal.post { startActivity(Intent(this@VigiaService, PortalActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            principal.post {
+                if (!ok()) return@post
+                (contextoPainel.value.baseContext as? MainActivity)?.mostrarPortal(entrar ?: !portalLogado)
+            }
         }
 
         @JavascriptInterface fun ligarVigia(sim: Boolean) {

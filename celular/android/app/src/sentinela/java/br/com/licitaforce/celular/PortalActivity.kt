@@ -16,10 +16,13 @@ import android.widget.TextView
 
 /**
  * Compras.gov.br na tela, para o cliente entrar com a conta gov.br dele. A página é a do governo: o LicitaForce
- * nunca vê a senha. Sem barra de botões: depois do login o app segue sozinho até "minhas compras" (com a tela
- * "Entrando no Compras.gov.br…" por cima da área antiga) e esta tela fecha quando o login dá certo. Voltar sai.
+ * nunca vê a senha. "Ver" mantém a página aberta com a sessão que o vigia está usando. No fluxo "Entrar",
+ * o app segue até "minhas compras" e retorna ao painel quando o login é confirmado.
  */
 class PortalActivity : Activity() {
+    companion object { const val EXTRA_ENTRAR = "entrar" }
+
+    private val entrando by lazy { intent.getBooleanExtra(EXTRA_ENTRAR, true) }
     private lateinit var caixa: FrameLayout
     private lateinit var cobertura: View
     private val principal = Handler(Looper.getMainLooper())
@@ -61,12 +64,15 @@ class PortalActivity : Activity() {
         s.contextoPortal.value.baseContext = this
         caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         anexado = true
-        s.aoLogar = { runOnUiThread { if (!isFinishing) finish() } }
+        s.aoLogar = if (entrando) {
+            { runOnUiThread { if (!isFinishing) finish() } }
+        } else null
         s.aoPasso = { sim -> runOnUiThread { if (!isFinishing) cobrir(sim) } }
-        // Logado de antes: não há o que fazer aqui. Sem login: começa pela entrada do login (só ao abrir a tela,
-        // não ao voltar de outro app, como o do código do gov.br, para não perder o login em andamento).
-        if (s.portalLogado) { finish(); return }
-        if (primeira) { primeira = false; s.recarregarPortal() }
+        // "Ver" preserva a página do vigia. "Entrar" inicia uma vez, sem reiniciar após voltar do gov.br.
+        if (primeira) {
+            primeira = false
+            if (entrando) s.recarregarPortal()
+        }
     }
 
     override fun onPause() {
