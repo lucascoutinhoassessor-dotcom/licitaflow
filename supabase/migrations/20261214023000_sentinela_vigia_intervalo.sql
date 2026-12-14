@@ -3,6 +3,7 @@
 begin;
 insert into public.plataforma_modulos (id, estado) values ('recurso-sentinela-avisos-3min','oculto')
 on conflict (id) do nothing;
+alter table public.push_agentes_preferencias add column vigia_3min boolean not null default false;
 create table licitaflow_pav.vigia_leituras_confirmadas (
   aparelho_id uuid primary key references public.pav_computadores(id) on delete cascade,
   org_id uuid not null references public.organizations(id) on delete cascade,
@@ -48,12 +49,62 @@ language sql security definer set search_path='' as $$
 $$;
 revoke all on function licitaflow_pav.cancelar_push_interrupcao(uuid) from public,anon,authenticated;
 
+-- A audiência nunca é a organização inteira. Alvo ativo, vínculo e opt-in próprio são obrigatórios.
+create function licitaflow_pav.vigia_destinatarios(p_org uuid) returns table(user_id uuid)
+language sql stable security definer set search_path='' as $$
+  with sessoes_ativas as (
+    select s.processo_id, s.computador_id
+    from public.pav_sessoes s
+    where s.org_id=p_org and s.portal='comprasgov' and s.situacao in ('vigia','acompanhando')
+      and greatest(s.created_at,coalesce(s.ultimo_evento_em,s.created_at))>now()-interval '45 days'
+      and (s.processo_id is null or exists (
+        select 1 from public.processos p where p.id=s.processo_id and p.org_id=s.org_id
+          and p.monitorar and p.arquivado_em is null and p.etapa not in ('homologado','concluido','perdido','desistencia')
+          and (p.data_abertura is null or p.data_abertura<=now()+interval '30 minutes')
+      ))
+  ), foco as (
+    select c.user_id from sessoes_ativas s join public.pav_computadores c on c.id=s.computador_id and c.org_id=p_org
+    union
+    select p.responsavel_id
+    from public.processos p
+    where p.org_id=p_org and p.monitorar and p.arquivado_em is null
+      and p.etapa not in ('homologado','concluido','perdido','desistencia') and
+      (exists(select 1 from sessoes_ativas s where s.processo_id=p.id) or (
+        p.data_abertura between now()-interval '45 days' and now()+interval '30 minutes' and
+        exists(select 1 from licitaflow_sentinela.editais e where e.controle=p.pncp_controle
+          and e.estado->>'link_origem' ~ '[?&]compra=\d{17}(&|$)')
+      ))
+  )
+  select f.user_id from foco f
+  join public.memberships m on m.org_id=p_org and m.user_id=f.user_id
+  join public.push_agentes_preferencias pref on pref.user_id=f.user_id
+  where pref.vigia_3min and pref.sentinela
+$$;
+revoke all on function licitaflow_pav.vigia_destinatarios(uuid) from public,anon,authenticated;
+
+create function licitaflow_pav.avisar_interrupcao(p_org uuid,p_titulo text,p_texto text,p_chave text) returns boolean
+language sql security definer set search_path='' as $$
+  with destinatarios as materialized (select d.user_id from licitaflow_pav.vigia_destinatarios(p_org) d),
+  sino as (
+    insert into public.notificacoes(org_id,user_id,tipo,titulo,mensagem,link)
+    select p_org,d.user_id,'sentinela',p_titulo,p_texto,'/app/agentes/sentinela' from destinatarios d
+    returning id
+  ), push as (
+    insert into licitaflow_sentinela.chat_push(aviso,inscricao_id,org_id,payload)
+    select p_chave,i.id,p_org,jsonb_build_object('titulo',p_titulo,'texto',left(p_texto,180),
+      'url','/app/agentes/sentinela','tag','sentinela-vigia-'||p_org::text)
+    from destinatarios d join public.push_inscricoes i on i.user_id=d.user_id on conflict do nothing
+  ) select exists(select 1 from sino)
+$$;
+revoke all on function licitaflow_pav.avisar_interrupcao(uuid,text,text,text) from public,anon,authenticated;
+
 -- -1 = cron original pode cuidar das transições normais. 0/1 = só esta regra trata a interrupção.
 create function licitaflow_pav.conferir_interrupcao(p_org uuid,r jsonb,p_hora integer,p_agora timestamptz) returns integer
 language plpgsql security definer set search_path='' as $$
 declare perda licitaflow_pav.vigia_interrupcoes; mot text; saudavel boolean; titulo text; texto text;
 begin
-  if not coalesce((r->>'precisa')::boolean,false) then
+  if not coalesce((r->>'precisa')::boolean,false)
+    or not exists(select 1 from licitaflow_pav.vigia_destinatarios(p_org)) then
     delete from licitaflow_pav.vigia_interrupcoes where org_id=p_org;
     if found then perform licitaflow_pav.cancelar_push_interrupcao(p_org); end if;
     return -1;
@@ -97,7 +148,7 @@ begin
     texto:='Nenhum aparelho está enviando sinal recente do Vigia. Abra o LicitaForce Sentinela ou o Vigia no computador e confira o portal.';
   end if;
   perform licitaflow_pav.cancelar_push_interrupcao(p_org);
-  perform licitaflow_pav.avisar_vigia(p_org,titulo,texto,'vigia:interrupcao:'||gen_random_uuid()::text);
+  if not licitaflow_pav.avisar_interrupcao(p_org,titulo,texto,'vigia:interrupcao:'||gen_random_uuid()::text) then return 0; end if;
   update licitaflow_pav.vigia_interrupcoes set ultimo_aviso_em=p_agora where org_id=p_org;
   return 1;
 end $$;
@@ -222,5 +273,26 @@ begin
   return avisos;
 end $$;
 revoke all on function licitaflow_pav.conferir_vigias(integer) from public, anon, authenticated;
+
+-- No despacho, revalida opt-in/escopo e expiração somente para o lembrete novo.
+create or replace function public.sentinela_chat_retirar(p_token text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare resultado jsonb;
+begin
+ if p_token is null or p_token<>(select token from licitaflow_sentinela.config where id) then raise exception 'Token inválido'; end if;
+ with fila as (select f.id from licitaflow_sentinela.chat_push f join public.push_inscricoes i on i.id=f.inscricao_id join public.organizations o on o.id=f.org_id
+  join public.memberships m on m.org_id=f.org_id and m.user_id=i.user_id left join public.push_agentes_preferencias pref on pref.user_id=i.user_id
+  where f.enviado_em is null and f.proxima_em<=now() and coalesce(f.reservado_ate,'epoch')<now() and f.tentativas<8 and f.created_at>now()-interval '1 day'
+   and not o.suspensa and not public.teste_encerrado(o.id) and coalesce(pref.sentinela,true)
+   and case when f.aviso like 'vigia:interrupcao:%' then
+     f.created_at>now()-interval '3 minutes'
+     and extract(hour from now() at time zone 'America/Sao_Paulo') between 7 and 20
+     and public.modulo_liberado(f.org_id,'recurso-sentinela-avisos-3min')
+     and exists(select 1 from licitaflow_pav.vigia_destinatarios(f.org_id) a where a.user_id=i.user_id)
+   else true end
+  order by f.created_at limit 50 for update of f skip locked
+ ), reservadas as (update licitaflow_sentinela.chat_push f set reserva=gen_random_uuid(),reservado_ate=now()+interval '5 minutes',tentativas=tentativas+1 from fila where f.id=fila.id returning f.*)
+ select coalesce(jsonb_agg(jsonb_build_object('id',f.id,'reserva',f.reserva,'payload',f.payload,'endpoint',i.endpoint,'p256dh',i.p256dh,'auth',i.auth)),'[]') into resultado from reservadas f join public.push_inscricoes i on i.id=f.inscricao_id;
+ return resultado;
+end $$;
 
 commit;

@@ -107,6 +107,18 @@ async function postura(info,estado) {
 }
 const leitura=async(user,aparelho=pc)=>como(user,"select public.pav_confirmar_leitura_chat($1,$2,$3) ok",[org,aparelho,compra])
 const logado={portais_logados:['comprasgov']}
+const U3='33333333-3333-3333-3333-333333333333'
+await db.query("insert into auth.users(id,email) values($1,'c@t.com')",[U3])
+await db.query("insert into public.memberships(org_id,user_id,papel) values($1,$2,'membro')",[org,U3])
+await db.query("insert into public.push_agentes_preferencias(user_id,vigia_3min) values($1,true)",[U3])
+await como(U3, `insert into public.push_inscricoes(user_id,endpoint,p256dh,auth) values($1,'https://push.exemplo/outro-membro','p','a')`,[U3])
+const saoAlvos=async()=> (await db.query("select user_id from licitaflow_pav.vigia_destinatarios($1)",[org])).rows.map(x=>x.user_id)
+await postura(0,{portais_logados:[],leitura_portal:'sem_login'})
+ok(await conferir()===0 && !await ruptura() && (await saoAlvos()).length===0,'piloto: opt-in sem compra/aparelho vinculado não cria pane nem audiência')
+await db.query("update public.pav_sessoes set computador_id=$2 where org_id=$1 and chave=$3",[org,pc,compra])
+ok(await conferir()===0 && !await ruptura() && (await saoAlvos()).length===0,'piloto: titular do aparelho sem opt-in próprio não recebe')
+await db.query("insert into public.push_agentes_preferencias(user_id,vigia_3min) values($1,true)",[U1])
+ok(JSON.stringify(await saoAlvos())===JSON.stringify([U1]),'piloto: só titular optante da sessão, não os demais membros')
 await postura(0,logado)
 await conferir()
 ok(!await ruptura(),'piloto: aparelho apto sem leitura nova não cria pane em intervalo longo legítimo')
@@ -130,6 +142,13 @@ ok(await conferir(21)===0 && await conferir(6)===0,'piloto: janela silenciosa pr
 const [a,b]=await Promise.all([conferir(7),conferir(7)])
 ok(a+b===1 && await pushes()===antes+1,'piloto: duas chamadas no intervalo não duplicam sino ou push')
 ok((await avisos()).at(-1)==='Sentinela sem leitura confirmada','piloto: mensagem distingue login e leitura')
+ok((await db.query("select count(*)::int n from public.notificacoes where org_id=$1 and user_id=$2",[org,U3])).rows[0].n===0,'piloto: outro membro optante não recebe no sino')
+await db.query('update public.push_agentes_preferencias set vigia_3min=false where user_id=$1',[U1])
+await db.exec('set role service_role')
+const retirada=(await db.query('select public.sentinela_chat_retirar($1) r',[token])).rows[0].r
+await db.exec('reset role')
+ok(!retirada.some(x=>x.payload.titulo==='Sentinela sem leitura confirmada'),'piloto: revogar opt-in impede retirada de aviso pendente')
+await db.query('update public.push_agentes_preferencias set vigia_3min=true where user_id=$1',[U1])
 await adiantar('ultimo_aviso_em',2)
 ok(await conferir()===0,'piloto: intervalo menor que 3 minutos não repete')
 await adiantar('ultimo_aviso_em',1)
