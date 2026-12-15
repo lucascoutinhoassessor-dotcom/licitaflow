@@ -26,7 +26,7 @@ export function useModulos() {
   // Falha na consulta (ex.: migração ainda não aplicada) mantém o menu como no código.
   const carregando = q.data === undefined && !q.isError && q.isLoading
   const estados = q.data ?? (carregando ? null : undefined)
-  return { estados, carregando, estado: (rota: string) => estadoDe(estados, rota) }
+  return { estados, carregando, falha: q.isError, estado: (rota: string) => estadoDe(estados, rota) }
 }
 
 /** Estado de cada filtro (liberado, em breve ou oculto) para a organização ativa. */
