@@ -2,6 +2,32 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, it, vi } from 'vitest'
 
+it('o sinal do desktop só publica carimbo válido de leitura confirmada, sem inventar leitura pelo login', () => {
+  const source = readFileSync(new URL('./main.cjs', import.meta.url), 'utf8')
+  const app = {
+    requestSingleInstanceLock: () => true, getVersion: () => '0.0.0', setAppUserModelId: vi.fn(), on: vi.fn(),
+    whenReady: () => new Promise(() => {}),
+  }
+  const mocks = {
+    electron: { app }, 'node:os': { hostname: () => 'qa' },
+    'node:path': { join: (...args: string[]) => args.join('/') },
+    './reinicio.cjs': { criarReinicio: () => ({ estado: {} }) },
+  }
+  const estado = (ultima: string | null) => runInNewContext(source + `
+    estrategias = {simulacao: true};
+    portais.set('comprasgov', {logado: true, ctx: {estado: new Map()}});
+    vigiaStatus.ultimaLeitura = ultima;
+    estadoMaquina()`, {
+    require: (name: keyof typeof mocks) => mocks[name] ?? {},
+    process: { env: {}, on: vi.fn() }, __dirname: '/teste', ultima,
+  })
+  const carimbo = new Date(Date.now() - 60_000).toISOString()
+  expect(estado(carimbo).ultima_leitura_confirmada_em).toBe(carimbo)
+  for (const invalido of [null, '', 'inválida', new Date(Date.now() + 60_000).toISOString()]) {
+    expect(estado(invalido)).not.toHaveProperty('ultima_leitura_confirmada_em')
+  }
+})
+
 it('a abertura do portal no processo principal revalida a licença e não cria janela se bloqueado ou indisponível', async () => {
   const source = readFileSync(new URL('./main.cjs', import.meta.url), 'utf8')
   type Handler = (_event: unknown, payload: unknown) => Promise<unknown>
