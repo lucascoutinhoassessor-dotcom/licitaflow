@@ -22,7 +22,7 @@ export function textoSituacao(r: ResumoVigia): { cor: 'verde' | 'azul' | 'amarel
   if (r.situacao === 'celular') return { cor: 'azul', titulo: 'Celular vigiando', detalhe: `Nenhum computador está lendo agora; o celular ${r.eleito?.nome ?? ''} assumiu o acompanhamento.`.replace('  ', ' ') }
   if (r.motivo === 'sem_login') return { cor: 'amarelo', titulo: 'Sem login no Compras.gov.br', detalhe: 'Há aparelho ligado, mas fora do portal. Entre no Compras.gov.br pelo Pregão ao Vivo ou pelo app do celular.' }
   if (!r.dispositivos.length) return { cor: r.precisa ? 'vermelho' : 'amarelo', titulo: 'Nenhum aparelho conectado', detalhe: 'Instale o Pregão ao Vivo no computador ou o app LicitaForce no Android para o Sentinela ler o chat dos seus pregões.' }
-  return { cor: r.precisa ? 'vermelho' : 'amarelo', titulo: 'Ninguém vigiando agora', detalhe: 'O computador e o celular estão desligados. Abra o Pregão ao Vivo ou o app LicitaForce no Android.' }
+  return { cor: r.precisa ? 'vermelho' : 'amarelo', titulo: 'Ninguém vigiando agora', detalhe: 'Nenhum aparelho enviou sinal recente ao LicitaForce. Abra o Pregão ao Vivo ou o Sentinela no Android e confira a conexão.' }
 }
 
 export function estadoAparelho(a: AparelhoVigia, eleitoId: string | null | undefined): { texto: string; cor: 'verde' | 'azul' | 'amarelo' | 'neutro' } {
