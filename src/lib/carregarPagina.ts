@@ -14,15 +14,25 @@ type Carregador<T> = () => Promise<{ default: T }>
 const carregadores: Carregador<unknown>[] = []
 const esperar = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-export async function comTentativas<T>(carregar: () => Promise<T>, pausas = [400, 1200, 3000]): Promise<T> {
-  for (let i = 0; ; i++) {
-    try {
-      return await carregar()
-    } catch (e) {
-      if (i >= pausas.length) throw e
-      await esperar(pausas[i])
+export async function comTentativas<T>(carregar: () => Promise<T>, pausas = [400, 1200, 3000], prazoMs = 20_000): Promise<T> {
+  let expirou = false
+  let relogio: ReturnType<typeof setTimeout>
+  const erroPrazo = () => Object.assign(new Error('O carregamento desta página demorou demais. Tente novamente.'), { name: 'PageLoadTimeoutError' })
+  const limite = new Promise<never>((_, rejeitar) => {
+    relogio = setTimeout(() => { expirou = true; rejeitar(erroPrazo()) }, prazoMs)
+  })
+  const tentar = async () => {
+    for (let i = 0; ; i++) {
+      if (expirou) throw erroPrazo()
+      try { return await carregar() }
+      catch (e) {
+        if (expirou || i >= pausas.length) throw e
+        await esperar(pausas[i])
+      }
     }
   }
+  try { return await Promise.race([tentar(), limite]) }
+  finally { clearTimeout(relogio!) }
 }
 
 export function lazy<T extends ComponentType<any>>(carregar: Carregador<T>) {

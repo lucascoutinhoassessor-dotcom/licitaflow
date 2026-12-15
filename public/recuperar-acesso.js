@@ -20,13 +20,16 @@
     document.body.appendChild(aviso);
   }
   function recuperar(evento) {
+    // Depois de iniciar, a aplicação trata o erro e protege operações críticas.
+    if (iniciado) return;
     if (evento) evento.preventDefault();
-    // Uma única tentativa automática por minuto evita ciclos se o servidor continuar falhando.
+    // Uma tentativa por bundle nesta aba: esperar um minuto não autoriza reiniciar o laço.
     try {
       var chave = 'lf-recuperacao-acesso';
-      var ultima = Number(sessionStorage.getItem(chave) || 0);
-      if (navigator.onLine && Date.now() - ultima > 60000) {
-        sessionStorage.setItem(chave, String(Date.now()));
+      var script = document.querySelector && document.querySelector('script[type="module"][src]');
+      var versao = String(script && script.src || location.pathname || 'licitaforce');
+      if (navigator.onLine && sessionStorage.getItem(chave) !== versao) {
+        sessionStorage.setItem(chave, versao);
         location.reload();
         return;
       }

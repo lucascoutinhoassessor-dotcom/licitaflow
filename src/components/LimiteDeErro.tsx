@@ -8,18 +8,19 @@ const CHAVE = 'lf-recarregou-versao'
 /** Arquivo da página não chegou: quase sempre é deploy novo (os arquivos da versão antiga somem) ou rede caindo. */
 export function ehFalhaDeCarregamento(e: unknown): boolean {
   const m = String((e as Error)?.message ?? e)
-  return /dynamically imported module|Importing a module script failed|error loading dynamically imported|Failed to fetch|ChunkLoadError|Loading chunk|Unable to preload CSS/i.test(m)
+  return (e as Error)?.name === 'PageLoadTimeoutError' || /dynamically imported module|Importing a module script failed|error loading dynamically imported|Failed to fetch|ChunkLoadError|Loading chunk|Unable to preload CSS/i.test(m)
 }
 
-/** Recarrega uma vez para pegar a versão nova. Não repete em menos de 30 s (evita ficar em laço se o problema for outro).
+/** Recarrega no máximo uma vez por versão nesta aba, sem repetir o laço em rede lenta.
  *  Nunca recarrega durante operação crítica (disputa ao vivo etc.). */
 export function recarregarParaVersaoNova(): boolean {
   if (emOperacaoCritica()) return false
   try {
-    const ultima = Number(sessionStorage.getItem(CHAVE) ?? 0)
-    if (Date.now() - ultima < 30_000) return false
-    sessionStorage.setItem(CHAVE, String(Date.now()))
-  } catch { /* sem armazenamento: recarrega mesmo assim */ }
+    const anterior = sessionStorage.getItem(CHAVE)
+    const versao = import.meta.url
+    if (anterior === versao || (anterior && Number.isFinite(Number(anterior)) && Date.now() - Number(anterior) < 30_000)) return false
+    sessionStorage.setItem(CHAVE, versao)
+  } catch { return false } // Sem guardar a tentativa, um reload poderia se repetir para sempre.
   window.location.reload()
   return true
 }
@@ -59,7 +60,7 @@ export class LimiteDeErro extends Component<Props, Estado> {
       <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-16 text-center">
         <AlertTriangle className="h-8 w-8 text-amber-500" />
         <h2 className="text-lg font-semibold">
-          {carregamento ? (navigator.onLine ? 'Saiu uma versão nova do LicitaForce' : 'Sem conexão com a internet') : 'Esta tela teve um problema'}
+          {carregamento ? (navigator.onLine ? 'Não foi possível carregar esta página' : 'Sem conexão com a internet') : 'Esta tela teve um problema'}
         </h2>
         <p className="text-sm text-muted-foreground">
           {carregamento
