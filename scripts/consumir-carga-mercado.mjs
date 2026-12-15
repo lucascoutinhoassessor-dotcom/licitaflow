@@ -10,12 +10,19 @@ export function conectarCargaMercado({url,key,fetcher=fetch,timeoutMs=20_000}) {
   const permitidas=new Set(['svc_dados_mercado_proxima','svc_dados_mercado_snapshot','svc_dados_mercado_concluir','svc_dados_mercado_sinal'])
   return async (nome,body)=>{
     if(!permitidas.has(nome))throw new Error('RPC de carga inválida.')
+    try {
     const r=await fetcher(new URL('/rest/v1/rpc/'+nome,endpoint),{
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
       body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs),
     })
-    if(!r.ok)throw new Error('O serviço da carga de mercado respondeu HTTP '+r.status)
+    if(!r.ok)throw Object.assign(new Error('O serviço da carga de mercado respondeu HTTP '+r.status),{status:r.status})
     return await r.json()
+    } catch(erro) {
+      // Nome fixo da RPC permite diagnosticar sem registrar payload, chave ou dados.
+      throw Object.assign(new Error('A chamada de carga não foi confirmada.'),{
+        rpc:nome,status:erro?.status,natureza:erro?.name,
+      })
+    }
   }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

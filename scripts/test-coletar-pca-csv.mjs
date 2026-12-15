@@ -40,14 +40,19 @@ test('CSV aceita aspas, quebra de linha, separador escapado e BOM',async()=>{
   assert.equal(result.itens[1].valorEstimado,1555.85)
   assert.equal(result.itens[1].dataDesejada,'2027-02-01')
 })
-test('principal completa dispensa CSV; queda de itens usa alternativa e conserva registros',async()=>{
+test('principal completa dispensa CSV; alternativa atualiza registro verificado sem duplicar',async()=>{
   const hits=[]
   await coletarCandidataPca(snapshot().indice,{fetcher:fonte({primary:true,calls:hits}),alvos:[{cnpj,ano}]})
   assert(!hits.some(p=>p.endsWith('/csv')))
   const x=await coletarCandidataPca(snapshot().indice,{fetcher:fonte(),alvos:[{cnpj,ano}]})
   assert.equal(x.coleta.alternativasConfirmadas,1)
   assert.equal(x.coleta.novosItens,1)
-  assert.deepEqual(JSON.parse(artefatoPcaConfirmado(x).indice).itens[0],old)
+  const atualizado=JSON.parse(artefatoPcaConfirmado(x).indice).itens[0]
+  assert.equal(atualizado.id,old.id)
+  assert.equal(atualizado.orgao,old.orgao)
+  assert.equal(atualizado.descricao,'IGNORAR ALTERAÇÃO')
+  assert.equal(atualizado.valorEstimado,1.55)
+  assert.equal(x.coleta.itensAtualizados,1)
   const y=await coletarCandidataPca(x.indice,{fetcher:fonte(),alvos:[{cnpj,ano}]})
   assert.equal(y.indice,x.indice)
   assert.equal(y.coleta.consultados,1)
@@ -116,6 +121,6 @@ test('fonte lida, mas novo item diverge do plano publicado: não informa sem mud
   const original=snapshot().indice
   const r=await coletarCandidataPca(original,{fetcher:fonte({metadata:{...meta,uf:'SP'}}),alvos:[{cnpj,ano}]})
   assert.equal(r.indice,original)
-  assert.equal(r.coleta.itensRecusados,1)
+  assert.equal(r.coleta.itensRecusados,2)
   assert.throws(()=>artefatoPcaConfirmado(r),/não confirmou/)
 })
