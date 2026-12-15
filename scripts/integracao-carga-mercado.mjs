@@ -41,6 +41,7 @@ export async function validarEAplicarCarga({base,rpc,coletar,basePublicada}) {
   const finalizar=async(motivo)=>{
     if(!await rpc('svc_dados_mercado_concluir',{...args,p_motivo:motivo}))throw new Error('A rodada perdeu a reserva; nenhum resultado foi confirmado.')
   }
+  try {
   let candidate,dbref,active
   try{dbref=await rpc('svc_dados_mercado_snapshot',{p_base:base});active=referenciaAtiva(dbref,base)}
   catch {await finalizar('validacao');return {estado:'mantida',motivo:'referência ativa indisponível'};}
@@ -70,4 +71,11 @@ export async function validarEAplicarCarga({base,rpc,coletar,basePublicada}) {
   const ok=await rpc('svc_dados_mercado_concluir',{...args,p_snapshot:json,p_ate:ate,p_linhas:linhas,p_versao_esperada:dbref?.versao??null})
   if(!ok)throw new Error('A rodada perdeu a reserva; a nova carga não foi confirmada.')
   return {estado:'concluida',base,linhas,ate,escopo:'parcial'}
+  } catch (erro) {
+    // Uma recusa/queda ao confirmar a candidata também precisa liberar a reserva.
+    // A RPC só altera uma rodada ainda em andamento com a mesma reserva: se a
+    // confirmação anterior já gravou, esta tentativa não apaga o resultado.
+    try { await finalizar('validacao') } catch { /* preserva a falha original */ }
+    throw erro
+  }
 }

@@ -105,7 +105,13 @@ export function criarCargaHttp({env=process.env,fetcher=fetch,referencia=ref}={}
       const resultados=[]
       for(const base of bases)resultados.push(await validarEAplicarCarga({base,rpc,coletar,basePublicada:referencia}))
       return res.status(200).json({acao:'processada',resultados})
-    }catch{return res.status(503).json({erro:'carga não confirmada'})}
+    }catch(erro){
+      console.error('mercado-carga-nao-confirmada',{
+        bases,origem:agenda?'automatica':'manual',rpc:erro?.rpc,
+        status:erro?.status,codigo:erro?.codigo,natureza:erro?.natureza,
+      })
+      return res.status(503).json({erro:'carga não confirmada'})
+    }
   }
 }
 export default criarCargaHttp()

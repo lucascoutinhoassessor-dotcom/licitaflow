@@ -103,3 +103,37 @@ test('planeja só partições consecutivas sem inventar cobertura do mês interm
   })
   assert.throws(()=>janelaArquivosMercado({dias:[{day:'2026-11-30'}]},'2027-01-01'),/intermediárias/)
 })
+
+test('recusa na confirmação libera só a reserva ainda ativa e preserva a falha',async()=>{
+  const files=await coletar()
+  const candidato=Object.fromEntries(Object.entries(files).map(([k,v])=>{
+    const doc=JSON.parse(v);doc.dias.push({...doc.dias.at(-1),day:'2026-11-21'})
+    return [k,Buffer.from(JSON.stringify(doc))]
+  }))
+  const chamadas=[]
+  const falha=Object.assign(new Error('confirmação recusada'),{rpc:'svc_dados_mercado_concluir',status:503})
+  const rpc=async(name,p)=>{
+    chamadas.push([name,p])
+    if(name.endsWith('proxima'))return {id:'pedido',reserva:'lease'}
+    if(name.endsWith('snapshot'))return null
+    if(p.p_snapshot)throw falha
+    return true
+  }
+  await assert.rejects(validarEAplicarCarga({base:'homologadas',rpc,coletar:async()=>candidato,basePublicada:coletar}),e=>e===falha)
+  assert.deepEqual(chamadas.at(-1),['svc_dados_mercado_concluir',{p_id:'pedido',p_reserva:'lease',p_motivo:'validacao'}])
+  // Se o servidor gravou mas a resposta se perdeu, a reserva já foi consumida.
+  // A limpeza retorna false e não repete a promoção nem tenta restaurar dados.
+  const perdido=async(name,p)=>name.endsWith('concluir')&&!p.p_snapshot?false:rpc(name,p)
+  await assert.rejects(validarEAplicarCarga({base:'homologadas',rpc:perdido,coletar:async()=>candidato,basePublicada:coletar}),e=>e===falha)
+  assert.equal(chamadas.filter(([,p])=>p.p_snapshot).length,2)
+})
+
+test('falha HTTP identifica apenas RPC e status sem copiar a resposta sensível',async()=>{
+  const rpc=conectarCargaMercado({url:'https://fixture.supabase.co',key:'chave-teste-ficticia'.repeat(3),
+    fetcher:async()=>new Response('conteúdo que não deve chegar ao log',{status:503})})
+  await assert.rejects(rpc('svc_dados_mercado_snapshot',{p_base:'pca'}),e=>{
+    assert.equal(e.rpc,'svc_dados_mercado_snapshot');assert.equal(e.status,503)
+    assert(!JSON.stringify(e).includes('conteúdo'))
+    return true
+  })
+})
