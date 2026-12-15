@@ -5,6 +5,19 @@ import { conectarCargaMercado } from '../scripts/consumir-carga-mercado.mjs'
 import { coletarCandidataPca, artefatoPcaConfirmado } from '../scripts/coletar-candidata-pca.mjs'
 
 const BASES = ['homologadas','pca']
+// O navegador espera 115 s e a função tem 120 s. Reserva tempo para confirmar
+// a falha no banco, mesmo se a fonte não respeitar o AbortSignal.
+export function coletorComPrazo(coletar, fim=Date.now()+85_000) {
+  return async (...args) => {
+    const controller=new AbortController()
+    let timer
+    const prazo=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller.abort();reject(new Error('prazo da fonte'))},Math.max(1,fim-Date.now()))
+    })
+    try { return await Promise.race([Promise.resolve().then(()=>coletar(...args,controller.signal)),prazo]) }
+    finally { clearTimeout(timer) }
+  }
+}
 const ref = b => lerArtefatosLocais(b,fileURLToPath(new URL(b==='pca'?'./dados-pca/':'../src/data/',import.meta.url)))
 const eq = (cabecalho,s) => {
   const candidato=Buffer.from(typeof cabecalho==='string'?cabecalho:'')
@@ -31,10 +44,10 @@ function origemInterna(env) {
 export function produtorHttp(env,fetcher=fetch,referencia=ref) {
   const origen=origemInterna(env)
   if(!origen || env.MERCADO_COLETA_TRANSPORTE?.length<40 || !env.MERCADO_COLETA_TRANSPORTE)throw new Error('coletor indisponível')
-  return async(b,ativos)=>{
+  return async(b,ativos,sinal)=>{
     const f=ativos??await referencia(b)
     if(b==='pca'){
-      const r=await coletarCandidataPca(f.indice,{fetcher})
+      const r=await coletarCandidataPca(f.indice,{fetcher,sinal})
       return artefatoPcaConfirmado(r)
     }
     const dias=JSON.parse(f.panorama).dias.map(d=>d.day).sort()
@@ -43,7 +56,7 @@ export function produtorHttp(env,fetcher=fetch,referencia=ref) {
     if(env.VERCEL_ENV!=='production'&&env.VERCEL_AUTOMATION_BYPASS_SECRET)
       headers['x-vercel-protection-bypass']=env.VERCEL_AUTOMATION_BYPASS_SECRET
     const r=await fetcher(origen+'/api/mercado-artefatos',{
-      method:'POST',headers,body:JSON.stringify({de:dias[0]}),redirect:'error',signal:AbortSignal.timeout(95_000),
+      method:'POST',headers,body:JSON.stringify({de:dias[0]}),redirect:'error',signal:sinal?AbortSignal.any([sinal,AbortSignal.timeout(95_000)]):AbortSignal.timeout(95_000),
     })
     const d=await jsonLimitado(r)
     return {panorama:Buffer.from(JSON.stringify(d.panorama)),indicadores:Buffer.from(JSON.stringify(d.indicadores))}
@@ -52,6 +65,7 @@ export function produtorHttp(env,fetcher=fetch,referencia=ref) {
 
 export function criarCargaHttp({env=process.env,fetcher=fetch,referencia=ref}={}) {
   return async(req,res)=>{
+    const fimColeta=Date.now()+85_000
     res.setHeader('Cache-Control','no-store')
     if(env.MERCADO_WORKER_AUTORIZADO!=='1')return res.status(503).json({erro:'coletor indisponível'})
     const token=req.headers?.authorization
@@ -70,8 +84,8 @@ export function criarCargaHttp({env=process.env,fetcher=fetch,referencia=ref}={}
       const url=env.SUPABASE_URL||env.VITE_SUPABASE_URL
       if(env.VERCEL_ENV!=='production' && url?.replace(/\/$/,'')==='https://tbsjasyvnuylnjrqrtba.supabase.co')
         return res.status(503).json({erro:'ambiente de teste não isolado'})
-      const rpc=conectarCargaMercado({url,key:env.SUPABASE_SERVICE_ROLE_KEY,fetcher})
-      const coletar=produtorHttp(env,fetcher,referencia)
+      const rpc=conectarCargaMercado({url,key:env.SUPABASE_SERVICE_ROLE_KEY,fetcher,timeoutMs:10_000})
+      const coletar=coletorComPrazo(produtorHttp(env,fetcher,referencia),fimColeta)
       if(manual){
         const anon=env.SUPABASE_ANON_KEY||env.VITE_SUPABASE_ANON_KEY
         if(!anon)return res.status(503).json({erro:'coletor indisponível'})

@@ -77,3 +77,14 @@ it('mantém o controle manual quando o novo histórico está indisponível',()=>
   expect(h.match(/disabled=""/g)).toHaveLength(1)
   r.h=null
 })
+
+it('preserva a última versão numa falha transitória de status e bloqueia nova carga até reconectar',()=>{
+  r.q={data:{bases:[{base:'homologadas',automatico:true,worker_disponivel:true,
+    ultimo_sucesso:'2026-12-15T10:00:21Z',linhas:64948}]},isError:true,error:new Error('Consulta indisponível')}
+  r.h=null;r.mutacao=null
+  const h=html()
+  expect(h).toContain('Exibindo o último estado confirmado')
+  expect(h).toContain('64.948')
+  expect(h).toContain('15/12/2026')
+  expect(h.match(/disabled=""/g)).toHaveLength(2)
+})

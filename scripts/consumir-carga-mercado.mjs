@@ -2,7 +2,7 @@ import { lerArtefatosLocais, validarEAplicarCarga } from './integracao-carga-mer
 import { resolve } from 'node:path'
 import { pathToFileURL,fileURLToPath } from 'node:url'
 
-export function conectarCargaMercado({url,key,fetcher=fetch}) {
+export function conectarCargaMercado({url,key,fetcher=fetch,timeoutMs=20_000}) {
   const endpoint = new URL(url)
   if (endpoint.protocol!=='https:' || !/^[a-z0-9]+\.supabase\.co$/.test(endpoint.hostname) || endpoint.port ||
     endpoint.pathname!=='/' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
@@ -12,7 +12,7 @@ export function conectarCargaMercado({url,key,fetcher=fetch}) {
     if(!permitidas.has(nome))throw new Error('RPC de carga inválida.')
     const r=await fetcher(new URL('/rest/v1/rpc/'+nome,endpoint),{
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20_000),
+      body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs),
     })
     if(!r.ok)throw new Error('O serviço da carga de mercado respondeu HTTP '+r.status)
     return await r.json()

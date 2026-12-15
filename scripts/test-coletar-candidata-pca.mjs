@@ -93,6 +93,27 @@ test('atualiza valor, descrição e data de item existente sem precisar de um ID
   assert.deepEqual(artefatoPcaConfirmado(result), { indice:result.indice })
 })
 
+test('uma fonte de órgão indisponível não impede atualizar outro órgão da rodada automática', async () => {
+  const outroCnpj='12345678000199'
+  const outroPlano={...p,id:`${outroCnpj}/${ano}/1`}
+  const outroItem={...row,id:outroPlano.id+'/1'}
+  const base=JSON.parse(indice)
+  base.planos.push(outroPlano);base.itens.push(outroItem)
+  const fetcher=async href=>{
+    if (!href.includes(outroCnpj)) return new Response(null,{status:503})
+    const u={...unidade(1),cnpj:outroCnpj}
+    if (href.endsWith('/unidades')) return Response.json([u])
+    if (href.endsWith('/consolidado')) return Response.json({...u,uf:'RJ'})
+    return Response.json([{...item(1),cnpj:outroCnpj,valorTotal:9,dataDesejada:'2027-03-01'}])
+  }
+  const r=await coletar(Buffer.from(JSON.stringify(base)),{fetcher,agora})
+  assert.equal(r.coleta.tentados,2)
+  assert.equal(r.coleta.consultados,1)
+  assert.equal(r.coleta.indisponiveis,1)
+  assert.equal(JSON.parse(r.indice).itens.find(i=>i.id===outroItem.id).valorEstimado,9)
+  assert.deepEqual(artefatoPcaConfirmado(r),{indice:r.indice})
+})
+
 test('worker accepts only verified additions from a partial round, not empty or unconfirmed rounds', () => {
   assert.deepEqual(artefatoPcaConfirmado({indice,coleta:{consultados:1,parciais:0,novosItens:0}}),{indice})
   assert.deepEqual(artefatoPcaConfirmado({indice,coleta:{consultados:0,parciais:1,novosItens:1,limiteAtingido:true}}),{indice})
