@@ -40,7 +40,22 @@ describe('recuperação antes de carregar o React', () => {
     const t = preparar()
     t.eventos['lf:iniciado']()
     t.expirar()
+    t.eventos['vite:preloadError']({ preventDefault: vi.fn() })
     expect(t.body.appendChild).not.toHaveBeenCalled()
+    expect(t.reload).not.toHaveBeenCalled()
+  })
+  it('não repete o recarregamento depois de um minuto de rede lenta', () => {
+    vi.useFakeTimers()
+    try {
+      const dados = {}, t = preparar(dados)
+      t.eventos['vite:preloadError']({ preventDefault: vi.fn() })
+      vi.advanceTimersByTime(120_000)
+      const seguinte = preparar(dados)
+      seguinte.eventos['vite:preloadError']({ preventDefault: vi.fn() })
+      expect(t.reload).toHaveBeenCalledTimes(1)
+      expect(seguinte.reload).not.toHaveBeenCalled()
+      expect(seguinte.body.appendChild).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
   })
   it('não recarrega automaticamente sem rede nem por erro de imagem', () => {
     const t = preparar()

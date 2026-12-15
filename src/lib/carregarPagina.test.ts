@@ -3,6 +3,17 @@ import { comTentativas } from './carregarPagina'
 import { emOperacaoCritica, iniciarOperacaoCritica } from './operacaoCritica'
 
 describe('comTentativas', () => {
+  it('libera a tela quando o download da página nunca responde', async () => {
+    vi.useFakeTimers()
+    try {
+      const carregar = vi.fn(() => new Promise<never>(() => {}))
+      const p = expect(comTentativas(carregar, [], 20_000)).rejects.toMatchObject({ name: 'PageLoadTimeoutError' })
+      await vi.advanceTimersByTimeAsync(20_000)
+      await p
+      expect(carregar).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
   it('repete o download até dar certo', async () => {
     let n = 0
     const carregar = vi.fn(async () => { if (++n < 3) throw new Error('Failed to fetch dynamically imported module'); return 'ok' })
