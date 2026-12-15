@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase, mensagemErro, semDados } from '@/lib/supabase'
+import { useAuth } from '@/providers/AuthProvider'
 import { formatarMoeda } from '@/lib/format'
 import { Aviso, Badge, CabecalhoPagina, Card, Carregando } from '@/components/ui'
 
@@ -13,19 +14,49 @@ export interface ResumoFinanceiro {
   trials: { ativos: number; vencendo_7d: number; vencidos_sem_plano: number }
   gateway: { ativo: boolean; ambiente: string; dias_tolerancia: number; bloquear_inadimplente: boolean } | null
 }
+function falhaTemporariaFinanceiro(erro: unknown): boolean {
+  const e = erro as { code?: string; status?: number; message?: string } | undefined
+  if (!e || (e.status && [400, 401, 403, 404, 429].includes(e.status))) return false
+  if (e.code && /^(42|28)|^PGRST20/.test(e.code)) return false
+  return ['57014', 'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003'].includes(e.code ?? '')
+    || [500, 502, 503, 504, 522, 524].includes(e.status ?? 0)
+    || /A conexão foi interrompida ou demorou demais|Failed to fetch|NetworkError|Load failed/i.test(e.message ?? '')
+}
+
 export function useFinanceiro() {
-  return useQuery({ queryKey: ['admin-financeiro'], queryFn: async () => {
-    const { data, error } = await supabase.rpc('admin_financeiro'); if (error) throw error; if (!data) throw semDados(); return data as ResumoFinanceiro
-  }, retry: false })
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: ['admin-financeiro', user?.id],
+    enabled: !!user,
+    queryFn: async ({ signal }) => {
+      const { data, error, status } = await supabase.rpc('admin_financeiro').abortSignal(signal)
+      if (error) throw { ...error, message: error.message, status }
+      if (!data) throw semDados()
+      return data as ResumoFinanceiro
+    },
+    retry: (falhas, erro) => falhas < 1 && falhaTemporariaFinanceiro(erro),
+    retryDelay: 700,
+    staleTime: 30_000,
+  })
 }
 const R = (c: number) => formatarMoeda(c / 100)
 const MES = (m: string) => new Date(`${m}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
 
 export default function Financeiro() {
   const q = useFinanceiro()
-  if (q.isLoading) return <Carregando />
-  if (q.isError) return <Aviso>{mensagemErro(q.error)} — confira se a migração de assinaturas foi aplicada. <button className="underline" onClick={() => q.refetch()}>Tentar novamente</button></Aviso>
-  const f = q.data!
+  const f = q.data
+  const erroTemporario = falhaTemporariaFinanceiro(q.error)
+  const tentar = <button className="underline disabled:opacity-50" disabled={q.isFetching} onClick={() => void q.refetch()}>Tentar novamente</button>
+  const erro = q.isError || (q.isFetching && q.failureCount > 0)
+  const detalhe = erroTemporario
+    ? 'A consulta ao servidor demorou ou foi interrompida. Nenhum valor foi alterado.'
+    : mensagemErro(q.error)
+  if (q.isLoading && !q.failureCount) return <Carregando />
+  if (!f || (q.isError && !erroTemporario)) return <>
+    <CabecalhoPagina titulo="Painel financeiro" descricao="Receita recorrente e cobranças avulsas confirmadas." />
+    {q.isFetching ? <Aviso tipo="info">Tentando carregar o resumo financeiro novamente…</Aviso>
+      : <Aviso>{detalhe} {tentar}</Aviso>}
+  </>
   const churnBase = f.assinaturas.ativas + f.assinaturas.canceladas_30d
   const churn = churnBase ? Math.round((f.assinaturas.canceladas_30d / churnBase) * 1000) / 10 : 0
   const max = Math.max(1, ...f.receita_12m.map(m => m.assinaturas + m.avulsas))
@@ -45,6 +76,7 @@ export default function Financeiro() {
   return <>
     <CabecalhoPagina titulo="Painel financeiro" descricao="Receita recorrente das assinaturas do Asaas e cobranças avulsas confirmadas. Valores em tempo real do banco."
       acoes={<div className="flex flex-wrap gap-2"><Link to="/master/assinaturas" className="inline-flex h-10 items-center rounded-md border px-4 text-sm hover:bg-muted">Assinaturas</Link><Link to="/master/cobrancas" className="inline-flex h-10 items-center rounded-md border px-4 text-sm hover:bg-muted">Cobranças avulsas</Link></div>} />
+    {erro && <div className="mb-5"><Aviso tipo="info">Mostrando o último resumo confirmado, de {new Date(q.dataUpdatedAt).toLocaleString('pt-BR')}. Não foi possível atualizar agora. {tentar}</Aviso></div>}
     {!f.gateway?.ativo && <div className="mb-5"><Aviso tipo="info">O Asaas ainda não está ativo: clientes não conseguem contratar planos. <Link className="underline" to="/master/integracoes">Configurar agora</Link></Aviso></div>}
     {f.gateway?.ativo && f.gateway.ambiente !== 'production' && <div className="mb-5"><Aviso tipo="info">Asaas em ambiente de testes (sandbox): as cobranças não são reais.</Aviso></div>}
 
