@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.webkit.CookieManager
 import android.os.Message
 import android.webkit.JavascriptInterface
@@ -98,15 +99,30 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     private val principal = Handler(Looper.getMainLooper())
     private val pendentes = ConcurrentHashMap<String, Long>()
     private var trava: PowerManager.WakeLock? = null
+    private val saudePainel = SaudePainel(SystemClock.elapsedRealtime())
+    @Volatile private var ultimoCicloEm = 0L
+    @Volatile private var ultimoSinalEm = 0L
     private val ciclo = object : Runnable {
         override fun run() {
-            conferirLogin()
-            conferirVersao()
-            if (ligado(this@VigiaService)) {
-                manterAcordado()
-                painel.evaluateJavascript("window.lfCelular&&window.lfCelular.ciclo()", null)
+            try {
+                val ativo = ligado(this@VigiaService)
+                if (ativo) manterAcordado()
+                ultimoCicloEm = System.currentTimeMillis()
+                if (saudePainel.recuperar(SystemClock.elapsedRealtime(), ativo, painel.parent != null)) {
+                    // Mantém o WebView do portal e a sessão gov.br. Apenas o painel é recarregado.
+                    textoStatus = "Reconectando o painel: o último sinal não foi confirmado pelo LicitaForce."
+                    atualizarFixa()
+                    painel.reload()
+                }
+                conferirLogin()
+                conferirVersao()
+                if (ativo) painel.evaluateJavascript("window.lfCelular&&window.lfCelular.ciclo()", null)
+            } catch (_: Exception) {
+                textoStatus = "O ciclo do vigia não foi concluído. Tentando novamente."
+                runCatching { atualizarFixa() }
+            } finally {
+                principal.postDelayed(this, CICLO_MS)
             }
-            principal.postDelayed(this, CICLO_MS)
         }
     }
 
@@ -122,10 +138,13 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         else startForeground(ID_FIXA, n)
         criarWebViews()
         principal.postDelayed(ciclo, 5_000)
-        if (ligado(this)) Despertador.agendar(this)
+        if (ligado(this)) { manterAcordado(); Despertador.agendar(this) }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (ligado(this)) { manterAcordado(); cicloAgora() }
+        return START_STICKY
+    }
 
     /**
      * O cliente tirou o app da lista de recentes: várias marcas encerram o serviço junto. Com o vigia ligado,
@@ -363,6 +382,19 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         @JavascriptInterface fun nomeAparelho(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(80)
         @JavascriptInterface fun portalLogado(): Boolean = ok() && portalLogado
         @JavascriptInterface fun vigiaLigado(): Boolean = ligado(this@VigiaService)
+        @JavascriptInterface fun sinalConfirmado() {
+            if (!ok()) return
+            principal.post {
+                saudePainel.confirmar(SystemClock.elapsedRealtime())
+                ultimoSinalEm = System.currentTimeMillis()
+            }
+        }
+        @JavascriptInterface fun diagnosticoVigia(): String = if (!ok()) "{}" else JSONObject()
+            .put("ciclo_nativo_em", ultimoCicloEm)
+            .put("sinal_confirmado_em", ultimoSinalEm)
+            .put("recuperacoes_painel", saudePainel.recuperacoes)
+            .put("tela_interativa", (getSystemService(POWER_SERVICE) as PowerManager).isInteractive)
+            .toString()
         @JavascriptInterface fun bateriaLiberada(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
 
         @JavascriptInterface fun lerPortal(id: String, codigo: String) {

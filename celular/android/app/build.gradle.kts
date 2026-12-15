@@ -33,8 +33,8 @@ android {
         create("sentinela") {
             dimension = "app"
             applicationId = "br.com.licitaforce.celular"
-            versionCode = 14
-            versionName = "1.2.11"
+            versionCode = 15
+            versionName = "1.2.12"
         }
         create("licitaforce") {
             dimension = "app"
@@ -72,6 +72,7 @@ android {
 }
 
 dependencies {
+    add("testSentinelaImplementation", "junit:junit:4.13.2")
     // Só o app LicitaForce usa o Firebase (avisos com o app fechado).
     add("licitaforceImplementation", "com.google.firebase:firebase-messaging:24.1.0")
 }

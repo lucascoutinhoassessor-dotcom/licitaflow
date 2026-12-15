@@ -29,5 +29,5 @@ export function estadoAparelho(a: AparelhoVigia, eleitoId: string | null | undef
   if (a.id === eleitoId) return { texto: 'lendo agora', cor: 'verde' }
   if (a.logado) return { texto: a.tipo === 'android' ? 'de reserva' : 'pronto', cor: 'azul' }
   if (a.vivo) return { texto: 'ligado, sem login no portal', cor: 'amarelo' }
-  return { texto: 'desligado', cor: 'neutro' }
+  return { texto: 'sem sinal recente', cor: 'neutro' }
 }

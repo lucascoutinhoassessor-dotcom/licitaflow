@@ -17,6 +17,6 @@ describe('tríade do Sentinela', () => {
     expect(estadoAparelho(pc, 'pc').texto).toBe('lendo agora')
     expect(estadoAparelho(cel, 'pc').texto).toBe('de reserva')
     expect(estadoAparelho({ ...cel, logado: false }, 'pc').texto).toBe('ligado, sem login no portal')
-    expect(estadoAparelho({ ...cel, logado: false, vivo: false }, 'pc').texto).toBe('desligado')
+    expect(estadoAparelho({ ...cel, logado: false, vivo: false }, 'pc').texto).toBe('sem sinal recente')
   })
 })

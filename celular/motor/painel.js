@@ -93,6 +93,7 @@ const publicacaoLeitura = criarPublicacaoDeLeitura(async ({ org, usuario, nome, 
   const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
   const ajustes = lerAjustes()
   const estado = { ...estadoPortal(logado, leituraConfirmada ? false : st.loginRecusado, leituraConfirmada ? false : st.leituraFalhou), celular: true, ...(lidaEm ? { ultima_leitura_confirmada_em: lidaEm } : {}), ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) }
+  try { if (nativo.diagnosticoVigia) estado.execucao = JSON.parse(nativo.diagnosticoVigia()) } catch { /* versões antigas não oferecem diagnóstico */ }
   const tabela = sb.from('pav_computadores')
   const registro = aparelho
     ? tabela.update({ estado }).eq('org_id', org).eq('user_id', usuario).eq('id', aparelho).eq('nome', nome).eq('tipo', 'android')
@@ -114,6 +115,7 @@ async function sinalizar() {
   const vigente = () => nativo.vigiaLigado?.() && st.org?.id === orgId && st.usuario?.id === usuario
   const ap = await publicacaoLeitura({ org: orgId, usuario, nome: nomeAparelho(), vigente })
   if (!ap?.id || !vigente()) return null
+  nativo.sinalConfirmado?.()
   st.erroSinal = ''
   st.aparelhoId = ap.id
   return { orgId, logado: !!nativo.portalLogado?.() }
