@@ -44,6 +44,80 @@ export function encontrarTutorialAjuda(id: string | null) {
 
 export const TUTORIAIS: Tutorial[] = [
   {
+    id: 'analise-empresas', categoria: 'analise', titulo: 'Consulte a análise de uma empresa',
+    resumo: 'Pesquise fornecedores e confira o recorte e as fontes dos resultados.', minutos: 2,
+    passos: [
+      'Abra Análise de empresas e pesquise pelo nome ou CNPJ. Use o filtro de UF para restringir os órgãos compradores do recorte.',
+      'Confira quantos contratos estão no índice, o valor total e as datas informadas. A cobertura exibida é parcial; ausência no índice não comprova que a empresa nunca contratou.',
+      'Se “Ver análise completa” estiver liberado, abra a ficha. Confira os períodos de cada quadro antes de comparar contratos, vitórias ou participações identificadas.',
+      'Use “Ver contratos” para conferir os registros na fonte oficial do PNCP quando essa ação estiver disponível. Participação identificada não equivale automaticamente a derrota ou taxa de vitória.',
+      'Se uma ficha ou ação não aparece, confira a função no guia de liberação do Painel e solicite orientação à administração da conta.',
+    ],
+    rota: '/app/analise-empresas', rotuloRota: 'Abrir Análise de empresas',
+  },
+  {
+    id: 'planilhas-uso', categoria: 'processos', titulo: 'Use as planilhas e exporte o trabalho',
+    resumo: 'Consulte a Curva ABC do processo ou prepare um orçamento com seus dados.', minutos: 3,
+    passos: [
+      'Abra Planilhas. Na Curva ABC, selecione um processo que tenha itens. Se estiver vazio, cadastre os itens no processo ou use o Estudo de preços para importar os itens do edital.',
+      'Confira quantidades, valores e o processo selecionado antes de baixar a Curva ABC.',
+      'Se Planilhas de serviços e engenharia estiver liberada para seu papel e sua conta, expanda essa seção. Preencha título, itens, unidades, quantidades e custos; os custos são informados por você e não vêm de uma base automática de referências.',
+      'Se for usar BDI, ative “Aplicar meu BDI” e escolha taxa ou componentes. Confira a memória de cálculo, os totais e as etapas do cronograma antes de exportar.',
+      'Baixe os arquivos disponíveis em Excel ou PDF e confira o resultado. O orçamento de engenharia não é salvo na plataforma; exporte antes de sair ou trocar a empresa.',
+      'Se a seção não aparece, confira Planilhas e Planilhas de engenharia no guia do Painel. O responsável pela conta precisa verificar sua liberação e seu papel na equipe.',
+    ],
+    rota: '/app/planilhas', rotuloRota: 'Abrir Planilhas',
+  },
+
+  {
+    id: 'liberar-funcionalidades', categoria: 'conta', titulo: 'Libere uma função para a sua conta',
+    resumo: 'Confira a disponibilidade antes de configurar ou contratar.', minutos: 2,
+    passos: [
+      'Ao entrar, consulte “Libere e configure suas funções” no Painel. Pesquise o nome da função, ação ou filtro. A lista mostra a liberação da organização selecionada.',
+      'Abra “Meu plano e uso” para conferir o plano e os limites. Uma função indisponível pode depender da administração ou ainda estar em preparação; o aviso não significa, por si só, que basta pagar para liberá-la.',
+      'Se você administra a conta, peça ao suporte a conferência da função e das condições de acesso. Se faz parte da equipe, peça ao responsável pela organização que faça essa conferência. Informe o nome da função que aparece no guia.',
+      'Somente aceite uma mudança de plano depois de conferir preço e condições. Aguarde a liberação para sua organização, volte ao Painel e confira o estado atualizado.',
+      'Depois da liberação, abra o tutorial de uso da função e siga a configuração. As permissões do Android, o login no portal e uma conexão de IA são configurações próprias e não substituem a liberação da conta.',
+    ],
+    rota: '/app/plano', rotuloRota: 'Conferir meu plano e uso',
+  },
+  {
+    id: 'ativar-notificacoes', categoria: 'primeiros', titulo: 'Ative e confira os avisos no Android e iPhone',
+    resumo: 'Prepare o aparelho e confira o sino da organização certa.', minutos: 2,
+    passos: [
+      'Entre na organização que deve receber os avisos. Abra o sino para conferir os avisos e marque como lidos somente os que já verificou.',
+      'No Android, permita as notificações do app LicitaForce nas configurações do sistema. Confira os canais do app e o modo Não perturbe se precisar de som. Se usa o Sentinela, confira também os avisos dele em “Configurar o celular”.',
+      'No iPhone, abra o LicitaForce no Safari e adicione-o à Tela de Início pelo menu de compartilhamento. Abra pelo ícone instalado e aceite a solicitação de notificações quando aparecer. A disponibilidade depende da versão do iOS e do aparelho.',
+      'Volte ao LicitaForce e use a opção de receber avisos quando ela for exibida. Confira se o aviso aparece na barra e corresponde à organização e aos avisos do sino. O ícone e a quantidade exibida dependem do sistema e do launcher.',
+      'Se houver diferença, informe ao suporte o app usado, a versão, o modelo do aparelho e qual aviso faltou. Para configurar o trabalho do Vigia com a tela apagada, siga também o tutorial de bateria do Sentinela.',
+    ],
+    rota: '/app/avisos', rotuloRota: 'Conferir avisos',
+  },
+  {
+    id: 'configurar-ia', categoria: 'ia', titulo: 'Configure sua conexão de IA',
+    resumo: 'Diferencie o assistente da conta dos agentes liberados no plano.', minutos: 2,
+    passos: [
+      'Abra o botão flutuante “Minha IA”. Se já houver uma conversa, abra “Conexões de IA”. Confira a organização selecionada.',
+      'O administrador da conta escolhe uma conexão disponível do LicitaForce ou cadastra a chave do provedor que deseja usar. Confira os custos e os créditos antes de ativar; uma assinatura de chat não garante créditos de API.',
+      'Siga as opções que aparecem na conexão e confirme o resultado do teste. Não compartilhe sua chave com a equipe ou com o suporte por mensagem.',
+      'Envie uma pergunta simples para conferir a conexão. Para Leitor, Cotador, Jurídico e outros agentes, confira também a liberação da função e o saldo em “Meu plano e uso”.',
+    ],
+    rota: '/app/plano', rotuloRota: 'Conferir limites e uso',
+  },
+  {
+    id: 'pregao-conectar-portal', categoria: 'sentinela', titulo: 'Conecte o Pregão ao Vivo e o portal oficial',
+    resumo: 'Prepare o computador e confirme o acesso antes de acompanhar uma disputa.', minutos: 3,
+    passos: [
+      'Confira a liberação do Pregão ao Vivo para sua conta no Painel. Depois, abra a opção “Instalar o programa” na seção Disputa e use o instalador oficial para Windows.',
+      'Abra o programa e entre na sua conta LicitaForce. Use a opção de abrir o portal no próprio programa e faça seu login na página oficial do governo. A senha, o captcha e os códigos do portal são preenchidos por você.',
+      'Abra a sala da compra correta e confira órgão, número e itens. Verifique o estado da conexão e a leitura de mensagens antes de configurar qualquer acompanhamento.',
+      'Antes de ligar automações, revise limites e configurações dos itens no programa. A conexão do LicitaForce não substitui o login no portal, e um sinal de aparelho ligado não comprova uma leitura recente do chat.',
+      'Se o computador for desligado, o Sentinela no Android só pode assumir quando estiver instalado, configurado e conectado ao portal no próprio celular. Confira “Quem está vigiando” e a última leitura confirmada.',
+    ],
+    rota: '/app/pregao-ao-vivo/instalar', rotuloRota: 'Instalar o programa oficial',
+  },
+
+  {
     id: TUTORIAL_SENTINELA.instalar,
     categoria: 'sentinela',
     titulo: 'Instale ou atualize o Sentinela no Android',
