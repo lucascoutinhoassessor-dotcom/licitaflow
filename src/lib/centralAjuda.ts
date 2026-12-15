@@ -44,6 +44,32 @@ export function encontrarTutorialAjuda(id: string | null) {
 
 export const TUTORIAIS: Tutorial[] = [
   {
+    id: 'analise-empresas', categoria: 'analise', titulo: 'Consulte a análise de uma empresa',
+    resumo: 'Pesquise fornecedores e confira o recorte e as fontes dos resultados.', minutos: 2,
+    passos: [
+      'Abra Análise de empresas e pesquise pelo nome ou CNPJ. Use o filtro de UF para restringir os órgãos compradores do recorte.',
+      'Confira quantos contratos estão no índice, o valor total e as datas informadas. A cobertura exibida é parcial; ausência no índice não comprova que a empresa nunca contratou.',
+      'Se “Ver análise completa” estiver liberado, abra a ficha. Confira os períodos de cada quadro antes de comparar contratos, vitórias ou participações identificadas.',
+      'Use “Ver contratos” para conferir os registros na fonte oficial do PNCP quando essa ação estiver disponível. Participação identificada não equivale automaticamente a derrota ou taxa de vitória.',
+      'Se uma ficha ou ação não aparece, confira a função no guia de liberação do Painel e solicite orientação à administração da conta.',
+    ],
+    rota: '/app/analise-empresas', rotuloRota: 'Abrir Análise de empresas',
+  },
+  {
+    id: 'planilhas-uso', categoria: 'processos', titulo: 'Use as planilhas e exporte o trabalho',
+    resumo: 'Consulte a Curva ABC do processo ou prepare um orçamento com seus dados.', minutos: 3,
+    passos: [
+      'Abra Planilhas. Na Curva ABC, selecione um processo que tenha itens. Se estiver vazio, cadastre os itens no processo ou use o Estudo de preços para importar os itens do edital.',
+      'Confira quantidades, valores e o processo selecionado antes de baixar a Curva ABC.',
+      'Se Planilhas de serviços e engenharia estiver liberada para seu papel e sua conta, expanda essa seção. Preencha título, itens, unidades, quantidades e custos; os custos são informados por você e não vêm de uma base automática de referências.',
+      'Se for usar BDI, ative “Aplicar meu BDI” e escolha taxa ou componentes. Confira a memória de cálculo, os totais e as etapas do cronograma antes de exportar.',
+      'Baixe os arquivos disponíveis em Excel ou PDF e confira o resultado. O orçamento de engenharia não é salvo na plataforma; exporte antes de sair ou trocar a empresa.',
+      'Se a seção não aparece, confira Planilhas e Planilhas de engenharia no guia do Painel. O responsável pela conta precisa verificar sua liberação e seu papel na equipe.',
+    ],
+    rota: '/app/planilhas', rotuloRota: 'Abrir Planilhas',
+  },
+
+  {
     id: 'liberar-funcionalidades', categoria: 'conta', titulo: 'Libere uma função para a sua conta',
     resumo: 'Confira a disponibilidade antes de configurar ou contratar.', minutos: 2,
     passos: [

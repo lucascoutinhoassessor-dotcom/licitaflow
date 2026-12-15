@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest'
-import { funcoesParaAtivar, CONFIGURACOES_ATIVACAO, motivoDaLiberacao } from './guiaAtivacao'
+import { funcoesParaAtivar, CONFIGURACOES_ATIVACAO, motivoDaLiberacao, tutorialDaFuncao, TUTORIAL_LIBERACAO } from './guiaAtivacao'
 import { CATALOGO_RECURSOS } from './recursos'
 import { CATALOGO_MODULOS } from './modulos'
 import { CATALOGO_FILTROS } from './filtrosLiberacao'
@@ -25,4 +25,36 @@ describe('guia de ativação',()=>{
       expect(encontrarTutorialAjuda(c.tutorial),c.tutorial).not.toBeNull()
     expect(CONFIGURACOES_ATIVACAO.map(c=>c.id)).toEqual(expect.arrayContaining(['empresa','equipe','ia','avisos','app','sentinela','permissoes','pregao']))
   })
+})
+
+
+it('escolhe o tutorial do procedimento sem confundir trechos de palavras com IA',()=>{
+  expect(tutorialDaFuncao('Copiar UASG e número da compra')).toBe(TUTORIAL_LIBERACAO)
+  expect(tutorialDaFuncao('Oportunidades Copiar UASG')).toBe('buscar-oportunidades')
+  expect(tutorialDaFuncao('Planilhas Copiar e exportar')).toBe('planilhas-uso')
+  expect(tutorialDaFuncao('Análise de empresas Consultar contratos')).toBe('analise-empresas')
+  expect(tutorialDaFuncao('Agentes de IA Leitor de editais')).toBe('leitor-edital')
+  expect(tutorialDaFuncao('Conexão de IA')).toBe('configurar-ia')
+})
+it('considera portas compartilhadas, rotas individuais e dependências sem conceder acesso',()=>{
+  const e:Record<string,string>={oportunidades:'oculto',processos:'oculto',relatorios:'oculto',
+    'historico-precos':'oculto','analise-empresas':'oculto','pregao-ao-vivo':'oculto',
+    'recurso-abrir-edital-portal':'liberado','recurso-inverter-ordem':'liberado','recurso-exportar-csv':'liberado',
+    'recurso-monitorar-processo':'liberado','recurso-agente-sentinela':'oculto','recurso-pregao-instalador':'liberado'}
+  const estado=(id:string)=>funcoesParaAtivar(e).find(f=>f.id===id)?.estado
+  for(const id of ['recurso-abrir-edital-portal','recurso-inverter-ordem','recurso-exportar-csv','recurso-monitorar-processo','recurso-pregao-instalador'])
+    expect(estado(id),id).toBe('oculto')
+  e.processos='liberado'
+  expect(estado('recurso-abrir-edital-portal')).toBe('liberado')
+  expect(estado('recurso-monitorar-processo')).toBe('oculto')
+  e['recurso-agente-sentinela']='em_breve'
+  expect(estado('recurso-monitorar-processo')).toBe('em_breve')
+  e['pregao-ao-vivo']='liberado'
+  expect(estado('recurso-pregao-instalador')).toBe('liberado')
+})
+
+it('segue o mesmo padrão do programa para portais sem regra salva',()=>{
+  const f=funcoesParaAtivar({'pregao-ao-vivo':'liberado'})
+  expect(f.find(x=>x.id==='recurso-pav-portal-comprasgov')?.estado).toBe('liberado')
+  expect(f.find(x=>x.id==='recurso-pav-portal-pcp')?.estado).toBe('em_breve')
 })
