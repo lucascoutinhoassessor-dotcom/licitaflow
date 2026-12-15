@@ -78,7 +78,9 @@ def coletar(meses,de,ate,cache,baixador=baixar):
     p=reconcile(resultados,de,ate,compras)
     if p['national_coverage_proved'] or not p['days'] or len(p['days'])!=len(p['daily_indicators']):
         raise ValueError('Recorte sem pares verificados')
-    return {'panorama':{'versao':1,'escopo':'parcial','dias':p['days']},
+    return {'panorama':{'versao':1,'escopo':'parcial','dias':p['days'],
+                       'reconciliacao':{'fonte':'SEGES/PNCP','de':de,'ate':ate,
+                                        'resultados':p['archives'],'compras':p['purchase_archives']}},
             'indicadores':{'versao':1,'dias':p['daily_indicators']}}
 
 if __name__=='__main__':

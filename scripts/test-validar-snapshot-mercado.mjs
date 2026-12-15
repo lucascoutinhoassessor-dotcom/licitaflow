@@ -80,3 +80,23 @@ test('preserves prior homologadas by day/UF but accepts additive coverage', () =
   assert.equal(extension.expectedDigest, current.digest)
   assert.equal(extension.metadata.dias, 2)
 })
+
+test('reconciliação oficial permite correção limitada, mas exige pares anteriores e recusa queda grande', () => {
+  const rows = [ { ...state('2026-11-01'), outcomes:100 }, { ...state('2026-11-01', 'SP'), outcomes:100 } ]
+  const current = active('homologadas', homologadas(rows))
+  const corrected = [{ ...rows[0], outcomes:95 }, rows[1]]
+  assert.equal(validate('homologadas', homologadas(corrected), current).decision, 'keep')
+  const rebuild = rows => {
+    const f = homologadas(rows)
+    const p = JSON.parse(f.panorama)
+    p.reconciliacao = { fonte:'SEGES/PNCP', de:'2026-11-01', ate:'2026-11-02',
+      resultados:['a'.repeat(64)], compras:['b'.repeat(64)] }
+    return { ...f, panorama:bytes(p) }
+  }
+  assert.equal(validate('homologadas', rebuild(corrected), current).decision, 'accept')
+  assert.equal(validate('homologadas', rebuild([rows[0]]), current).decision, 'keep')
+  assert.equal(validate('homologadas', rebuild([{ ...rows[0], outcomes:1 }, rows[1]]), current).decision, 'keep')
+  const invalid = rebuild(corrected)
+  const p = JSON.parse(invalid.panorama); p.reconciliacao.compras = []
+  assert.equal(validate('homologadas', { ...invalid, panorama:bytes(p) }, current).decision, 'keep')
+})

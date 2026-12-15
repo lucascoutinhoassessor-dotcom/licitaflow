@@ -2,14 +2,13 @@
 // O banco chama de hora em hora (/api/push {acao:'vigia-cargas'}, token do agendador). Para cada carga:
 //   rodou com sucesso desde o último horário → ok
 //   está rodando, ou ainda dentro da folga de 1 h → aguardando
-//   passou da folga sem sucesso → dispara de novo (até 2 tentativas, nas 8 h seguintes)
+//   passou da folga sem sucesso → dispara de novo (até 2 tentativas até a próxima rodada)
 //   nem assim → avisa os masters (push, com reserva por e-mail), uma vez por horário perdido.
 // Precisa de GITHUB_VIGIA_TOKEN: token "fine-grained" só deste repositório, permissão Actions: leitura e escrita.
 
 export const REPO = 'lucascoutinhoassessor-dotcom/licitaflow'
 const HORA = 3600_000
 const FOLGA = HORA
-const JANELA_DISPARO = 8 * HORA
 const MAX_TENTATIVAS = 2
 const EM_CURSO = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested'])
 
@@ -32,12 +31,13 @@ export function avaliarCarga(def, execucoes, agora) {
   const base = { carga: def.carga, esperado_em: esperado.toISOString(), ultima_ok_em: sucesso ? sucesso.updated_at : null }
   const ok = recentes.find(r => r.conclusion === 'success')
   if (ok) return { ...base, situacao: 'ok', detalhe: `Rodou às ${brasilia(ok.updated_at)}.` }
-  const rodando = recentes.find(r => EM_CURSO.has(r.status))
+  // Uma execução longa iniciada antes da janela também deve impedir sobreposição.
+  const rodando = execucoes.find(r => EM_CURSO.has(r.status))
   if (rodando) return { ...base, situacao: 'aguardando', detalhe: `Em andamento desde ${brasilia(rodando.created_at)}.` }
   const atraso = agora.getTime() - esperado.getTime()
   if (atraso < FOLGA) return { ...base, situacao: 'aguardando', detalhe: `Horário: ${brasilia(esperado)}.` }
   const falhas = recentes.filter(r => r.conclusion && r.conclusion !== 'success')
-  if (falhas.length < MAX_TENTATIVAS && atraso < JANELA_DISPARO) return { ...base, situacao: 'disparada', disparar: true,
+  if (falhas.length < MAX_TENTATIVAS) return { ...base, situacao: 'disparada', disparar: true,
     detalhe: falhas.length ? `A rodada falhou; nova tentativa disparada.` : `Não rodou no horário (${brasilia(esperado)}); disparada pelo vigia.` }
   const ultima = falhas[0]
   return { ...base, situacao: 'atrasada', avisar: true, link: ultima?.html_url ?? null,
