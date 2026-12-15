@@ -4,22 +4,33 @@ function criarFetchComLimite(fetcher = globalThis.fetch, prazoMs = 15000) {
   return async (input, init = {}) => {
     const controller = new AbortController()
     const sinal = init.signal ?? (typeof Request !== 'undefined' && input instanceof Request ? input.signal : undefined)
-    let timer, cancelar
+    let timer, cancelar, recebeuResposta = false
+    const limpar = () => {
+      clearTimeout(timer)
+      sinal?.removeEventListener('abort', cancelar)
+    }
     const limite = new Promise((_, reject) => {
       cancelar = () => {
         const erro = sinal?.aborted ? sinal.reason : Object.assign(new Error('O LicitaForce demorou para responder. Tentaremos novamente.'), { name: 'TimeoutError' })
         controller.abort(erro)
         reject(erro)
+        limpar()
       }
       timer = setTimeout(cancelar, prazoMs)
+      timer.unref?.()
       sinal?.addEventListener('abort', cancelar, { once: true })
     })
     try {
       if (sinal?.aborted) { cancelar(); return await limite }
-      return await Promise.race([limite, Promise.resolve().then(() => fetcher(input, { ...init, signal: controller.signal }))])
+      const resposta = await Promise.race([limite, Promise.resolve().then(() => fetcher(input, { ...init, signal: controller.signal }))])
+      recebeuResposta = true
+      return resposta
     } finally {
-      clearTimeout(timer)
-      sinal?.removeEventListener('abort', cancelar)
+      // fetch resolve nos cabeçalhos. O Supabase ainda vai ler o corpo com json().
+      // Conserva o prazo e o abort da conta até o limite total da chamada. Abortar
+      // depois de um corpo já consumido é inofensivo; não altera nem bufferiza a
+      // Response, inclusive quando o consumidor usa streaming ou clone().
+      if (!recebeuResposta) limpar()
     }
   }
 }
