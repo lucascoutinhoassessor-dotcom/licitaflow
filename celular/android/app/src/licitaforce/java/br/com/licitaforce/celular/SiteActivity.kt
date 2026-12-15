@@ -75,6 +75,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
         }
         Avisos.criarCanal(this)
         Avisos.aoToken = { principal.post { if (!isFinishing) avisarToken() } }
+        Avisos.aoAviso = { principal.post { if (!isFinishing && doSite(site.url)) site.evaluateJavascript("window.dispatchEvent(new Event('lf-app-avisos'))", null) } }
         val pedido = intent?.data?.toString()
         when {
             savedInstanceState != null -> site.restoreState(savedInstanceState)
@@ -137,6 +138,14 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
     inner class PonteSite {
         /** Token do Firebase deste aparelho ("" enquanto não chegou ou sem Firebase). */
         @JavascriptInterface fun tokenPush(): String = if (doSite(urlAtual)) Avisos.token else ""
+        @JavascriptInterface fun limparAvisos() { if (doSite(urlAtual)) SincroniaDoSino.limpar(this@SiteActivity) }
+
+        @JavascriptInterface fun sincronizarAvisos(json: String): Boolean {
+            if (!doSite(urlAtual)) return false
+            val abrir = Intent(this@SiteActivity, SiteActivity::class.java).setData(Uri.parse("https://licitaforce.com.br/app/avisos"))
+            val pi = android.app.PendingIntent.getActivity(this@SiteActivity, 33, abrir, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            return SincroniaDoSino.atualizar(this@SiteActivity, json, pi)
+        }
 
         @JavascriptInterface fun estadoNotificacoes(): String =
             if (doSite(urlAtual)) Avisos.estadoNoAndroid(this@SiteActivity) else ""
@@ -286,6 +295,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
 
     override fun onDestroy() {
         Avisos.aoToken = null
+        Avisos.aoAviso = null
         site.destroy()
         super.onDestroy()
     }

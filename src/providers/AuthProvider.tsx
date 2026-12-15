@@ -7,7 +7,7 @@ import { FalhaAcesso } from '@/components/FalhaAcesso'
 import { toast } from 'sonner'
 import { confirmarSaidaDaSessao } from '@/lib/saidaCliente'
 import { aoRetomarAcesso } from '@/lib/retomarAcesso'
-import { cancelarAppNativo, registrarAppNativo } from '@/lib/appNativo'
+import { acompanharRegistroApp, cancelarAppNativo } from '@/lib/appNativo'
 
 interface AuthCtx {
   session: Session | null
@@ -62,10 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const acesso = session?.access_token ?? null
   useEffect(() => {
     if (!usuarioId || !acesso) return
-    const registrar = () => { void registrarAppNativo(usuarioId, acesso).catch(() => undefined) }
-    registrar()
-    window.addEventListener('lf-app-token', registrar)
-    return () => window.removeEventListener('lf-app-token', registrar)
+    return acompanharRegistroApp(usuarioId, acesso)
   }, [usuarioId, acesso])
 
   const sair = () => {

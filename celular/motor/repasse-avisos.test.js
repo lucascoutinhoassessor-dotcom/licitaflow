@@ -38,6 +38,19 @@ function cenario() {
 }
 const novo = { id: '1', titulo: 'Teste', mensagem: 'Alerta', created_at: '2026-01-01T00:01:00Z' }
 describe('repasse no Sentinela', () => {
+  it('não perde um aviso recusado pelo Android nem repete os já aceitos', async () => {
+    const x = cenario()
+    await x.repassar()
+    const segundo = { ...novo, id: '2', created_at: '2026-01-01T00:02:00Z' }
+    x.consultar.mockResolvedValueOnce({ data: [novo, segundo], error: null }).mockResolvedValue({ data: [segundo], error: null })
+    x.notificar.mockReturnValueOnce(true).mockReturnValueOnce(false).mockReturnValue(true)
+    await x.repassar()
+    expect(x.estado.get('avisosRepasse:user-a:org-a').ultimoId).toBe('1')
+    await x.repassar()
+    expect(x.consultar).toHaveBeenLastCalledWith({ usuario: 'user-a', org: 'org-a', desde: novo.created_at, ultimoId: '1' })
+    expect(x.estado.get('avisosRepasse:user-a:org-a').ultimoId).toBe('2')
+    expect(x.notificar).toHaveBeenCalledTimes(3)
+  })
   it('inicia agora, limita ao escopo, notifica uma vez e avança o cursor', async () => {
     const x = cenario()
     await x.repassar()

@@ -55,10 +55,11 @@ export function criarRepasseDoSino({ escopo, modo, ler, gravar, agora, consultar
       for (const n of data ?? []) {
         if (!n.id || vistos.has(n.id)) continue
         vistos.add(n.id)
+        // APK antigo devolve undefined. O novo confirma se o Android aceitou o aviso.
+        if (notificar(String(n.titulo ?? 'LicitaForce').slice(0, 120), String(n.mensagem ?? '').slice(0, 400), 'lf-' + n.id) === false) return
         ultimo = n
-        notificar(String(n.titulo ?? 'LicitaForce').slice(0, 120), String(n.mensagem ?? '').slice(0, 400), 'lf-' + n.id)
+        gravar(chave, { modo: ativo, desde: ultimo.created_at, ultimoId: ultimo.id })
       }
-      if (ultimo) gravar(chave, { modo: ativo, desde: ultimo.created_at, ultimoId: ultimo.id })
     } finally {
       pendente = false
     }

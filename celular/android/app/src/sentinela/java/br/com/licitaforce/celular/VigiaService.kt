@@ -54,6 +54,7 @@ if(!menu&&(a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='compra
 if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.removeAttribute('target');menu.click();return 'clicou'}return ''})()"""
         private const val CANAL_VIGIA = "vigia"
         internal const val CANAL_AVISOS = "avisos_lf"
+        private const val CANAL_ESTADO = "estado_vigia"
         private const val ID_FIXA = 1
         private const val CICLO_MS = 60_000L
         private const val CODIGO_LOGADO = "(function(){try{return !!sessionStorage.getItem('accessToken')}catch(e){return false}})()"
@@ -132,7 +133,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         super.onCreate()
         instancia = this
         criarCanais()
-        limparCopiasDoSino()
+        migrarAvisosOperacionais()
         val n = notificacaoFixa()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_FIXA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID_FIXA, n)
@@ -382,6 +383,8 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         @JavascriptInterface fun nomeAparelho(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(80)
         @JavascriptInterface fun portalLogado(): Boolean = ok() && portalLogado
         @JavascriptInterface fun vigiaLigado(): Boolean = ligado(this@VigiaService)
+        @JavascriptInterface fun sincronizarAvisos(json: String): Boolean = ok() && SincroniaDoSino.atualizar(this@VigiaService, json, abrirApp())
+        @JavascriptInterface fun limparAvisos() { if (ok()) SincroniaDoSino.limpar(this@VigiaService) }
         @JavascriptInterface fun sinalConfirmado() {
             if (!ok()) return
             principal.post {
@@ -458,9 +461,9 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             principal.post { atualizarFixa() }
         }
 
-        @JavascriptInterface fun notificar(titulo: String, texto: String, tag: String) {
-            if (!ok()) return
-            principal.post { avisar(titulo.take(120), texto.take(600), tag.take(80)) }
+        @JavascriptInterface fun notificar(titulo: String, texto: String, tag: String): Boolean {
+            if (!ok()) return false
+            return avisar(titulo.take(120), texto.take(600), tag.take(80))
         }
 
         @JavascriptInterface fun atualizarApp() {
@@ -505,6 +508,10 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL_AVISOS, "Avisos do Sentinela", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Convocações, mensagens do pregoeiro, quadro informativo e itens monitorados."
         }))
+        nm.createNotificationChannel(Som.canal(NotificationChannel(CANAL_ESTADO, "Estado e atualização do Vigia", NotificationManager.IMPORTANCE_HIGH)).apply {
+            description = "Login do portal e atualização do app; não entram no contador do sino."
+            setShowBadge(false)
+        })
         for (antigo in listOf("avisos", "avisos_som")) runCatching { nm.deleteNotificationChannel(antigo) } // canais da 1.x
     }
 
@@ -533,16 +540,14 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         getSystemService(NotificationManager::class.java).notify(ID_FIXA, notificacaoFixa())
     }
 
-    /**
-     * Até a 1.2.3 o Sentinela repetia os avisos do sino (tag "lf-<id>"). Eles ficavam na barra e somavam no ícone: agora o
-     * sino é do app LicitaForce, então essas cópias saem. Fica só o que é do Sentinela (login, versão nova).
-     */
-    private fun limparCopiasDoSino() {
+    /** Preserva alertas do portal, mas tira login e atualização da contagem de avisos não lidos. */
+    private fun migrarAvisosOperacionais() {
         val nm = getSystemService(NotificationManager::class.java)
         runCatching {
             for (a in nm.activeNotifications) {
                 val t = a.tag ?: continue
-                if (t.startsWith("lf-") && t != "lf-portal" && t != "lf-versao") nm.cancel(t, a.id)
+                if (t in setOf("lf-portal", "lf-versao") && a.notification.channelId == CANAL_AVISOS)
+                    nm.notify(t, a.id, Notification.Builder.recoverBuilder(this, a.notification).setChannelId(CANAL_ESTADO).setOnlyAlertOnce(true).build())
             }
         }
     }
@@ -565,7 +570,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             val abrir = PendingIntent.getActivity(this, 1,
                 Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ATUALIZAR, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val n = Notification.Builder(this, CANAL_AVISOS)
+            val n = Notification.Builder(this, CANAL_ESTADO)
                 .setSmallIcon(R.drawable.ic_notificacao)
                 .setContentTitle("Versão nova do LicitaForce Sentinela")
                 .setContentText("Toque para atualizar.")
@@ -576,8 +581,11 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         }.start()
     }
 
-    private fun avisar(titulo: String, texto: String, tag: String) {
-        val n = Notification.Builder(this, CANAL_AVISOS)
+    private fun avisar(titulo: String, texto: String, tag: String): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        val canal = if (tag in setOf("lf-portal", "lf-versao")) CANAL_ESTADO else CANAL_AVISOS
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(canal)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val n = Notification.Builder(this, canal)
             .setSmallIcon(R.drawable.ic_notificacao)
             .setContentTitle(titulo)
             .setContentText(texto)
@@ -585,9 +593,10 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             .setAutoCancel(true)
             .setContentIntent(abrirApp())
             .build()
-        runCatching { getSystemService(NotificationManager::class.java).notify(tag, 0, n) }
+        if (runCatching { nm.notify(tag, 0, n) }.isFailure) return false
         // O som principal do LicitaForce (o áudio do master); baixa fora da thread principal.
         Thread { Som.tocar(this, "principal") }.start()
+        return true
     }
 
     // ---------- CPU acordada enquanto o vigia está ligado (renovada a cada ciclo) ----------
