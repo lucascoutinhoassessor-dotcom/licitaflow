@@ -108,7 +108,7 @@ export function criarCargaHttp({env=process.env,fetcher=fetch,referencia=ref}={}
     }catch(erro){
       console.error('mercado-carga-nao-confirmada',{
         bases,origem:agenda?'automatica':'manual',rpc:erro?.rpc,
-        status:erro?.status,natureza:erro?.natureza,
+        status:erro?.status,codigo:erro?.codigo,natureza:erro?.natureza,
       })
       return res.status(503).json({erro:'carga não confirmada'})
     }

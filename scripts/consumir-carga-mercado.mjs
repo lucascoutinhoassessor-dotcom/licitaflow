@@ -15,12 +15,17 @@ export function conectarCargaMercado({url,key,fetcher=fetch,timeoutMs=20_000}) {
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
       body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs),
     })
-    if(!r.ok)throw Object.assign(new Error('O serviço da carga de mercado respondeu HTTP '+r.status),{status:r.status})
+    if(!r.ok){
+      const codigo=(await r.json().catch(()=>null))?.code
+      throw Object.assign(new Error('O serviço da carga de mercado respondeu HTTP '+r.status),{
+        status:r.status,codigo:typeof codigo==='string'&&/^[A-Z0-9]{5,12}$/.test(codigo)?codigo:undefined,
+      })
+    }
     return await r.json()
     } catch(erro) {
       // Nome fixo da RPC permite diagnosticar sem registrar payload, chave ou dados.
       throw Object.assign(new Error('A chamada de carga não foi confirmada.'),{
-        rpc:nome,status:erro?.status,natureza:erro?.name,
+        rpc:nome,status:erro?.status,codigo:erro?.codigo,natureza:erro?.name,
       })
     }
   }
