@@ -23,7 +23,8 @@ function criarAmostrador(pasta) {
 
 /**
  * Liga o monitor numa janela. Callbacks:
- *  aoLogin()                        — a página começou a usar o token do usuário
+ *  aoLogin()                        — o portal aceitou uma requisição autenticada
+ *  sessaoAtiva()                    — estado atual da sessão no aplicativo
  *  aoChave(chave, url)              — a página abriu uma compra
  *  aoEventos(chave, eventos)        — novidades lidas pelo conector
  *  aoErro(mensagem)
@@ -31,10 +32,11 @@ function criarAmostrador(pasta) {
  *  habilitado()                    — licença do portal válida (não ler o conteúdo se não estiver)
  *  ignorar(url)                     — true para respostas pedidas pelo vigia do chat
  */
-function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar, habilitado = () => true }) {
+function monitorar(wc, conector, { contexto, aoLogin, sessaoAtiva, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar, habilitado = () => true }) {
   const dbg = wc.debugger
   const respostas = new Map()
   const sockets = new Map()
+  const pedidosAutenticados = new Set()
   let logado = false
   let ultimaChave = null
 
@@ -52,17 +54,29 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
 
   dbg.on('message', async (_ev, metodo, p) => {
     try {
-      if (!habilitado()) { respostas.clear(); sockets.clear(); return }
+      if (!habilitado()) { respostas.clear(); sockets.clear(); pedidosAutenticados.clear(); return }
       if (metodo === 'Network.requestWillBeSent') {
         chaveVista(p.request.url)
-        if (!logado && conector.indicaLogin(p.request.url, p.request.headers)) { logado = true; aoLogin?.() }
+        // O mesmo requestId pode ser reutilizado num redirecionamento para o login.
+        pedidosAutenticados.delete(p.requestId)
+        if (conector.indicaLogin(p.request.url, p.request.headers)) pedidosAutenticados.add(p.requestId)
       } else if (metodo === 'Network.responseReceived') {
+        if (pedidosAutenticados.delete(p.requestId)) {
+          if (p.response.status === 401) logado = false
+          // Reentrar numa SPA não recarrega a janela. O vigia pode ter recusado a sessão
+          // desde o primeiro login; uma resposta aceita permite reconhecer o novo login.
+          if ((p.response.status >= 200 && p.response.status < 300 || p.response.status === 304) && (!logado || sessaoAtiva?.() === false)) {
+            logado = true
+            aoLogin?.()
+          }
+        }
         if (conector.interessa(p.response.url) && p.type !== 'Preflight' && p.response.status < 400) {
           aoResposta?.(p.response.url)
           // Leituras do vigia do chat são tratadas por ele (não abrem sessão de sala).
           if (!ignorar?.(p.response.url)) respostas.set(p.requestId, p.response.url)
         }
       } else if (metodo === 'Network.loadingFinished') {
+        pedidosAutenticados.delete(p.requestId)
         const url = respostas.get(p.requestId)
         if (!url) return
         respostas.delete(p.requestId)
@@ -74,6 +88,7 @@ function monitorar(wc, conector, { contexto, aoLogin, aoChave, aoEventos, aoErro
         tratar(conector.chaveDaUrl(url), conector.lerResposta(url, corpo, contexto()))
       } else if (metodo === 'Network.loadingFailed') {
         respostas.delete(p.requestId)
+        pedidosAutenticados.delete(p.requestId)
       } else if (metodo === 'Network.webSocketCreated') {
         if (conector.interessaWs(p.url)) sockets.set(p.requestId, p.url)
       } else if (metodo === 'Network.webSocketFrameReceived') {

@@ -274,6 +274,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
 
   reg.parar = acompanharJanelas(janela, conector, monitorar, {
     habilitado: () => portalLiberado(idConector),
+    sessaoAtiva: () => reg.logado,
     contexto: () => { ctx.empresas = nuvem?.empresas ?? []; ctx.agora = new Date(); return ctx },
     amostrar: config.descoberta ? amostrar : null,
     aoLido: () => {
