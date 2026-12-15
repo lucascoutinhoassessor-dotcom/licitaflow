@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom'
+import { StaticRouter } from 'react-router-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/components/GuiaAtivacaoCliente', () => ({
