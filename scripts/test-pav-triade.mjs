@@ -61,7 +61,7 @@ await conferir()
 ok((await avisos()).length === 0, 'mudança recente ainda não avisa')
 await passar(6)
 ok(await conferir() === 1, 'depois de 5 minutos avisa')
-ok((await avisos()).at(-1) === 'O celular assumiu o vigia' && await pushes() === 1, 'aviso "o celular assumiu" no sino e no push do iPhone')
+ok((await avisos()).at(-1) === 'Celular conectado ao vigia' && await pushes() === 1, 'conexão do celular avisa sem afirmar leitura não comprovada')
 ok(await conferir() === 0, 'mesmo estado não avisa de novo')
 
 // Celular perde o login: ninguém lê.
@@ -72,23 +72,65 @@ await conferir(); await passar(6)
 ok(await conferir(23) === 0, 'à noite o aviso de "ninguém vigiando" espera')
 ok(await conferir(7) === 1 && (await avisos()).at(-1) === 'Vigia fora do Compras.gov.br', 'de manhã avisa a falta de login')
 
+// A mesma pendência deve continuar avisando, sem disparar a cada minuto.
+ok(await conferir() === 0, 'não repete o aviso no heartbeat seguinte')
+await db.query(`update licitaflow_pav.vigia_estado set avisado_em=now()-interval '14 minutes' where org_id=$1`, [org])
+ok(await conferir() === 0, 'primeiro lembrete aguarda 15 minutos após o aviso')
+await db.query(`update licitaflow_pav.vigia_estado set avisado_em=now()-interval '16 minutes' where org_id=$1`, [org])
+ok(await conferir() === 1 && (await estado()).lembretes === 1, 'primeiro lembrete após 15 minutos')
+ok((await avisos()).at(-1).startsWith('Pendência continua:') && await conferir() === 0, 'lembrete identifica pendência e não duplica')
+await db.query(`update licitaflow_pav.vigia_estado set avisado_em=now()-interval '59 minutes' where org_id=$1`, [org])
+ok(await conferir() === 0, 'demais lembretes aguardam uma hora')
+await db.query(`update licitaflow_pav.vigia_estado set avisado_em=now()-interval '61 minutes' where org_id=$1`, [org])
+ok(await conferir(23) === 0 && await conferir(7) === 1, 'lembrete horário respeita noite e retoma sem despejar atrasados')
+ok(await pushes() === 1, 'fila mantém só o aviso atual; antigos pendentes não chegam depois')
+
 // Tudo desligado.
 await db.query(`update public.pav_computadores set sinal_em=now()-interval '10 minutes' where id=$1`, [cel])
 await conferir(); await passar(6); await conferir()
-ok((await avisos()).at(-1) === 'Sentinela sem vigia no Compras.gov.br' && (await vigia()).motivo === 'desligado', 'aparelhos desligados: aviso de Sentinela sem vigia')
+ok((await avisos()).at(-1) === 'Sentinela sem sinal do vigia' && (await vigia()).motivo === 'sem_sinal', 'falta de sinal é diferente de falta de login')
 
-// Computador volta.
+// Sinal e token voltaram, mas ainda não há prova de leitura após o incidente.
 await db.query(`update public.pav_computadores set sinal_em=now() where id=$1`, [pc])
 await conferir(); await passar(6); await conferir()
-ok((await avisos()).at(-1) === 'Vigia de volta no computador', 'computador de volta avisa')
-ok(await pushes() === 4, 'cada aviso vai uma vez para o aparelho inscrito')
+ok((await vigia()).motivo === 'sem_leitura' && (await estado()).incidente_em, 'reconectar não encerra incidente sem leitura comprovada')
+ok((await avisos()).at(-1) === 'Vigia sem leitura confirmada', 'avisa leitura pendente sem confundir com falta de login')
+for (const valor of ['inválido', '2026-99-99T25:99:99Z', '2026-12-15T18:00:00+99:99', new Date(Date.now() + 600_000).toISOString()]) {
+  await db.query(`update public.pav_computadores set estado=estado||jsonb_build_object('ultima_leitura_confirmada_em',$2::text) where id=$1`, [pc, valor])
+  ok((await vigia()).motivo === 'sem_leitura' && await conferir() === 0, 'data inválida ou futura não encerra a pendência')
+}
+await db.query(`update public.pav_computadores set estado=estado||jsonb_build_object('ultima_leitura_confirmada_em',
+  (select incidente_em-interval '1 minute' from licitaflow_pav.vigia_estado where org_id=$2)) where id=$1`, [pc, org])
+ok((await vigia()).motivo === 'sem_leitura', 'carimbo anterior ao incidente não comprova retomada')
+await db.query(`update public.pav_computadores set estado=estado||jsonb_build_object('ultima_leitura_confirmada_em',now()) where id=$1`, [pc])
+await conferir(); await passar(6); await conferir()
+ok((await avisos()).at(-1) === 'Vigia retomado: leitura confirmada' && !(await estado()).incidente_em, 'só leitura nova encerra os lembretes e anuncia retomada')
+ok(await conferir() === 0 && await pushes() === 1, 'retomada não duplica e substitui push antigo ainda pendente')
+await db.query(`update public.pav_computadores set estado=estado||jsonb_build_object('ultima_leitura_confirmada_em',now()-interval '2 hours') where id=$1`, [pc])
+ok((await vigia()).motivo === null && await conferir() === 0, '20 minutos só valida recuperação; leitura antiga não cria falso alarme em cadência longa')
 
 // Fila de push continua aceitando os eventos do chat e a retirada leva os avisos da tríade.
 const token = (await db.query('select token from licitaflow_sentinela.config')).rows[0].token
 await db.exec('set role service_role')
 const lote = (await db.query('select public.sentinela_chat_retirar($1) r', [token])).rows[0].r
 await db.exec('reset role')
-ok(lote.length === 4 && lote.every((x) => x.payload.url === '/app/agentes/sentinela'), 'serviço de push retira os avisos da tríade')
+ok(lote.length === 1 && lote[0].payload.titulo === 'Vigia retomado: leitura confirmada', 'entregador não recebe avisos de falha antigos após retomada')
+
+// Falha explícita de leitura do Android não pode ser descrita como perda de login.
+await db.query(`update public.pav_computadores set sinal_em=now()-interval '10 minutes' where id=$1`, [pc])
+await db.query(`update public.pav_computadores set sinal_em=now(),estado='{"portais_logados":[],"leitura_portal":"sem_leitura"}' where id=$1`, [cel])
+ok((await vigia()).motivo === 'sem_leitura', 'falha declarada pelo leitor Android permanece sem_leitura')
+await conferir(); await passar(6); await conferir()
+const antesPreferencia = (await avisos()).length
+await como(U1, `insert into public.push_agentes_preferencias(user_id,sentinela) values($1,false) on conflict(user_id) do update set sentinela=false`, [U1])
+await db.query(`update licitaflow_pav.vigia_estado set avisado_em=now()-interval '61 minutes' where org_id=$1`, [org])
+await conferir()
+ok((await avisos()).length === antesPreferencia && await pushes() === 1, 'preferência desativada não gera novo sino ou push; push já reservado não é duplicado')
+await como(U1, `update public.push_agentes_preferencias set sentinela=true where user_id=$1`, [U1])
+await como(U1, `delete from public.push_inscricoes where user_id=$1`, [U1])
+await db.query(`update licitaflow_pav.vigia_estado set avisado_em=now()-interval '61 minutes' where org_id=$1`, [org])
+await conferir()
+ok((await avisos()).length === antesPreferencia + 1 && await pushes() === 0, 'sem inscrição ativa avisa no sino e não cria push')
 
 // Sem pregão para vigiar: o estado é limpo e nada é avisado.
 await db.query(`update public.pav_sessoes set situacao='encerrada' where org_id=$1`, [org])

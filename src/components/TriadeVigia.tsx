@@ -31,6 +31,7 @@ export function TriadeVigia() {
   if (!r.data) return null
   const s = textoSituacao(r.data)
   const eleito = r.data.eleito?.id
+  const motivo = r.data.motivo
 
   async function ativar() {
     setAtivando(true)
@@ -51,7 +52,8 @@ export function TriadeVigia() {
       {r.data.dispositivos.length > 0 && (
         <ul className="mt-3 divide-y rounded-lg border">
           {r.data.dispositivos.map((a) => {
-            const e = estadoAparelho(a, eleito)
+            const e = estadoAparelho(a, eleito, motivo)
+            const lidaEm = a.ultima_leitura_confirmada_em ? Date.parse(a.ultima_leitura_confirmada_em) : NaN
             const Icone = a.tipo === 'android' ? Smartphone : Monitor
             return (
               <li key={a.id} className="flex items-start gap-2.5 px-3 py-2.5">
@@ -60,6 +62,7 @@ export function TriadeVigia() {
                   <div className="min-w-0 flex-1">
                     <p className="font-medium [overflow-wrap:anywhere]">{a.nome}</p>
                     <p className="text-xs text-muted-foreground">{a.tipo === 'android' ? 'celular' : 'computador'}{a.versao ? ` · v${a.versao}` : ''} · sinal {haQuanto(a.sinal_em)}</p>
+                    {Number.isFinite(lidaEm) && lidaEm <= Date.now() && <p className="text-xs text-muted-foreground">Última leitura confirmada neste aparelho: {haQuanto(a.ultima_leitura_confirmada_em!)}</p>}
                     {a.tipo === 'android' && !a.vivo && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">O LicitaForce não recebeu um sinal recente deste celular. Abra o Sentinela e confira o estado da conexão. Se o sinal parar ao bloquear a tela, mesmo com as permissões liberadas, a execução em segundo plano precisa ser verificada.</p>}
                   </div>
                   <Badge cor={e.cor} className="self-start sm:self-center sm:shrink-0">{e.texto}</Badge>
