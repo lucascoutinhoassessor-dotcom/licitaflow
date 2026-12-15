@@ -1,4 +1,3 @@
-import GuiaAtivacaoCliente from '@/components/GuiaAtivacaoCliente'
 import QuadroInformativo from '@/components/QuadroInformativo'
 import PlanoDeHoje from '@/components/PlanoDeHoje'
 import RecomendadasRadar from '@/components/RecomendadasRadar'
@@ -73,7 +72,6 @@ export default function Painel() {
 
   return (
     <>
-      <GuiaAtivacaoCliente />
       {/* Boas-vindas com as duas ações principais. */}
       <section className="lf-hero mb-6 flex flex-col gap-5 rounded-3xl p-6 text-slate-200 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
