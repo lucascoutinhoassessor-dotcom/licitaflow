@@ -18,6 +18,10 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run lint
+      - name: Conferir cargas incrementais de mercado
+        run: |
+          node --test scripts/test-coletar-candidata-pca.mjs scripts/test-validar-snapshot-mercado.mjs scripts/test-integracao-carga-mercado.mjs
+          python3 scripts/test-coletor-homologadas-independente.py
       - run: npm test
       - run: npm run build
         env:

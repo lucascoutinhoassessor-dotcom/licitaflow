@@ -75,6 +75,24 @@ test('invalid explicit target and cancellation make no request', async () => {
   assert.equal(calls,0)
 })
 
+test('atualiza valor, descrição e data de item existente sem precisar de um ID novo', async () => {
+  const fetcher = async href => {
+    if (href.endsWith('/unidades')) return Response.json([unidade(1)])
+    if (href.endsWith('/consolidado')) return Response.json({ ...unidade(1), uf:'RJ' })
+    return Response.json([{ ...item(1), dataDesejada:'2027-02-10' }])
+  }
+  const result = await coletar(indice, { fetcher, agora })
+  const parsed = JSON.parse(result.indice)
+  assert.equal(parsed.itens.length, 1)
+  assert.equal(parsed.itens[0].id, row.id)
+  assert.equal(parsed.itens[0].valorEstimado, 7)
+  assert.equal(parsed.itens[0].descricao, 'NOVO')
+  assert.equal(parsed.itens[0].dataDesejada, '2027-02-10')
+  assert.equal(result.coleta.novosItens, 0)
+  assert.equal(result.coleta.itensAtualizados, 1)
+  assert.deepEqual(artefatoPcaConfirmado(result), { indice:result.indice })
+})
+
 test('worker accepts only verified additions from a partial round, not empty or unconfirmed rounds', () => {
   assert.deepEqual(artefatoPcaConfirmado({indice,coleta:{consultados:1,parciais:0,novosItens:0}}),{indice})
   assert.deepEqual(artefatoPcaConfirmado({indice,coleta:{consultados:0,parciais:1,novosItens:1,limiteAtingido:true}}),{indice})

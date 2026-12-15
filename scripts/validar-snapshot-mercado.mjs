@@ -14,6 +14,18 @@ const money = v => {
 const ids = a => Array.isArray(a) && a.length > 0 && a.length <= 100_000 &&
   new Set(a).size === a.length && a.every(n => Number.isSafeInteger(n) && n >= 0)
 const hash = value => createHash('sha256').update(value).digest('hex')
+// O produtor autenticado reconcilia as revisões/cancelamentos dos ZIPs oficiais
+// por identidade e publica os hashes dos arquivos lidos por inteiro. Os hashes
+// são trilha de auditoria; não substituem a autenticação e a origem fixa do produtor.
+function reconciliacaoCompleta(doc, coverage) {
+  const r = doc.reconciliacao
+  const hashes = a => Array.isArray(a) && a.length > 0 && a.length <= 2 &&
+    new Set(a).size === a.length && a.every(h => /^[a-f0-9]{64}$/.test(h))
+  return r?.fonte === 'SEGES/PNCP' && day(r.de) && day(r.ate) && r.de <= r.ate &&
+    Date.parse(r.ate) - Date.parse(r.de) <= 62 * 86400_000 &&
+    hashes(r.resultados) && hashes(r.compras) && r.resultados.length === r.compras.length &&
+    [...coverage.keys()].every(k => k.slice(0, 10) >= r.de && k.slice(0, 10) <= r.ate)
+}
 function parse(buffer) {
   ensure(Buffer.isBuffer(buffer) && buffer.length > 1 && buffer.length <= MAX_BYTES,
     'artefato ausente ou acima do limite do leitor atual')
@@ -112,10 +124,20 @@ export function validarSnapshotMercado(base, candidate, active = null) {
             'itens ou completude anterior do PCA regrediram')
         }
       } else {
+        const revisada = reconciliacaoCompleta(next.documents.panorama, next.coverage)
+        const antes = new Map(), depois = new Map()
         for (const [key, row] of prior.coverage) {
           const n = next.coverage.get(key)
-          ensure(n && n.outcomes >= row.outcomes, 'cobertura anterior por dia e UF regrediu')
+          ensure(n && (n.outcomes >= row.outcomes || revisada), 'cobertura anterior por dia e UF regrediu')
+          const d = key.slice(0, 10)
+          antes.set(d, (antes.get(d) ?? 0) + row.outcomes)
+          depois.set(d, (depois.get(d) ?? 0) + n.outcomes)
         }
+        // Cancelamentos oficiais podem reduzir uma UF sem invalidar toda a carga.
+        // Ainda exige todos os pares anteriores e retém a versão ativa se a leitura
+        // do conjunto anterior de UFs cair mais de 30% em qualquer dia.
+        for (const [d, n] of antes) ensure(depois.get(d) * 10 >= n * 7,
+          'resultados anteriores do dia caíram mais de 30%')
       }
     }
     return { decision: 'accept', expectedDigest: prior?.metadata.digest ?? null, metadata: next.metadata }

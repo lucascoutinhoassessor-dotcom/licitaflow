@@ -1,6 +1,7 @@
 import { consultarCsvPca } from './coletar-pca-csv.mjs'
 import { consultarOrgaoPca } from '../server/mercado-pca.js'
 import { validarSnapshotMercado } from './validar-snapshot-mercado.mjs'
+import { isDeepStrictEqual } from 'node:util'
 
 const MAX_ALVOS = 3
 const MAX_REQUISICOES = 51 // três alvos: até 7 JSON + 10 CSV/metadados cada
@@ -18,8 +19,9 @@ const fromKey = key => { const [, cnpj, ano] = ALVO.exec(key); return { cnpj, an
 // só avança se cresceu com itens verificados; não equivale a "sem dados novos".
 export function artefatoPcaConfirmado(resultado) {
   const c = resultado?.coleta
-  if (!c || (c.itensRecusados > 0 && !c.novosItens) ||
-      (!c.consultados && !(c.parciais > 0 && c.novosItens > 0))) {
+  const alterados = (c?.novosItens ?? 0) + (c?.itensAtualizados ?? 0)
+  if (!c || (c.itensRecusados > 0 && !alterados) ||
+      (!c.consultados && !(c.parciais > 0 && alterados > 0))) {
     throw new Error('O PNCP não confirmou uma consulta completa nem itens novos verificáveis do PCA.')
   }
   return { indice: resultado.indice }
@@ -41,7 +43,7 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
   const automatico = ((hora % conhecidos.length) + conhecidos.length) % conhecidos.length
   const alvosUnicos = [...new Set((alvos ?? [fromKey(conhecidos[automatico])]).map(chave))].map(fromKey)
   const coleta = { tentados:0, consultados:0, parciais:0, semPlanosRetornados:0, alternativasConfirmadas:0,
-    indisponiveis:0, requisicoes:0, novosPlanos:0, novosItens:0, itensRecusados:0, limiteAtingido:false }
+    indisponiveis:0, requisicoes:0, novosPlanos:0, novosItens:0, itensAtualizados:0, itensRecusados:0, limiteAtingido:false }
   const primario = AbortSignal.timeout(16_000)
   const signal = sinal ? AbortSignal.any([sinal, primario]) : primario
   signal.throwIfAborted()
@@ -85,7 +87,7 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
     else { coleta.indisponiveis++; continue }
     const verified = new Map((result.planosVerificados ?? []).map(p => [p.id,p]))
     for (const item of result.itens) {
-      if (items.has(item.id)) continue
+      const anterior = items.get(item.id)
       const planId = item.id.slice(0, item.id.lastIndexOf('/'))
       const plan = verified.get(planId)
       if (!plan || !plan.uf || !plan.esfera || plan.orgao === cnpj ||
@@ -95,6 +97,18 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
       const existing = plans.get(planId)
       if (existing && (existing.orgao !== plan.orgao || existing.uf !== plan.uf || existing.esfera !== plan.esfera)) {
         coleta.itensRecusados++; continue
+      }
+      if (anterior) {
+        // Uma resposta incompleta não apaga campos já verificados. A linha inteira
+        // só é substituída quando conserva identidade e completude anteriores.
+        if (anterior.orgao !== item.orgao || anterior.uf !== item.uf || anterior.esfera !== item.esfera ||
+            (anterior.dataDesejada && !item.dataDesejada) ||
+            (anterior.valorEstimado !== null && item.valorEstimado === null)) continue
+        if (!isDeepStrictEqual(anterior, item)) {
+          items.set(item.id, item)
+          coleta.itensAtualizados++
+        }
+        continue
       }
       if (items.size >= MAX_ITENS || (!existing && plans.size >= MAX_ITENS)) {
         coleta.limiteAtingido = true
@@ -108,7 +122,7 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
   // On a caller cancellation never return an artifact for promotion.
   sinal?.throwIfAborted()
   if (primario.aborted) coleta.limiteAtingido = true
-  if (plans.size === raw.planos.length && items.size === raw.itens.length) return { indice:indiceBuffer, coleta }
+  if (plans.size === raw.planos.length && items.size === raw.itens.length && !coleta.itensAtualizados) return { indice:indiceBuffer, coleta }
 
   const time = Object.fromEntries(BRASILIA.formatToParts(agora).map(({ type, value }) => [type,value]))
   const dataColeta = [time.year, time.month, time.day].join('-')

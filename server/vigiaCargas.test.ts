@@ -36,10 +36,14 @@ describe('avaliarCarga', () => {
     expect(avaliarCarga(mercado, [], agora)).toMatchObject({ situacao: 'disparada', disparar: true })
     expect(avaliarCarga(mercado, [run('2026-12-12T10:41:00Z', 'failure', 'completed', 'workflow_dispatch')], agora)).toMatchObject({ disparar: true })
   })
-  it('avisa depois de 2 falhas ou 8 h sem rodar', () => {
+  it('avisa depois de 2 falhas, mas recupera uma rodada esquecida há mais de 8 h', () => {
     const duas = [run('2026-12-12T10:45:00Z', 'failure'), run('2026-12-12T09:50:00Z', 'failure')]
     expect(avaliarCarga(mercado, duas, agora)).toMatchObject({ situacao: 'atrasada', avisar: true })
-    expect(avaliarCarga(mercado, [], new Date('2026-12-12T18:00:00Z'))).toMatchObject({ situacao: 'atrasada', avisar: true })
+    expect(avaliarCarga(mercado, [], new Date('2026-12-13T02:00:00Z'))).toMatchObject({ situacao: 'disparada', disparar: true })
+    expect(avaliarCarga(derrotas, [], new Date('2026-12-12T18:00:00Z'))).toMatchObject({ disparar: true })
+  })
+  it('não sobrepõe execução antiga ainda em andamento', () => {
+    expect(avaliarCarga(mercado, [run('2026-12-11T09:40:00Z', null, 'in_progress')], agora)).toMatchObject({ situacao: 'aguardando' })
   })
 })
 
