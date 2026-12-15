@@ -423,6 +423,8 @@ function falha(e) {
 /** Estado da máquina mandado com o sinal de vida (o master vê quem está dando lances agora). */
 function estadoMaquina() {
   const itens = []
+  const ultimaLeitura = vigiaStatus.ultimaLeitura
+  const leituraValida = typeof ultimaLeitura === 'string' && Number.isFinite(Date.parse(ultimaLeitura)) && Date.parse(ultimaLeitura) <= Date.now()
   for (const [id, reg] of portais) {
     for (const it of reg.ctx.estado.values()) {
       if (!it.chave) continue
@@ -430,7 +432,7 @@ function estadoMaquina() {
       if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
     }
   }
-  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true }
+  return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true, ...(leituraValida ? { ultima_leitura_confirmada_em: ultimaLeitura } : {}) }
 }
 
 /** Registro de cada mudança feita pelo cliente num item: liga, desliga, mínimo, desconto, quando dar lances. */
