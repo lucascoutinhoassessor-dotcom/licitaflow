@@ -18,6 +18,8 @@ import { carregarCentralDoVigia } from './central-avisos.js'
 import { abrirPortalPelaPonte } from './abrir-portal.js'
 import { prepararChecklistVigia } from './checklist-vigia.js'
 import { chaveUltimaLeitura, confirmarSinalDeLeitura, criarCicloVigia, criarPublicacaoDeLeitura, estadoPortal } from './ciclo-vigia.js'
+import conexao from '../../desktop/src/conexao.cjs'
+import { criarRetomadaPortal } from './retomar-portal.js'
 
 /* global __SUPABASE_URL__, __SUPABASE_ANON__, __VERSAO_APP__, __REVISAO_PAINEL__, __CODIGO_APK_VIGIA__ */
 const CFG = { url: __SUPABASE_URL__, anon: __SUPABASE_ANON__, versaoApp: __VERSAO_APP__ }
@@ -25,7 +27,7 @@ export const LINK_APK = 'https://licitaforce.com.br/baixar/sentinela.apk'
 const SITE = 'https://licitaforce.com.br'
 
 const nativo = typeof window !== 'undefined' ? window.LFNativo ?? null : null
-const sb = CFG.url && CFG.anon ? createClient(CFG.url, CFG.anon, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }) : null
+const sb = CFG.url && CFG.anon ? createClient(CFG.url, CFG.anon, { global: { fetch: conexao.criarFetchComLimite() }, auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }) : null
 
 const $ = (id) => document.getElementById(id)
 const agoraISO = () => new Date().toISOString()
@@ -59,7 +61,8 @@ function respostaPortal(id, json) {
 
 // ---------- conta e organização ----------
 async function carregarConta() {
-  const { data: { session } } = await sb.auth.getSession()
+  const { data: { session }, error } = await sb.auth.getSession()
+  if (error) throw new Error(conexao.mensagemErroDeConexao(error) ?? 'Não foi possível verificar a conta do LicitaForce agora.')
   if (st.usuario?.id !== session?.user?.id) {
     st.orgs = []; st.org = null; st.empresas = []
     limparCentral()
@@ -90,6 +93,7 @@ const publicacaoLeitura = criarPublicacaoDeLeitura(async ({ org, usuario, nome, 
   const versao = String(nativo.versao?.() ?? '').slice(0, 20) || null
   const ajustes = lerAjustes()
   const estado = { ...estadoPortal(logado, leituraConfirmada ? false : st.loginRecusado, leituraConfirmada ? false : st.leituraFalhou), celular: true, ...(lidaEm ? { ultima_leitura_confirmada_em: lidaEm } : {}), ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) }
+  try { if (nativo.diagnosticoVigia) estado.execucao = JSON.parse(nativo.diagnosticoVigia()) } catch { /* versões antigas não oferecem diagnóstico */ }
   const tabela = sb.from('pav_computadores')
   const registro = aparelho
     ? tabela.update({ estado }).eq('org_id', org).eq('user_id', usuario).eq('id', aparelho).eq('nome', nome).eq('tipo', 'android')
@@ -111,6 +115,7 @@ async function sinalizar() {
   const vigente = () => nativo.vigiaLigado?.() && st.org?.id === orgId && st.usuario?.id === usuario
   const ap = await publicacaoLeitura({ org: orgId, usuario, nome: nomeAparelho(), vigente })
   if (!ap?.id || !vigente()) return null
+  nativo.sinalConfirmado?.()
   st.erroSinal = ''
   st.aparelhoId = ap.id
   return { orgId, logado: !!nativo.portalLogado?.() }
@@ -139,8 +144,20 @@ async function acompanhar({ orgId, logado }) {
 
 const ciclo = criarCicloVigia({
   sinalizar, acompanhar, concluir: () => { desenhar(); void atualizarCentral() },
-  erroSinal: (e) => { st.erroSinal = e?.message ?? String(e) },
-  erroLeitura: (e) => { st.erro = e?.message ?? String(e); mudarStatus(st.erro) },
+  erroSinal: (e) => { st.erroSinal = conexao.mensagemErroDeConexao(e) ?? e?.message ?? String(e) },
+  erroLeitura: (e) => { st.erro = conexao.mensagemErroDeConexao(e) ?? e?.message ?? String(e); mudarStatus(st.erro) },
+})
+
+const portalMudou = criarRetomadaPortal({
+  logado: () => nativo?.portalLogado?.(),
+  atualizar: () => desenhar(),
+  retomar: () => {
+    st.loginRecusado = false
+    st.logadoAntes = true
+    st.erro = ''
+    mudarStatus('Login reconhecido no Compras.gov.br. Aguardando a confirmação da leitura.')
+    void ciclo()
+  },
 })
 
 async function lerCompras() {
@@ -600,7 +617,7 @@ async function sair() {
 }
 
 function iniciar() {
-  window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou: () => desenhar(),
+  window.lfCelular = { ciclo: () => void ciclo(), respostaPortal, portalMudou,
     ajustesMudaram: () => desenhar(), fecharGuiaAjuste,
     resultadoAjuste: (qual, abriu) => {
       if (!$('guiaAjuste').open || qual !== pedidoAjuste) return

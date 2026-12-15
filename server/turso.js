@@ -331,7 +331,9 @@ export async function gravarEditais(turso, lista, agora = agoraIso()) {
     comandos.push(['delete from editais_fts where rowid = (select rowid from editais where controle = ?)', [n.controle]],
       ['insert into editais_fts(rowid, controle, texto) select rowid, controle, ? from editais where controle = ?', [n.texto, n.controle]])
   }
-  await turso.pipeline(comandos)
+  // Registro e índice precisam confirmar juntos. Se o índice falhar depois do insert,
+  // a próxima rodada veria a mesma data da fonte e nunca tentaria indexar o edital de novo.
+  await turso.transacao(comandos)
   return mudaram.length
 }
 

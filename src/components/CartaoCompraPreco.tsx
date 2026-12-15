@@ -55,10 +55,11 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
       <button type="button" onClick={() => setFicha(true)} aria-haspopup="dialog"
         className="mt-2 block break-words text-left font-semibold text-sky-700 hover:underline dark:text-sky-300">{titulo}</button>
       {abertura === 'indisponivel' && <p role="status" className="mt-1 text-sm text-muted-foreground">Não foi possível identificar este edital. Tente novamente ou abra a ficha do item.</p>}
-      <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-3 text-sm sm:grid-cols-4">
+      <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-3 text-sm sm:grid-cols-5">
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Data do registro</dt><dd className="mt-0.5 font-semibold">{formatarData(c.data ?? c.dataCompra)}</dd></div>
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Quantidade</dt><dd className="mt-0.5 font-semibold">{c.quantidade?.toLocaleString('pt-BR') ?? '—'}</dd></div>
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Unidade</dt><dd className="mt-0.5 break-words font-semibold">{c.unidade || '—'}</dd></div>
+        <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Marca</dt><dd className="mt-0.5 break-words font-semibold">{c.marca?.trim() || 'Não informada pela fonte'}</dd></div>
         <div><dt className="text-[11px] font-semibold uppercase text-muted-foreground">Homologado (unit.)</dt><dd className="mt-0.5 font-bold text-emerald-700 dark:text-emerald-300">{formatarMoeda(c.preco)}</dd></div>
       </dl>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
@@ -67,7 +68,6 @@ export default function CartaoCompraPreco({ compra: c }: { compra: CompraPreco }
             {podeAbrirEmpresa && c.cnpj && /^\d{14}$/.test(c.cnpj)
               ? <Link to={`/app/analise-empresas/${c.cnpj}`} className="font-semibold hover:underline">{c.fornecedor}</Link>
               : <span className="font-semibold">{c.fornecedor}</span>}</p>}
-          {c.marca && <p className="text-xs text-muted-foreground">Marca: {c.marca}</p>}
         </div>
         <button type="button" onClick={() => setFicha(true)} aria-haspopup="dialog"
           className="inline-flex min-h-9 shrink-0 items-center rounded-full border px-4 text-xs font-semibold hover:bg-muted">Ver ficha do item</button>

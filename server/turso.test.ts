@@ -575,9 +575,38 @@ describe('endereço /api/oportunidades', () => {
     const r = resposta(); await h({ method: 'POST', query: { acao: 'turso-buscar' }, headers: { authorization: 'Bearer t' }, body: { filtros: {}, pagina: 1 } }, r)
     expect(r.status).toHaveBeenCalledWith(409)
   })
+  it('uma resposta antecipada não deixa validação de sessão solta em segundo plano', async () => {
+    const validarSessao = vi.fn(async () => 'sessao-antecipada')
+    const h = criarHandler({ env: { SUPABASE_URL: 'https://s', SUPABASE_ANON_KEY: 'a' }, validarSessao })
+    const r = resposta()
+    await h({ method: 'POST', query: { acao: 'turso-buscar' }, headers: { authorization: 'Bearer antecipada' } }, r)
+    expect(r.status).toHaveBeenCalledWith(409)
+    expect(validarSessao).not.toHaveBeenCalled()
+  })
 })
 
 describe('economia de cota no Turso', () => {
+  it('falha no índice de busca desfaz a página e permite reprocessar os mesmos registros da fonte', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const { gravarEditais } = await import('./turso.js')
+    const quebrarIndice = (comandos: [string, unknown[]?][]) => comandos.map(([sql, args]) =>
+      [sql.startsWith('insert into editais_fts') ? 'insert into indice_indisponivel values (?)' : sql, args] as [string, unknown[]?])
+    const comFalha = { ...t,
+      pipeline: (c: [string, unknown[]?][]) => t.pipeline(quebrarIndice(c)),
+      transacao: (c: [string, unknown[]?][]) => t.transacao(quebrarIndice(c)),
+    }
+    const novos = [edital(9801, { objetoCompra: 'Aquisição de impressoras' }), edital(9802)]
+    await expect(gravarEditais(comFalha as never, novos)).rejects.toThrow(/indice_indisponivel/)
+    expect(await t.consultar('select controle from editais')).toEqual([])
+    expect(await gravarEditais(t as never, novos)).toBe(2)
+    expect((await buscarTurso(t as never, { busca: 'impressora' })).data).toHaveLength(1)
+    const alterado = edital(9801, { objetoCompra: 'Aquisição de notebooks', dataAtualizacaoGlobal: pncpData(dias(1)) })
+    await expect(gravarEditais(comFalha as never, [alterado])).rejects.toThrow(/indice_indisponivel/)
+    expect((await buscarTurso(t as never, { busca: 'impressora' })).data).toHaveLength(1)
+    expect(await gravarEditais(t as never, [alterado])).toBe(1)
+    expect((await buscarTurso(t as never, { busca: 'notebook' })).data).toHaveLength(1)
+    expect((await buscarTurso(t as never, { busca: 'impressora' })).data).toHaveLength(0)
+  })
   async function preparar() {
     const turso = tursoLocal()
     const fetcher = vi.fn(async (url: string) => {
