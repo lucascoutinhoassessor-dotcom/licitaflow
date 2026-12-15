@@ -41,7 +41,10 @@ jobs:
         run: |
           git add dados-mercado src/data/mercado-panorama-historico.json src/data/mercado-indicadores-historico.json
           if git diff --cached --quiet; then echo "Sem mudança nos dados."; exit 0; fi
-          git -c user.name="LicitaForce dados" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Atualiza a Análise de mercado (carga diária)"
+          # O rebase também cria commits quando a main avança durante a coleta.
+          # A identidade precisa valer para commit e pull, não só para o primeiro.
+          git config user.name "LicitaForce dados"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Atualiza a Análise de mercado (carga diária)"
           git pull --rebase origin main
           git push origin HEAD:main
