@@ -6,6 +6,10 @@ import assert from 'node:assert/strict'
 
 const db = new PGlite()
 await db.exec(`
+-- Relógio apenas deste banco em memória. A entrega recusa mensagens de dias
+-- anteriores a now(); os cenários abaixo simulam a semana de 14/12/2026.
+create or replace function pg_catalog.now() returns timestamptz language sql stable
+as $$ select '2026-12-14 09:00-03'::timestamptz $$;
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create schema storage;
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);

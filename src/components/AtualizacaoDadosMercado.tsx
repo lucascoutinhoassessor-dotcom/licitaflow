@@ -51,7 +51,7 @@ function HistoricoBase({ h }: { h:Historico['bases'][number] }) {
   </section>
 }
 
-function CargaMercadoLinha({ base,status,historico }: {base:Base;status?:Status;historico?:Historico['bases'][number]}) {
+function CargaMercadoLinha({ base,status,historico,statusAntigo=false }: {base:Base;status?:Status;historico?:Historico['bases'][number];statusAntigo?:boolean}) {
   const query = useQueryClient()
   const pedir = useMutation({
     mutationFn:async () => {
@@ -82,12 +82,12 @@ function CargaMercadoLinha({ base,status,historico }: {base:Base;status?:Status;
       ? `Última versão publicada pelo coletor: ${formatarDataHora(status.ultimo_sucesso)}.${status.atualizado_ate ? ` Dados até ${status.atualizado_ate.split('-').reverse().join('/')}.` : ''}`
       : 'Ainda não houve publicação de uma nova versão por este coletor. O recorte já publicado continua disponível. Uma consulta sem dados novos não muda a versão.'}</p>
     <Button tamanho="sm" type="button" aria-label={`Atualizar base agora: ${NOMES[base]}`} carregando={pedir.isPending}
-      disabled={!status || ocupado || preparando || pedir.isPending || espera} onClick={()=>pedir.mutate()}>
+      disabled={!status || statusAntigo || ocupado || preparando || pedir.isPending || espera} onClick={()=>pedir.mutate()}>
       <RefreshCw className="h-4 w-4" aria-hidden="true" /> Atualizar base agora
     </Button>
     <div role="status" className="space-y-1 text-xs text-muted-foreground">
       {!status && <p>Indisponível até que o coletor separado esteja conectado.</p>}
-      {p && <p>{p.estado==='concluida' && p.motivo==='sem_alteracao' ? 'Consulta concluída: a fonte não tinha nada novo desde a última rodada. A base foi mantida.'
+      {p && <p>{p.estado==='concluida' && p.motivo==='sem_alteracao' ? 'Consulta concluída sem alterações no recorte consultado. A base foi mantida.'
         : p.estado==='concluida' ? 'Carga validada e disponível. As telas mostram a versão nova em até 3 minutos.' : MENSAGENS[p.estado]} {p.origem==='manual'?'Manual':'Automática'} · {formatarDataHora(p.solicitado_em)}</p>}
       {status?.linhas != null && <p>Registros na versão ativa: {status.linhas.toLocaleString('pt-BR')}.</p>}
       {a==='ocupada_outra' && <p>A outra base está sendo atualizada. Tente novamente em instantes.</p>}
@@ -128,7 +128,7 @@ export default function AtualizacaoDadosMercado() {
       Este botão não mexe em Oportunidades (coletor próprio, de hora em hora, no card “Catálogo de oportunidades”), no Histórico de preços
       (consulta ao vivo) nem na Análise de empresas (arquivo publicado com o site e derrotas carregadas aos domingos).
     </p>
-    {q.isError && <p className="text-xs text-muted-foreground" role="alert">{q.error.message} <button type="button" className="underline" onClick={()=>q.refetch()}>Tentar novamente</button></p>}
+    {q.isError && <p className="text-xs text-muted-foreground" role="alert">{q.error.message} {q.data && 'Exibindo o último estado confirmado; aguarde a reconexão antes de atualizar.'} <button type="button" className="underline" onClick={()=>q.refetch()}>Tentar novamente</button></p>}
     {h.data?.hoje && <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>Rodadas do dia (horário de Brasília)</span>
       <input type="date" aria-label="Dia das rodadas" className="min-w-0 rounded border bg-card px-2 py-1"
@@ -138,6 +138,6 @@ export default function AtualizacaoDadosMercado() {
     {h.isError && <p className="text-xs text-muted-foreground" role="alert">{h.error.message} <button type="button" className="underline" onClick={()=>{if(dia)setDia('');else void h.refetch()}}>Tentar novamente</button></p>}
     {h.isLoading && <p className="text-xs text-muted-foreground" role="status">Consultando histórico de rodadas.</p>}
     <div className="grid gap-3 md:grid-cols-2">{(Object.keys(NOMES) as Base[]).map(b=><CargaMercadoLinha key={b} base={b}
-      status={q.isError?undefined:q.data?.bases.find(x=>x.base===b)} historico={h.isError?undefined:h.data?.bases.find(x=>x.base===b)}/>)}</div>
+      status={q.data?.bases.find(x=>x.base===b)} statusAntigo={q.isError} historico={h.data?.bases.find(x=>x.base===b)}/>)}</div>
   </Card>
 }

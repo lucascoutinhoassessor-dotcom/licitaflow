@@ -41,7 +41,8 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
   const conhecidos = [...new Set(raw.planos.map(p => p.id.split('/').slice(0,2).join('/')))].sort()
   const hora = Math.floor(agora.getTime() / 3_600_000)
   const automatico = ((hora % conhecidos.length) + conhecidos.length) % conhecidos.length
-  const alvosUnicos = [...new Set((alvos ?? [fromKey(conhecidos[automatico])]).map(chave))].map(fromKey)
+  const rodada = Array.from({length:Math.min(MAX_ALVOS,conhecidos.length)},(_,i)=>fromKey(conhecidos[(automatico+i)%conhecidos.length]))
+  const alvosUnicos = [...new Set((alvos ?? rodada).map(chave))].map(fromKey)
   const coleta = { tentados:0, consultados:0, parciais:0, semPlanosRetornados:0, alternativasConfirmadas:0,
     indisponiveis:0, requisicoes:0, novosPlanos:0, novosItens:0, itensAtualizados:0, itensRecusados:0, limiteAtingido:false }
   const primario = AbortSignal.timeout(16_000)

@@ -4,6 +4,7 @@ import { lerArtefatosLocais, validarEAplicarCarga } from './integracao-carga-mer
 import { conectarCargaMercado } from './consumir-carga-mercado.mjs'
 import { lerSnapshotDinamicoMercado } from '../server/mercado-snapshot-dinamico.js'
 import { limparProtecoes } from '../server/protecao.js'
+import { coletorComPrazo } from '../server/mercado-carga-http.js'
 
 const coletar=()=>lerArtefatosLocais('homologadas','src/data')
 function mocked(initial=null){
@@ -78,6 +79,22 @@ test('sem configuração ou redirecionamento, não transmite dados fora do desti
 })
 
 function cargaTemPar(s){return s?.panorama?.dias.length>0&&s?.panorama?.dias.length===s?.indicadores?.dias.length}
+
+test('fonte pendurada encerra a reserva e uma resposta tardia não promove dados',async()=>{
+  const ctx=mocked()
+  let liberar, sinal
+  const pendurada=new Promise(resolve=>{liberar=resolve})
+  const coletarLimitado=coletorComPrazo((_b,_ativos,abort)=>{sinal=abort;return pendurada},Date.now()+15)
+  const r=await validarEAplicarCarga({base:'homologadas',rpc:ctx.rpc,coletar:coletarLimitado,basePublicada:coletar})
+  assert.equal(r.estado,'mantida')
+  assert.equal(sinal.aborted,true)
+  assert.equal(ctx.chamadas.at(-1)[1].p_motivo,'fonte')
+  const n=ctx.chamadas.length
+  liberar(await coletar())
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(ctx.chamadas.length,n)
+  assert.equal(ctx.snapshot(),null)
+})
 
 test('planeja só partições consecutivas sem inventar cobertura do mês intermediário',async()=>{
   const {janelaArquivosMercado}=await import('./rodar-mercado-independente.mjs')
