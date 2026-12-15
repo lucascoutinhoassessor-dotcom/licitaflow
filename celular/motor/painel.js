@@ -323,17 +323,19 @@ function limparCentral(fechar = true) {
 }
 
 async function atualizarCentral(forcar = false) {
-  if (!sb || !nativo || document.hidden || !st.usuario || !st.org) return
+  if (!sb || !nativo || (document.hidden && !nativo.vigiaLigado?.()) || !st.usuario || !st.org) return
   const usuario = st.usuario.id, org = st.org.id
   const chave = usuario + ':' + org
   if (avisoChave !== chave) { limparCentral(Boolean(avisoChave)); avisoChave = chave }
   if (avisoConsulta || (!forcar && Date.now() - avisoMomento < 60_000)) return
   const rodada = ++avisoRodada
   const atual = () => rodada === avisoRodada && st.usuario?.id === usuario && st.org?.id === org
+  const consultadoEm = Date.now()
   avisoConsulta = carregarCentralDoVigia(sb, usuario, org)
   try {
     const dados = await avisoConsulta
     if (!atual()) return
+    nativo.sincronizarAvisos?.(JSON.stringify({ org, usuario, nome: st.org.nome, naoLidas: dados.naoLidas, consultadoEm, orgUnica: st.orgs.length === 1 }))
     $('avisosTotal').textContent = dados.naoLidas > 99 ? '99+' : String(dados.naoLidas)
     $('avisosTotal').hidden = dados.naoLidas === 0
     $('abrirAvisos').setAttribute('aria-label', dados.naoLidas ? `Notificações, ${dados.naoLidas} não lidas` : 'Notificações')
@@ -606,6 +608,7 @@ async function sair() {
     }
     limparCentral()
     st.usuario = null; st.orgs = []; st.org = null; st.empresas = []; st.vigia = null
+    nativo?.limparAvisos?.()
     st.logadoAntes = false; st.loginRecusado = false; st.leituraFalhou = false; st.erroSinal = ''; st.erro = ''
   } catch {
     aviso.textContent = 'Não foi possível confirmar a saída. Confira a conexão e tente de novo.'

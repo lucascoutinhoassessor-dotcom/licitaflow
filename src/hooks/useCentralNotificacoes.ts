@@ -12,8 +12,8 @@ export function useCentralNotificacoes(pagina=1,soNaoLidas=false){
   const atualizar=()=>{void qc.invalidateQueries({queryKey:CHAVE_NOTIFICACOES})}
   const aoPush=(e:MessageEvent)=>{if(e.data?.tipo==='push-ping')atualizar()}
   const aoVoltar=()=>{if(document.visibilityState==='visible')atualizar()}
-  navigator.serviceWorker?.addEventListener('message',aoPush);document.addEventListener('visibilitychange',aoVoltar)
-  return()=>{navigator.serviceWorker?.removeEventListener('message',aoPush);document.removeEventListener('visibilitychange',aoVoltar)}
+  navigator.serviceWorker?.addEventListener('message',aoPush);document.addEventListener('visibilitychange',aoVoltar);window.addEventListener('lf-app-avisos',atualizar)
+  return()=>{navigator.serviceWorker?.removeEventListener('message',aoPush);document.removeEventListener('visibilitychange',aoVoltar);window.removeEventListener('lf-app-avisos',atualizar)}
  },[qc])
  return q
 }

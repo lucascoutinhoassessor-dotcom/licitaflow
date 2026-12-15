@@ -33,14 +33,14 @@ android {
         create("sentinela") {
             dimension = "app"
             applicationId = "br.com.licitaforce.celular"
-            versionCode = 15
-            versionName = "1.2.12"
+            versionCode = 16
+            versionName = "1.2.13"
         }
         create("licitaforce") {
             dimension = "app"
             applicationId = "br.com.licitaforce.app"
-            versionCode = 8
-            versionName = "1.0.7"
+            versionCode = 9
+            versionName = "1.0.8"
             if (firebase.getProperty("app_id").orEmpty().isNotBlank()) {
                 resValue("string", "google_app_id", firebase.getProperty("app_id"))
                 resValue("string", "google_api_key", firebase.getProperty("api_key"))
@@ -72,7 +72,7 @@ android {
 }
 
 dependencies {
-    add("testSentinelaImplementation", "junit:junit:4.13.2")
+    testImplementation("junit:junit:4.13.2")
     // Só o app LicitaForce usa o Firebase (avisos com o app fechado).
     add("licitaforceImplementation", "com.google.firebase:firebase-messaging:24.1.0")
 }

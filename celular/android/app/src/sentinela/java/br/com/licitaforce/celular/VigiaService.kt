@@ -382,6 +382,8 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         @JavascriptInterface fun nomeAparelho(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(80)
         @JavascriptInterface fun portalLogado(): Boolean = ok() && portalLogado
         @JavascriptInterface fun vigiaLigado(): Boolean = ligado(this@VigiaService)
+        @JavascriptInterface fun sincronizarAvisos(json: String): Boolean = ok() && SincroniaDoSino.atualizar(this@VigiaService, json, abrirApp())
+        @JavascriptInterface fun limparAvisos() { if (ok()) SincroniaDoSino.limpar(this@VigiaService) }
         @JavascriptInterface fun sinalConfirmado() {
             if (!ok()) return
             principal.post {
@@ -458,9 +460,9 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             principal.post { atualizarFixa() }
         }
 
-        @JavascriptInterface fun notificar(titulo: String, texto: String, tag: String) {
-            if (!ok()) return
-            principal.post { avisar(titulo.take(120), texto.take(600), tag.take(80)) }
+        @JavascriptInterface fun notificar(titulo: String, texto: String, tag: String): Boolean {
+            if (!ok()) return false
+            return avisar(titulo.take(120), texto.take(600), tag.take(80))
         }
 
         @JavascriptInterface fun atualizarApp() {
@@ -576,7 +578,9 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         }.start()
     }
 
-    private fun avisar(titulo: String, texto: String, tag: String) {
+    private fun avisar(titulo: String, texto: String, tag: String): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CANAL_AVISOS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val n = Notification.Builder(this, CANAL_AVISOS)
             .setSmallIcon(R.drawable.ic_notificacao)
             .setContentTitle(titulo)
@@ -585,9 +589,10 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             .setAutoCancel(true)
             .setContentIntent(abrirApp())
             .build()
-        runCatching { getSystemService(NotificationManager::class.java).notify(tag, 0, n) }
+        if (runCatching { nm.notify(tag, 0, n) }.isFailure) return false
         // O som principal do LicitaForce (o áudio do master); baixa fora da thread principal.
         Thread { Som.tocar(this, "principal") }.start()
+        return true
     }
 
     // ---------- CPU acordada enquanto o vigia está ligado (renovada a cada ciclo) ----------

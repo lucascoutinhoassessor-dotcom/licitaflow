@@ -9,11 +9,12 @@ import { cn } from '@/lib/utils'
 import { mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { useOrg } from '@/providers/OrgProvider'
+import { useAuth } from '@/providers/AuthProvider'
 import {useCentralNotificacoes} from '@/hooks/useCentralNotificacoes'
 import {CHAVE_NOTIFICACOES,lerNotificacoes,destinoNotificacao,type NotificacaoCentral} from '@/lib/centralNotificacoes'
 import {ativarPush,estadoPush,precisaInstalar,type EstadoPush} from '@/lib/push'
 import { noAppNativo } from '@/lib/pwa'
-import {abrirAjustesNotificacoesDoApp, estadoNotificacoesDoApp, type EstadoNotificacoesAndroid} from '@/lib/appNativo'
+import {abrirAjustesNotificacoesDoApp, estadoNotificacoesDoApp, sincronizarSinoDoApp, type EstadoNotificacoesAndroid} from '@/lib/appNativo'
 
 type ItemSino = NotificacaoCentral
 
@@ -51,7 +52,8 @@ const botaoAcao = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg border bo
 
 /** Sino da barra superior: avisos do LicitaForce e mensagens das IAs, com "Marcar como lido". */
 export default function SinoAvisos() {
-  const {org}=useOrg()
+  const {org,organizacoes}=useOrg()
+  const {user}=useAuth()
   const qc = useQueryClient()
   const q = useCentralNotificacoes(1,true)
   const [aberto, setAberto] = useState(false)
@@ -91,6 +93,11 @@ export default function SinoAvisos() {
     } finally { setAtivando(false) }
   }
   const n = q.data?.naoLidas ?? 0
+
+  useEffect(() => {
+    if (!q.isSuccess || !org || !user) return
+    sincronizarSinoDoApp({ org: org.id, usuario: user.id, nome: org.nome, naoLidas: n, consultadoEm: q.data?.consultadoEm ?? 0, orgUnica: organizacoes.length === 1 })
+  }, [q.isSuccess, q.data?.consultadoEm, org, user, n, organizacoes.length])
 
   // Só o PWA espelha a barra. O sino tem escopo de organização; o Android nativo recebe avisos da conta toda.
   useEffect(() => {

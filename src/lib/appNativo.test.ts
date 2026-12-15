@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { abrirAjustesNotificacoesDoApp, estadoNotificacoesDoApp, cancelarAppNativo, esquecerRegistroApp, registrarAppNativo, tokenDoApp } from './appNativo'
+import { acompanharRegistroApp, abrirAjustesNotificacoesDoApp, estadoNotificacoesDoApp, cancelarAppNativo, esquecerRegistroApp, registrarAppNativo, sincronizarSinoDoApp, tokenDoApp } from './appNativo'
 
 const nav: Record<string, unknown> = {}
 const janela: Record<string, unknown> = {}
@@ -15,6 +15,40 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 const ok = () => vi.fn(async () => new Response('{}', { status: 200 }))
 
 describe('avisos no app Android', () => {
+  it('recupera inscrição após queda de rede e para as tentativas ao sair da conta', async () => {
+    vi.useFakeTimers()
+    const eventos = new EventTarget()
+    janela.addEventListener = eventos.addEventListener.bind(eventos)
+    janela.removeEventListener = eventos.removeEventListener.bind(eventos)
+    janela.LFSite = { tokenPush: () => 'tok'.repeat(10) }
+    const f = vi.fn().mockRejectedValueOnce(new Error('sem rede')).mockResolvedValue(new Response('{}', { status: 200 }))
+    const parar = acompanharRegistroApp('u1', 'acesso', f)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(f).toHaveBeenCalledTimes(2)
+    parar()
+    eventos.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(16 * 60_000)
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('consulta pendurada expira e permite recuperar a inscrição', async () => {
+    vi.useFakeTimers()
+    janela.LFSite = { tokenPush: () => 'tok'.repeat(10) }
+    const f = vi.fn().mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(new Response('{}', { status: 200 }))
+    const falha = expect(registrarAppNativo('u1', 'acesso', f)).rejects.toThrow('demorou')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await falha
+    expect(await registrarAppNativo('u1', 'acesso', f)).toBe(true)
+  })
+
+  it('envia a contagem do sino à ponte e não inventa confirmação de um app antigo', () => {
+    const dados = { org: 'org', usuario: 'user', nome: 'Empresa', naoLidas: 37, consultadoEm: 1000, orgUnica: true }
+    expect(sincronizarSinoDoApp(dados)).toBe(false)
+    const sincronizarAvisos = vi.fn((json: string) => Boolean(json))
+    janela.LFSite = { sincronizarAvisos }
+    expect(sincronizarSinoDoApp(dados)).toBe(true)
+    expect(JSON.parse(sincronizarAvisos.mock.calls[0][0])).toEqual(dados)
+  })
   it('fora do app não há token', () => {
     janela.LFSite = { tokenPush: () => 'x'.repeat(40) }
     nav.userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/131 Mobile'

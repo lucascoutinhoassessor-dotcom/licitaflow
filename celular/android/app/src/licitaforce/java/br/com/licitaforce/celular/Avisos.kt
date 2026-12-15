@@ -24,6 +24,7 @@ class Avisos : FirebaseMessagingService() {
             private set
         /** A tela do site avisa a página quando o token chega (para ela registrar o aparelho na conta). */
         @Volatile var aoToken: ((String) -> Unit)? = null
+        @Volatile var aoAviso: (() -> Unit)? = null
 
         /** Firebase configurado neste app (firebase.properties na compilação)? Sem ele, nada de push. */
         fun ativo(ctx: Context) = FirebaseApp.getApps(ctx).isNotEmpty()
@@ -72,6 +73,8 @@ class Avisos : FirebaseMessagingService() {
         val texto = d["texto"]?.trim().orEmpty()
         if (titulo.isEmpty() && texto.isEmpty()) return
         criarCanal(this)
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CANAL)?.importance == NotificationManager.IMPORTANCE_NONE) return
         // Só caminhos do próprio site: o link da notificação nunca leva para fora.
         val caminho = d["url"]?.takeIf { it.startsWith("/") && !it.startsWith("//") } ?: "/app/avisos"
         val abrir = Intent(this, SiteActivity::class.java).setData(Uri.parse("https://licitaforce.com.br$caminho"))
@@ -79,6 +82,7 @@ class Avisos : FirebaseMessagingService() {
         val tag = d["tag"]?.take(80) ?: "licitaforce"
         val pi = PendingIntent.getActivity(this, tag.hashCode(), abrir, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CANAL)
+            .addExtras(android.os.Bundle().apply { d["org"]?.let { putString("lf_org", it) } })
             .setSmallIcon(R.drawable.ic_notificacao)
             .setContentTitle(titulo.ifEmpty { "LicitaForce" })
             .setContentText(texto)
@@ -86,7 +90,8 @@ class Avisos : FirebaseMessagingService() {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        runCatching { getSystemService(NotificationManager::class.java).notify(tag, 1, n) }
+        if (runCatching { nm.notify(tag, 1, n) }.isFailure) return
+        aoAviso?.invoke()
         // O som que o aviso escolheu (o do master, por padrão), como no site.
         Som.tocar(this, d["som"])
     }

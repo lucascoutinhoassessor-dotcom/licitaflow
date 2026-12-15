@@ -456,6 +456,7 @@ export async function avisarPorPush(avisos, { chamar, webpush }) {
     const quem = new Set(membros.filter(m => m.org_id === p.org_id).map(m => m.user_id))
     const mais = p.titulos.length > 1 ? ` (+${p.titulos.length - 1} ${p.titulos.length > 2 ? 'outras mudanças' : 'outra mudança'})` : ''
     const msg = { titulo: `${p.alto ? 'Sentinela · Atenção' : 'Sentinela'}${p.contexto ? ` · ${p.contexto}` : ''}`.slice(0,120), texto: `${p.titulos[0]}${mais}`.slice(0,180), url: `/app/processos/${p.processo_id}`, tag: `sentinela-${p.processo_id}-${rodada}` }
+    msg.org = p.org_id
     return {p,quem,msg}
   })
   // O sino funciona mesmo sem permissão de push ou aparelhos cadastrados.
