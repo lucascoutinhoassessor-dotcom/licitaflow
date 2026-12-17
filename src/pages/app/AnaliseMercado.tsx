@@ -11,7 +11,7 @@ import { analisarMercado, buscarPanoramaDinamico, ESFERA_NOME, MODALIDADE_NOME, 
 import { ESTADOS_MAPA, MAPA_ALTURA, MAPA_LARGURA } from '@/lib/mapaBrasil'
 import { resumirPanoramaAmostra, type PanoramaAmostra, type MesMapaAmostra } from '@/lib/mercadoPanorama'
 import { resumirIndicadoresPanorama, type IndicadoresPanorama } from '@/lib/mercadoPanoramaIndicadores'
-import { selecionarPanoramaMercado, type FontePanoramaMercado } from '@/lib/mercadoPanoramaHistorico'
+import { buscarHistoricoMercado, type FontePanoramaMercado } from '@/lib/mercadoPanoramaHistorico'
 import { formatarCnpj, formatarMoeda } from '@/lib/format'
 import { normalizar } from '@/lib/portais'
 import { cn } from '@/lib/utils'
@@ -344,14 +344,26 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
     staleTime: 120_000, retry: false,
   })
   const [fonte, setFonte] = useState<FontePanoramaMercado>('historico')
-  const dados = selecionarPanoramaMercado(fonte, carga.data)
-  const geral = useMemo(() => resumirPanoramaAmostra({ de, ate }, dados?.panorama), [de, ate, dados])
-  const a = useMemo(() => uf ? resumirPanoramaAmostra({ de, ate, uf }, dados?.panorama) : geral, [de, ate, uf, geral, dados])
+  // Histórico verificado: resumido no servidor (três anos não cabem no navegador). Coleta atual: amostra pequena, local.
+  const historico = useQuery({
+    queryKey: ['mercado-historico', de, ate, uf],
+    enabled: fonte === 'historico',
+    queryFn: ({ signal }) => buscarHistoricoMercado({ de, ate, uf }, signal),
+    staleTime: 10 * 60_000, retry: 1,
+  })
+  const coleta = fonte === 'coleta' ? carga.data ?? undefined : undefined
+  const geralColeta = useMemo(() => resumirPanoramaAmostra({ de, ate }, coleta?.panorama), [de, ate, coleta])
+  const aColeta = useMemo(() => uf ? resumirPanoramaAmostra({ de, ate, uf }, coleta?.panorama) : geralColeta, [de, ate, uf, geralColeta, coleta])
+  const h = fonte === 'historico' ? historico.data : undefined
+  const vazio: PanoramaAmostra = { porUf: [], porMes: [], valor: 0, itens: 0, de: null, ate: null }
+  const geral = fonte === 'historico' ? h?.geral ?? vazio : geralColeta
+  const a = fonte === 'historico' ? h?.recorte ?? vazio : aColeta
   const disponivel = !filtroSemCobertura && a.de !== null
   const porUf = filtroSemCobertura ? [] : geral.porUf
-  const indicadores = useMemo(() => disponivel ? resumirIndicadoresPanorama({ de, ate, uf }, dados?.indicadores) : null, [de, ate, uf, disponivel, dados])
+  const indicadoresColeta = useMemo(() => disponivel && coleta ? resumirIndicadoresPanorama({ de, ate, uf }, coleta.indicadores) : null, [de, ate, uf, disponivel, coleta])
+  const indicadores = disponivel ? (fonte === 'historico' ? h?.indicadores ?? null : indicadoresColeta) : null
   const dataCurta = (v: string) => v.split('-').reverse().join('/')
-  const ultimoDia = useMemo(() => dados?.panorama.dias.reduce((m, d) => (d.day > m ? d.day : m), '') || null, [dados])
+  const ultimoDia = fonte === 'historico' ? h?.ultimoDia ?? null : (coleta?.panorama.dias.reduce((m, d) => (d.day > m ? d.day : m), '') || null)
   const [modal, setModal] = useState<AnguloPanorama | null>(null)
   const fechar = () => setModal(null)
 
@@ -360,6 +372,8 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
       <Button type="button" tamanho="sm" variante={fonte === 'historico' ? 'primario' : 'contorno'} aria-pressed={fonte === 'historico'} onClick={() => setFonte('historico')}>Histórico verificado</Button>
       <Button type="button" tamanho="sm" variante={fonte === 'coleta' ? 'primario' : 'contorno'} aria-pressed={fonte === 'coleta'} onClick={() => setFonte('coleta')}>Coleta atual</Button>
     </div>
+    {fonte === 'historico' && historico.isFetching && <p role="status" className="text-xs text-muted-foreground">Consultando o histórico.</p>}
+    {fonte === 'historico' && historico.isError && <p role="alert" className="text-xs text-muted-foreground">{historico.error.message} <button type="button" className="underline" onClick={() => void historico.refetch()}>Tentar novamente</button></p>}
     {fonte === 'coleta' && carga.isFetching && <p role="status" className="text-xs text-muted-foreground">Consultando a atualização da base.</p>}
     {fonte === 'coleta' && !carga.isFetching && !carga.data && <p className="text-xs text-muted-foreground">Sem carga mais recente confirmada. Exibindo o recorte publicado.</p>}
     <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-5">

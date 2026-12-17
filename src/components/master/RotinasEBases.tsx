@@ -73,7 +73,7 @@ export default function RotinasEBases() {
     },
     {
       id: 'mercado', nome: 'Análise de mercado (homologações)', data: mercadoAte,
-      detalhe: est.mercado ? `Meses publicados: ${est.mercado.meses.map((m) => m.split('-').reverse().join('/')).join(', ')}` : 'Arquivo não encontrado no build.',
+      detalhe: est.mercado ? `${est.mercado.meses.length} meses publicados (${est.mercado.meses[0].split('-').reverse().join('/')} a ${est.mercado.meses.at(-1)!.split('-').reverse().join('/')})` : 'Arquivo não encontrado no build.',
       como: 'Automática: carga diária às 06:23 (GitHub Actions → "Atualizar Análise de mercado"), com os resultados do dia anterior pela API do Compras.gov. Cada carga publica o site de novo.', situacao: avaliarData(mercadoAte, 3),
     },
     {

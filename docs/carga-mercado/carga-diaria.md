@@ -32,8 +32,20 @@ primeiro classificado; o dia é a data do resultado e a UF é a da unidade compr
   2. relê os últimos 10 dias e os de 14 e 21 dias atrás: os resultados de um dia aparecem na API ao longo da semana
      seguinte (em 11/12/2026, de 05/12 em diante ainda vinha zero);
   3. guarda um resumo por dia em `dados-mercado/dias/AAAA-MM-DD.json.gz` (cerca de 60 KB por dia útil; 400 dias guardados);
-  4. monta `src/data/mercado-panorama-historico.json` e `mercado-indicadores-historico.json`.
+  4. monta um arquivo por mês em `server/dados-mercado-historico/AAAA-MM.json.gz`. Só o mês atual e o anterior são
+     refeitos todo dia; os meses fechados ficam como foram publicados (o repositório não cresce a cada carga).
 - Depois confere os arquivos com os testes das telas e, se algo mudou, faz um commit na main. A Vercel publica.
+
+## Histórico de três anos (desde 17/12/2026)
+
+- O histórico vai de jan/2024 (início da Lei 14.133 obrigatória) até hoje, até três anos para trás.
+- Fica no servidor: `/api/mercado?acao=historico&de=&ate=&uf=` (`server/mercado-historico.js`) soma o período e devolve
+  só o resumo (mapa, meses, indicadores). O navegador não baixa mais o arquivo inteiro.
+- Compras, órgãos, empresas e itens do catálogo entram como hash de 32 bits de cada identificador, para contar distintos
+  em qualquer período sem dicionário compartilhado (colisões estimadas em ~0,02% com 1,5 milhão de valores).
+- Carga retroativa de um período: `coletar --de --ate`, depois `publicar --meses AAAA-MM,...` (baixa os arquivos de
+  itens da SEGES para o catálogo). Os resumos diários com mais de 400 dias não vão para o repositório: o mês publicado
+  já guarda tudo que a tela usa.
 
 ## Proteções
 

@@ -36,10 +36,10 @@ jobs:
         run: python3 scripts/mercado_api.py diario
       - run: npm ci
       - name: Conferir os arquivos novos com as telas
-        run: npx vitest run src/lib/mercadoPanorama src/lib/mercadoPanoramaIndicadores src/lib/mercadoPanoramaHistorico src/pages/app/AnaliseMercado
+        run: npx vitest run server/mercado-historico src/lib/mercadoPanorama src/lib/mercadoPanoramaIndicadores src/pages/app/AnaliseMercado
       - name: Publicar
         run: |
-          git add dados-mercado src/data/mercado-panorama-historico.json src/data/mercado-indicadores-historico.json
+          git add -A dados-mercado server/dados-mercado-historico
           if git diff --cached --quiet; then echo "Sem mudança nos dados."; exit 0; fi
           # O rebase também cria commits quando a main avança durante a coleta.
           # A identidade precisa valer para commit e pull, não só para o primeiro.
