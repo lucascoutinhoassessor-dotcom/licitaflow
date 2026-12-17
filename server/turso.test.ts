@@ -89,6 +89,15 @@ describe('regras da base rápida', () => {
     expect(montarFiltros({ modalidades: [], portais: [] }, agora)).toEqual(montarFiltros({}, agora))
     expect(() => montarFiltros({ minimo: '10', maximo: '5' })).toThrow('Valores')
   })
+  it('abertura a partir de hoje inclui as sessões que já começaram hoje', () => {
+    const agora = '2026-12-17T22:00:00.000Z' // 19h em Brasília
+    const hoje = montarFiltros({ aberturaDe: '2026-12-17', aberturaAte: '2026-12-31' }, agora)
+    expect(hoje.args).toContain('2026-12-17T03:00:00.000Z')
+    expect(hoje.args).not.toContain(agora)
+    expect(hoje.onde).toContain('coalesce(e.situacao, 1) = 1')
+    const semInicio = montarFiltros({}, agora)
+    expect(semInicio.args).toContain(agora)
+  })
   it('confere acentos, prefixos e alternativas na descrição do item', () => {
     const turso = tursoLocal()
     turso.db.exec('create table itens(descricao text)')
