@@ -887,7 +887,9 @@ export function montarFiltros(f, agora = agoraIso()) {
     onde.push('e.publicacao >= ?', 'e.publicacao < ?'); args.push(inicioDiaSP(de), fimDiaSP(ate))
   } else {
     historico = !!abDe && abDe < diaSP(agora)
-    const desde = historico ? inicioDiaSP(abDe) : abDe && inicioDiaSP(abDe) > agora ? inicioDiaSP(abDe) : agora
+    // Início hoje: inclui as sessões que já começaram hoje e seguem em andamento (situação "divulgada"),
+    // como no "Aberta há 3 h" dos outros portais; sem início, continua só o que ainda vai abrir.
+    const desde = historico || abDe === diaSP(agora) ? inicioDiaSP(abDe) : abDe && inicioDiaSP(abDe) > agora ? inicioDiaSP(abDe) : agora
     onde.push('e.encerramento >= ?'); args.push(desde)
     if (abAte) { onde.push('e.encerramento < ?'); args.push(fimDiaSP(abAte)) }
     if (historico) { onde.push('(e.encerramento < ? or coalesce(e.situacao, 1) = 1)'); args.push(agora) }
