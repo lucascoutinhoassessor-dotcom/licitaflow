@@ -42,6 +42,29 @@ export async function lerRotinas(): Promise<RotinasStatus> {
   return data as RotinasStatus
 }
 
+export type BasesPublicadas = typeof __BASES_ESTATICAS__
+/** Datas das bases da publicação atual do site (a aba aberta pode ser de uma publicação anterior). */
+export async function lerBasesPublicadas(fetcher: typeof fetch = fetch): Promise<BasesPublicadas> {
+  try {
+    const r = await fetcher('/bases-estaticas.json', { cache: 'no-store' })
+    const j = r.ok ? await r.json() : null
+    if (j && typeof j === 'object' && 'mercado' in j && 'pca' in j) return j as BasesPublicadas
+  } catch { /* usa as datas do build desta aba */ }
+  return __BASES_ESTATICAS__
+}
+
+export interface CargaMercadoBase { base: 'homologadas' | 'pca'; ultimo_sucesso: string | null; atualizado_ate: string | null; linhas: number | null }
+/** Cargas dinâmicas (fila do banco) de homologações e contratações futuras; vazio se a fila não existir. */
+export async function lerCargasMercado(): Promise<CargaMercadoBase[]> {
+  const { data, error } = await supabase.rpc('admin_dados_mercado_status')
+  if (error || !Array.isArray(data?.bases)) return []
+  return data.bases as CargaMercadoBase[]
+}
+/** A data mais recente entre a publicada no site e a carga confirmada no banco. */
+export function maisRecente(...datas: (string | null | undefined)[]) {
+  return datas.filter((d): d is string => !!d && Number.isFinite(Date.parse(d))).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null
+}
+
 export type Situacao = 'ok' | 'atencao' | 'falha' | 'neutro'
 
 /** Nome e explicação de cada rotina da plataforma. */

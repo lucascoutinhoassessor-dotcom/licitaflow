@@ -84,3 +84,12 @@ export function precoCiclo(p: PrecoPlano, ciclo: Ciclo) {
     temAnual,
   }
 }
+
+// A API recusou por falta de permissão na organização (conta excluída, papel rebaixado ou sessão de outra conta):
+// a tela precisa reconferir a conta em vez de continuar exibindo os dados antigos.
+export function acessoPerdido(err: unknown) {
+  const e = err as { status?: number; message?: string } | null
+  if (!e) return false
+  if (e.status === 401 || e.status === 403) return true
+  return /somente o dono|entre na sua conta novamente/i.test(e.message ?? '')
+}
