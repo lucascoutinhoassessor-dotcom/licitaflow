@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Clock, Database, MinusCircle, RefreshCw, Radar, XCircle } from 'lucide-react'
 import { Aviso, Badge, Button, Card, Carregando } from '@/components/ui'
 import { formatarData, formatarDataHora } from '@/lib/format'
-import { avaliarData, avaliarRotina, avaliarSentinela, lerRotinas, lerSituacaoTurso, nomeRotina, ROTINAS, textoAgenda, type Rotina, type Situacao } from '@/lib/rotinas'
+import { avaliarData, avaliarRotina, avaliarSentinela, lerBasesPublicadas, lerCargasMercado, lerRotinas, lerSituacaoTurso, maisRecente, nomeRotina, ROTINAS, textoAgenda, type Rotina, type Situacao } from '@/lib/rotinas'
 import { mensagemErro } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 
@@ -25,6 +25,9 @@ interface Base { id: string; nome: string; data: string | null | undefined; deta
 export default function RotinasEBases() {
   const q = useQuery({ queryKey: ['master-rotinas'], queryFn: lerRotinas, retry: false, refetchInterval: 5 * 60_000 })
   const turso = useQuery({ queryKey: ['turso-situacao'], queryFn: lerSituacaoTurso, retry: false, staleTime: 2 * 60_000 })
+  const publicadas = useQuery({ queryKey: ['bases-publicadas'], queryFn: () => lerBasesPublicadas(), retry: false, staleTime: 5 * 60_000 })
+  const cargas = useQuery({ queryKey: ['master-cargas-mercado'], queryFn: lerCargasMercado, retry: false, staleTime: 2 * 60_000 })
+  const atualizando = q.isFetching || turso.isFetching || publicadas.isFetching || cargas.isFetching
   const [todas, setTodas] = useState(false)
 
   if (q.isLoading) return <Card className="p-5"><Carregando /></Card>
@@ -37,7 +40,12 @@ export default function RotinasEBases() {
   const rotinas = s.rotinas ?? []
   const rotSentinela = rotinas.find((r) => r.nome === 'licitaflow-sentinela')
   const sentinela = s.sentinela ? avaliarSentinela(s.sentinela, rotSentinela) : null
-  const est = __BASES_ESTATICAS__
+  const est = publicadas.data ?? __BASES_ESTATICAS__
+  const cargaHomologadas = cargas.data?.find((c) => c.base === 'homologadas')
+  const cargaPca = cargas.data?.find((c) => c.base === 'pca')
+  const mercadoAte = maisRecente(est.mercado?.ate, cargaHomologadas?.atualizado_ate)
+  const pcaEm = maisRecente(est.pca?.coletado_em, cargaPca?.ultimo_sucesso)
+  const pcaDinamico = !!cargaPca?.ultimo_sucesso && pcaEm === cargaPca.ultimo_sucesso
 
   const bases: Base[] = [
     {
@@ -64,14 +72,15 @@ export default function RotinasEBases() {
       como: 'Automática: rotina a cada 30 segundos.', situacao: s.contratos ? (s.contratos.ativa ? avaliarData(s.contratos.ultima_coleta_em, 1) : 'atencao') : 'neutro',
     },
     {
-      id: 'mercado', nome: 'Análise de mercado (homologações)', data: est.mercado?.ate,
+      id: 'mercado', nome: 'Análise de mercado (homologações)', data: mercadoAte,
       detalhe: est.mercado ? `Meses publicados: ${est.mercado.meses.map((m) => m.split('-').reverse().join('/')).join(', ')}` : 'Arquivo não encontrado no build.',
-      como: 'Automática: carga diária às 06:23 (GitHub Actions → "Atualizar Análise de mercado"), com os resultados do dia anterior pela API do Compras.gov. Cada carga publica o site de novo.', situacao: avaliarData(est.mercado?.ate, 3),
+      como: 'Automática: carga diária às 06:23 (GitHub Actions → "Atualizar Análise de mercado"), com os resultados do dia anterior pela API do Compras.gov. Cada carga publica o site de novo.', situacao: avaliarData(mercadoAte, 3),
     },
     {
-      id: 'pca', nome: 'Contratações futuras (PCA)', data: est.pca?.coletado_em,
-      detalhe: est.pca ? `${est.pca.planos} planos e ${est.pca.itens.toLocaleString('pt-BR')} itens na amostra publicada` : 'Arquivo não encontrado no build.',
-      como: 'Arquivo publicado com o site; a consulta por órgão busca no PNCP na hora.', situacao: avaliarData(est.pca?.coletado_em, 35),
+      id: 'pca', nome: 'Contratações futuras (PCA)', data: pcaEm,
+      detalhe: pcaDinamico ? `${(cargaPca!.linhas ?? 0).toLocaleString('pt-BR')} itens na última carga confirmada`
+        : est.pca ? `${est.pca.planos} planos e ${est.pca.itens.toLocaleString('pt-BR')} itens na amostra publicada` : 'Arquivo não encontrado no build.',
+      como: 'Automática: cargas às 7h, 10h, 13h, 16h e 19h (Integrações → Base da Análise de mercado); a consulta por órgão busca no PNCP na hora.', situacao: avaliarData(pcaEm, pcaDinamico ? 1 : 35),
     },
     {
       id: 'empresas', nome: 'Participações das empresas (histórico)', data: est.empresas?.ate,
@@ -87,7 +96,7 @@ export default function RotinasEBases() {
   return <Card id="rotinas" className="scroll-mt-24 p-5">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-lg font-semibold"><Activity className="h-5 w-5 text-primary" />Rotinas automáticas e bases de dados</h2>
-      <Button variante="contorno" tamanho="sm" carregando={q.isFetching} onClick={() => { q.refetch(); turso.refetch() }}><RefreshCw className="h-4 w-4" />Atualizar</Button>
+      <Button variante="contorno" tamanho="sm" carregando={atualizando} onClick={() => { void q.refetch(); void turso.refetch(); void publicadas.refetch(); void cargas.refetch() }}><RefreshCw className="h-4 w-4" />Atualizar</Button>
     </div>
 
     {s.sentinela && sentinela && <section aria-labelledby="titulo-sentinela" className={cn('mb-5 rounded-lg border p-4', sentinela.situacao === 'falha' ? 'border-rose-500/40' : sentinela.situacao === 'atencao' ? 'border-amber-500/40' : 'border-emerald-500/30')}>

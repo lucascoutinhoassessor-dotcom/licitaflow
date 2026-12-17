@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avaliarData, avaliarRotina, avaliarSentinela, contarProblemas, intervaloMinutos, textoAgenda, type Rotina, type SentinelaStatus } from './rotinas'
+import { avaliarData, lerBasesPublicadas, maisRecente, avaliarRotina, avaliarSentinela, contarProblemas, intervaloMinutos, textoAgenda, type Rotina, type SentinelaStatus } from './rotinas'
 
 const agora = Date.parse('2026-12-11T15:00:00Z')
 const ha = (min: number) => new Date(agora - min * 60_000).toISOString()
@@ -64,5 +64,20 @@ describe('idade das bases', () => {
     expect(avaliarData('2026-10-15', 35, agora)).toBe('atencao')
     expect(avaliarData('2026-06-01', 35, agora)).toBe('falha')
     expect(avaliarData(null, 35, agora)).toBe('falha')
+  })
+})
+
+describe('datas ao vivo das bases', () => {
+  it('fica com a data mais recente entre site publicado e carga do banco', () => {
+    expect(maisRecente('2026-12-12', '2026-12-04')).toBe('2026-12-12')
+    expect(maisRecente('2026-11-20', '2026-12-17T22:03:06Z')).toBe('2026-12-17T22:03:06Z')
+    expect(maisRecente(null, undefined)).toBeNull()
+  })
+  it('relê a publicação atual e cai nas datas do build se o arquivo faltar', async () => {
+    const novo = { mercado: { ate: '2026-12-16', meses: ['2026-12'] }, pca: null, empresas: null }
+    const ok = (async () => new Response(JSON.stringify(novo))) as unknown as typeof fetch
+    expect(await lerBasesPublicadas(ok)).toEqual(novo)
+    const falha = (async () => new Response('x', { status: 404 })) as unknown as typeof fetch
+    expect(await lerBasesPublicadas(falha)).toBe(__BASES_ESTATICAS__)
   })
 })

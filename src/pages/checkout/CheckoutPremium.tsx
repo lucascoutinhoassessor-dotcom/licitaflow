@@ -16,6 +16,7 @@ import { textoEmpresas, textoProcessos, textoUsuarios } from '@/lib/planos'
 import {
   bandeira, cartaoValido, documentoValido, lerValidade, mascaraCartao, mascaraCep, mascaraDocumento,
   mascaraTelefone, mascaraValidade, precoCiclo, type Ciclo,
+  acessoPerdido,
 } from '@/lib/checkout'
 import './CheckoutPremium.css'
 
@@ -118,7 +119,7 @@ export default function CheckoutPremium() {
   // Conta logada: descobre a organização administrada e um pedido em aberto, para continuar de onde parou.
   const conta = useQuery({
     queryKey: ['checkout-conta', user?.id, org],
-    enabled: !!user,
+    enabled: !!user, staleTime: 0, refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await supabase.from('memberships').select('org_id,papel,organizations(nome,tipo)').eq('user_id', user!.id)
       if (error) throw error
@@ -231,8 +232,21 @@ export default function CheckoutPremium() {
       const contato = { ...p, documento: mascaraDocumento(p.documento), telefone: mascaraTelefone(p.telefone) }
       setDados(d => ({ ...d, ...contato }))
       setRascunhoCobranca(contato)
-    } catch (err) { setErroDados(mensagemErro(err)) }
+    } catch (err) { if (!(await revalidarAcesso(err))) setErroDados(mensagemErro(err)) }
     finally { setAcaoCobranca(null) }
+  }
+  // Recusa de permissão: confere a sessão e a organização de novo; se o acesso acabou, troca para a tela de entrar na conta do pedido.
+  async function revalidarAcesso(err: unknown) {
+    if (!acessoPerdido(err)) return false
+    const { data: sessao } = await supabase.auth.getUser()
+    if (!sessao.user) { await sair(); return true }
+    const r = await conta.refetch()
+    if (r.data?.orgInacessivel || !r.data?.org) {
+      setPedido(null); setPedidoPix(null)
+      toast.error('Esta conta não administra mais a organização do pedido. Entre com a conta do dono ou de um administrador.')
+      return true
+    }
+    return false
   }
   async function salvarCobranca(e: FormEvent) {
     e.preventDefault()
@@ -280,6 +294,7 @@ export default function CheckoutPremium() {
       await gerarPedido(orgId, escolhaInicial)
       setTimeout(() => document.getElementById('pagamento')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
     } catch (err) {
+      if (await revalidarAcesso(err)) return
       setErroDados(mensagemErro(err))
     } finally { setEnviando(false) }
   }
@@ -307,7 +322,7 @@ export default function CheckoutPremium() {
       return
     }
     setAtualizando(true)
-    try { await gerarPedido(org, metodo) } catch (err) { toast.error(mensagemErro(err)) } finally { setAtualizando(false) }
+    try { await gerarPedido(org, metodo) } catch (err) { if (!(await revalidarAcesso(err))) toast.error(mensagemErro(err)) } finally { setAtualizando(false) }
   }
 
   if (carregandoAuth || catalogo.isLoading || (user && conta.isLoading)) return <Moldura><div className="flex min-h-[60vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div></Moldura>

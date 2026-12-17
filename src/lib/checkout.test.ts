@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bandeira, cartaoValido, documentoValido, lerValidade, mascaraCartao, mascaraDocumento, mascaraTelefone, precoCiclo } from './checkout'
+import { acessoPerdido, bandeira, cartaoValido, documentoValido, lerValidade, mascaraCartao, mascaraDocumento, mascaraTelefone, precoCiclo } from './checkout'
 
 describe('checkout: preços por ciclo vindos do master', () => {
   const essencial = { mensal_centavos: 39700, anual_centavos: 404940 }
@@ -44,5 +44,15 @@ describe('checkout: validações e máscaras', () => {
     expect(lerValidade('12/29', hoje)).toEqual({ mes: '12', ano: '2029' })
     expect(lerValidade('10/26', hoje)).toBeNull()
     expect(lerValidade('13/30', hoje)).toBeNull()
+  })
+})
+
+describe('checkout: recusa de permissão', () => {
+  it('reconhece a perda de acesso pela resposta da API', () => {
+    expect(acessoPerdido(Object.assign(new Error('x'), { status: 403 }))).toBe(true)
+    expect(acessoPerdido(new Error('Somente o dono ou um administrador da organização contrata o plano'))).toBe(true)
+    expect(acessoPerdido(new Error('Entre na sua conta novamente.'))).toBe(true)
+    expect(acessoPerdido(Object.assign(new Error('Asaas indisponível'), { status: 502 }))).toBe(false)
+    expect(acessoPerdido(null)).toBe(false)
   })
 })

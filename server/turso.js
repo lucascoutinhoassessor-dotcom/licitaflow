@@ -207,7 +207,9 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
       devolver()
       const e = j?.error ?? j
       if (ehBloqueio(e)) throw marcarBloqueio(e)
-      throw Object.assign(new Error(`Turso respondeu ${r.status}`), { status: 502 })
+      // O motivo do Turso (SQL inválido, pedido grande demais...) vai junto: sem ele a falha recorrente não tem diagnóstico.
+      const motivo = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : ''
+      throw Object.assign(new Error(`Turso respondeu ${r.status}${motivo ? `: ${motivo.slice(0, 160)}` : ''}`), { status: 502 })
     }
     BLOQUEIO.delete(base)
     if (somar.length && !j.results?.slice(requests.length, requests.length + somar.length).every((x) => x?.type === 'ok')) devolver()

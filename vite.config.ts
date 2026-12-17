@@ -105,8 +105,17 @@ function basesEstaticas() {
   }
 }
 
+/** Publica as datas das bases como arquivo: o Master relê sem depender do build da aba aberta. */
+function basesEstaticasArquivo(): Plugin {
+  return {
+    name: 'licitaflow-bases-estaticas',
+    generateBundle() { this.emitFile({ type: 'asset', fileName: 'bases-estaticas.json', source: JSON.stringify(basesEstaticas()) }) },
+    configureServer(s) { s.middlewares.use('/bases-estaticas.json', (_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(basesEstaticas())) }) },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), recursosPdf(), recursosOcr(), apiLocal()],
+  plugins: [react(), recursosPdf(), recursosOcr(), apiLocal(), basesEstaticasArquivo()],
   define: { __BASES_ESTATICAS__: JSON.stringify(basesEstaticas()), __REVISAO_PAINEL__: JSON.stringify(metadadosPainel('').revisao) },
   resolve: {
     alias: {
