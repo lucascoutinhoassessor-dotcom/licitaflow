@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Users } from 'lucide-react'
 import { Badge, Card, Carregando } from '@/components/ui'
 import { ListaOcorrencias } from '@/components/OcorrenciasAta'
-import { NOME_TIPO, type AtasCompra, type TipoOcorrencia } from '@/lib/atas'
+import { doComprasGov, NOME_TIPO, pesoFonte, type AtasCompra, type TipoOcorrencia } from '@/lib/atas'
 import type { ColocacaoItem } from '@/lib/resultadosEdital'
 import { apenasDigitos, formatarCnpj, formatarMoeda } from '@/lib/format'
 
@@ -75,20 +75,20 @@ export default function EmpresasDisputa({ vencedoras = [], colocacoes = [], atas
   }
   // Uma adjudicação explícita do portal confirma a empresa vencedora, mesmo sem resultado
   // PNCP na tela. Não somamos itens/valores entre portais sem o vínculo de numeração.
-  const secoes = [...(atas?.itens ?? [])].sort((a, b) => Number(b.fonte === 'portal') - Number(a.fonte === 'portal'))
+  const secoes = [...(atas?.itens ?? [])].sort((a, b) => pesoFonte(b.fonte) - pesoFonte(a.fonte))
   for (const i of secoes) {
-    const origem = i.fonte === 'portal' ? ' do Compras.gov.br' : ''
+    const origem = doComprasGov(i.fonte) ? ' do Compras.gov.br' : ''
     const rotulo = `${i.tipo === 'grupo' ? 'grupo' : 'item'} ${i.numero}${origem}`
     const itens = rotulo[0].toUpperCase() + rotulo.slice(1)
     for (const e of i.empresas) {
       const l = pegar(e.cnpj, e.nome)
       l.participou = true
-      if (i.fonte === 'portal' && e.adjudicada === true) l.adjudicada = true
+      if (doComprasGov(i.fonte) && e.adjudicada === true) l.adjudicada = true
       if (e.situacao === 'classificada') l.classificada = true
       if (e.situacao === 'desclassificacao' || e.situacao === 'inabilitacao' || e.situacao === 'recusa') {
         const preco = e.valorOfertado ?? e.valor
         registrarSituacao(l, { tipo: e.situacao, itens, motivo: e.motivo ?? 'Motivo não informado.',
-          oferta: i.fonte === 'portal' || i.fonte === 'termo-comprasgov'
+          oferta: doComprasGov(i.fonte) || i.fonte === 'termo-comprasgov'
             ? { tipo: i.tipo, numero: i.numero, valor: e.situacao === 'desclassificacao' && preco != null && Number.isFinite(preco) && preco > 0 ? preco : null, marca: e.marca ?? null, modelo: e.modelo ?? null } : undefined })
       }
       if (typeof e.colocacao === 'number' && Number.isSafeInteger(e.colocacao) && e.colocacao > 0) {

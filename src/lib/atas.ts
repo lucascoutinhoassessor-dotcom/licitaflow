@@ -16,7 +16,14 @@ export interface EmpresaItemAta {
   uf?: string | null; meEpp?: boolean; adjudicada?: boolean
 }
 /** Empresas de um item (ou grupo): do termo de julgamento enviado ou das propostas do Compras.gov.br (fonte 'portal'). */
-export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal' | 'termo-comprasgov'; empresas: EmpresaItemAta[] }
+export interface ItemAta { tipo: 'item' | 'grupo'; numero: number; fonte?: 'portal' | 'dados-abertos' | 'termo-comprasgov'; empresas: EmpresaItemAta[] }
+/**
+ * Propostas registradas no próprio Compras.gov.br: capturadas no portal pelo app/extensão ('portal', com marca e motivo)
+ * ou vindas da base oficial de dados abertos ('dados-abertos', com a classificação oficial). Usam a numeração do portal.
+ */
+export const doComprasGov = (fonte?: ItemAta['fonte']) => fonte === 'portal' || fonte === 'dados-abertos'
+/** Ordem de leitura das seções: portal (mais completo), dados abertos e, por fim, termos e atas lidos. */
+export const pesoFonte = (fonte?: ItemAta['fonte']) => fonte === 'portal' ? 2 : fonte === 'dados-abertos' ? 1 : 0
 export interface DecisaoDoTermo {
   tipo: 'item' | 'grupo'; numero: number; cnpj: string; nome: string
   situacao: 'desclassificacao' | 'inabilitacao' | 'recusa'; data: string | null; motivo: string | null

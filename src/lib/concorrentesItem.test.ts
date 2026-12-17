@@ -192,3 +192,29 @@ it('na ficha associa termo oficial ao número do Compras.gov, sem misturar itens
   expect(concorrentesDoItem(i11, [i11, i12], fontes, 'item').lista.map(p => p.nome)).toEqual(['ALFA'])
   expect(concorrentesDoItem(i12, [i11, i12], fontes, 'item').lista.map(p => p.nome)).toEqual(['BETA'])
 })
+
+describe('propostas oficiais dos dados abertos', () => {
+  it('mostram todas as colocações e recebem a marca capturada no portal', () => {
+    const alvo = { ...item(1, null), numeroPortal: 7 }
+    const dadosAbertos = { tipo: 'item' as const, numero: 7, fonte: 'dados-abertos' as const, empresas: [
+      { cnpj: '48943133000128', nome: 'LIBRASIL', valor: 148, valorInicial: 150, situacao: 'classificada' as const, motivo: null, colocacao: 1, adjudicada: true },
+      { cnpj: '27176482000191', nome: 'DOUGLAS', valor: 149, situacao: 'classificada' as const, motivo: null, colocacao: 2 },
+      { cnpj: '61720863000128', nome: 'APEX', valor: 120, situacao: 'desclassificacao' as const, motivo: 'Motivo não publicado nos dados abertos.', colocacao: null },
+    ] }
+    const portal = { tipo: 'item' as const, numero: 7, fonte: 'portal' as const, empresas: [
+      { cnpj: '27176482000191', nome: 'DOUGLAS', valor: 149, situacao: 'classificada' as const, motivo: null, colocacao: 2, marca: 'SL' },
+    ] }
+    const { lista } = concorrentesDoItem(alvo, [alvo], ata({ itens: [dadosAbertos, portal] }))
+    expect(lista.map((c) => [c.nome, c.situacao, c.colocacao, c.marca ?? null])).toEqual([
+      ['LIBRASIL', 'vencedora', 1, null],
+      ['DOUGLAS', 'classificada', 2, 'SL'],
+      ['APEX', 'desclassificacao', null, null],
+    ])
+  })
+
+  it('usam a numeração do portal: não se confundem com outro item', () => {
+    const alvo = { ...item(1, null), numeroPortal: 7 }
+    const outro = { tipo: 'item' as const, numero: 1, fonte: 'dados-abertos' as const, empresas: [{ cnpj: '48943133000128', nome: 'X', valor: 1, situacao: 'classificada' as const, motivo: null, colocacao: 1 }] }
+    expect(concorrentesDoItem(alvo, [alvo], ata({ itens: [outro] })).lista).toEqual([])
+  })
+})

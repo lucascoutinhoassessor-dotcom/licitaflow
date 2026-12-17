@@ -147,5 +147,55 @@ class Montagem(unittest.TestCase):
         self.assertEqual(d.url_mes('2025-06'), 'https://repositorio.dados.gov.br/seges/comprasgov/propostas/2025/06/propostas-2025-06.csv.zip')
 
 
+def com(l: str, **campos) -> str:
+    """Troca campos de uma linha pronta (ex.: situacao_proposta='2')."""
+    v = l.split(';')
+    for k, x in campos.items():
+        v[CAB.index(k)] = f'"{x}"'
+    return ';'.join(v)
+
+
+class Ranking(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def montar(self, meses: dict[str, list[str]]) -> dict:
+        import sqlite3
+        arqs = [zipar(self.tmp, m, l) for m, l in meses.items()]
+        man = d.main(['montar', str(self.tmp / 'saida'), '--arquivos', *map(str, arqs), '--ranking', str(self.tmp / 'r.db')])
+        self.assertIn('ranking', man)
+        db = sqlite3.connect(self.tmp / 'r.db')
+        try:
+            return {c: (h, json.loads(gzip.decompress(g))) for c, h, g in db.execute('select id_compra, hash, dados from compras')}
+        finally:
+            db.close()
+
+    def test_ordem_oficial_sem_cpf_e_sem_repetir(self):
+        r = self.montar({'2025-06': [
+            linha('i1', B, 'Empresa B', '2', '5.10', prop='9.00'),
+            linha('i1', A, 'Empresa A', '1', '5.00', neg='4.50'),
+            com(linha('i1', C, 'Empresa C', '', '3.00'), situacao_proposta='2'),   # desclassificada: sem posição, vai ao fim
+            linha('i1', CPF, 'Fulano', '3', '6.00'),
+            linha('i1', B, 'Empresa B', '', '5.50'),                              # mesma empresa de novo: fica a classificada
+        ]})
+        _, dados = r['1']
+        ps = dados['i']['1']
+        self.assertEqual([p[2] for p in ps], [1, 2, 3, 0])
+        self.assertEqual(ps[0][:5], [A, 'Empresa A', 1, 4.5, 5.0])
+        self.assertEqual(ps[1][:5], [B, 'Empresa B', 2, 5.1, 9.0])
+        self.assertEqual(ps[2][:2], ['', 'Pessoa física'])                       # CPF nunca é guardado
+        self.assertEqual((ps[3][0], ps[3][5]), (C, 2))
+        self.assertEqual(dados['h'], '2025-06-10')
+
+    def test_compra_em_dois_meses_e_hash_estavel(self):
+        meses = {'2025-06': [linha('i1', A, 'Empresa A', '1', '5.00')],
+                 '2025-07': [linha('i2', B, 'Empresa B', '1', '7.00', dia='2025-07-02 09:00:00')]}
+        r1 = self.montar(meses)
+        self.assertEqual(sorted(r1['1'][1]['i']), ['1', '2'])
+        self.assertEqual(r1['1'][1]['h'], '2025-07-02')
+        r2 = self.montar(meses)
+        self.assertEqual(r1['1'][0], r2['1'][0])                                 # mesmo conteúdo, mesmo hash: não reenvia
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=1)

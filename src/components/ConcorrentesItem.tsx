@@ -10,7 +10,7 @@ import { consultarContatoFornecedor, type ItemCompraFederal } from '@/lib/compra
 import { concorrentesDoItem, decisoesDoEscopo, type Concorrente, type SituacaoConcorrente } from '@/lib/concorrentesItem'
 import type { ItemCompra } from '@/lib/filtrosOportunidades'
 import type { ColocacaoItem } from '@/lib/resultadosEdital'
-import { NOME_TIPO, type AtasCompra, type DecisaoDoTermo } from '@/lib/atas'
+import { doComprasGov, NOME_TIPO, type AtasCompra, type DecisaoDoTermo } from '@/lib/atas'
 import { cn } from '@/lib/utils'
 import { identificacaoGrupo } from '@/lib/itensEdital'
 
@@ -166,14 +166,14 @@ export function ConcorrentesGrupo({ tipo, numero, membros, atas, carregando, ten
   const [escolha, setEscolha] = useState<boolean | null>(null)
   const temPropostasDoGrupo = Boolean(atas?.itens?.some(i => i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0))
   const temPropostasDosItens = membros.some(m => m.resultados.length > 0 || (m.cancelados?.length ?? 0) > 0
-    || atas?.itens?.some(i => i.tipo === 'item' && i.numero === (i.fonte === 'portal' ? m.numeroPortal ?? m.numero : m.numero) && i.empresas.length > 0))
+    || atas?.itens?.some(i => i.tipo === 'item' && i.numero === (doComprasGov(i.fonte) ? m.numeroPortal ?? m.numero : m.numero) && i.empresas.length > 0))
   const temPropostas = temPropostasDoGrupo || temPropostasDosItens
   const aberto = escolha ?? temPropostas
   if (!membros.length) return null
   const grupo = { ...membros[0], numero, grupo: numero, marca: null, resultados: [], cancelados: [] }
   const { lista } = aberto ? concorrentesDoItem(grupo, membros, atas, 'grupo') : { lista: [] }
   let participantesDosItens = false
-  if (aberto && !atas?.itens?.some((i) => i.fonte === 'portal' && i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0)) {
+  if (aberto && !atas?.itens?.some((i) => doComprasGov(i.fonte) && i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0)) {
     const vistos = new Set(lista.map((c) => c.cnpj ?? c.nome))
     for (const membro of membros) for (const c of concorrentesDoItem(membro, membros, atas, 'item').lista) {
       const chave = c.cnpj ?? c.nome

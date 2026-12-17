@@ -8,6 +8,7 @@ import { resumoHomologacoesCnpj, validarIntervaloResumo, UF_ORGAO_RESUMO, RESUMO
 import { consultarHistoricoEmpresa } from './participacoes-historico.js'
 import { contratosEmpresaPncp } from './contratos-empresa.js'
 import { cargaDerrotas, consultarDerrotasEmpresa } from './derrotas-empresa.js'
+import { cargaRanking } from './ranking-itens.js'
 // Análise de empresa sob demanda: itens vencidos (resultados homologados) por CNPJ, direto da fonte oficial
 // de dados abertos do Compras.gov.br (Lei 14.133, publicados no PNCP). Nada é guardado no banco.
 // Opcional: sanções no Portal da Transparência (CEIS e CNEP), quando PORTAL_TRANSPARENCIA_CHAVE existir.
@@ -229,6 +230,7 @@ async function buscarSancoes(cnpj, chave) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   if (req.method === 'POST' && req.query?.perfil === 'derrotas-carga') return cargaDerrotas(req, res)
+  if (req.method === 'POST' && req.query?.perfil === 'ranking-carga') return cargaRanking(req, res)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
   const env = process.env
   const base = env.SUPABASE_URL || env.VITE_SUPABASE_URL

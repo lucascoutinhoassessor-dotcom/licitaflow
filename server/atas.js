@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { decisoesComprasGov } from './decisoes-comprasgov.js'
 import { propostasNoTermoComprasGov } from './termo-propostas-comprasgov.js'
 import { HASH_PORTAL } from './propostas-portal.js'
+import { rankingDaCompra } from './ranking-itens.js'
 // Leitura das atas de sessão publicadas no PNCP: abre os PDFs (ata da sessão, julgamento, homologação)
 // e separa os trechos de desclassificação, inabilitação e recusa, com empresa, itens e motivo.
 // As atas do Compras.gov.br (federais) ficam atrás de captcha e normalmente não vão para o PNCP;
@@ -426,9 +427,14 @@ async function atasEnviadas({ base, anon, token, servico, req, res, q, usuario }
   const idCompra = String(q.idCompra ?? '')
   if (!/^\d{15,20}$/.test(idCompra)) return res.status(400).json({ error: 'Código da compra inválido.' })
   if (q.acao === 'enviadas') {
-    const r = await fetch(`${base}/rest/v1/atas_enviadas?id_compra=eq.${idCompra}&select=hash,arquivo,resultado,created_at&order=created_at.desc&limit=10`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(15000) })
+    // O ranking oficial (dados abertos, no Turso) vem junto; se o Turso falhar, as atas seguem sem ele.
+    const [r, ranking] = await Promise.all([
+      fetch(`${base}/rest/v1/atas_enviadas?id_compra=eq.${idCompra}&select=hash,arquivo,resultado,created_at&order=created_at.desc&limit=10`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(15000) }),
+      rankingDaCompra(idCompra),
+    ])
     if (!r.ok) return res.status(502).json({ error: 'Não foi possível buscar as atas enviadas.' })
-    return res.json({ enviadas: await r.json() })
+    const enviadas = await r.json()
+    return res.json({ enviadas: ranking ? [...enviadas, ranking] : enviadas })
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
   if (q.acao === 'propostas') return propostasDoPortal({ base, servico, req, res, idCompra, usuario })

@@ -38,7 +38,7 @@ import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
 import { ConcorrentesEdital, ConcorrentesGrupo, itemParaConcorrentes } from '@/components/ConcorrentesItem'
-import { atasDaCompra, atasEnviadas, juntarAtas } from '@/lib/atas'
+import { atasDaCompra, atasEnviadas, doComprasGov, juntarAtas } from '@/lib/atas'
 import { identificacaoGrupo } from '@/lib/itensEdital'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
@@ -306,7 +306,7 @@ export default function OportunidadeDetalhe() {
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
         ) : (
           <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => concorrentes && ((itens.data?.length ?? 0) === 1 || temHomologados.has(i.numeroItem) || Boolean(atasPorEscopo('item', i.numeroPortal)?.itens?.some(sec =>
-            sec.tipo === 'item' && sec.numero === (sec.fonte === 'portal' ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
+            sec.tipo === 'item' && sec.numero === (doComprasGov(sec.fonte) ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
           )))} extra={(i) => {
             const urlOficial = fonteOficialDoItem(idCompra, i, itens.data ?? [], concorrentes && estadoRecurso('recurso-abrir-edital-portal') === 'liberado')
             return <>
