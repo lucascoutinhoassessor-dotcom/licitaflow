@@ -38,7 +38,7 @@ describe('classificação na própria tela', () => {
 
   it('mostra empresas do item no lote sem copiar colocação ou preço unitário', () => {
     const qc = new QueryClient()
-    const html = renderToStaticMarkup(<QueryClientProvider client={qc}><StaticRouter location="/"><ConcorrentesGrupo abrir tipo="lote" numero={7} carregando={false} membros={[{
+    const html = renderToStaticMarkup(<QueryClientProvider client={qc}><StaticRouter location="/"><ConcorrentesGrupo tipo="lote" numero={7} carregando={false} membros={[{
       numero: 1, numeroPortal: 4, grupo: 7, resultados: [], descricao: '', resumo: null, tipo: null,
       quantidade: null, unidade: null, valorEstimado: null, sigiloso: false, situacao: null,
       criterio: null, beneficio: null, marca: null,

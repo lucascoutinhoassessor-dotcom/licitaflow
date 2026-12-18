@@ -77,7 +77,7 @@ function Item({ item, todos, atas, atasCarregando, selecionado, tentarNovamente,
           {mostrarConcorrentes && item.grupo != null && item.grupo > 0 && <p className="mt-3 rounded-lg border p-2.5 text-xs text-muted-foreground">
             Este item faz parte do <a className="font-semibold text-primary underline" href={`#grupo-licitantes-${item.grupo}`}>Grupo {item.grupo}</a>. Consulte as propostas do grupo separadamente: elas não viram posições individuais para este item.
           </p>}
-          {mostrarConcorrentes && <PainelConcorrentes recolhido tipo="item" numero={item.numero} lista={lista} carregando={atasCarregando} tentarNovamente={tentarNovamente} />}
+          {mostrarConcorrentes && <PainelConcorrentes tipo="item" numero={item.numero} lista={lista} carregando={atasCarregando} tentarNovamente={tentarNovamente} />}
           {semItem.length > 0 && (
             <details className="mt-3">
               <summary className="cursor-pointer text-sm font-semibold">Outras {semItem.length} empresas citadas na ata desta compra (a ata não diz o item)</summary>
