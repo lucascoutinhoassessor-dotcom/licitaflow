@@ -87,3 +87,22 @@ A mesma busca dos clientes, feita pelo administrador da plataforma (`POST /api/a
 - **Limite:** não confere nem gasta o limite do plano do cliente. Com cliente escolhido, o custo é registrado em `ia_uso` como `fornecedores-ia-master` e aparece em Consumo de IA como "Fornecedores com IA (master)". Por usuário, o limite é de até 6 buscas a cada 5 minutos.
 - **IA:** usa a conexão de IA dos agentes, como o cliente.
 - **Acesso:** o servidor confere `is_platform_admin` antes de qualquer leitura ou busca.
+
+## Expansão de 18/12/2026: fornecedores nacionais e internacionais
+
+- **Modos:** inteligente, nacionais, internacionais, fabricantes, distribuidores, com/sem histórico em licitações, importação, por produto, especificação, marca/modelo, oportunidade e CNPJ/razão social, além de texto livre ("500 ventiladores de teto 220 V, fabricante nacional"). Sem itens do catálogo e sem modo, continua o comportamento antigo (`com_historico`).
+- **Fontes integradas de verdade:** histórico do governo (PNCP/Compras.gov, como antes), Receita Federal pela BrasilAPI (situação do CNPJ), câmbio PTAX do Banco Central e a pesquisa na internet da IA dos agentes (Gemini + Google Search ou Claude + web search). **Fontes só por link** (não há API pública/gratuita ou bloqueiam robôs): Mercado Livre, Google, Alibaba, Made-in-China, Global Sources, DHgate, IndiaMART, 1688, AliExpress, Europages. A tela diz quais fontes foram consultadas, quais falharam e o porquê.
+- **Pesquisa na internet tem custo por consulta no provedor:** fica atrás do recurso `recurso-fornecedores-web` (liberação explícita no master). Sem ele, a busca usa governo + Receita + links.
+- **Confiabilidade:** cada dado do fornecedor externo é `verificado` (Receita/link conferido), `declarado` (da página do fornecedor) ou `estimado`; o que não veio aparece como "Não informado". Links são conferidos (HEAD/GET) e marcados como ok, protegido ou falhou.
+- **Classificação transparente:** 8 critérios com peso exibido; o histórico em licitações é só bônus e não pune quem não tem.
+- **Estimativa de importação** (`src/lib/importacao.ts`): PTAX, frete, seguro, II, IPI, PIS/COFINS-importação (2026) ou CBS/IBS (2027), AFRMM, ICMS por dentro, Siscomex e despesas, com premissas editáveis e o aviso de que não é cálculo definitivo.
+- **Carteira e vínculos:** `fornecedores_carteira` (favoritos e carteira por organização, chave cnpj/site/nome) e `fornecedores_vinculos` (fornecedor ligado a um processo ou item; aparece no resumo do processo).
+- **Cache:** mesma busca da mesma organização em 24 h devolve o resultado guardado, sem gastar limite ("Buscar de novo" força).
+- **Recursos no master:** `recurso-fornecedores-web` (explícito), `-internacional`, `-importacao`, `-exportar`; o servidor confere internacional e web, não só a tela.
+
+## Radar e Processos (mesma entrega)
+
+- Radar: visões Novas, Recomendadas, Todas, No funil, Arquivadas e Lixeira (`radar_pagina`, `radar_contagens`), seleção por item, página ou todas da visão (`radar_ids_da_visao`), ações em massa (`radar_adicionar_lote`, `radar_acao`) com relatório de falhas. Arquivadas/excluídas nunca voltam nas buscas.
+- Modos de adição ao funil no perfil: manual (padrão), semiautomático (marca "Recomendada") e automático (cria processos sozinho, só com autorização registrada no perfil e o recurso `recurso-radar-automatico` liberado no master; limite por dia e etapa/coluna inicial).
+- Processos: seleção também no Kanban (cartão, coluna, todos filtrados; arrastar fica desligado enquanto seleciona), ações em massa por `processos_lote` (o banco confere a permissão de cada um e grava `acoes_auditoria`), restauração em massa na lixeira (`processos_restaurar_lote`).
+- Testes do banco: `node scripts/test-radar-funil.mjs`.

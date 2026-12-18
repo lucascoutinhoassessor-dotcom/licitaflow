@@ -407,7 +407,7 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       }
 
       if (q.agente === 'fornecedores') {
-        return await executarComIA((resposta) => atenderFornecedores({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS['fornecedores-ia'], propria, fetcher, excedeuLimite }))
+        return await executarComIA((resposta) => atenderFornecedores({ req, res: resposta, org, usuario, banco, comoUsuario, env, cliente: clienteProprio ?? cliente, modelo: MODELOS['fornecedores-ia'], propria, fetcher, excedeuLimite, recursos: estados }))
       }
 
       if (q.agente === 'cotador-ia') {

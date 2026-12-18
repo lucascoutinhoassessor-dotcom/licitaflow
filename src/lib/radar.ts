@@ -10,11 +10,30 @@ export interface ResumoRadar { liberado: boolean; limite: LimiteIA; empresas: Em
 export interface PerfilRadar {
   empresa_id: string; org_id: string; ativo: boolean; excluir: string[]; ufs: string[]; modalidades: number[]
   valor_min: number | null; valor_max: number | null; antecedencia_horas: number
+  // Adição ao funil (ausentes antes da migração 20261218120000).
+  modo?: ModoRadar; compat_min?: number; limite_dia?: number; etapa_inicial?: string; coluna_inicial?: string | null; automacao_autorizada_em?: string | null
+}
+export type ModoRadar = 'manual' | 'semiautomatico' | 'automatico'
+export type VisaoRadar = 'todas' | 'nova' | 'recomendada' | 'adicionada' | 'arquivada' | 'excluida'
+export const VISOES_RADAR: { id: VisaoRadar; rotulo: string }[] = [
+  { id: 'nova', rotulo: 'Novas' }, { id: 'recomendada', rotulo: 'Recomendadas' }, { id: 'todas', rotulo: 'Todas' },
+  { id: 'adicionada', rotulo: 'No funil' }, { id: 'arquivada', rotulo: 'Arquivadas' }, { id: 'excluida', rotulo: 'Lixeira' },
+]
+export interface ResultadoAcaoRadar { processados: number; falhas: { id: number; motivo: string }[] }
+/** Texto do resultado de uma ação em massa: quantas deram certo e por que as outras falharam. */
+export function textoResultado(r: ResultadoAcaoRadar, verbo: string): { ok: string; falhas: string | null } {
+  const motivos = new Map<string, number>()
+  for (const f of r.falhas) motivos.set(f.motivo, (motivos.get(f.motivo) ?? 0) + 1)
+  return {
+    ok: `${r.processados} oportunidade(s) ${verbo}.`,
+    falhas: r.falhas.length ? `${r.falhas.length} não ${r.falhas.length === 1 ? 'foi processada' : 'foram processadas'}: ${[...motivos].map(([m, n]) => `${m} (${n})`).join('; ')}.` : null,
+  }
 }
 export interface SugestaoRadar {
   id: number; org_id: string; empresa_id: string; controle: string; objeto: string | null; orgao: string | null; uf: string | null
   modalidade: number | null; valor: number | null; publicacao: string | null; encerramento: string | null; pontuacao: number
-  motivos: string[]; compra: CompraPNCP | null; status: 'nova' | 'adicionada' | 'descartada'; processo_id: string | null; created_at: string
+  motivos: string[]; compra: CompraPNCP | null; status: 'nova' | 'adicionada' | 'descartada' | 'arquivada' | 'excluida'; processo_id: string | null; created_at: string
+  status_anterior?: string | null; arquivado_em?: string | null; excluido_em?: string | null; recomendada?: boolean; adicionada_auto?: boolean; compat_min?: number
 }
 
 /** O controle PNCP identifica o edital, mas seu sequencial não é o número da compra. */

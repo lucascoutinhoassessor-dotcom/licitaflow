@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
-import { Building2, CalendarRange, Coins, Gavel, MapPin, Package, Ruler, Search, Tag, Wrench } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useRecursos } from '@/hooks/useModulos'
+import { Building2, CalendarRange, Coins, Gavel, MapPin, Package, Ruler, Search, Tag, Users, Wrench } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
 import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
 import { Badge, Button, CabecalhoPagina, Card, Carregando, Input, Select, Vazio } from '@/components/ui'
@@ -30,6 +31,7 @@ const GUARDA = { staleTime: 30 * 60_000, gcTime: 30 * 60_000 }
  * Assim, ao abrir uma compra e voltar, a tela volta como estava, na mesma rolagem.
  */
 export default function HistoricoPrecos() {
+  const fornecedoresLiberado = useRecursos().estado('recurso-fornecedores-ia') === 'liberado'
   const [sp, setSp] = useSearchParams()
   const pesquisa = sp.get('q') ? { termo: sp.get('q')!, tipo: tipoDe(sp.get('t')) } : null
   const codigo = Number(sp.get('item')?.slice(1))
@@ -129,6 +131,12 @@ export default function HistoricoPrecos() {
               {item && <span className="ml-2 text-xs text-primary">trocar</span>}
             </button>
           ))}
+          {item && fornecedoresLiberado && (
+            <Link to={`/app/agentes/fornecedores?modo=${item.tipo === 'S' ? 'nacionais' : 'inteligente'}&consulta=${encodeURIComponent(`${item.nome}${item.tipo === 'M' ? ` (CATMAT ${item.codigo})` : ''}`)}`}
+              className="inline-flex items-center gap-1.5 self-center rounded-full border px-3.5 py-2 text-sm font-medium hover:border-primary/60">
+              <Users className="h-4 w-4" />Encontrar fornecedores
+            </Link>
+          )}
         </div>
 
         {item && <>

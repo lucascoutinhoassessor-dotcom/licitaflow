@@ -32,6 +32,23 @@ export function useAcoesLixeira() {
     }
   }
 
+  /** Restaura vários de uma vez; cada um é independente e as falhas vêm com o motivo. */
+  async function restaurarVarios(ids: string[]) {
+    if (!ids.length) return false
+    try {
+      const { data, error } = await supabase.rpc('processos_restaurar_lote', { p_ids: ids })
+      if (error) throw error
+      const r = data as { processados: number; falhas: { id: string; motivo: string }[] }
+      atualizar()
+      if (r.falhas.length) toast.warning(`${r.processados} processo(s) restaurado(s). ${r.falhas.length} não: ${[...new Set(r.falhas.map((f) => f.motivo))].join('; ')}.`)
+      else toast.success(`${r.processados} processo(s) restaurado(s) com itens, prazos, tarefas e documentos.`)
+      return r.falhas.length === 0
+    } catch (e) {
+      toast.error(mensagemErro(e))
+      return false
+    }
+  }
+
   /** Manda para a lixeira (com "Desfazer"). Se o banco ainda não tem a lixeira, pergunta antes de excluir de vez. */
   async function excluir(ids: string[], descricao: string) {
     if (!ids.length) return false
@@ -71,5 +88,5 @@ export function useAcoesLixeira() {
     }
   }
 
-  return { excluir, restaurar, apagarDeVez }
+  return { excluir, restaurar, restaurarVarios, apagarDeVez }
 }

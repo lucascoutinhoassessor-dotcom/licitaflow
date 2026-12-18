@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, BellRing, Building2, CalendarClock, ExternalLink, Plus, Radar as IconeRadar, RefreshCw, Settings2, Sparkles, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, BellRing, Building2, CalendarClock, ExternalLink, FolderOpen, MoreHorizontal, Plus, Radar as IconeRadar, RefreshCw, RotateCcw, Settings2, Share2, Sparkles, Trash2, Users, X } from 'lucide-react'
 import { supabase, mensagemErro, semDados } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
-import { useSalvar } from '@/hooks/useDados'
+import { useLista } from '@/hooks/useDados'
+import { useRecursos } from '@/hooks/useModulos'
+import { ETAPAS, ETAPAS_ATIVAS } from '@/lib/dominio'
+import type { ProcessoColuna } from '@/types/db'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { textoLimite } from '@/lib/agentesIA'
 import { haQuanto } from '@/lib/agentesProcesso'
@@ -13,12 +17,12 @@ import { dadosProcesso, type CompraPNCP } from '@/lib/pncp'
 import { preencherProcesso, resumoPreenchimento } from '@/lib/importarOportunidade'
 import { MODALIDADES } from '@/lib/filtrosOportunidades'
 import { UFS } from '@/lib/pecasJuridicas'
-import { aderencia, faltam, identificacaoRadar, lerPalavras, lerValor, type EmpresaRadar, type PerfilRadar, type ResumoRadar, type SugestaoRadar } from '@/lib/radar'
+import { VISOES_RADAR, aderencia, faltam, identificacaoRadar, lerPalavras, lerValor, textoResultado, type EmpresaRadar, type ModoRadar, type PerfilRadar, type ResultadoAcaoRadar, type ResumoRadar, type SugestaoRadar, type VisaoRadar } from '@/lib/radar'
 import { cn } from '@/lib/utils'
 import { alvoPeloNome } from '@/lib/termometro'
 import { notaDe, useCapag, useTermometroLiberado } from '@/hooks/useTermometro'
 import { SeloTermometro } from '@/components/Termometro'
-import { Abas, Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Textarea, Vazio } from '@/components/ui'
+import { Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import Paginacao, { POR_PAGINA } from '@/components/Paginacao'
 import IdentificacaoRadar from '@/components/IdentificacaoRadar'
 
@@ -47,6 +51,13 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
   const [max, setMax] = useState(perfil?.valor_max != null ? String(perfil.valor_max).replace('.', ',') : '')
   const [horas, setHoras] = useState(String(perfil?.antecedencia_horas ?? 24))
   const [ativo, setAtivo] = useState(perfil?.ativo ?? true)
+  const [modo, setModo] = useState<ModoRadar>(perfil?.modo ?? 'manual')
+  const [compat, setCompat] = useState(String(perfil?.compat_min ?? 60))
+  const [limiteDia, setLimiteDia] = useState(String(perfil?.limite_dia ?? 5))
+  const [destino, setDestino] = useState(perfil?.coluna_inicial ? `c:${perfil.coluna_inicial}` : perfil?.etapa_inicial ?? 'captacao')
+  const [autorizo, setAutorizo] = useState(perfil?.modo === 'automatico')
+  const automaticoLiberado = useRecursos().estado('recurso-radar-automatico') === 'liberado'
+  const colunas = useLista<ProcessoColuna>('processo_colunas', { porEmpresa: false, ordem: ['ordem', true] })
   const [salvando, setSalvando] = useState(false)
   const alternar = <T,>(lista: T[], v: T) => (lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v])
 
@@ -55,6 +66,7 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
     const vmin = lerValor(min), vmax = lerValor(max)
     if (vmin === undefined || vmax === undefined) return toast.error('Valor inválido. Use números, ex.: 50.000,00')
     if (vmin != null && vmax != null && vmin > vmax) return toast.error('O valor mínimo é maior que o máximo.')
+    if (modo === 'automatico' && !autorizo) return toast.error('Para o modo automático, marque a autorização.')
     setSalvando(true)
     try {
       const e1 = await supabase.from('empresas').update({ palavras_chave: kw }).eq('id', empresa.empresa_id)
@@ -62,6 +74,8 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
       const e2 = await supabase.from('radar_perfis').upsert({
         empresa_id: empresa.empresa_id, org_id: org!.id, ativo, excluir: lerPalavras(excluir), ufs, modalidades: mods,
         valor_min: vmin, valor_max: vmax, antecedencia_horas: Math.min(720, Math.max(0, Number(horas) || 0)), updated_at: new Date().toISOString(),
+        modo: modo === 'automatico' && !automaticoLiberado ? 'semiautomatico' : modo, compat_min: Math.min(100, Math.max(0, Number(compat) || 0)), limite_dia: Math.min(20, Math.max(1, Number(limiteDia) || 1)),
+        etapa_inicial: destino.startsWith('c:') ? 'captacao' : destino, coluna_inicial: destino.startsWith('c:') ? destino.slice(2) : null,
       })
       if (e2.error) throw e2.error
       await Promise.all([qc.invalidateQueries({ queryKey: ['radar-resumo'] }), qc.invalidateQueries({ queryKey: ['radar-perfis'] }), qc.invalidateQueries({ queryKey: ['empresas'] })])
@@ -97,6 +111,34 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
         <Campo rotulo="Valor máximo (R$)" htmlFor="rd-max"><Input id="rd-max" inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} placeholder="sem máximo" /></Campo>
         <Campo rotulo="Antecedência mínima (horas)" htmlFor="rd-h" ajuda="Ignora editais que encerram antes disso."><Input id="rd-h" type="number" min={0} max={720} value={horas} onChange={(e) => setHoras(e.target.value)} /></Campo>
       </div>
+      <fieldset className="space-y-3 rounded-xl border p-3">
+        <legend className="px-1 text-sm font-semibold">Adição ao funil de processos</legend>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {([['manual', 'Manual', 'O Radar recomenda e você decide.'], ['semiautomatico', 'Semiautomático', 'O Radar separa as compatíveis em "Recomendadas" e você confirma.'], ['automatico', 'Automático', 'O Radar leva ao funil as compatíveis, até o limite do dia.']] as [ModoRadar, string, string][]).map(([id, r, d]) => (
+            <label key={id} className={cn('flex cursor-pointer flex-col gap-1 rounded-lg border p-2.5 text-sm', modo === id && 'border-primary bg-primary/5', id === 'automatico' && !automaticoLiberado && 'cursor-not-allowed opacity-60')}>
+              <span className="flex items-center gap-2 font-medium"><input type="radio" name="rd-modo" checked={modo === id} disabled={id === 'automatico' && !automaticoLiberado} onChange={() => setModo(id)} />{r}</span>
+              <span className="text-xs text-muted-foreground">{d}{id === 'automatico' && !automaticoLiberado ? ' Não liberado para a sua conta.' : ''}</span>
+            </label>
+          ))}
+        </div>
+        {modo !== 'manual' && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Campo rotulo="Compatibilidade mínima (0–100)" htmlFor="rd-compat" ajuda="Pontuação do Radar a partir da qual a oportunidade é recomendada."><Input id="rd-compat" type="number" min={0} max={100} value={compat} onChange={(e) => setCompat(e.target.value)} /></Campo>
+            {modo === 'automatico' && <Campo rotulo="Limite por dia" htmlFor="rd-lim" ajuda="Máximo de oportunidades levadas ao funil por dia (até 20)."><Input id="rd-lim" type="number" min={1} max={20} value={limiteDia} onChange={(e) => setLimiteDia(e.target.value)} /></Campo>}
+            <Campo rotulo="Etapa inicial no funil" htmlFor="rd-etapa">
+              <Select id="rd-etapa" value={destino} onChange={(e) => setDestino(e.target.value)}>
+                <optgroup label="Etapas">{ETAPAS_ATIVAS.map((e) => <option key={e} value={e}>{ETAPAS[e]}</option>)}</optgroup>
+                {(colunas.data ?? []).length > 0 && <optgroup label="Suas colunas">{colunas.data!.map((c) => <option key={c.id} value={`c:${c.id}`}>{c.nome}</option>)}</optgroup>}
+              </Select>
+            </Campo>
+          </div>
+        )}
+        {modo === 'automatico' && (
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={autorizo} onChange={(e) => setAutorizo(e.target.checked)} />
+            <span>Autorizo o Radar a criar processos no funil desta empresa, sozinho, com as oportunidades que atingirem a compatibilidade mínima, até o limite por dia. Ele nunca recria processos que eu arquivar ou excluir, e não mexe no que já está no funil.</span></label>
+        )}
+        <p className="text-xs text-muted-foreground">Palavras-chave negativas, região, valores e modalidades acima também valem para a adição ao funil.</p>
+      </fieldset>
       <Button carregando={salvando} onClick={salvar}>Salvar perfil</Button>
     </div>
   )
@@ -114,8 +156,12 @@ export default function Radar() {
   const abrindoOrgEmail = !!orgEmail && orgEmail !== org?.id && organizacoes.some((o) => o.id === orgEmail)
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { salvar } = useSalvar('processos', ['processo_eventos', 'prazos', 'processo_itens', 'tarefas'])
-  const [aba, setAba] = useState<'nova' | 'adicionada' | 'descartada'>('nova')
+  const [aba, setAba] = useState<VisaoRadar>('nova')
+  const [selecao, setSelecao] = useState<Set<number>>(new Set())
+  const [todosFiltrados, setTodosFiltrados] = useState(false)
+  const [confirmar, setConfirmar] = useState<{ acao: 'excluir' | 'arquivar' | 'adicionar'; ids: number[] | null; total: number } | null>(null)
+  const [emMassa, setEmMassa] = useState(false)
+  const fornecedoresLiberado = useRecursos().estado('recurso-fornecedores-ia') === 'liberado'
   const [filtroEmpresa, setFiltroEmpresa] = useState(empresaEmail)
   useEffect(() => { setFiltroEmpresa(empresaEmail) }, [empresaEmail])
   function verTodas() {
@@ -133,16 +179,17 @@ export default function Radar() {
   const [pagina, setPagina] = useState(1)
   useEffect(() => { setPagina(1) }, [aba, filtroEmpresa, sugestaoEmail, org?.id])
   // Só a página da tela vem do banco (20 por vez). Empresa e prazo filtram no banco, para a contagem bater.
-  const sugestoes = useQuery({ queryKey: ['radar-sugestoes', org?.id, aba, filtroEmpresa, pagina, sugestaoEmail], enabled: !!org && !abrindoOrgEmail, placeholderData: (anterior) => anterior, queryFn: async () => {
-    let q = supabase.from('radar_sugestoes').select('*', { count: 'exact' }).eq('org_id', org!.id)
-    q = sugestaoEmail ? q.eq('id', sugestaoEmail) : q.eq('status', aba)
-    if (filtroEmpresa) q = q.eq('empresa_id', filtroEmpresa)
-    if (aba === 'nova' && !sugestaoEmail) q = q.or(`encerramento.is.null,encerramento.gt.${new Date().toISOString()}`)
-    const { data, error, count } = await (aba === 'nova' ? q.order('pontuacao', { ascending: false }).order('encerramento') : q.order('decidido_em', { ascending: false }))
-      .range((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA - 1)
-    if (error) throw error
-    return { lista: data as SugestaoRadar[], total: count ?? 0 }
+  const contagens = useQuery({ queryKey: ['radar-contagens', org?.id, filtroEmpresa], enabled: !!org && !abrindoOrgEmail, queryFn: async () => {
+    const { data, error } = await supabase.rpc('radar_contagens', { p_org: org!.id, p_empresa: filtroEmpresa || null }); if (error) throw error; return data as Record<VisaoRadar, number>
   } })
+  // Só a página da tela vem do banco (20 por vez), pela mesma regra das contagens e de "selecionar todos os filtrados".
+  const sugestoes = useQuery({ queryKey: ['radar-sugestoes', org?.id, aba, filtroEmpresa, pagina, sugestaoEmail], enabled: !!org && !abrindoOrgEmail, placeholderData: (anterior) => anterior, queryFn: async () => {
+    const { data, error } = await supabase.rpc('radar_pagina', { p_org: org!.id, p_visao: aba, p_empresa: filtroEmpresa || null, p_offset: (pagina - 1) * POR_PAGINA, p_limite: POR_PAGINA, p_id: sugestaoEmail ? Number(sugestaoEmail) : null })
+    if (error) throw error
+    const r = data as { total: number; lista: SugestaoRadar[] }
+    return { lista: r.lista, total: r.total }
+  } })
+  useEffect(() => { setSelecao(new Set()); setTodosFiltrados(false) }, [aba, filtroEmpresa, pagina, org?.id])
   useEffect(() => { if (resumo.data && !abrindoOrgEmail && filtroEmpresa && !resumo.data.empresas.some((e) => e.empresa_id === filtroEmpresa)) setFiltroEmpresa('') }, [resumo.data, filtroEmpresa, abrindoOrgEmail])
   const lista = sugestoes.data?.lista ?? []
   const totalPaginas = Math.max(1, Math.ceil((sugestoes.data?.total ?? 0) / POR_PAGINA))
@@ -153,7 +200,7 @@ export default function Radar() {
   const termometroLiberado = useTermometroLiberado()
   const alvoDe = (s: SugestaoRadar) => alvoPeloNome(s.orgao, s.uf, s.compra?.unidadeOrgao?.municipioNome)
   const capag = useCapag(lista.map(alvoDe), termometroLiberado)
-  const atualizar = () => Promise.all([qc.invalidateQueries({ queryKey: ['radar-sugestoes'] }), qc.invalidateQueries({ queryKey: ['radar-resumo'] })])
+  const atualizar = () => Promise.all([qc.invalidateQueries({ queryKey: ['radar-sugestoes'] }), qc.invalidateQueries({ queryKey: ['radar-resumo'] }), qc.invalidateQueries({ queryKey: ['radar-contagens'] }), qc.invalidateQueries({ queryKey: ['processos'] })])
 
   async function buscarAgora(e: EmpresaRadar) {
     setOcupado(`b-${e.empresa_id}`)
@@ -167,27 +214,77 @@ export default function Radar() {
   }
 
   async function adicionar(s: SugestaoRadar) {
+    if (ocupado) return
     setOcupado(`a-${s.id}`)
     try {
-      const compra = await compraCompleta(s)
-      if (!compra) throw new Error('Não foi possível abrir este edital no PNCP agora. Tente de novo em instantes.')
-      const p = await salvar.mutateAsync({ dados: dadosProcesso(compra, s.empresa_id) })
-      const { error } = await supabase.rpc('radar_decidir', { p_id: s.id, p_status: 'adicionada', p_processo: p.id })
+      // PNCP atualizado quando responde; senão o banco usa a cópia guardada pelo Radar.
+      const compra = await compraCompleta(s).catch(() => null)
+      const dados = compra ? dadosProcesso(compra, s.empresa_id) : null
+      const { data, error } = await supabase.rpc('radar_adicionar', { p_id: s.id, p_dados: dados })
       if (error) throw error
-      // Itens, prazos e tarefas do edital; se falhar, o processo fica criado e dá para puxar depois na tela dele.
-      const extra = await preencherProcesso(p, compra).then(resumoPreenchimento, () => 'Para itens e prazos, use "Puxar dados do edital" no processo.')
-      toast.success(`Adicionado ao funil, na coluna Captação. ${extra}`, { action: { label: 'Abrir', onClick: () => navigate(`/app/processos/${p.id}`) } })
+      const r = data as { processo_id: string; ja_existia: boolean }
+      const abrir = { label: 'Abrir processo', onClick: () => navigate(`/app/processos/${r.processo_id}`) }
+      if (r.ja_existia) toast.info('Esta oportunidade já está no funil.', { action: abrir })
+      else {
+        toast.success('Oportunidade adicionada ao funil com sucesso.', { action: abrir })
+        // Itens, prazos e tarefas do edital; se falhar, o processo fica criado e dá para puxar depois na tela dele.
+        if (compra && dados) void preencherProcesso({ id: r.processo_id, org_id: org!.id, empresa_id: s.empresa_id, modalidade: dados.modalidade, data_abertura: dados.data_abertura ?? null }, compra)
+          .then((x) => toast.success(resumoPreenchimento(x)), () => toast.info('Para itens e prazos, use "Puxar dados do edital" no processo.'))
+      }
       await atualizar()
     } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado(null) }
   }
 
-  async function decidir(s: SugestaoRadar, status: 'nova' | 'descartada') {
+  async function agir(ids: number[], acao: 'arquivar' | 'excluir' | 'restaurar', verbo: string) {
+    const { data, error } = await supabase.rpc('radar_acao', { p_ids: ids, p_acao: acao })
+    if (error) throw error
+    const t = textoResultado(data as ResultadoAcaoRadar, verbo)
+    if (t.falhas) toast.warning(`${t.ok} ${t.falhas}`)
+    else toast.success(t.ok, acao === 'arquivar' || acao === 'excluir' ? { action: { label: 'Desfazer', onClick: () => void supabase.rpc('radar_acao', { p_ids: ids, p_acao: 'restaurar' }).then(atualizar) } } : undefined)
+    await atualizar()
+  }
+  async function agirUm(s: SugestaoRadar, acao: 'arquivar' | 'excluir' | 'restaurar') {
     setOcupado(`d-${s.id}`)
+    try { await agir([s.id], acao, acao === 'arquivar' ? 'arquivada' : acao === 'excluir' ? 'enviada para a lixeira' : 'restaurada') } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado(null) }
+  }
+  async function compartilhar(s: SugestaoRadar) {
+    const rota = identificacaoRadar(s).rota
+    const url = rota ? `${window.location.origin}${rota}` : `https://pncp.gov.br/app/editais?q=${encodeURIComponent(s.controle)}`
+    const texto = `${s.objeto ?? 'Oportunidade'} — ${s.orgao ?? ''}${s.encerramento ? ` · propostas até ${formatarDataHora(s.encerramento)}` : ''}`
+    try { if (navigator.share) await navigator.share({ title: 'Oportunidade', text: texto, url }); else { await navigator.clipboard.writeText(`${texto}\n${url}`); toast.success('Link copiado.') } } catch { /* cancelado */ }
+  }
+
+  // Seleção: ids da página ou todos os resultados filtrados (resolvidos no banco na hora da ação).
+  const idsDaPagina = lista.map((x) => x.id)
+  const todaPagina = idsDaPagina.length > 0 && idsDaPagina.every((id) => selecao.has(id))
+  const qtdSelecionada = todosFiltrados ? (sugestoes.data?.total ?? 0) : selecao.size
+  const alternarItem = (id: number) => { setTodosFiltrados(false); setSelecao((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n }) }
+  async function idsDaSelecao(): Promise<number[]> {
+    if (!todosFiltrados) return [...selecao]
+    const { data, error } = await supabase.rpc('radar_ids_da_visao', { p_org: org!.id, p_visao: aba, p_empresa: filtroEmpresa || null })
+    if (error) throw error
+    return (data as number[]) ?? []
+  }
+  async function executarMassa(acao: 'arquivar' | 'excluir' | 'restaurar' | 'adicionar') {
+    setEmMassa(true)
     try {
-      const { error } = await supabase.rpc('radar_decidir', { p_id: s.id, p_status: status })
-      if (error) throw error
-      await atualizar()
-    } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado(null) }
+      const ids = await idsDaSelecao()
+      if (!ids.length) { toast.info('Nenhuma oportunidade selecionada.'); return }
+      if (acao === 'adicionar') {
+        let ok = 0, ja = 0; const falhas: string[] = []
+        for (let i = 0; i < ids.length; i += 100) {
+          const { data, error } = await supabase.rpc('radar_adicionar_lote', { p_ids: ids.slice(i, i + 100) })
+          if (error) throw error
+          const r = data as { adicionadas: unknown[]; ja_existiam: unknown[]; falhas: { motivo: string }[] }
+          ok += r.adicionadas.length; ja += r.ja_existiam.length; falhas.push(...r.falhas.map((f) => f.motivo))
+        }
+        const msg = `${ok} oportunidade(s) adicionada(s) ao funil${ja ? `; ${ja} já estavam no funil` : ''}.`
+        if (falhas.length) toast.warning(`${msg} ${falhas.length} com falha: ${[...new Set(falhas)].join('; ')}.`)
+        else toast.success(`${msg} Para itens e prazos de cada edital, use "Puxar dados do edital" no processo.`, { action: { label: 'Abrir funil', onClick: () => navigate('/app/processos') } })
+        await atualizar()
+      } else await agir(ids, acao, acao === 'arquivar' ? 'arquivada(s)' : acao === 'excluir' ? 'enviada(s) para a lixeira' : 'restaurada(s)')
+      setSelecao(new Set()); setTodosFiltrados(false)
+    } catch (err) { toast.error(mensagemErro(err)) } finally { setEmMassa(false); setConfirmar(null) }
   }
 
   const voltar = <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
@@ -269,45 +366,115 @@ export default function Radar() {
               {r.empresas.map((e) => <option key={e.empresa_id} value={e.empresa_id}>{e.nome_fantasia || e.razao_social}</option>)}
             </select>
           )}
-          <Abas abas={[{ id: 'nova', rotulo: 'Para avaliar' }, { id: 'adicionada', rotulo: 'No funil' }, { id: 'descartada', rotulo: 'Descartadas' }]} atual={aba} aoTrocar={(id) => { verTodas(); setAba(id === 'adicionada' ? 'adicionada' : id === 'descartada' ? 'descartada' : 'nova') }} />
         </div>
       </div>
+      <div className="-mx-1 mb-3 overflow-x-auto px-1">
+        <div className="flex min-w-max gap-1.5" role="tablist" aria-label="Visões do Radar">
+          {VISOES_RADAR.map((v) => {
+            const n = contagens.data?.[v.id]
+            return (
+              <button key={v.id} type="button" role="tab" aria-selected={aba === v.id} onClick={() => { verTodas(); setAba(v.id) }}
+                className={cn('inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors', aba === v.id ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
+                {v.id === 'excluida' && <Trash2 className="h-3.5 w-3.5" />}{v.id === 'arquivada' && <Archive className="h-3.5 w-3.5" />}{v.rotulo}
+                {n != null && <span className={cn('rounded-full px-1.5 text-xs', aba === v.id ? 'bg-white/20' : 'bg-muted text-muted-foreground')}>{n}</span>}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      {aba === 'excluida' && <p className="mb-3 text-xs text-muted-foreground">Oportunidades excluídas ficam aqui e não voltam a aparecer nas buscas do Radar. Restaure para vê-las de novo.</p>}
+      {aba === 'arquivada' && <p className="mb-3 text-xs text-muted-foreground">Arquivadas e descartadas ficam guardadas e não voltam como novas nas buscas do Radar.</p>}
+      {aba === 'recomendada' && <p className="mb-3 text-xs text-muted-foreground">Oportunidades novas com compatibilidade igual ou acima da mínima do perfil da empresa (padrão 60). Ajuste no perfil.</p>}
       {sugestaoEmail && <div className="mb-3 flex items-center justify-between gap-2 text-sm"><span>Oportunidade acessada pelo e-mail.</span><Button tamanho="sm" variante="contorno" onClick={verTodas}>Ver todas as oportunidades</Button></div>}
+
+      {podeEditar && lista.length > 0 && (
+        <div className={cn('sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur', qtdSelecionada === 0 && 'shadow-none')}>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" aria-label="Selecionar esta página" checked={todaPagina || todosFiltrados} onChange={(e) => { setTodosFiltrados(false); setSelecao(e.target.checked ? new Set(idsDaPagina) : new Set()) }} />
+            {qtdSelecionada ? <strong>{qtdSelecionada} selecionada(s)</strong> : <span className="text-muted-foreground">Selecionar página</span>}
+          </label>
+          {todaPagina && !todosFiltrados && (sugestoes.data?.total ?? 0) > lista.length && (
+            <button type="button" className="text-primary underline" onClick={() => setTodosFiltrados(true)}>Selecionar todas as {sugestoes.data!.total} desta visão</button>
+          )}
+          {qtdSelecionada > 0 && (
+            <div className="ml-auto flex flex-wrap gap-1.5">
+              {(aba === 'nova' || aba === 'recomendada' || aba === 'todas') && <Button tamanho="sm" disabled={emMassa} onClick={() => setConfirmar({ acao: 'adicionar', ids: null, total: qtdSelecionada })}><Plus className="h-4 w-4" />Adicionar ao funil</Button>}
+              {aba !== 'arquivada' && aba !== 'excluida' && <Button tamanho="sm" variante="contorno" disabled={emMassa} onClick={() => setConfirmar({ acao: 'arquivar', ids: null, total: qtdSelecionada })}><Archive className="h-4 w-4" />Arquivar</Button>}
+              {(aba === 'arquivada' || aba === 'excluida') && <Button tamanho="sm" variante="contorno" carregando={emMassa} onClick={() => executarMassa('restaurar')}><RotateCcw className="h-4 w-4" />Restaurar</Button>}
+              {aba !== 'excluida' && <Button tamanho="sm" variante="perigo" disabled={emMassa} onClick={() => setConfirmar({ acao: 'excluir', ids: null, total: qtdSelecionada })}><Trash2 className="h-4 w-4" />Excluir</Button>}
+              <Button tamanho="sm" variante="fantasma" onClick={() => { setSelecao(new Set()); setTodosFiltrados(false) }}><X className="h-4 w-4" />Limpar</Button>
+            </div>
+          )}
+        </div>
+      )}
+
       {sugestoes.isLoading ? <Carregando /> : !lista.length ? (
         <Card className="p-5 text-sm text-muted-foreground">
-          {sugestaoEmail ? 'Esta oportunidade não está disponível nesta conta. Use “Ver todas as oportunidades” para acessar o Radar.' : aba === 'nova' ? (monitoradas ? 'Nenhuma oportunidade para avaliar agora. O Radar procura todo dia às 7h; use "Buscar agora" no perfil da empresa para procurar já.' : 'Cadastre as palavras-chave de uma empresa para o Radar começar a procurar.')
-            : aba === 'adicionada' ? 'Nenhuma oportunidade levada ao funil ainda.' : 'Nenhuma oportunidade descartada.'}
+          {sugestaoEmail ? 'Esta oportunidade não está disponível nesta conta. Use “Ver todas as oportunidades” para acessar o Radar.' : aba === 'nova' || aba === 'todas' ? (monitoradas ? 'Nenhuma oportunidade para avaliar agora. O Radar procura todo dia às 7h; use "Buscar agora" no perfil da empresa para procurar já.' : 'Cadastre as palavras-chave de uma empresa para o Radar começar a procurar.')
+            : aba === 'recomendada' ? 'Nenhuma oportunidade acima da compatibilidade mínima agora.'
+            : aba === 'adicionada' ? 'Nenhuma oportunidade levada ao funil ainda.' : aba === 'arquivada' ? 'Nenhuma oportunidade arquivada.' : 'A lixeira está vazia.'}
         </Card>
       ) : (
         <div className="space-y-3">
           {lista.map((s) => {
             const a = aderencia(s.pontuacao)
             const identificacao = identificacaoRadar(s)
+            const marcada = todosFiltrados || selecao.has(s.id)
+            const guardada = s.status === 'arquivada' || s.status === 'excluida' || s.status === 'descartada'
             return (
-              <Card key={s.id} className="p-4">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <Badge cor={a.cor}><Sparkles className="mr-1 inline h-3 w-3" />{a.rotulo}</Badge>
-                  <span>{nomeModalidade(s.modalidade)}</span>
-                  {s.uf && <span>· {s.uf}</span>}
-                  {r.empresas.length > 1 && <span>· para {nomeEmpresa(s.empresa_id)}</span>}
-                </div>
-                <p className="mt-1.5 font-medium leading-snug">{s.objeto}</p>
-                {s.orgao && <p className="mt-0.5 text-sm text-muted-foreground">{s.orgao}</p>}
-                <IdentificacaoRadar dados={identificacao} />
-                {termometroLiberado && capag.data && <SeloTermometro className="mt-1" alvo={alvoDe(s)} ente={notaDe(capag.data, alvoDe(s))} peloNome />}
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                  <span className="font-medium">{s.valor ? formatarMoeda(s.valor) : 'Valor não divulgado'}</span>
-                  {s.encerramento && <span className="flex items-center gap-1"><CalendarClock className="h-4 w-4 text-muted-foreground" />{formatarDataHora(s.encerramento)} <span className="text-xs text-muted-foreground">({faltam(s.encerramento)})</span></span>}
-                </div>
-                {s.motivos.length > 0 && (
-                  <ul className="mt-2 flex flex-wrap gap-1.5">{s.motivos.filter((m) => !m.startsWith('Prazo final')).map((m, i) => <li key={i} className="rounded-md bg-muted px-2 py-0.5 text-xs">{m}</li>)}</ul>
-                )}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {s.status === 'nova' && podeEditar && <Button tamanho="sm" carregando={ocupado === `a-${s.id}`} onClick={() => adicionar(s)}><Plus className="h-4 w-4" />Adicionar ao funil</Button>}
-                  {s.status === 'adicionada' && s.processo_id && <Link to={`/app/processos/${s.processo_id}`}><Button tamanho="sm">Abrir processo</Button></Link>}
-                  {identificacao.rota && <Link to={identificacao.rota}><Button tamanho="sm" variante="contorno"><ExternalLink className="h-4 w-4" />Ver edital</Button></Link>}
-                  {s.status === 'nova' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => decidir(s, 'descartada')}><X className="h-4 w-4" />Descartar</Button>}
-                  {s.status === 'descartada' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => decidir(s, 'nova')}>Voltar para avaliar</Button>}
+              <Card key={s.id} className={cn('p-4', marcada && 'ring-2 ring-primary/60')}>
+                <div className="flex items-start gap-3">
+                  {podeEditar && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" aria-label="Selecionar oportunidade" checked={marcada} onChange={() => { if (todosFiltrados) { setTodosFiltrados(false); setSelecao(new Set(idsDaPagina.filter((x) => x !== s.id))) } else alternarItem(s.id) }} />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <Badge cor={a.cor}><Sparkles className="mr-1 inline h-3 w-3" />{a.rotulo}</Badge>
+                        {s.recomendada && s.status === 'nova' && <Badge cor="verde">Recomendada</Badge>}
+                        {s.adicionada_auto && <Badge cor="azul">Adicionada pelo modo automático</Badge>}
+                        {s.status === 'arquivada' && <Badge>Arquivada</Badge>}{s.status === 'descartada' && <Badge>Descartada</Badge>}{s.status === 'excluida' && <Badge cor="vermelho">Na lixeira</Badge>}
+                        <span>{nomeModalidade(s.modalidade)}</span>
+                        {s.uf && <span>· {s.uf}</span>}
+                        {r.empresas.length > 1 && <span>· para {nomeEmpresa(s.empresa_id)}</span>}
+                      </div>
+                      <Menu.Root>
+                        <Menu.Trigger asChild><Button tamanho="icone" variante="fantasma" aria-label="Mais ações"><MoreHorizontal className="h-4 w-4" /></Button></Menu.Trigger>
+                        <Menu.Portal>
+                          <Menu.Content align="end" sideOffset={4} className="z-50 min-w-[220px] rounded-lg border bg-popover p-1 text-sm shadow-lg">
+                            {identificacao.rota && <Item icone={ExternalLink} onSelect={() => navigate(identificacao.rota!)}>Ver detalhes do edital</Item>}
+                            {s.status !== 'adicionada' && !guardada && podeEditar && <Item icone={Plus} onSelect={() => adicionar(s)}>Adicionar ao funil</Item>}
+                            {s.processo_id && <Item icone={FolderOpen} onSelect={() => navigate(`/app/processos/${s.processo_id}`)}>Abrir processo</Item>}
+                            {fornecedoresLiberado && <Item icone={Users} onSelect={() => navigate(`/app/agentes/fornecedores?controle=${encodeURIComponent(s.controle)}`)}>Encontrar fornecedores</Item>}
+                            <Item icone={Share2} onSelect={() => compartilhar(s)}>Compartilhar</Item>
+                            {podeEditar && <Menu.Separator className="my-1 h-px bg-border" />}
+                            {podeEditar && !guardada && <Item icone={Archive} onSelect={() => agirUm(s, 'arquivar')}>Arquivar</Item>}
+                            {podeEditar && guardada && <Item icone={ArchiveRestore} onSelect={() => agirUm(s, 'restaurar')}>Restaurar</Item>}
+                            {podeEditar && s.status !== 'excluida' && <Item icone={Trash2} perigo onSelect={() => setConfirmar({ acao: 'excluir', ids: [s.id], total: 1 })}>Excluir</Item>}
+                          </Menu.Content>
+                        </Menu.Portal>
+                      </Menu.Root>
+                    </div>
+                    <p className="mt-1.5 font-medium leading-snug">{s.objeto}</p>
+                    {s.orgao && <p className="mt-0.5 text-sm text-muted-foreground">{s.orgao}</p>}
+                    <IdentificacaoRadar dados={identificacao} />
+                    {termometroLiberado && capag.data && <SeloTermometro className="mt-1" alvo={alvoDe(s)} ente={notaDe(capag.data, alvoDe(s))} peloNome />}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                      <span className="font-medium">{s.valor ? formatarMoeda(s.valor) : 'Valor não divulgado'}</span>
+                      {s.encerramento && <span className="flex items-center gap-1"><CalendarClock className="h-4 w-4 text-muted-foreground" />{formatarDataHora(s.encerramento)} <span className="text-xs text-muted-foreground">({faltam(s.encerramento)})</span></span>}
+                    </div>
+                    {s.motivos.length > 0 && (
+                      <div className="mt-2">
+                        <p className="text-xs font-medium text-muted-foreground">Por que o Radar sugeriu:</p>
+                        <ul className="mt-1 flex flex-wrap gap-1.5">{s.motivos.filter((m) => !m.startsWith('Prazo final')).map((m, i) => <li key={i} className="rounded-md bg-muted px-2 py-0.5 text-xs">{m}</li>)}</ul>
+                      </div>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {s.status === 'nova' && podeEditar && <Button tamanho="sm" carregando={ocupado === `a-${s.id}`} onClick={() => adicionar(s)}><Plus className="h-4 w-4" />Adicionar ao funil</Button>}
+                      {s.status === 'adicionada' && s.processo_id && <Link to={`/app/processos/${s.processo_id}`}><Button tamanho="sm">Abrir processo</Button></Link>}
+                      {identificacao.rota && <Link to={identificacao.rota}><Button tamanho="sm" variante="contorno"><ExternalLink className="h-4 w-4" />Ver edital</Button></Link>}
+                      {s.status === 'nova' && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => agirUm(s, 'arquivar')}><Archive className="h-4 w-4" />Arquivar</Button>}
+                      {guardada && podeEditar && <Button tamanho="sm" variante="contorno" carregando={ocupado === `d-${s.id}`} onClick={() => agirUm(s, 'restaurar')}><RotateCcw className="h-4 w-4" />Restaurar</Button>}
+                    </div>
+                  </div>
                 </div>
               </Card>
             )
@@ -316,9 +483,35 @@ export default function Radar() {
         </div>
       )}
 
+      <Modal aberto={!!confirmar} aoFechar={() => !emMassa && setConfirmar(null)} titulo={confirmar?.acao === 'excluir' ? 'Excluir oportunidades' : confirmar?.acao === 'arquivar' ? 'Arquivar oportunidades' : 'Adicionar ao funil'}>
+        {confirmar && (
+          <div className="space-y-4 text-sm">
+            <p>
+              {confirmar.acao === 'excluir' && <>Enviar <strong>{confirmar.total} oportunidade(s)</strong> para a lixeira do Radar? Elas não voltam a aparecer nas próximas buscas. Processos já criados no funil não são afetados. Dá para restaurar pela visão Lixeira.</>}
+              {confirmar.acao === 'arquivar' && <>Arquivar <strong>{confirmar.total} oportunidade(s)</strong>? Ficam guardadas em Arquivadas e não voltam como novas. Processos já criados no funil não são afetados.</>}
+              {confirmar.acao === 'adicionar' && <>Criar processos no funil para <strong>{confirmar.total} oportunidade(s)</strong>? As que já estão no funil não são duplicadas. Itens e prazos de cada edital podem ser puxados depois, na tela do processo.</>}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variante="contorno" disabled={emMassa} onClick={() => setConfirmar(null)}>Cancelar</Button>
+              <Button variante={confirmar.acao === 'excluir' ? 'perigo' : 'primario'} carregando={emMassa} onClick={() => {
+                if (confirmar.ids) { const alvo = lista.find((x) => x.id === confirmar.ids![0]); setConfirmar(null); if (alvo) void agirUm(alvo, 'excluir') } else void executarMassa(confirmar.acao)
+              }}>{confirmar.acao === 'excluir' ? `Excluir ${confirmar.total}` : confirmar.acao === 'arquivar' ? `Arquivar ${confirmar.total}` : `Adicionar ${confirmar.total}`}</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <Modal aberto={!!editando} aoFechar={() => setEditando(null)} titulo={`Perfil do Radar · ${editando ? (editando.nome_fantasia || editando.razao_social) : ''}`} largo>
         {editando && <EditarPerfil empresa={editando} perfil={perfis.data?.find((x) => x.empresa_id === editando.empresa_id)} aoFechar={() => setEditando(null)} />}
       </Modal>
     </>
+  )
+}
+
+function Item({ icone: Icone, perigo, onSelect, children }: { icone: typeof Plus; perigo?: boolean; onSelect: () => void; children: React.ReactNode }) {
+  return (
+    <Menu.Item onSelect={onSelect} className={cn('flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none data-[highlighted]:bg-muted', perigo && 'text-red-600 dark:text-red-400')}>
+      <Icone className="h-4 w-4" />{children}
+    </Menu.Item>
   )
 }

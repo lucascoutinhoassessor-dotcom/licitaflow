@@ -13,6 +13,7 @@ import { rotuloPortal } from '@/lib/portais'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
+import FornecedoresVinculados from '@/components/FornecedoresVinculados'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { rotaLeitor } from '@/lib/leitor'
 import { SeloTermometroAuto } from '@/components/Termometro'
@@ -506,6 +507,7 @@ export default function ProcessoDetalhe() {
           <AnotacoesOportunidade className="mb-0 lg:col-span-3" chave={chaveAnotacoes({ controle: p.pncp_controle, processoId: p.id })} />
         </div>
       )}
+      {aba === 'resumo' && estadoRecurso('recurso-fornecedores-ia') === 'liberado' && <FornecedoresVinculados processoId={p.id} podeEditar={podeEditar} />}
       {aba === 'itens' && <Itens processoId={p.id} podeEditar={podeEditar} cotacao={p.cotacao} />}
       {aba === 'prazos' && <Prazos processo={p} podeEditar={podeEditar} />}
       {aba === 'tarefas' && <TarefasProcesso processo={p} podeEditar={podeEditar} />}

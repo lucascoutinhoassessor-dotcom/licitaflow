@@ -13,8 +13,9 @@ export function LixeiraProcessos() {
   const [aberta, setAberta] = useState(false)
   const { podeEditar } = useOrg()
   const q = useLixeira()
-  const { restaurar, apagarDeVez } = useAcoesLixeira()
+  const { restaurar, restaurarVarios, apagarDeVez } = useAcoesLixeira()
   const [ocupado, setOcupado] = useState('')
+  const [marcados, setMarcados] = useState<Set<string>>(new Set())
   const total = q.data?.length ?? 0
   if (!total && !aberta) return null
 
@@ -35,9 +36,27 @@ export function LixeiraProcessos() {
         {q.isLoading ? <Carregando /> : q.isError ? <Aviso>{mensagemErro(q.error)}</Aviso> : !total ? (
           <Vazio titulo="Lixeira vazia" texto="Nenhum processo excluído nos últimos 30 dias." />
         ) : (
+          <>
+          {podeEditar && total > 1 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="h-4 w-4" checked={q.data!.every((p) => marcados.has(p.id))} onChange={(e) => setMarcados(e.target.checked ? new Set(q.data!.map((p) => p.id)) : new Set())} aria-label="Selecionar todos da lixeira" />
+                {marcados.size ? `${marcados.size} selecionado(s)` : 'Selecionar todos'}
+              </label>
+              {marcados.size > 0 && (
+                <Button tamanho="sm" variante="contorno" className="ml-auto" carregando={ocupado === 'lote'} onClick={async () => { setOcupado('lote'); try { await restaurarVarios([...marcados]); setMarcados(new Set()) } finally { setOcupado('') } }}>
+                  <RotateCcw className="h-4 w-4" /> Restaurar {marcados.size}
+                </Button>
+              )}
+            </div>
+          )}
           <ul className="divide-y rounded-lg border">
             {q.data!.map((p) => (
               <li key={p.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+                {podeEditar && total > 1 && (
+                  <input type="checkbox" className="h-4 w-4 shrink-0" checked={marcados.has(p.id)} aria-label="Selecionar processo"
+                    onChange={() => setMarcados((m) => { const n = new Set(m); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n })} />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-sm font-medium">{p.numero ? `${p.numero} · ` : ''}{p.objeto || 'Processo sem objeto'}</p>
                   <p className="text-xs text-muted-foreground">
@@ -58,6 +77,7 @@ export function LixeiraProcessos() {
               </li>
             ))}
           </ul>
+          </>
         )}
       </Modal>
     </>

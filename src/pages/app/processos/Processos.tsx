@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type TouchEvent a
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, CalendarClock, Check, CheckSquare, ChevronRight, FileText, Gavel, KanbanSquare, List, MoreHorizontal, Pencil, Plus, Radar, Search, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, ArrowRight, CalendarClock, Check, CheckSquare, ChevronRight, ExternalLink, FileText, FolderOpen, Gavel, KanbanSquare, List, MoreHorizontal, Pencil, Plus, Radar, Search, Share2, Trash2, Users, X } from 'lucide-react'
 import MenuFiltros, { ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { toast } from 'sonner'
@@ -23,7 +23,8 @@ import { useEstadosAgentes } from '@/hooks/useEstadosAgentes'
 import { detalheDoEstado, type StatusAgente } from '@/lib/agentesProcesso'
 import { useOrg } from '@/providers/OrgProvider'
 import { mensagemErro, supabase } from '@/lib/supabase'
-import { alternarSelecao, alternarTodos, dadosDoLote, idsAplicaveis, type AcaoLote } from '@/lib/processosLote'
+import { alternarSelecao, alternarTodos, idsAplicaveis, type AcaoLote } from '@/lib/processosLote'
+import { rotaPorControle } from '@/lib/analiseEmpresa'
 import type { Processo, ProcessoColuna } from '@/types/db'
 import { ProcessoForm } from './ProcessoForm'
 import { LixeiraProcessos } from './LixeiraProcessos'
@@ -114,9 +115,19 @@ function MenuCartao({
   aoExcluir,
   aoCriarPeca,
   pecasDisponiveis,
+  destinos,
+  aoMover,
+  aoFornecedores,
+  aoCompartilhar,
 }: {
   p: Processo
   estadoMonitor: string
+  /** Etapas e colunas para "Mover para…" (chave = etapa ou "c:<id>"). */
+  destinos: { chave: string; nome: string; grupo: 'Etapas' | 'Suas colunas' }[]
+  aoMover: (chave: string) => void
+  /** Ausente = Fornecedores com IA indisponível para a organização. */
+  aoFornecedores?: () => void
+  aoCompartilhar: () => void
   /** Abre o Jurídico já preenchido com este processo; ausente = módulo Jurídico indisponível. */
   aoCriarPeca?: (tipo: string) => void
   pecasDisponiveis: typeof PECAS
@@ -140,6 +151,43 @@ function MenuCartao({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-[15rem] rounded-xl border bg-card p-1.5 text-card-foreground shadow-xl">
+          <Menu.Item asChild className={itemMenu}>
+            <Link to={`/app/processos/${p.id}`}><FolderOpen className="h-4 w-4" /> Abrir / editar</Link>
+          </Menu.Item>
+          <Menu.Sub>
+            <Menu.SubTrigger className={itemMenu}>
+              <ArrowRight className="h-4 w-4" />
+              <span className="flex-1">Mover para…</span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </Menu.SubTrigger>
+            <Menu.Portal>
+              <Menu.SubContent sideOffset={6} collisionPadding={8} className="z-50 max-h-[60vh] min-w-[13rem] overflow-y-auto rounded-xl border bg-card p-1.5 text-card-foreground shadow-xl">
+                {(['Etapas', 'Suas colunas'] as const).map((g) => {
+                  const itens = destinos.filter((d) => d.grupo === g)
+                  return itens.length ? (
+                    <Menu.Group key={g}>
+                      <Menu.Label className="px-3 py-1 text-[11px] uppercase tracking-wide text-muted-foreground">{g}</Menu.Label>
+                      {itens.map((d) => <Menu.Item key={d.chave} className={itemMenu} onSelect={() => aoMover(d.chave)}>{d.nome}</Menu.Item>)}
+                    </Menu.Group>
+                  ) : null
+                })}
+              </Menu.SubContent>
+            </Menu.Portal>
+          </Menu.Sub>
+          {aoFornecedores && (
+            <Menu.Item className={itemMenu} onSelect={aoFornecedores}>
+              <Users className="h-4 w-4" /> Encontrar fornecedores
+            </Menu.Item>
+          )}
+          {p.pncp_controle && rotaPorControle(p.pncp_controle) && (
+            <Menu.Item asChild className={itemMenu}>
+              <Link to={rotaPorControle(p.pncp_controle)!}><ExternalLink className="h-4 w-4" /> Ver oportunidade original</Link>
+            </Menu.Item>
+          )}
+          <Menu.Item className={itemMenu} onSelect={aoCompartilhar}>
+            <Share2 className="h-4 w-4" /> Compartilhar
+          </Menu.Item>
+          <Menu.Separator className="my-1 h-px bg-border" />
           {(estadoMonitor === 'liberado' || estadoMonitor === 'em_breve') && (
             <Menu.CheckboxItem
               className={itemMenu}
@@ -286,9 +334,14 @@ function CartaoProcesso({
   menu,
   aoSegurar,
   cliqueBloqueado,
+  selecionado,
+  aoSelecionar,
 }: {
   p: Processo
   cor: string
+  /** Modo de seleção: o clique marca/desmarca e o arraste fica desligado. */
+  selecionado?: boolean
+  aoSelecionar?: () => void
   arrastavel?: boolean
   nomeEmpresa?: string
   agentes?: Record<string, StatusAgente>
@@ -347,18 +400,29 @@ function CartaoProcesso({
         onTouchCancel={cancelar}
         // Segurar o dedo num link abre o menu do navegador; aqui segurar é para arrastar.
         onContextMenu={(e) => arrastavel && e.preventDefault()}
-        onClick={(e) => cliqueBloqueado?.() && e.preventDefault()}
+        onClick={(e) => {
+          if (aoSelecionar) { e.preventDefault(); aoSelecionar(); return }
+          if (cliqueBloqueado?.()) e.preventDefault()
+        }}
+        aria-pressed={aoSelecionar ? !!selecionado : undefined}
         style={{ borderLeftColor: cor, WebkitTouchCallout: 'none' }}
         className={cn(
           'block select-none rounded-lg border border-l-4 bg-card p-3 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg',
           arrastavel && 'cursor-grab active:cursor-grabbing',
+          aoSelecionar && 'pl-9',
+          selecionado && 'ring-2 ring-primary',
           (arrastando || fantasma) && 'rotate-2 scale-95 opacity-40',
           p.arquivado_em && !fantasma && 'opacity-70',
         )}
       >
         <ConteudoCartao p={p} nomeEmpresa={nomeEmpresa} agentes={agentes} />
       </Link>
-      {menu}
+      {aoSelecionar && (
+        <label className="absolute left-0 top-0 z-10 flex h-10 w-9 cursor-pointer items-center justify-center">
+          <input type="checkbox" className="h-4 w-4" checked={!!selecionado} onChange={aoSelecionar} aria-label={`Selecionar ${p.objeto.slice(0, 60)}`} />
+        </label>
+      )}
+      {!aoSelecionar && menu}
     </div>
   )
 }
@@ -385,7 +449,7 @@ export default function Processos() {
   const [modalidade, setModalidade] = useState('')
   const [mostrarFinais, setMostrarFinais] = useState(false)
   const [mostrarArquivados, setMostrarArquivados] = useState(false)
-  // Seleção em lote (só na visão Lista): null = fora do modo de seleção.
+  // Seleção em lote (Kanban e Lista): null = fora do modo de seleção.
   const [selecao, setSelecao] = useState<Set<string> | null>(null)
   const [destinoLote, setDestinoLote] = useState('')
   const [aplicandoLote, setAplicandoLote] = useState(false)
@@ -594,11 +658,25 @@ export default function Processos() {
     await lixeira.excluir([p.id], `o processo "${p.objeto.slice(0, 80)}"`)
   }
 
+  const fornecedoresLiberado = estadoRecurso('recurso-fornecedores-ia') === 'liberado'
+  const destinos = [
+    ...[...ETAPAS_ATIVAS, ...ETAPAS_FINAIS].map((e) => ({ chave: e as string, nome: ETAPAS[e], grupo: 'Etapas' as const })),
+    ...extras.map((c) => ({ chave: `c:${c.id}`, nome: c.nome, grupo: 'Suas colunas' as const })),
+  ]
+  async function compartilhar(p: Processo) {
+    // Link interno: só abre para quem é da organização (o processo não fica público).
+    const url = `${window.location.origin}/app/processos/${p.id}`
+    const texto = `${p.objeto.slice(0, 140)}${p.orgao_nome ? ` — ${p.orgao_nome}` : ''}`
+    try {
+      if (navigator.share) await navigator.share({ title: 'Processo', text: texto, url })
+      else { await navigator.clipboard.writeText(`${texto}\n${url}`); toast.success('Link copiado. Só quem é da sua organização consegue abrir.') }
+    } catch { /* cancelado */ }
+  }
+
   // Só conta o que está visível: filtros e busca tiram da seleção o que saiu da tela.
   const selecionados = selecao ? lista.filter((p) => selecao.has(p.id)) : []
 
   function entrarSelecao() {
-    trocarVisao('lista')
     setSelecao(new Set())
   }
   function sairSelecao() {
@@ -614,12 +692,13 @@ export default function Processos() {
     }
     setAplicandoLote(true)
     try {
-      const { data, error } = await supabase.from('processos').update(dadosDoLote(acao)).eq('org_id', org.id).in('id', ids).select('id')
+      // O banco confere a permissão de cada processo, grava quem fez e devolve o motivo de cada falha.
+      const { data, error } = await supabase.rpc('processos_lote', { p_ids: ids, p_acao: acao.tipo, p_destino: acao.tipo === 'mover' ? acao.chave : null })
       if (error) throw error
-      const n = data?.length ?? 0
+      const r = data as { processados: number; falhas: { id: string; motivo: string }[] }
       const verbo = acao.tipo === 'arquivar' ? 'arquivado(s)' : acao.tipo === 'desarquivar' ? 'desarquivado(s)' : `movido(s) para ${acao.chave.startsWith('c:') ? extras.find((c) => `c:${c.id}` === acao.chave)?.nome : ETAPAS[acao.chave as Etapa]}`
-      if (n < ids.length) toast.warning(`${n} de ${ids.length} processo(s) ${verbo}. Os demais não puderam ser alterados.`)
-      else toast.success(`${n} processo(s) ${verbo}.`)
+      if (r.falhas.length) toast.warning(`${r.processados} de ${ids.length} processo(s) ${verbo}. ${r.falhas.length} não: ${[...new Set(r.falhas.map((f) => f.motivo))].join('; ')}.`)
+      else toast.success(`${r.processados} processo(s) ${verbo}.`)
       await Promise.all([q.refetch(), qc.invalidateQueries({ queryKey: ['processo_eventos'] }), qc.invalidateQueries({ queryKey: ['agentes-estado-processos'] })])
       sairSelecao()
     } catch (e) {
@@ -640,6 +719,10 @@ export default function Processos() {
         aoExcluir={() => apagar(p)}
         pecasDisponiveis={pecasDisponiveis}
         aoCriarPeca={juridicoLiberado ? (tipo) => navigate(`/app/juridico/${tipo}?aba=minuta&processo=${p.id}`) : undefined}
+        destinos={destinos}
+        aoMover={(chave) => void mover(p.id, chave)}
+        aoFornecedores={fornecedoresLiberado ? () => navigate(`/app/agentes/fornecedores?processo=${p.id}`) : undefined}
+        aoCompartilhar={() => void compartilhar(p)}
       />
     ) : undefined
 
@@ -679,7 +762,7 @@ export default function Processos() {
             return (
               <button
                 key={v as string}
-                onClick={() => { trocarVisao(v as 'kanban' | 'lista'); if (v === 'kanban') sairSelecao() }}
+                onClick={() => trocarVisao(v as 'kanban' | 'lista')}
                 className={cn('flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-sm', visao === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
               >
                 <Icone className="h-4 w-4" /> {r as string}
@@ -718,6 +801,51 @@ export default function Processos() {
               </label>
             )}
           </div>
+          {selecao && (
+              <div role="region" aria-label="Ações em lote" className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-card p-3 shadow-lg">
+                <label className="flex min-h-10 flex-1 items-center gap-2 text-sm font-medium sm:flex-none">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={lista.length > 0 && selecionados.length === lista.length}
+                    onChange={() => setSelecao((s) => alternarTodos(s ?? new Set(), lista.map((p) => p.id)))}
+                    aria-label="Selecionar todos os processos visíveis"
+                  />
+                  {selecionados.length} selecionado(s)
+                  <span className="hidden font-normal text-muted-foreground sm:inline">· {lista.length > 0 && selecionados.length === lista.length ? 'todos os filtrados' : `marcar todos os ${lista.length} filtrados`}</span>
+                </label>
+                <button type="button" onClick={sairSelecao} className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-muted sm:order-last" aria-label="Sair da seleção">
+                  <X className="h-4 w-4" />
+                </button>
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-1">
+                  <Select className="h-10 min-w-0 basis-full sm:max-w-[14rem] sm:flex-1 sm:basis-auto" value={destinoLote} onChange={(e) => setDestinoLote(e.target.value)} aria-label="Mover os selecionados para">
+                    <option value="">Mover para…</option>
+                    <optgroup label="Etapas">
+                      {[...ETAPAS_ATIVAS, ...ETAPAS_FINAIS].map((e) => <option key={e} value={e}>{ETAPAS[e]}</option>)}
+                    </optgroup>
+                    {extras.length > 0 && (
+                      <optgroup label="Suas colunas">
+                        {extras.map((c) => <option key={c.id} value={`c:${c.id}`}>{c.nome}</option>)}
+                      </optgroup>
+                    )}
+                  </Select>
+                  <Button variante="contorno" disabled={!destinoLote || !selecionados.length} carregando={aplicandoLote} onClick={() => aplicarLote({ tipo: 'mover', chave: destinoLote })}>
+                    <ArrowRight className="h-4 w-4" /> Mover
+                  </Button>
+                  <Button variante="contorno" disabled={!selecionados.length || aplicandoLote} onClick={() => aplicarLote({ tipo: 'arquivar' })}>
+                    <Archive className="h-4 w-4" /> Arquivar
+                  </Button>
+                  {selecionados.some((p) => p.arquivado_em) && (
+                    <Button variante="contorno" disabled={aplicandoLote} onClick={() => aplicarLote({ tipo: 'desarquivar' })}>
+                      <ArchiveRestore className="h-4 w-4" /> Desarquivar
+                    </Button>
+                  )}
+                  <Button variante="contorno" className="text-destructive hover:bg-destructive/10" disabled={!selecionados.length || aplicandoLote} onClick={async () => { if (await lixeira.excluir(selecionados.map((p) => p.id), 'o processo selecionado')) setSelecao(new Set()) }}>
+                    <Trash2 className="h-4 w-4" /> Excluir
+                  </Button>
+                </div>
+              </div>
+            )}
           {visao === 'kanban' ? (
             <>
               <LayoutGroup>
@@ -758,6 +886,16 @@ export default function Processos() {
                         <div className="mb-1 flex items-center justify-between gap-2 border-b px-1 pb-3" style={{ borderColor: `${cor}33` }}>
                           <div className="flex min-w-0 items-center gap-2 text-base font-semibold">
                             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: cor, boxShadow: `0 0 8px ${cor}` }} />
+                            {selecao && itens.length > 0 && (
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 shrink-0"
+                                checked={itens.every((p) => selecao.has(p.id))}
+                                onChange={() => setSelecao((s) => alternarTodos(s ?? new Set(), itens.map((p) => p.id)))}
+                                aria-label={`Selecionar a coluna ${col.nome}`}
+                                title="Selecionar a coluna"
+                              />
+                            )}
                             <span className="truncate">{col.nome}</span>
                             <span className="rounded-full px-2 text-xs tabular-nums" style={{ backgroundColor: `${cor}26`, color: cor }}>
                               {quantidade}
@@ -791,7 +929,9 @@ export default function Processos() {
                                 <CartaoProcesso
                                   p={p}
                                   cor={cor}
-                                  arrastavel={podeEditar}
+                                  arrastavel={podeEditar && !selecao}
+                                  selecionado={selecao?.has(p.id)}
+                                  aoSelecionar={selecao ? () => setSelecao((s) => alternarSelecao(s ?? new Set(), p.id)) : undefined}
                                   nomeEmpresa={mostrarEmpresa ? nomeEmpresa(p.empresa_id) : undefined}
                                   agentes={agentesDe(p)}
                                   fantasma={idSegurado === p.id}
@@ -846,50 +986,6 @@ export default function Processos() {
             </>
           ) : (
             <>
-            {selecao && (
-              <div role="region" aria-label="Ações em lote" className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-card p-3 shadow-lg">
-                <label className="flex min-h-10 flex-1 items-center gap-2 text-sm font-medium sm:flex-none">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4"
-                    checked={lista.length > 0 && selecionados.length === lista.length}
-                    onChange={() => setSelecao((s) => alternarTodos(s ?? new Set(), lista.map((p) => p.id)))}
-                    aria-label="Selecionar todos os processos visíveis"
-                  />
-                  {selecionados.length} selecionado(s)
-                </label>
-                <button type="button" onClick={sairSelecao} className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-muted sm:order-last" aria-label="Sair da seleção">
-                  <X className="h-4 w-4" />
-                </button>
-                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-1">
-                  <Select className="h-10 min-w-0 basis-full sm:max-w-[14rem] sm:flex-1 sm:basis-auto" value={destinoLote} onChange={(e) => setDestinoLote(e.target.value)} aria-label="Mover os selecionados para">
-                    <option value="">Mover para…</option>
-                    <optgroup label="Etapas">
-                      {[...ETAPAS_ATIVAS, ...ETAPAS_FINAIS].map((e) => <option key={e} value={e}>{ETAPAS[e]}</option>)}
-                    </optgroup>
-                    {extras.length > 0 && (
-                      <optgroup label="Suas colunas">
-                        {extras.map((c) => <option key={c.id} value={`c:${c.id}`}>{c.nome}</option>)}
-                      </optgroup>
-                    )}
-                  </Select>
-                  <Button variante="contorno" disabled={!destinoLote || !selecionados.length} carregando={aplicandoLote} onClick={() => aplicarLote({ tipo: 'mover', chave: destinoLote })}>
-                    <ArrowRight className="h-4 w-4" /> Mover
-                  </Button>
-                  <Button variante="contorno" disabled={!selecionados.length || aplicandoLote} onClick={() => aplicarLote({ tipo: 'arquivar' })}>
-                    <Archive className="h-4 w-4" /> Arquivar
-                  </Button>
-                  {selecionados.some((p) => p.arquivado_em) && (
-                    <Button variante="contorno" disabled={aplicandoLote} onClick={() => aplicarLote({ tipo: 'desarquivar' })}>
-                      <ArchiveRestore className="h-4 w-4" /> Desarquivar
-                    </Button>
-                  )}
-                  <Button variante="contorno" className="text-destructive hover:bg-destructive/10" disabled={!selecionados.length || aplicandoLote} onClick={async () => { if (await lixeira.excluir(selecionados.map((p) => p.id), 'o processo selecionado')) setSelecao(new Set()) }}>
-                    <Trash2 className="h-4 w-4" /> Excluir
-                  </Button>
-                </div>
-              </div>
-            )}
             <Card className="divide-y">
               {lista.map((p) => (
                 <div key={p.id} className={cn('relative', selecao?.has(p.id) && 'bg-primary/5')}>
