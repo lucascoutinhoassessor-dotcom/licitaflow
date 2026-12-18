@@ -120,3 +120,33 @@ export async function contratosPncpEmpresa(org: string, cnpj: string, de: string
   }
   return b as ContratosPncpEmpresa
 }
+
+/** Vitórias da empresa na base própria (resultados do PNCP coletados todo dia desde jan/2024). */
+export interface HistoricoVitorias {
+  cnpj: string; de: string; ate: string; cobertura: { de: string; ate: string }; nome: string | null; porte: string | null
+  itens: number; valor: number; compras: number; orgaos: number
+  porMes: { mes: string; itens: number; valor: number; compras: number }[]
+  porUf: { uf: string; itens: number; valor: number; compras: number }[]
+  principaisOrgaos: { cnpj: string; itens: number; valor: number; compras: number }[]
+  modalidades: { modalidade: string; itens: number; valor: number; compras: number }[]
+  descartadas: { compras: number; itens: number }; foraDoEscopo: number
+  escopoModalidades: { liberadas: number[]; restrito: boolean }
+}
+export async function historicoVitoriasEmpresa(org: string, cnpj: string, de: string, ate: string, signal?: AbortSignal): Promise<HistoricoVitorias> {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) throw new Error('Entre na sua conta.')
+  const qs = new URLSearchParams({ org, cnpj, de, ate, perfil: 'historico-vitorias-v1' })
+  const r = await fetch(`/api/resultados?${qs}`, { headers: { Authorization: `Bearer ${data.session.access_token}` }, signal })
+  const j = await r.json().catch(() => null)
+  if (!r.ok || !Array.isArray(j?.porMes)) throw new Error(j?.error ?? 'Histórico de vitórias indisponível agora.')
+  return j as HistoricoVitorias
+}
+
+/**
+ * Usa a base própria nos totais quando ela cobre o período inteiro e a consulta ao vivo veio cortada (empresa grande) ou
+ * achou menos. A consulta ao vivo continua valendo para os itens, marcas e pontos fortes.
+ */
+export function usarHistoricoNosTotais(a: Pick<AnaliseEmpresa, 'incompleto' | 'itensVencidos'>, h: HistoricoVitorias | undefined, de: string): boolean {
+  if (!h || de < h.cobertura.de || !h.itens) return false
+  return a.incompleto || h.itens > a.itensVencidos
+}

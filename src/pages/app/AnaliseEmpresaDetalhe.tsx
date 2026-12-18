@@ -4,12 +4,12 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useModulos } from '@/hooks/useModulos'
-import { ArrowLeft, Award, Building2, CalendarRange, ExternalLink, FileText, MapPin, ShieldAlert, ShieldCheck, Tag, Target, Trophy, XCircle } from 'lucide-react'
+import { ArrowLeft, Award, Building2, CalendarRange, ExternalLink, FileText, Gavel, MapPin, ShieldAlert, ShieldCheck, Tag, Target, Trophy, XCircle } from 'lucide-react'
 import BotaoInverterOrdem from '@/components/BotaoInverterOrdem'
 import HomologacoesConfirmadas from '@/components/HomologacoesConfirmadas'
 import { atasDaEmpresa, type AtasEmpresa, type OcorrenciaEmpresa } from '@/lib/atas'
 import { Badge, Button, Card, Carregando, Input, Vazio } from '@/components/ui'
-import { analisarEmpresa, rotaPorControle } from '@/lib/analiseEmpresa'
+import { analisarEmpresa, historicoVitoriasEmpresa, rotaPorControle, usarHistoricoNosTotais } from '@/lib/analiseEmpresa'
 import { linkContratosPNCP } from '@/lib/fornecedores'
 import { rotasResultadoEmpresa } from '@/lib/rotaResultadoEmpresa'
 import { formatarCnpj, formatarData, formatarMoeda } from '@/lib/format'
@@ -54,7 +54,15 @@ export default function AnaliseEmpresaDetalhe() {
   const q = useQuery({ queryKey: ['analise-empresa-itens-v3', org?.id, escopo, cnpj, periodo], enabled: valido && !!org && estadosCompra?.['analise-empresas'] === 'liberado', retry:1, staleTime:300_000, queryFn:({signal})=>analisarEmpresa(org!.id,cnpj,periodo.de,periodo.ate,signal) })
   const cadastro = useQuery({ queryKey: ['contato-fornecedor', cnpj], enabled: valido, retry: false, staleTime: 3_600_000, queryFn: ({ signal }) => consultarContatoFornecedor(cnpj, signal) })
   if (!valido) return <Vazio titulo="CNPJ inválido" texto="Informe um CNPJ com 14 dígitos." acao={<Link to="/app/analise-empresas"><Button variante="contorno">Voltar</Button></Link>} />
-  const a = q.data?.escopoModalidades?.liberadas.join(',') === escopo ? q.data : undefined
+  const historico = useQuery({ queryKey: ['historico-vitorias', org?.id, escopo, cnpj, periodo], enabled: valido && !!org && estadosCompra?.['analise-empresas'] === 'liberado', retry: 1, staleTime: 600_000, queryFn: ({ signal }) => historicoVitoriasEmpresa(org!.id, cnpj, periodo.de, periodo.ate, signal) })
+  const aoVivo = q.data?.escopoModalidades?.liberadas.join(',') === escopo ? q.data : undefined
+  const h = historico.data?.escopoModalidades.liberadas.join(',') === escopo ? historico.data : undefined
+  const base = !!aoVivo && usarHistoricoNosTotais(aoVivo, h, periodo.de)
+  const a = aoVivo && base && h ? {
+    ...aoVivo, incompleto: false, itensVencidos: h.itens, editaisVencidos: h.compras, valorHomologado: h.valor,
+    porUf: h.porUf.map(u => ({ uf: u.uf, valor: u.valor })), principaisOrgaos: h.principaisOrgaos,
+    porMes: h.porMes.map(m => ({ mes: m.mes, itens: m.itens, valor: m.valor })),
+  } : aoVivo
   const parcial = !!a?.incompleto || !!a?.escopoModalidades?.parcial
   const beneficioParcial = parcial || a?.coberturaBeneficioMeEpp?.conhecidos !== a?.coberturaBeneficioMeEpp?.total
   const meses = mesesContinuos(a?.porMes ?? [])
@@ -126,7 +134,8 @@ export default function AnaliseEmpresaDetalhe() {
         {org && participacoesLiberadas && <ParticipacoesIdentificadasEmpresa org={org.id} cnpj={cnpj} de={periodo.de} ate={periodo.ate} />}
         {a.escopoModalidades?.restrito && <p className="mb-4 text-xs text-muted-foreground">{modalidades.length ? 'A ficha considera apenas as modalidades liberadas para sua organização.' : 'Nenhuma modalidade está liberada para sua organização.'}{a.escopoModalidades.parcial && ' Algumas compras não tiveram modalidade confirmada e ficaram fora dos totais. Reduza o período para ampliar a conferência.'}</p>}
         {a.coberturaBeneficioMeEpp?.total ? <p className="mb-4 text-xs text-muted-foreground">Aplicação ME/EPP informada em {a.coberturaBeneficioMeEpp.conhecidos} de {a.coberturaBeneficioMeEpp.total} resultados incluídos. Este indicador não mede exclusividade nem cota do edital.</p> : null}
-        {a.incompleto && <p className="mb-4 text-xs text-muted-foreground">A empresa tem muitos resultados no período; a análise considera até 12.000 resultados, priorizando os mais recentes. Reduza o período para ver tudo.</p>}
+        {base && h && <p className="mb-4 text-xs text-muted-foreground">Totais, órgãos, estados e sazonalidade vêm da base própria do LicitaForce: todos os resultados publicados no PNCP desde {new Date(`${h.cobertura.de}T12:00:00`).toLocaleDateString('pt-BR')}, atualizados todo dia. A consulta ao vivo trouxe {aoVivo!.itensVencidos.toLocaleString('pt-BR')} itens{aoVivo!.incompleto ? ' (limite de 12.000 resultados)' : ''} e segue usada nas listas de itens, marcas e pontos fortes.{h.descartadas.compras ? ` ${h.descartadas.compras.toLocaleString('pt-BR')} ${h.descartadas.compras === 1 ? 'compra acima de R$ 1 bilhão ficou' : 'compras acima de R$ 1 bilhão ficaram'} fora do valor (provável erro de digitação no portal).` : ''}</p>}
+        {aoVivo?.incompleto && !base && <p className="mb-4 text-xs text-muted-foreground">A empresa tem muitos resultados no período; a análise considera até 12.000 resultados, priorizando os mais recentes. Reduza o período para ver tudo.</p>}
 
         <div className="mb-5 space-y-5">
           <Secao icone={<Award className="h-4 w-4 text-sky-400" />} titulo="Homologações confirmadas"
@@ -156,6 +165,11 @@ export default function AnaliseEmpresaDetalhe() {
             {a.principaisOrgaos.length === 0 ? <p className="text-sm text-muted-foreground">Sem resultados no período.</p>
               : <ListaRanking linhas={a.principaisOrgaos.slice(0, 8).map((o) => ({ chave: o.cnpj, nome: `CNPJ ${formatarCnpj(o.cnpj)}`, detalhe: `${o.itens} ${o.itens === 1 ? 'item' : 'itens'}`, valor: o.valor, texto: formatarMoeda(o.valor) }))} />}
           </Secao>
+
+          {h && h.modalidades.length > 0 && periodo.de >= h.cobertura.de && <Secao icone={<Gavel className="h-4 w-4 text-emerald-400" />} titulo="Vitórias por modalidade"
+            nota="Base própria do LicitaForce, com todos os resultados publicados no PNCP no período.">
+            <ListaRanking linhas={h.modalidades.slice(0, 8).map((m) => ({ chave: m.modalidade, nome: m.modalidade, detalhe: `${m.compras.toLocaleString('pt-BR')} ${m.compras === 1 ? 'compra' : 'compras'} · ${m.itens.toLocaleString('pt-BR')} ${m.itens === 1 ? 'item' : 'itens'}`, valor: m.valor, texto: formatarMoeda(m.valor) }))} total={h.modalidades.reduce((t, m) => t + m.valor, 0)} />
+          </Secao>}
 
           <Secao icone={<MapPin className="h-4 w-4 text-sky-400" />} titulo="Vendas por estado do órgão">
             {a.porUf.length === 0 ? <p className="text-sm text-muted-foreground">Sem resultados no período.</p>
