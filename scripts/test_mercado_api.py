@@ -1,4 +1,5 @@
 """Testes da carga diária da Análise de mercado (sem rede). Uso: python3 scripts/test_mercado_api.py"""
+import base64
 import gzip, json, sys, tempfile, unittest
 from datetime import date
 from pathlib import Path
@@ -39,32 +40,48 @@ class Publicacao(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         m.DIAS, m.ORGAOS = self.tmp / 'dias', self.tmp / 'orgaos.json'
         m.MODALIDADES_CACHE = self.tmp / 'modalidades.json'
-        m.SAIDA_PANORAMA, m.SAIDA_INDICADORES = self.tmp / 'p.json', self.tmp / 'i.json'
+        m.MESES_SAIDA = self.tmp / 'meses'
         m.ORGAOS.write_text(json.dumps({'00000368000150': ['E', 'E'], '00394460000141': ['F', 'E']}))
-        m.SAIDA_PANORAMA.write_text(json.dumps({'versao': 1, 'escopo': 'parcial', 'dias': [
-            {'day': '2025-12-01', 'uf': 'SP', 'amount': '10.00000000', 'outcomes': 1}, {'day': '2026-09-01', 'uf': 'SP', 'amount': '5.00000000', 'outcomes': 1}]}))
-        m.SAIDA_INDICADORES.write_text(json.dumps({'versao': 1, 'dias': [
-            {'day': '2025-12-01', 'uf': 'SP', 'compras': [7], 'orgaos': [3], 'eixos': {'esfera': [], 'poder': [], 'modalidade': []}},
-            {'day': '2026-09-01', 'uf': 'SP', 'compras': [9], 'orgaos': [4], 'eixos': {'esfera': [], 'poder': [], 'modalidade': []}}]}))
 
-    def test_janela_meses_antigos_e_ids(self):
+    def mes(self, mes):
+        return json.loads(gzip.decompress(m.arquivo_mes(mes).read_bytes()))
+
+    def test_arquivo_por_mes_com_chaves_estaveis(self):
         for d, linhas in [(date(2026, 11, 3), [res(), res(item=2), res(controle='00394460000141-1-000001/2026', uf='RJ', orgaoEntidadeCnpj='00394460000141', idCompra='15000106000012026')]),
-                          (date(2026, 11, 4), [res(dataResultadoPncp='2026-11-04T00:00:00')])]:
+                          (date(2026, 12, 1), [res(dataResultadoPncp='2026-12-01T00:00:00')])]:
             m.gravar_dia(m.resumir_dia(d, linhas, len(linhas)))
-        m.gravar_dia(m.resumir_dia(date(2026, 11, 5), [], 0))   # dia ainda não publicado pelo governo
-        info = m.publicar(date(2026, 12, 11))
-        self.assertEqual((info['de'], info['ate'], info['dias']), ('2026-11-03', '2026-11-04', 2))
-        p = json.loads(m.SAIDA_PANORAMA.read_text())
-        i = json.loads(m.SAIDA_INDICADORES.read_text())
-        self.assertEqual([(d['day'], d['uf']) for d in p['dias']], [('2025-12-01', 'SP'), ('2026-11-03', 'RJ'), ('2026-11-03', 'SP'), ('2026-11-04', 'SP')])
-        self.assertEqual([(d['day'], d['uf']) for d in i['dias']], [(d['day'], d['uf']) for d in p['dias']])
-        sp3, sp4 = i['dias'][2], i['dias'][3]
-        self.assertEqual(sp3['compras'], sp4['compras'])       # mesma compra em dois dias: mesmo identificador
-        self.assertGreater(sp3['compras'][0], 7)                # sem colidir com os identificadores antigos
-        self.assertEqual(sp3['eixos']['esfera'], [{'id': 'E', 'valor': '200.00000000'}])
-        for d in i['dias'][1:]:
-            for partes in d['eixos'].values():
-                self.assertEqual(sum(float(x['valor']) for x in partes), float(next(x for x in p['dias'] if (x['day'], x['uf']) == (d['day'], d['uf']))['amount']))
+        m.gravar_dia(m.resumir_dia(date(2026, 12, 2), [], 0))   # dia ainda não publicado pelo governo
+        info = m.publicar(date(2026, 12, 11), meses=['2026-11', '2026-12'])
+        self.assertEqual((info['de'], info['ate'], info['dias'], info['gravados']), ('2026-11-03', '2026-12-01', 2, ['2026-11', '2026-12']))
+        nov, dez = self.mes('2026-11'), self.mes('2026-12')
+        self.assertEqual([(d['day'], d['uf']) for d in nov['dias']], [('2026-11-03', 'RJ'), ('2026-11-03', 'SP')])
+        sp_nov, sp_dez = nov['dias'][1], dez['dias'][0]
+        self.assertEqual(sp_nov['h']['compras'], sp_dez['h']['compras'])   # mesma compra em meses diferentes: mesma chave
+        self.assertEqual(len(base64.b64decode(sp_nov['h']['compras'])), 4)
+        self.assertEqual(sp_nov['eixos']['esfera'], [{'id': 'E', 'valor': '200.00000000'}])
+        self.assertEqual(sum(float(x['valor']) for x in sp_nov['eixos']['modalidade']), float(sp_nov['amount']))
+        # Sem mudança, nada é regravado.
+        self.assertEqual(m.publicar(date(2026, 12, 11), meses=['2026-11', '2026-12'])['gravados'], [])
+
+    def test_compra_de_valor_absurdo_fica_fora_das_somas(self):
+        linhas = [res(), res(controle='08755269000190-1-000006/2026', idCompra='1', orgaoEntidadeCnpj='08755269000190', valor=108_720_000_000.0)]
+        m.gravar_dia(m.resumir_dia(date(2026, 11, 3), linhas, 2))
+        m.publicar(date(2026, 12, 11), meses=['2026-11'])
+        d = self.mes('2026-11')['dias'][0]
+        self.assertEqual((d['amount'], d['outcomes']), ('100.00000000', 2))
+        self.assertEqual(d['suspeitas'], {'compras': 1, 'valor': '108720000000.00'})
+        self.assertEqual(sum(float(x['valor']) for x in d['eixos']['modalidade']), 100.0)
+        self.assertEqual(len(base64.b64decode(d['h']['compras'])), 8)   # a compra continua contada
+
+    def test_meses_fechados_ficam_e_abertos_sao_refeitos(self):
+        m.MESES_SAIDA.mkdir(parents=True)
+        for mes in m.meses_entre(date(2024, 1, 1), date(2026, 10, 1)):
+            m.arquivo_mes(mes).write_bytes(b'x')
+        self.assertEqual(m.meses_a_refazer(date(2026, 12, 11)), ['2026-11', '2026-12'])
+        m.arquivo_mes('2025-03').unlink()
+        self.assertEqual(m.meses_a_refazer(date(2026, 12, 11)), ['2025-03', '2026-11', '2026-12'])
+        self.assertEqual(m.inicio_janela(date(2026, 12, 11)), date(2024, 1, 1))
+        self.assertEqual(m.inicio_janela(date(2028, 5, 2)), date(2025, 6, 1))
 
     def test_modalidade_que_falta_vem_da_consulta_da_compra(self):
         chamadas = []
@@ -73,13 +90,12 @@ class Publicacao(unittest.TestCase):
         try:
             m.gravar_dia(m.resumir_dia(date(2026, 11, 3), [res(controle='29172467000109-1-000073/2027', idCompra='99019200000732027', orgaoEntidadeCnpj='29172467000109')], 1))
             m.ORGAOS.write_text(json.dumps({'29172467000109': ['M', '']}))
-            m.publicar(date(2026, 12, 11))
-            m.publicar(date(2026, 12, 11))   # a segunda vez usa o cache
+            m.publicar(date(2026, 12, 11), meses=['2026-11'])
+            m.publicar(date(2026, 12, 11), meses=['2026-11'])   # a segunda vez usa o cache
         finally:
             m.baixar_json = original
         self.assertEqual(chamadas, ['https://pncp.gov.br/api/consulta/v1/orgaos/29172467000109/compras/2027/73'])
-        i = json.loads(m.SAIDA_INDICADORES.read_text())
-        self.assertEqual(i['dias'][-1]['eixos']['modalidade'], [{'id': 'Credenciamento', 'valor': '100.00000000'}])
+        self.assertEqual(self.mes('2026-11')['dias'][-1]['eixos']['modalidade'], [{'id': 'Credenciamento', 'valor': '100.00000000'}])
 
     def test_queda_grande_mantem_leitura_anterior(self):
         d = date(2026, 11, 3)

@@ -89,6 +89,14 @@ describe('regras da base rápida', () => {
     expect(montarFiltros({ modalidades: [], portais: [] }, agora)).toEqual(montarFiltros({}, agora))
     expect(() => montarFiltros({ minimo: '10', maximo: '5' })).toThrow('Valores')
   })
+  it('não manda meio emoji para o Turso', async () => {
+    const corpos: string[] = []
+    const fetcher = (async (_u: string, o: { body: string }) => { corpos.push(o.body); return new Response(JSON.stringify({ results: [{ type: 'ok', response: { type: 'execute', result: { cols: [], rows: [] } } }, { type: 'ok' }] })) }) as unknown as typeof fetch
+    const t = clienteTurso({ TURSO_DATABASE_URL: 'libsql://x.turso.io', TURSO_AUTH_TOKEN: 't' }, fetcher)!
+    await t.pipeline([['select ?', ['papel 😀'.slice(0, 7)]]])
+    expect(corpos[0]).not.toMatch(/\\ud83d/i)
+    expect(JSON.parse(corpos[0]).requests[0].stmt.args[0].value).toBe('papel \ufffd')
+  })
   it('abertura a partir de hoje inclui as sessões que já começaram hoje', () => {
     const agora = '2026-12-17T22:00:00.000Z' // 19h em Brasília
     const hoje = montarFiltros({ aberturaDe: '2026-12-17', aberturaAte: '2026-12-31' }, agora)

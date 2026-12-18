@@ -1,5 +1,6 @@
 import mercadoCarga from './mercado-carga-http.js'
 import { lerSnapshotDinamicoMercado } from './mercado-snapshot-dinamico.js'
+import { resumirHistorico } from './mercado-historico.js'
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
 import { linhaDeCompra, precoValido, precosPorUnidade } from './precos.js'
 import mercadoPca from './mercado-pca.js'
@@ -156,6 +157,21 @@ export default async function handler(req, res) {
   if (!base || !anon) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
   if (!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({ error: 'Entre na sua conta' })
   const q = req.query ?? {}
+  if (q.acao === 'historico') {
+    const de = String(q.de ?? ''), ate = String(q.ate ?? ''), uf = String(q.uf ?? '')
+    if (!dataValida(de) || !dataValida(ate) || de > ate || Date.parse(ate) - Date.parse(de) > 3 * 366 * 86_400_000) return res.status(400).json({ error: 'Período inválido (máximo de 3 anos).' })
+    if (uf && !UFS.has(uf)) return res.status(400).json({ error: 'UF inválida.' })
+    try {
+      const usuario = await usuarioLogado(base, anon, token)
+      if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
+      if (excedeuLimite('mercado-historico', usuario, 60)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
+      const r = await emCache('mercado-historico', `${de}|${ate}|${uf}`, 30 * 60_000, async () => resumirHistorico({ de, ate, uf }), 200)
+      guardarNoNavegador(res, 900)
+      return res.json(r)
+    } catch (e) {
+      return res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Não foi possível montar o histórico agora.' })
+    }
+  }
   if (q.acao === 'panorama') {
     const org=q.org
     if (typeof org!=='string'||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(org)) {

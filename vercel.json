@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "regions": ["gru1"],
   "functions": {
-    "api/mercado.js": { "includeFiles": "{server/dados-pca/**,src/data/mercado-panorama-*.json}", "maxDuration": 120 },
+    "api/mercado.js": { "includeFiles": "{server/dados-pca/**,server/dados-mercado-historico/**,src/data/mercado-panorama-*.json}", "maxDuration": 120 },
     "api/mercado-artefatos.py": { "maxDuration": 100, "excludeFiles": "{desktop/**,dist/**,public/**,node_modules/**,supabase/**,src/**,server/dados-empresas-historico/**}" },
     "api/resultados.js": { "includeFiles": "server/dados-empresas-historico/**" },
     "api/usuarios.js": {

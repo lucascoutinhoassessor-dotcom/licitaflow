@@ -6,8 +6,9 @@ Uso:
   python3 scripts/mercado_api.py diario          # o que a rotina agendada roda: completa a janela, refaz os últimos dias e publica
 
 Guarda um resumo por dia e UF em dados-mercado/dias/AAAA-MM-DD.json.gz (só identificadores e somas, sem dados pessoais
-além do CNPJ/CPF do fornecedor, que já é público no PNCP) e publica os arquivos que o app lê:
-src/data/mercado-panorama-historico.json e src/data/mercado-indicadores-historico.json.
+além do CNPJ/CPF do fornecedor, que já é público no PNCP) e publica um arquivo por mês que o servidor lê
+(server/dados-mercado-historico/AAAA-MM.json.gz, consultado por /api/mercado?acao=historico). Os meses fechados não
+mudam mais: a rodada diária só refaz os meses recentes, onde o governo ainda completa os resultados.
 
 Regras (as mesmas do conciliador dos arquivos da SEGES, scripts/reconcile_csv.py):
 - data do resultado (dataResultadoPncp) define o dia; a versão mais recente de cada resultado vale;
@@ -18,7 +19,7 @@ Regras (as mesmas do conciliador dos arquivos da SEGES, scripts/reconcile_csv.py
 Um dia só é gravado quando todas as páginas vieram. Se a nova leitura de um dia trouxer bem menos resultados que a
 anterior (queda acima de 30%), a anterior fica: a API às vezes responde pela metade.
 """
-import argparse, gzip, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, gzip, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -27,8 +28,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DIAS = RAIZ / 'dados-mercado' / 'dias'
 ORGAOS = RAIZ / 'dados-mercado' / 'orgaos.json'
 MODALIDADES_CACHE = RAIZ / 'dados-mercado' / 'modalidades.json'
-SAIDA_PANORAMA = RAIZ / 'src' / 'data' / 'mercado-panorama-historico.json'
-SAIDA_INDICADORES = RAIZ / 'src' / 'data' / 'mercado-indicadores-historico.json'
+MESES_SAIDA = RAIZ / 'server' / 'dados-mercado-historico'
 API = 'https://dadosabertos.compras.gov.br/modulo-contratacoes/3_consultarResultadoItensContratacoes_PNCP_14133'
 PNCP_ORGAO = 'https://pncp.gov.br/api/pncp/v1/orgaos/{}'
 PNCP_COMPRA = 'https://pncp.gov.br/api/consulta/v1/orgaos/{}/compras/{}/{}'
@@ -37,9 +37,14 @@ UA = {'User-Agent': 'LicitaForce carga publica/1', 'Accept': 'application/json'}
 UFS = set('AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split())
 # Código da modalidade dentro do idCompra do Compras.gov (unidade 6 + modalidade 2 + número 5 + ano 4).
 MODALIDADES = {'03': 'Concorrência - Eletrônica', '05': 'Pregão - Eletrônico', '06': 'Dispensa', '07': 'Inexigibilidade'}
-MESES_PUBLICADOS = 4          # meses corridos publicados no app (o atual e os três anteriores)
+MESES_PUBLICADOS = 36         # histórico consultado pelo app: três anos (a partir de jan/2024, início da Lei 14.133 obrigatória)
+INICIO_HISTORICO = date(2024, 1, 1)
+MESES_ABERTOS = 2             # meses refeitos todo dia (o atual e o anterior); os anteriores ficam como foram publicados
 DIAS_GUARDADOS = 400          # resumos diários guardados no repositório
 QUEDA_MAXIMA = 0.30
+# Uma compra acima disso no valor homologado é quase sempre erro de digitação no portal (ex.: dispensa municipal de
+# R$ 108 bi em 01/04/2026). Fica fora das somas de valor, conta nas compras e órgãos, e a tela avisa quantas saíram.
+VALOR_SUSPEITO = Decimal(1_000_000_000)
 BRT = timezone(timedelta(hours=-3))
 
 
@@ -285,69 +290,92 @@ def meses_para_catalogo(ini: date, hoje: date, antes: int = 6) -> list[tuple[int
 
 def inicio_janela(hoje: date) -> date:
     m = hoje.year * 12 + hoje.month - 1 - (MESES_PUBLICADOS - 1)
-    return date(m // 12, m % 12 + 1, 1)
+    return max(date(m // 12, m % 12 + 1, 1), INICIO_HISTORICO)
 
 
-def publicar(hoje: date | None = None, itens_seges: list[Path] | None = None) -> dict:
-    """Junta os resumos diários da janela aos meses antigos já publicados (de outra fonte) e grava os arquivos do app."""
+def mes_de(d: date) -> str:
+    return d.isoformat()[:7]
+
+
+def meses_entre(de: date, ate: date) -> list[str]:
+    a, b = de.year * 12 + de.month - 1, ate.year * 12 + ate.month - 1
+    return [f'{n // 12:04d}-{n % 12 + 1:02d}' for n in range(a, b + 1)]
+
+
+def arquivo_mes(mes: str) -> Path:
+    return MESES_SAIDA / f'{mes}.json.gz'
+
+
+def chaves(valores) -> str:
+    """Identificadores como hash de 32 bits (Uint32, little-endian, em base64): o servidor só conta distintos, e o
+    mesmo valor tem o mesmo número em qualquer mês, sem dicionário compartilhado. Colisões são raras (~0,02% em 1,5 mi)."""
+    nums = sorted({int.from_bytes(hashlib.blake2b(str(v).encode(), digest_size=4).digest(), 'little') for v in valores if v})
+    return base64.b64encode(b''.join(n.to_bytes(4, 'little') for n in nums)).decode()
+
+
+def meses_a_refazer(hoje: date, todos: bool = False) -> list[str]:
+    """Os meses abertos, os que ainda não têm arquivo e, com todos=True, a janela inteira."""
+    janela = meses_entre(inicio_janela(hoje), hoje)
+    abertos = set(janela[-MESES_ABERTOS:])
+    return [m for m in janela if todos or m in abertos or not arquivo_mes(m).exists()]
+
+
+def publicar(hoje: date | None = None, itens_seges: list[Path] | None = None, meses: list[str] | None = None) -> dict:
+    """Monta o arquivo de cada mês a refazer a partir dos resumos diários e grava em server/dados-mercado-historico."""
     hoje = hoje or hoje_brt()
-    ini = inicio_janela(hoje)
-    resumos = [r for p in sorted(DIAS.glob('*.json.gz')) if (r := ler_dia(p)) and ini.isoformat() <= r['dia'] < hoje.isoformat()]
+    meses = meses if meses is not None else meses_a_refazer(hoje)
+    resumos = [r for p in sorted(DIAS.glob('*.json.gz')) if (r := ler_dia(p)) and r['dia'][:7] in meses and r['dia'] < hoje.isoformat()]
     # Os últimos dias costumam chegar vazios (o governo publica os resultados com atraso): não entram como "zero".
     while resumos and not resumos[-1].get('total_api'):
         resumos.pop()
     if not resumos:
-        raise SystemExit('Nenhum dia coletado na janela: nada publicado.')
-    pan_antigo = json.loads(SAIDA_PANORAMA.read_text())
-    ind_antigo = json.loads(SAIDA_INDICADORES.read_text())
-    # Meses anteriores à janela continuam como estavam (com os seus próprios identificadores).
-    pan_dias = [d for d in pan_antigo['dias'] if d['day'] < ini.isoformat()]
-    ind_dias = [d for d in ind_antigo['dias'] if d['day'] < ini.isoformat()]
-    # Identificadores novos começam depois dos antigos, para não colidir na contagem de distintos.
-    base = {k: max([0, *(i for d in ind_dias for i in d.get(k) or [])]) for k in ('compras', 'orgaos', 'empresas', 'catalogo')}
-    ids = {k: {} for k in base}
-
-    def id_de(tipo: str, chave: str) -> int:
-        t = ids[tipo]
-        if chave not in t:
-            t[chave] = base[tipo] + len(t) + 1
-        return t[chave]
-
+        raise SystemExit('Nenhum dia coletado nos meses a refazer: nada publicado.')
     catalogo = catalogo_dos_itens(itens_seges or [], {i for r in resumos for u in r['ufs'].values() for i in u.get('itens', []) if i})
     orgaos = completar_orgaos({c[0] for r in resumos for u in r['ufs'].values() for c in u['compras'].values() if c[0]})
     modalidades = completar_modalidades({k for r in resumos for u in r['ufs'].values() for k, c in u['compras'].items() if not c[1]})
+    por_mes: dict[str, list] = {}
     for r in resumos:
         for uf, u in sorted(r['ufs'].items()):
             if not u['resultados']:
                 continue
-            pan_dias.append({'day': r['dia'], 'uf': uf, 'amount': format(Decimal(u['valor']), '.8f'), 'outcomes': u['resultados']})
             eixos = {'esfera': {}, 'poder': {}, 'modalidade': {}}
+            soma, fora, valor_fora = Decimal(0), 0, Decimal(0)
             for controle, (orgao, mod, valor) in u['compras'].items():
+                if Decimal(valor) > VALOR_SUSPEITO:
+                    fora += 1; valor_fora += Decimal(valor)
+                    continue
+                soma += Decimal(valor)
                 esfera, poder = orgaos.get(orgao, ['', ''])
                 mod = mod or modalidades.get(controle, '')
                 for eixo, classe in (('esfera', esfera), ('poder', poder), ('modalidade', mod)):
                     eixos[eixo][classe] = eixos[eixo].get(classe, Decimal(0)) + Decimal(valor)
             codigos = [catalogo[i] for i in u.get('itens', []) if i in catalogo]
-            ind_dias.append({
-                'day': r['dia'], 'uf': uf,
-                'compras': sorted(id_de('compras', c) for c in u['compras']),
-                'orgaos': sorted(id_de('orgaos', o) for o in u['orgaos']),
+            linha = {
+                'day': r['dia'], 'uf': uf, 'amount': format(soma, '.8f'), 'outcomes': u['resultados'],
                 'eixos': {e: [{'id': k, 'valor': format(v, '.8f')} for k, v in sorted(x.items())] for e, x in eixos.items()},
-                'catalogo': sorted({id_de('catalogo', str(c)) for c in codigos}),
-                'empresas': sorted(id_de('empresas', e) for e in u['empresas']),
-                'resultadosComCatalogo': len(codigos),
-                'resultadosComEmpresa': u['resultados'],
-            })
-    pan_dias.sort(key=lambda d: (d['day'], d['uf']))
-    ind_dias.sort(key=lambda d: (d['day'], d['uf']))
-    if len(pan_dias) > 20000:
-        raise SystemExit('Linhas demais para o app (limite 20.000 dia×UF).')
-    SAIDA_PANORAMA.write_text(json.dumps({'versao': 1, 'escopo': 'parcial', 'dias': pan_dias}, ensure_ascii=False, separators=(',', ':')) + '\n')
-    SAIDA_INDICADORES.write_text(json.dumps({'versao': 1, 'dias': ind_dias}, ensure_ascii=False, separators=(',', ':')) + '\n')
+                'comCatalogo': len(codigos),
+                'h': {'compras': chaves(u['compras']), 'orgaos': chaves(u['orgaos']), 'empresas': chaves(u['empresas']),
+                      'catalogo': chaves(codigos)},
+            }
+            if fora:
+                linha['suspeitas'] = {'compras': fora, 'valor': format(valor_fora, '.2f')}
+            por_mes.setdefault(r['dia'][:7], []).append(linha)
+    MESES_SAIDA.mkdir(parents=True, exist_ok=True)
+    gravados = []
+    for mes, linhas in sorted(por_mes.items()):
+        linhas.sort(key=lambda d: (d['day'], d['uf']))
+        dados = json.dumps({'versao': 2, 'mes': mes, 'dias': linhas}, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode()
+        p = arquivo_mes(mes)
+        if p.exists() and gzip.decompress(p.read_bytes()) == dados:
+            continue
+        tmp = p.with_suffix('.tmp')
+        tmp.write_bytes(gzip.compress(dados, compresslevel=9, mtime=0))
+        os.replace(tmp, p)
+        gravados.append(mes)
     total = sum(u['resultados'] for r in resumos for u in r['ufs'].values())
-    com_catalogo = sum(d.get('resultadosComCatalogo', 0) for d in ind_dias if d['day'] >= ini.isoformat())
-    return {'de': resumos[0]['dia'], 'ate': resumos[-1]['dia'], 'dias': len(resumos), 'linhas': len(pan_dias),
-            'resultados': total, 'com_catalogo': com_catalogo}
+    com_catalogo = sum(d['comCatalogo'] for ls in por_mes.values() for d in ls)
+    return {'de': resumos[0]['dia'], 'ate': resumos[-1]['dia'], 'dias': len(resumos), 'meses': sorted(por_mes),
+            'gravados': gravados, 'resultados': total, 'com_catalogo': com_catalogo}
 
 
 def limpar_antigos(hoje: date) -> None:
@@ -365,25 +393,30 @@ def diario() -> None:
     hoje = hoje_brt()
     ontem = hoje - timedelta(1)
     # Completa o que faltar na janela e relê os últimos dias, que o governo ainda completa.
-    coletar(inicio_janela(hoje), ontem)
+    coletar(date.fromisoformat(meses_a_refazer(hoje)[0] + '-01'), ontem)
     coletar(None, None, refazer=True, so_dias=sorted({hoje - timedelta(n) for n in (*range(1, DIAS_RELIDOS + 1), 14, 21)}))
     limpar_antigos(hoje)
     pasta = Path(os.environ.get('MERCADO_ITENS_CACHE', '/tmp/compra-item-seges'))
-    itens = baixar_itens_seges(meses_para_catalogo(inicio_janela(hoje), hoje), pasta)
-    print(json.dumps(publicar(hoje, itens), ensure_ascii=False))
+    meses = meses_a_refazer(hoje)
+    itens = baixar_itens_seges(meses_para_catalogo(date.fromisoformat(meses[0] + '-01'), hoje), pasta)
+    print(json.dumps(publicar(hoje, itens, meses), ensure_ascii=False))
 
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('acao', choices=['coletar', 'publicar', 'diario'])
     a.add_argument('--de'); a.add_argument('--ate'); a.add_argument('--refazer', action='store_true')
+    a.add_argument('--meses', help='publicar: meses a montar (AAAA-MM,AAAA-MM); padrão: abertos e os que faltam')
     x = a.parse_args()
     if x.acao == 'coletar':
         log = coletar(date.fromisoformat(x.de), date.fromisoformat(x.ate), x.refazer)
         sys.exit(1 if log and all('ERRO' in l for l in log) else 0)
     elif x.acao == 'publicar':
         hoje = hoje_brt()
+        meses = x.meses.split(',') if x.meses else meses_a_refazer(hoje)
         pasta = Path(os.environ.get('MERCADO_ITENS_CACHE', '/tmp/compra-item-seges'))
-        print(json.dumps(publicar(hoje, baixar_itens_seges(meses_para_catalogo(inicio_janela(hoje), hoje), pasta)), ensure_ascii=False))
+        ultimo = date.fromisoformat(meses[-1] + '-01')
+        itens = baixar_itens_seges(meses_para_catalogo(date.fromisoformat(meses[0] + '-01'), min(hoje, date(ultimo.year + ultimo.month // 12, ultimo.month % 12 + 1, 1))), pasta)
+        print(json.dumps(publicar(hoje, itens, meses), ensure_ascii=False))
     else:
         diario()

@@ -126,7 +126,9 @@ export function urlHttp(url) {
 const valor = (v) => v === null || v === undefined ? { type: 'null' }
   : typeof v === 'boolean' ? { type: 'integer', value: v ? '1' : '0' }
   : typeof v === 'number' ? (Number.isInteger(v) ? { type: 'integer', value: String(v) } : { type: 'float', value: v })
-  : { type: 'text', value: String(v) }
+  // Texto cortado no meio de um emoji deixa meio caractere (surrogate sozinho): o Turso recusa o pedido inteiro
+  // ("lone leading surrogate"), e a mesma página falhava a cada rodada. Troca o pedaço solto por "�".
+  : { type: 'text', value: String(v).toWellFormed() }
 
 /** Linhas da resposta do pipeline como objetos { coluna: valor }. */
 export function linhas(resultado) {
