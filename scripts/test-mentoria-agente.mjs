@@ -93,9 +93,10 @@ ok(await falha(()=>q("select public.mentoria_agente_rascunhos('errado')")),'toke
 await q('select public.mentoria_agente_publicar($1,$2,$3,$4)',[token,rasc[0].id,'Bora, Empresa!','Texto da IA'])
 const pub=(await q('select * from public.mentoria_agente_mensagens where id=$1',[rasc[0].id]))[0]
 ok(pub.status==='enviada'&&pub.redigida_por_ia&&pub.texto==='Texto da IA','publica o texto da IA')
-await q("update public.mentoria_agente_mensagens set created_at=now()-interval '31 minutes' where status='rascunho'")
+const velhos=(await q("update public.mentoria_agente_mensagens set created_at=now()-interval '31 minutes' where status='rascunho' returning id")).map((r)=>r.id)
 await q('select licitaflow_mentoria.disparar()')
-ok((await q("select count(*)::int n from public.mentoria_agente_mensagens where status='rascunho'"))[0].n===0,'sem resposta da IA em 30 min sai o texto pronto')
+// disparar() também roda a rodada da hora real (now()): em horário comercial ela cria rascunhos novos. Confere só os antigos.
+ok(velhos.length>0&&(await q("select count(*)::int n from public.mentoria_agente_mensagens where status='rascunho' and id=any($1::uuid[])",[velhos]))[0].n===0,'sem resposta da IA em 30 min sai o texto pronto')
 
 // Painéis usam now(), ao contrário das rodadas acima que recebem AGORA.
 // Nesta etapa, deixa dois processos no período vigente e um fora dele.
