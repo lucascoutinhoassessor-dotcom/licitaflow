@@ -28,6 +28,11 @@ let sino = null // sino do app: avisos do vigia dos pregões, os mesmos do sino 
 
 // "demo" é o pregão de mentira da demonstração: usa a leitura do Compras.gov, mas nunca envia nada.
 const CONECTORES = { comprasgov, bll, bnc, licitanet, pcp, demo: { ...comprasgov, id: 'demo', nome: 'Demonstração', tituloDaChave: () => 'Demonstração · Pregão 90001/2026 (nada é enviado)', codigoEnviarLance: () => { throw new Error('Demonstração não envia lances') } } }
+/** Título guardado no LicitaForce para a compra (títulos automáticos antigos que diziam "Pregão" em tudo são corrigidos). */
+function tituloGuardado(idConector, chave) {
+  const t = nuvem?.sessaoPorChave(idConector, chave)?.titulo
+  return t == null ? undefined : (CONECTORES[idConector]?.corrigirTitulo?.(t, chave) ?? t)
+}
 let demo = null
 let demoTimer = null
 const PORTAIS_FUTUROS = []
@@ -135,7 +140,7 @@ function propostasUi() {
     salaAbrindo: reg.salaAbrindo?.chave ?? null,
     lista: comprasgov.participacoesDe(ctx).slice(0, 60).map((p) => ({
       ...p, sala: comprasgov.itensDe(ctx, p.chave).some((it) => it.sala),
-      titulo: nuvem?.sessaoPorChave('comprasgov', p.chave)?.titulo ?? `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`,
+      titulo: tituloGuardado('comprasgov', p.chave) ?? comprasgov.tituloParticipacao(p),
     })),
   }
 }
@@ -170,7 +175,7 @@ function disputaUi() {
         const k = `${idConector}:${chave}:${it.item}`
         return { ...it, apiBase: undefined, estrategia: estrategias.de(idConector, chave, it.item), decisao: maquina?.decisaoDe(k) ?? null }
       })
-      lista.push({ portal: idConector, podeLances: conector.lances !== false, chave, relogioMs: reg.ctx.relogioMs ?? null, titulo: nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave), itens })
+      lista.push({ portal: idConector, podeLances: conector.lances !== false, chave, relogioMs: reg.ctx.relogioMs ?? null, titulo: tituloGuardado(idConector, chave) ?? conector.tituloDaChave(chave), itens })
     }
   }
   return lista
@@ -385,7 +390,7 @@ function anunciarSala(idConector, chave) {
   if (reg.salaAbrindo?.chave === chave) { clearTimeout(reg.salaAbrindo.timer); reg.salaAbrindo = null }
   // Sala reconhecida: a janela do portal sai da frente (o usuário configura tudo aqui).
   if (reg.logado && !reg.mostradoPeloUsuario && !reg.oculto) esconderPortal(idConector)
-  const titulo = nuvem?.sessaoPorChave(idConector, chave)?.titulo ?? conector.tituloDaChave(chave)
+  const titulo = tituloGuardado(idConector, chave) ?? conector.tituloDaChave(chave)
   if (Notification.isSupported()) new Notification({ silent: true, title: 'Sala de disputa reconhecida', body: `${titulo}
 Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).show()
   enviarUi('tocar', { forte: false })
@@ -429,7 +434,7 @@ function estadoMaquina() {
     for (const it of reg.ctx.estado.values()) {
       if (!it.chave) continue
       const e = estrategias.de(id, it.chave, it.item)
-      if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: nuvem?.sessaoPorChave(id, it.chave)?.titulo ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
+      if (e.ligado) itens.push({ chave: it.chave, item: it.item, minimo: e.minimo, titulo: tituloGuardado(id, it.chave) ?? CONECTORES[id].tituloDaChave(it.chave), descricao: String(it.descricao ?? '').slice(0, 80) })
     }
   }
   return { simulacao: estrategias.simulacao, itens_ligados: itens.slice(0, 50), demo: !!demo, registros: nuvem?.saudeRegistros(), portais_logados: [...portais].filter(([, r]) => r.logado).map(([id]) => id), coleta_propostas: true, ...(leituraValida ? { ultima_leitura_confirmada_em: ultimaLeitura } : {}) }
@@ -551,6 +556,7 @@ async function coletarConcorrentes() {
 }
 
 // ---------- vigia do chat (todas as participações, sem a sala aberta) ----------
+const ERRO_LEITURA = 'O vigia não conseguiu ler o chat de uma compra. Ele tenta de novo sozinho.'
 /** Lê o chat de algumas participações vencidas por vez (até 3 a cada 20 s), com a sessão da janela do portal. */
 async function vigiar() {
   const reg = portais.get('comprasgov')
@@ -561,8 +567,13 @@ async function vigiar() {
   const conta = nuvem.contaVigia()
   if (!conta) return
   const estado = vigia.comprasDaConta(conta)
-  const lista = vigiaChat.devidas(comprasgov.participacoesDe(reg.ctx), estado, agora, 3)
-  if (!lista.length) return
+  const parts = comprasgov.participacoesDe(reg.ctx)
+  const lista = vigiaChat.devidas(parts, estado, agora, 3)
+  if (!lista.length) {
+    // Nenhuma compra a vigiar (ex.: só restam antigas): o aviso de falha de leitura não tem mais razão de ficar na tela.
+    if (vigiaStatus.erro === ERRO_LEITURA && !parts.some((p) => vigiaChat.intervaloDe(p, agora) != null)) { vigiaStatus.erro = ''; atualizarUi() }
+    return
+  }
   vigiando = true
   if (!reg.vigiaUrls) reg.vigiaUrls = new Set()
   let falhaDeEnvio = false
@@ -587,7 +598,10 @@ async function vigiar() {
           return
         }
         respostas = respostas.concat(r ?? [])
-        const boas = (r ?? []).filter((x) => x.ok && vigiaChat.pareceChat(x.corpo))
+        // Chat sem mensagens (resposta vazia) só conta com o endereço aprendido do portal: com um endereço de teste
+        // seria impossível distinguir de um endereço errado.
+        const doPortal = vigia.fonteModelo === 'portal' && modelo === vigia.modelo
+        const boas = (r ?? []).filter((x) => x.ok && (vigiaChat.pareceChat(x.corpo) || (doPortal && !x.grande && vigiaChat.chatVazio(x.corpo))))
         if (boas.length) { lidas = boas; modeloUsado = modelo; break }
       }
       if (reg.janela.isDestroyed() || conta !== nuvem.contaVigia()) break
@@ -595,8 +609,8 @@ async function vigiar() {
       if (!lidas) {
         vigia.registrar(chaveCursor, { lidoEm: agora.getTime(), falhas: (anterior?.falhas ?? 0) + 1 })
         // Falha não fica calada: vai para o registro da conta no Master (no máximo 1 vez a cada 5 min por compra).
-        vigiaStatus.erro = 'O vigia não conseguiu ler o chat de uma compra. Ele tenta de novo sozinho.'
-        registrar('vigia', `não leu o chat da compra ${p.chave} (${vigia.fonteModelo === 'portal' ? 'endereço aprendido' : 'endereço de teste'}): ${vigiaChat.motivoFalha(respostas)}`)
+        vigiaStatus.erro = ERRO_LEITURA
+        registrar('vigia', `não leu o chat da compra ${p.chave} (${comprasgov.nomeModalidade(p.modalidade)}, ${vigia.fonteModelo === 'portal' ? 'endereço aprendido' : 'endereço de teste'}): ${vigiaChat.motivoFalha(respostas)}`)
         if (vigia.fonteModelo === 'teste' && (anterior?.falhas ?? 0) >= 2) { vigia.esquecerModelo(); registrar('vigia', 'endereço de teste do chat descartado após 3 falhas') }
         continue
       }
@@ -604,7 +618,7 @@ async function vigiar() {
       const ctx = { ...reg.ctx, empresas: nuvem?.empresas ?? [], agora }
       const eventos = lidas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
       const { novos, avisar: paraAvisar, vistos } = vigiaChat.separarNovos(eventos, anterior, agora)
-      const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
+      const titulo = comprasgov.tituloParticipacao(p)
       let s
       try {
         s = await nuvem.garantirVigia('comprasgov', p.chave, titulo, conta)
@@ -635,7 +649,7 @@ async function vigiar() {
       vigiaStatus.mensagens += novos.length
       const avisos = new Set(paraAvisar.map((e) => e.impressao))
       for (const e of novos) {
-        recentes.unshift({ ...e, sessao: s.titulo ?? titulo })
+        recentes.unshift({ ...e, sessao: comprasgov.corrigirTitulo(s.titulo, p.chave) ?? titulo })
         if (avisos.has(e.impressao)) avisar(s, e)
       }
       recentes.splice(200)
@@ -674,12 +688,12 @@ async function lerQuadro(p, conta, chaveCursor, anterior, wc, reg, agora) {
     if (lidas.some((x) => x == null) || conta !== nuvem.contaVigia()) { vigia.registrar(chaveCursor, { quadroLidoEm: agora.getTime() }); return }
     const { eventos, primeira, quadroVistos, quadroPerguntas } = vigiaQuadro.eventosQuadro(lidas.flat(), anterior, { agora, empresas: nuvem?.empresas ?? [] })
     if (eventos.length) {
-      const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
+      const titulo = comprasgov.tituloParticipacao(p)
       const s = await nuvem.garantirVigia('comprasgov', p.chave, titulo, conta)
       if (!s) { vigia.registrar(chaveCursor, { quadroLidoEm: agora.getTime() }); return }
       await nuvem.confirmarEventosVigia(conta, s, eventos)
       if (!primeira) for (const e of eventos) {
-        recentes.unshift({ ...e, sessao: s.titulo ?? titulo })
+        recentes.unshift({ ...e, sessao: comprasgov.corrigirTitulo(s.titulo, p.chave) ?? titulo })
         avisar(s, e)
       }
       recentes.splice(200)
@@ -717,12 +731,12 @@ async function lerItensMonitorados(p, conta, chaveCursor, anterior, wc, reg, ago
     const anteriores = anterior?.itens ?? {}
     const eventos = vigiaItens.eventosItens(atuais, anteriores, { agora, chave: p.chave })
     if (eventos.length) {
-      const titulo = `${p.unidade || 'UASG ' + p.uasg} · ${p.modalidade === 5 ? 'Pregão' : 'Compra'} ${p.numero}`
+      const titulo = comprasgov.tituloParticipacao(p)
       const s = await nuvem.garantirVigia('comprasgov', p.chave, titulo, conta)
       if (!s) { vigia.registrar(chaveCursor, { itensLidoEm: agora.getTime() }); return }
       await nuvem.confirmarEventosVigia(conta, s, eventos)
       for (const e of eventos) {
-        recentes.unshift({ ...e, sessao: s.titulo ?? titulo })
+        recentes.unshift({ ...e, sessao: comprasgov.corrigirTitulo(s.titulo, p.chave) ?? titulo })
         avisar(s, e)
       }
       recentes.splice(200)
@@ -1050,7 +1064,7 @@ app.whenReady().then(async () => {
       enviarUi('tocar', { forte: true })
     },
     simulado: (idPortal) => idPortal === 'demo' || estrategias.simulacao,
-    tituloDe: (idPortal, chave) => nuvem?.sessaoPorChave(idPortal, chave)?.titulo ?? CONECTORES[idPortal].tituloDaChave(chave),
+    tituloDe: (idPortal, chave) => tituloGuardado(idPortal, chave) ?? CONECTORES[idPortal].tituloDaChave(chave),
   })
   registrarIpc()
   criarPrincipal()
