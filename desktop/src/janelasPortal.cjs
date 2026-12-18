@@ -45,7 +45,11 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
       if ((callbacks.habilitado && !callbacks.habilitado()) || !conector.paginaDoPortal?.(wc.getURL())) return
       try {
         // Só a presença, nunca o token, sai da página. Revalida também sessões já abertas.
-        if (await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))") && (!callbacks.habilitado || callbacks.habilitado())) { ativo(); callbacks.aoLogin?.() }
+        const token = await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))")
+        if (callbacks.habilitado && !callbacks.habilitado()) return
+        if (token) { ativo(); callbacks.aoLogin?.() }
+        // Página do portal carregada sem token (recarga depois de queda, sessão vencida): avisa o programa.
+        else if (win === janela) callbacks.aoSemSessao?.()
       } catch { /* navegação em andamento */ }
     })
     win.on('closed', () => { parar?.(); alvos.delete(wc.id) })

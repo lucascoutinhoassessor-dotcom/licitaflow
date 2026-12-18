@@ -31,8 +31,9 @@ function criarAmostrador(pasta) {
  *  aoResposta(url)                  — resposta de um serviço da sala (o vigia do chat aprende o endereço)
  *  habilitado()                    — licença do portal válida (não ler o conteúdo se não estiver)
  *  ignorar(url)                     — true para respostas pedidas pelo vigia do chat
+ *  aoRede(tipo, id, erro)           — sinal de vida da conexão: 'ws_aberto', 'ws_fechado', 'ws_quadro', 'ok', 'falha'
  */
-function monitorar(wc, conector, { contexto, aoLogin, sessaoAtiva, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar, habilitado = () => true }) {
+function monitorar(wc, conector, { contexto, aoLogin, sessaoAtiva, aoChave, aoEventos, aoErro, aoLido, amostrar, aoResposta, ignorar, aoRede, habilitado = () => true }) {
   const dbg = wc.debugger
   const respostas = new Map()
   const sockets = new Map()
@@ -71,6 +72,7 @@ function monitorar(wc, conector, { contexto, aoLogin, sessaoAtiva, aoChave, aoEv
           }
         }
         if (conector.interessa(p.response.url) && p.type !== 'Preflight' && p.response.status < 400) {
+          aoRede?.('ok')
           aoResposta?.(p.response.url)
           // Leituras do vigia do chat são tratadas por ele (não abrem sessão de sala).
           if (!ignorar?.(p.response.url)) respostas.set(p.requestId, p.response.url)
@@ -87,17 +89,20 @@ function monitorar(wc, conector, { contexto, aoLogin, sessaoAtiva, aoChave, aoEv
         amostrar?.({ tipo: 'http', url, corpo })
         tratar(conector.chaveDaUrl(url), conector.lerResposta(url, corpo, contexto()))
       } else if (metodo === 'Network.loadingFailed') {
+        if (!p.canceled) aoRede?.('falha', p.requestId, p.errorText)
         respostas.delete(p.requestId)
         pedidosAutenticados.delete(p.requestId)
       } else if (metodo === 'Network.webSocketCreated') {
-        if (conector.interessaWs(p.url)) sockets.set(p.requestId, p.url)
+        if (conector.interessaWs(p.url)) { sockets.set(p.requestId, p.url); aoRede?.('ws_aberto', wc.id + ':' + p.requestId) }
       } else if (metodo === 'Network.webSocketFrameReceived') {
         const url = sockets.get(p.requestId)
-        if (!url || p.response.opcode !== 1) return
+        if (!url) return
+        aoRede?.('ws_quadro')
+        if (p.response.opcode !== 1) return
         amostrar?.({ tipo: 'ws', url, corpo: p.response.payloadData })
         tratar(null, conector.lerQuadroWs(p.response.payloadData, contexto()))
       } else if (metodo === 'Network.webSocketClosed') {
-        sockets.delete(p.requestId)
+        if (sockets.delete(p.requestId)) aoRede?.('ws_fechado', wc.id + ':' + p.requestId)
       }
     } catch (e) {
       // Corpo já descartado pela página ou janela fechada: segue sem esse pedaço.

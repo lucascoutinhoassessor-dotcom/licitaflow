@@ -50,7 +50,10 @@ function desenhar(s) {
       if (breve) c.append(el('span', 'mudo nota-portal', 'Disponível em breve. Ainda não abre por aqui.'))
       portais.append(c); continue
     }
-    c.append(el('span', 'selo ' + (p.logado ? 'ok' : p.aberto ? 'alerta' : ''), p.logado ? (p.oculto ? 'logado · escondido' : 'logado') : p.aberto ? 'aguardando login' : 'fechado'))
+    const semSinal = p.logado && p.conexao && p.conexao !== 'ok'
+    c.append(el('span', 'selo ' + (semSinal ? 'alerta' : p.logado ? 'ok' : p.aberto ? 'alerta' : ''),
+      semSinal ? (p.conexao === 'sem_internet' ? 'sem internet · aguardando' : 'sem sinal · reconectando')
+        : p.logado ? (p.oculto ? 'logado · escondido' : 'logado') : p.aberto ? 'aguardando login' : 'fechado'))
     const acoes = el('div', 'acoes')
     acoes.append(botao(p.aberto ? 'Mostrar janela' : 'Abrir portal', '', (e) => agir(() => window.pav.abrirPortal(p.id, 'producao'), e.target)))
     if (!p.aberto && p.treinamento) acoes.append(botao('Treinamento', 'secundario', (e) => agir(() => window.pav.abrirPortal(p.id, 'treinamento'), e.target)))

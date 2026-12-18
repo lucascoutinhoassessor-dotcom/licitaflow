@@ -41,6 +41,8 @@
     if (p.empresa) info.append(document.createTextNode('Empresa: '), novo('span', 'empresa-portal', p.empresa.nome + (p.empresa.cnpj ? ` (${p.empresa.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')})` : '')), document.createTextNode(' · '))
     info.append(document.createTextNode(
       !p.logado ? 'Faça o login como fornecedor na janela do portal e escolha a empresa. Depois a janela sai da frente e as suas propostas aparecem aqui.'
+        : p.conexao === 'sem_internet' ? 'Sem internet no computador. Quando a rede voltar, o programa reconecta a janela do portal sozinho.'
+        : p.conexao === 'sem_sinal' ? 'A janela do portal parou de receber a sala. Reconectando sozinho…'
         : !p.vistoEm ? 'Login feito. Carregando a sua lista de compras no portal… (se o portal pedir captcha, resolva na janela dele).'
           : `${p.oculto ? 'Portal escondido, acompanhando em segundo plano.' : 'Janela do portal visível.'} Lista lida às ${new Date(p.vistoEm).toLocaleTimeString('pt-BR')}.` + (p.ambiente === 'treinamento' ? ' Ambiente de treinamento.' : ''),
     ))
