@@ -32,6 +32,13 @@ os itens em que o fornecedor informou a marca. A tela diz isso na lista de marca
 - Medido em 17/12/2026: ~55 PDMs por minuto, então a primeira passada leva ~7 h (duas rodadas). Já houve
   `429 Too Many Requests`: a carga espera 30 s, 60 s… e tenta de novo; um PDM que falhar fica para a próxima rodada.
 
+## Quando o panorama ganha meses
+
+Cada consulta guarda o início da janela de datas que usou. Se o panorama ganhar meses mais antigos, a janela cresce
+para trás e todos os PDMs voltam para a fila (18/12/2026: a 1ª rodada consultou só 2026, antes de 2024 e 2025 entrarem
+na main). Sem isso, a passada fecharia com 2024 e 2025 cobertos só em parte dos produtos. Janela que encolhe (o mês
+mais antigo sai todo mês) não reconsulta nada.
+
 ## Se o cache do Actions sumir
 
 O cache expira depois de 7 dias sem uso. Se sumir, a carga recomeça a primeira passada do zero. Os arquivos por mês

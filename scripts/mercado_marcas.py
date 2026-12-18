@@ -125,8 +125,10 @@ def gravar(p: Path, dados, gz: bool = False) -> bool:
 
 
 class Loja:
-    """estado.json: {pdms: [códigos], pdms_em, consultas: {pdm: [data, linhas]}}; baldes/NN.json.gz: {pdm: linhas}.
-    Cada linha: [dia, uf, marca, valor, resultados]."""
+    """estado.json: {pdms: [códigos], pdms_em, consultas: {pdm: [data, linhas, início da janela]}};
+    baldes/NN.json.gz: {pdm: linhas}. Cada linha: [dia, uf, marca, valor, resultados].
+    Uma consulta só vale se a janela de datas em que foi feita cobre a atual: quando o panorama ganha meses mais antigos
+    (ex.: 2024 e 2025 em 18/12/2026), as consultas voltam para a fila, senão esses meses sairiam com parte dos produtos."""
 
     def __init__(self, pasta: Path = LOJA):
         self.pasta = pasta
@@ -134,6 +136,7 @@ class Loja:
         self.pdms: list[int] = [int(x) for x in e.get('pdms', [])]
         self.pdms_em: str = e.get('pdms_em', '')
         self.consultas: dict[str, list] = e.get('consultas', {})
+        self.janela: str = ''  # início das datas de compra da rodada atual (janela()[2])
         self.baldes: dict[int, dict] = {}
         self.sujos: set[int] = set()
 
@@ -147,7 +150,7 @@ class Loja:
         else:
             b.pop(str(pdm), None)
         self.sujos.add(pdm % BALDES)
-        self.consultas[str(pdm)] = [em, len(linhas)]
+        self.consultas[str(pdm)] = [em, len(linhas), self.janela]
 
     def salvar(self) -> None:
         for b in sorted(self.sujos):
@@ -155,8 +158,14 @@ class Loja:
         self.sujos.clear()
         gravar(self.pasta / 'estado.json', {'pdms': self.pdms, 'pdms_em': self.pdms_em, 'consultas': self.consultas})
 
+    def em_dia(self, pdm: int) -> list | None:
+        """A consulta do PDM, se cobre a janela atual (começou nela ou antes). Janela que encolhe (o mês mais antigo
+        sai todo mês) não reconsulta nada; janela que cresce para trás, sim."""
+        c = self.consultas.get(str(pdm))
+        return c if c and len(c) >= 3 and c[2] and c[2] <= self.janela else None
+
     def completa(self) -> bool:
-        return bool(self.pdms) and all(str(p) in self.consultas for p in self.pdms)
+        return bool(self.pdms) and all(self.em_dia(p) for p in self.pdms)
 
 
 def ler_ou_memoria(loja: Loja, b: int) -> dict:
@@ -210,7 +219,7 @@ def fila(loja: Loja, hoje: date) -> list[int]:
     """Nunca consultados primeiro; depois os vencidos, os com compras antes e os mais antigos antes."""
     nunca, vencidos = [], []
     for p in loja.pdms:
-        c = loja.consultas.get(str(p))
+        c = loja.em_dia(p)
         if not c:
             nunca.append(p)
             continue
@@ -261,7 +270,8 @@ def publicar(loja: Loja, hoje: date, forcar: bool = False) -> dict:
     arquivo, na hora; os MESES_ABERTOS mais recentes, a cada PUBLICAR_ABERTOS dias; todos, a cada PUBLICAR_TUDO dias."""
     de, _, _ = janela(hoje)
     meses = meses_publicados()
-    consultados = sum(1 for p in loja.pdms if str(p) in loja.consultas)
+    loja.janela = janela(hoje)[2]
+    consultados = sum(1 for p in loja.pdms if loja.em_dia(p))
     antigo = ler_json(SAIDA / 'estado.json', {})
     dias_desde = lambda chave: (hoje - date.fromisoformat(antigo[chave])).days if antigo.get(chave) else 10**6
     gravados, tudo, abertos = [], False, False
@@ -302,6 +312,7 @@ def rodar(minutos: float, hoje: date | None = None, baixar=baixar_json, loja: Lo
             if not loja.pdms:
                 raise
     de, ate, de_compra = janela(hoje)
+    loja.janela = de_compra
     pendentes = fila(loja, hoje)
     fim = time.time() + minutos * 60
     feitos = erros = registros = 0
