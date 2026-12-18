@@ -11,6 +11,8 @@ export type FontePanoramaMercado = 'historico' | 'coleta'
 export interface HistoricoMercado {
   geral: PanoramaAmostra; recorte: PanoramaAmostra; indicadores: IndicadoresPanorama | null
   ultimoDia: string | null; primeiroMes: string | null
+  /** Compras com valor homologado acima de R$ 1 bi, fora das somas por serem quase sempre erro de digitação. */
+  descartadas?: { compras: number; valor: number }
 }
 
 export async function buscarHistoricoMercado({ de, ate, uf }: { de: string; ate: string; uf: string }, signal?: AbortSignal): Promise<HistoricoMercado> {

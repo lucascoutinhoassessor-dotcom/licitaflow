@@ -63,6 +63,16 @@ class Publicacao(unittest.TestCase):
         # Sem mudança, nada é regravado.
         self.assertEqual(m.publicar(date(2026, 12, 11), meses=['2026-11', '2026-12'])['gravados'], [])
 
+    def test_compra_de_valor_absurdo_fica_fora_das_somas(self):
+        linhas = [res(), res(controle='08755269000190-1-000006/2026', idCompra='1', orgaoEntidadeCnpj='08755269000190', valor=108_720_000_000.0)]
+        m.gravar_dia(m.resumir_dia(date(2026, 11, 3), linhas, 2))
+        m.publicar(date(2026, 12, 11), meses=['2026-11'])
+        d = self.mes('2026-11')['dias'][0]
+        self.assertEqual((d['amount'], d['outcomes']), ('100.00000000', 2))
+        self.assertEqual(d['suspeitas'], {'compras': 1, 'valor': '108720000000.00'})
+        self.assertEqual(sum(float(x['valor']) for x in d['eixos']['modalidade']), 100.0)
+        self.assertEqual(len(base64.b64decode(d['h']['compras'])), 8)   # a compra continua contada
+
     def test_meses_fechados_ficam_e_abertos_sao_refeitos(self):
         m.MESES_SAIDA.mkdir(parents=True)
         for mes in m.meses_entre(date(2024, 1, 1), date(2026, 10, 1)):

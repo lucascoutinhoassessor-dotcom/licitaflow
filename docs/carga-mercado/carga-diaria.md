@@ -72,3 +72,10 @@ python3 scripts/mercado_api.py publicar
 ```
 
 Testes: `python3 scripts/test_mercado_api.py` (também em `npm test`).
+
+## Valores fora da curva
+
+Uma compra cujo valor homologado passa de R$ 1 bilhão (`VALOR_SUSPEITO` em `scripts/mercado_api.py`) fica fora das
+somas de valor: quase sempre é erro de digitação no portal (por exemplo, uma dispensa municipal de R$ 108 bi em
+01/04/2026). A compra continua contada em compras, órgãos e empresas, e a tela informa quantas ficaram de fora e quanto
+somavam. Em 2026 foram 32 compras, que juntas somavam R$ 263,9 bi.

@@ -42,6 +42,9 @@ INICIO_HISTORICO = date(2024, 1, 1)
 MESES_ABERTOS = 2             # meses refeitos todo dia (o atual e o anterior); os anteriores ficam como foram publicados
 DIAS_GUARDADOS = 400          # resumos diários guardados no repositório
 QUEDA_MAXIMA = 0.30
+# Uma compra acima disso no valor homologado é quase sempre erro de digitação no portal (ex.: dispensa municipal de
+# R$ 108 bi em 01/04/2026). Fica fora das somas de valor, conta nas compras e órgãos, e a tela avisa quantas saíram.
+VALOR_SUSPEITO = Decimal(1_000_000_000)
 BRT = timezone(timedelta(hours=-3))
 
 
@@ -336,19 +339,27 @@ def publicar(hoje: date | None = None, itens_seges: list[Path] | None = None, me
             if not u['resultados']:
                 continue
             eixos = {'esfera': {}, 'poder': {}, 'modalidade': {}}
+            soma, fora, valor_fora = Decimal(0), 0, Decimal(0)
             for controle, (orgao, mod, valor) in u['compras'].items():
+                if Decimal(valor) > VALOR_SUSPEITO:
+                    fora += 1; valor_fora += Decimal(valor)
+                    continue
+                soma += Decimal(valor)
                 esfera, poder = orgaos.get(orgao, ['', ''])
                 mod = mod or modalidades.get(controle, '')
                 for eixo, classe in (('esfera', esfera), ('poder', poder), ('modalidade', mod)):
                     eixos[eixo][classe] = eixos[eixo].get(classe, Decimal(0)) + Decimal(valor)
             codigos = [catalogo[i] for i in u.get('itens', []) if i in catalogo]
-            por_mes.setdefault(r['dia'][:7], []).append({
-                'day': r['dia'], 'uf': uf, 'amount': format(Decimal(u['valor']), '.8f'), 'outcomes': u['resultados'],
+            linha = {
+                'day': r['dia'], 'uf': uf, 'amount': format(soma, '.8f'), 'outcomes': u['resultados'],
                 'eixos': {e: [{'id': k, 'valor': format(v, '.8f')} for k, v in sorted(x.items())] for e, x in eixos.items()},
                 'comCatalogo': len(codigos),
                 'h': {'compras': chaves(u['compras']), 'orgaos': chaves(u['orgaos']), 'empresas': chaves(u['empresas']),
                       'catalogo': chaves(codigos)},
-            })
+            }
+            if fora:
+                linha['suspeitas'] = {'compras': fora, 'valor': format(valor_fora, '.2f')}
+            por_mes.setdefault(r['dia'][:7], []).append(linha)
     MESES_SAIDA.mkdir(parents=True, exist_ok=True)
     gravados = []
     for mes, linhas in sorted(por_mes.items()):

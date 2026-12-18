@@ -373,6 +373,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
       <Button type="button" tamanho="sm" variante={fonte === 'coleta' ? 'primario' : 'contorno'} aria-pressed={fonte === 'coleta'} onClick={() => setFonte('coleta')}>Coleta atual</Button>
     </div>
     {fonte === 'historico' && historico.isFetching && <p role="status" className="text-xs text-muted-foreground">Consultando o histórico.</p>}
+    {h?.descartadas?.compras ? <p className="text-xs text-muted-foreground">{h.descartadas.compras === 1 ? '1 compra com valor homologado acima de R$ 1 bilhão ficou' : `${h.descartadas.compras.toLocaleString('pt-BR')} compras com valor homologado acima de R$ 1 bilhão ficaram`} fora das somas de valor (provável erro de digitação no portal; juntas, {moedaCurta(h.descartadas.valor)}).</p> : null}
     {fonte === 'historico' && historico.isError && <p role="alert" className="text-xs text-muted-foreground">{historico.error.message} <button type="button" className="underline" onClick={() => void historico.refetch()}>Tentar novamente</button></p>}
     {fonte === 'coleta' && carga.isFetching && <p role="status" className="text-xs text-muted-foreground">Consultando a atualização da base.</p>}
     {fonte === 'coleta' && !carga.isFetching && !carga.data && <p className="text-xs text-muted-foreground">Sem carga mais recente confirmada. Exibindo o recorte publicado.</p>}

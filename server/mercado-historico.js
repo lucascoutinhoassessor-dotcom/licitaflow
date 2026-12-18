@@ -39,7 +39,8 @@ export function lerMes(mes, pasta = PASTA) {
   const j = JSON.parse(gunzipSync(readFileSync(`${pasta}${mes}.json.gz`)).toString('utf8'))
   if (j.versao !== 2 || j.mes !== mes || !Array.isArray(j.dias)) throw new Error(`Mês ${mes} inválido`)
   const dias = j.dias.filter(d => DATA.test(d.day) && d.day.startsWith(mes) && UFS.has(d.uf)).map(d => ({
-    day: d.day, uf: d.uf, valor: Number(d.amount) || 0, itens: Number(d.outcomes) || 0, comCatalogo: Number(d.comCatalogo) || 0,
+    day: d.day, uf: d.uf, valor: Number(d.amount) || 0,
+    fora: { compras: Number(d.suspeitas?.compras) || 0, valor: Number(d.suspeitas?.valor) || 0 }, itens: Number(d.outcomes) || 0, comCatalogo: Number(d.comCatalogo) || 0,
     eixos: Object.fromEntries(EIXOS.map(e => [e, (d.eixos?.[e] ?? []).map(p => [String(p.id ?? ''), Number(p.valor) || 0])])),
     h: Object.fromEntries(DIMENSOES.map(k => [k, chavesDe(d.h?.[k])])),
   }))
@@ -69,6 +70,7 @@ export function resumirHistorico({ de, ate, uf = '' }, pasta = PASTA) {
   const doPeriodo = todos.filter(m => m >= de.slice(0, 7) && m <= ate.slice(0, 7))
   const porUf = new Map(), mensal = new Map(), diasGeral = new Set()
   const rec = { valor: 0, itens: 0, dias: new Set(), mensal: new Map(), ufs: new Set(), comCatalogo: 0 }
+  const descartadas = { compras: 0, valor: 0 }
   const sets = Object.fromEntries(DIMENSOES.map(k => [k, new Set()]))
   const orgaosPorUf = new Map()
   const somas = Object.fromEntries(EIXOS.map(e => [e, new Map()]))
@@ -82,6 +84,7 @@ export function resumirHistorico({ de, ate, uf = '' }, pasta = PASTA) {
     l.valor += d.valor; l.itens += d.itens; porUf.set(d.uf, l)
     somarMes(mensal, d); diasGeral.add(d.day)
     if (uf && d.uf !== uf) continue
+    descartadas.compras += d.fora.compras; descartadas.valor += d.fora.valor
     rec.valor += d.valor; rec.itens += d.itens; rec.dias.add(d.day); rec.ufs.add(d.uf); rec.comCatalogo += d.comCatalogo
     somarMes(rec.mensal, d)
     for (const k of DIMENSOES) for (const id of d.h[k]) sets[k].add(id)
@@ -109,5 +112,5 @@ export function resumirHistorico({ de, ate, uf = '' }, pasta = PASTA) {
   } : null
   let ultimoDia = null
   for (const mes of [...todos].reverse()) { const ds = lerMes(mes, pasta); if (ds.length) { ultimoDia = ds.reduce((m, d) => d.day > m ? d.day : m, ''); break } }
-  return { geral, recorte, indicadores, ultimoDia, primeiroMes: todos[0] ?? null }
+  return { geral, recorte, indicadores, ultimoDia, primeiroMes: todos[0] ?? null, descartadas }
 }

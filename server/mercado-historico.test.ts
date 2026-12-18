@@ -21,7 +21,7 @@ describe('histórico da Análise de mercado no servidor', () => {
   const p = pasta({
     '2025-01': [linha('2025-01-10', 'SP', '100.00000000', 3, { compras: [1, 2], orgaos: [10], empresas: [7], catalogo: [5] }),
       linha('2025-01-10', 'RJ', '50.00000000', 1, { compras: [3], orgaos: [11], empresas: [7], catalogo: [] })],
-    '2026-08': [linha('2026-08-01', 'SP', '40.00000000', 2, { compras: [2, 4], orgaos: [10, 12], empresas: [8], catalogo: [5, 6] })],
+    '2026-08': [{ ...linha('2026-08-01', 'SP', '40.00000000', 2, { compras: [2, 4], orgaos: [10, 12], empresas: [8], catalogo: [5, 6] }), suspeitas: { compras: 1, valor: '108720000000.00' } }],
   })
 
   it('soma o período, deduplica entre meses e conta órgãos por UF', () => {
@@ -35,6 +35,8 @@ describe('histórico da Análise de mercado no servidor', () => {
     expect(r.indicadores!.partes.esfera).toEqual([{ rotulo: 'Municipal', valor: 190 }])
     expect(r.ultimoDia).toBe('2026-08-01')
     expect(r.primeiroMes).toBe('2025-01')
+    expect(r.descartadas).toEqual({ compras: 1, valor: 108720000000 })
+    expect(resumirHistorico({ de: '2025-01-01', ate: '2025-01-31' }, p).descartadas).toEqual({ compras: 0, valor: 0 })
   })
 
   it('filtra por UF sem perder o mapa geral', () => {
