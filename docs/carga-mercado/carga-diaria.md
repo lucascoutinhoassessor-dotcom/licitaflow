@@ -93,3 +93,11 @@ ela cobre o período e a consulta ao vivo vem cortada (limite de 12.000 resultad
 
 Um mês só é publicado quando todos os seus dias já estão na versão 2. Para montar à mão:
 `python3 scripts/mercado_api.py empresas --meses 2025-01,2025-02`.
+
+## Paginação da API (versão 3 dos resumos)
+
+A paginação de `3_consultarResultadoItensContratacoes_PNCP_14133` não é estável: num dia com 5.844 resultados, as 12
+páginas traziam 637 repetidos e deixavam outros tantos de fora, o que subestimava os totais em cerca de 10%. Desde a
+versão 3, cada dia é consultado só com resultados ativos (`situacaoCompraItemResultadoId=1`) e dividido em faixas de
+`valorTotalHomologado` até cada faixa caber em uma página. Faixas com centenas de resultados do mesmo valor são
+separadas pelo porte do fornecedor. Os três anos foram recoletados assim em 18/12/2026.

@@ -485,7 +485,7 @@ def publicar_empresas(meses: list[str], hoje: date | None = None) -> dict:
         for x in '0123456789abcdef':
             p = partes.get(x, {'orgaos': {}, 'modalidades': {}, 'empresas': {}})
             for e in p['empresas'].values():
-                e['c'].sort()
+                e['c'].sort(key=lambda c: (c[0], c[6]))
             dados = json.dumps({'versao': 1, 'mes': mes, 'parte': x, 'orgaos': list(p['orgaos']), 'modalidades': list(p['modalidades']),
                                 'empresas': p['empresas']}, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode()
             arq = pasta / f'{x}.json.gz'
