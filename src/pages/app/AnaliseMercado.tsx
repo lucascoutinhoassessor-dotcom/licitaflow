@@ -11,7 +11,7 @@ import { analisarMercado, buscarPanoramaDinamico, ESFERA_NOME, MODALIDADE_NOME, 
 import { ESTADOS_MAPA, MAPA_ALTURA, MAPA_LARGURA } from '@/lib/mapaBrasil'
 import { resumirPanoramaAmostra, type PanoramaAmostra, type MesMapaAmostra } from '@/lib/mercadoPanorama'
 import { resumirIndicadoresPanorama, type IndicadoresPanorama } from '@/lib/mercadoPanoramaIndicadores'
-import { buscarHistoricoMercado, type FontePanoramaMercado } from '@/lib/mercadoPanoramaHistorico'
+import { buscarHistoricoMercado, legendaMarcas, type FontePanoramaMercado, type MarcasHistorico } from '@/lib/mercadoPanoramaHistorico'
 import { formatarCnpj, formatarMoeda } from '@/lib/format'
 import { normalizar } from '@/lib/portais'
 import { cn } from '@/lib/utils'
@@ -366,6 +366,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
   const ultimoDia = fonte === 'historico' ? h?.ultimoDia ?? null : (coleta?.panorama.dias.reduce((m, d) => (d.day > m ? d.day : m), '') || null)
   const [modal, setModal] = useState<AnguloPanorama | null>(null)
   const fechar = () => setModal(null)
+  const marcas = fonte === 'historico' ? h?.marcas : undefined
 
   return <section className="space-y-4" aria-label="Visão geral de compras homologadas">
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Recorte das compras homologadas">
@@ -408,7 +409,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
         <CartaoPanorama titulo="Estados" icone={MapPin} valor={indicadores?.ufs ?? a.porUf.length} legenda="UFs com dados" acao="Ver estados" onClick={() => setModal('estados')} />
         <CartaoPanorama titulo="Órgãos" icone={Landmark} valor={indicadores?.orgaos} legenda={indicadores ? 'órgãos identificados' : 'Contagem indisponível'} acao="Ver órgãos" onClick={() => setModal('orgaos')} />
         <CartaoPanorama titulo="Empresas" icone={Building2} valor={indicadores?.empresas ?? undefined} legenda={indicadores?.empresas != null ? "CNPJs vencedores identificados" : "Contagem não verificada neste recorte"} acao="Buscar para ver empresas" onClick={() => aoPesquisarAngulo('empresas')} />
-        <CartaoPanorama titulo="Marcas" icone={Tag} valor={indicadores?.marcas ?? undefined} legenda={indicadores?.marcas != null ? "Marcas homologadas identificadas" : "Contagem não verificada neste recorte"} acao="Ver marcas" onClick={() => setModal('marcas')} />
+        <CartaoPanorama titulo="Marcas" icone={Tag} valor={indicadores?.marcas ?? undefined} legenda={legendaMarcas(indicadores?.marcas ?? null, marcas)} acao="Ver marcas" onClick={() => setModal('marcas')} />
       </div>
       {indicadores && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <Rosca titulo="Valores por esfera" partes={indicadores.partes.esfera} />
@@ -418,7 +419,7 @@ function VisaoGeralHomologadas({ de, ate, uf, filtroSemCobertura, aoFiltrar, aoA
       {a.de && a.ate && <p className="text-xs text-muted-foreground">Homologações observadas de {dataCurta(a.de)} a {dataCurta(a.ate)}. Os valores não representam o total nacional nem o período inteiro selecionado.</p>}
     </section>}
     {disponivel && modal && <Modal aberto largo titulo={TITULOS_PANORAMA[modal]} aoFechar={fechar}>
-      <DetalhesPanorama angulo={modal} panorama={a} indicadores={indicadores}
+      <DetalhesPanorama angulo={modal} panorama={a} indicadores={indicadores} marcas={marcas}
         aoFiltrar={(u) => { fechar(); aoFiltrar(u) }}
         aoPesquisar={(x) => { fechar(); aoPesquisarAngulo(x) }} />
     </Modal>}
@@ -430,8 +431,8 @@ const TITULOS_PANORAMA: Record<AnguloPanorama,string> = {
   empresas: 'Empresas vencedoras', marcas: 'Marcas identificadas',
 }
 
-export function DetalhesPanorama({ angulo, panorama, indicadores, aoFiltrar, aoPesquisar }: {
-  angulo: AnguloPanorama; panorama: PanoramaAmostra; indicadores: IndicadoresPanorama | null
+export function DetalhesPanorama({ angulo, panorama, indicadores, marcas, aoFiltrar, aoPesquisar }: {
+  angulo: AnguloPanorama; panorama: PanoramaAmostra; indicadores: IndicadoresPanorama | null; marcas?: MarcasHistorico
   aoFiltrar: (uf:string) => void; aoPesquisar: (x:AnguloPanorama) => void
 }) {
   const busca = (rotulo:string) => <Button type="button" variante="contorno" className="mt-3" onClick={() => aoPesquisar(angulo)}>{rotulo}</Button>
@@ -457,9 +458,21 @@ export function DetalhesPanorama({ angulo, panorama, indicadores, aoFiltrar, aoP
     </li>)}</ul>}
     {busca('Buscar órgãos por produto ou serviço')}
   </>
+  if (angulo === 'marcas' && marcas?.lista.length) return <>
+    <p className="mb-3 text-sm text-muted-foreground">
+      {numero(marcas.total ?? marcas.lista.length)} marcas em {numero(marcas.itens)} resultados com marca informada. Só entram compras feitas pelo Compras.gov.br em que o fornecedor informou a marca (fonte: Painel de Preços); compras de outros portais e serviços ficam de fora.
+      {marcas.mesesSemMarcas > 0 && ` ${marcas.mesesSemMarcas === 1 ? 'Um mês do recorte ainda não tem' : `${marcas.mesesSemMarcas} meses do recorte ainda não têm`} marcas levantadas.`}
+      {marcas.lista.length < (marcas.total ?? 0) && ` Abaixo, as ${numero(marcas.lista.length)} de maior valor.`}
+    </p>
+    <ul className="divide-y" aria-label="Marcas por valor">{marcas.lista.map(x => <li key={x.marca} className="flex flex-wrap justify-between gap-x-3 py-2 text-sm">
+      <span className="min-w-0 break-words font-medium">{x.marca}</span>
+      <span className="tabular-nums">{numero(x.itens)} {x.itens === 1 ? 'resultado' : 'resultados'} · {formatarMoeda(x.valor)}</span>
+    </li>)}</ul>
+    {busca('Ver marcas de um produto')}
+  </>
   return <>
     <p className="text-sm text-muted-foreground">{angulo === 'marcas'
-      ? 'O panorama geral não traz os nomes das marcas. Busque um produto para ver as marcas registradas nas respectivas homologações. Quando a fonte não informar a marca, a análise sinaliza a falta desse dado.'
+      ? `${marcas?.carga && !marcas.carga.completa && marcas.carga.pdms > 0 ? `O levantamento das marcas de todas as compras está em andamento (${Math.floor(marcas.carga.consultados / marcas.carga.pdms * 100)}% dos produtos consultados) e aparece aqui quando terminar. ` : ''}Busque um produto para ver as marcas registradas nas respectivas homologações. Quando a fonte não informar a marca, a análise sinaliza a falta desse dado.`
       : 'Busque um produto ou serviço para identificar as empresas vencedoras das compras correspondentes.'}</p>
     {busca(angulo === 'marcas' ? 'Buscar marcas por produto' : 'Buscar empresas por produto ou serviço')}
   </>
