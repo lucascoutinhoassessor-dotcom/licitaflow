@@ -59,11 +59,7 @@ class PortalActivity : Activity() {
     override fun onResume() {
         super.onResume()
         val s = VigiaService.instancia ?: run { finish(); return }
-        val w = s.portal
-        (w.parent as? ViewGroup)?.removeView(w)
-        s.contextoPortal.value.baseContext = this
-        caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        anexado = true
+        anexarPortal()
         s.aoLogar = if (entrando) {
             { runOnUiThread { if (!isFinishing) finish() } }
         } else null
@@ -87,6 +83,18 @@ class PortalActivity : Activity() {
             s.conferirLogin()
         }
         super.onPause()
+    }
+
+    /** Põe na tela a página do portal do serviço (também a recriada depois de o Android fechar as páginas). */
+    fun anexarPortal() {
+        val s = VigiaService.instancia ?: return
+        if (isFinishing) return
+        val w = s.portal
+        if (w.parent === caixa) return
+        (w.parent as? ViewGroup)?.removeView(w)
+        s.contextoPortal.value.baseContext = this
+        caixa.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        anexado = true
     }
 
     @Deprecated("Volta do Android antigo.")

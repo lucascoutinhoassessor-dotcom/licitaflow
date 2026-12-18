@@ -19,7 +19,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.webkit.CookieManager
 import android.os.Message
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -103,9 +105,13 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     private val saudePainel = SaudePainel(SystemClock.elapsedRealtime())
     @Volatile private var ultimoCicloEm = 0L
     @Volatile private var ultimoSinalEm = 0L
+    private val recuperacaoRenderizador = RecuperacaoRenderizador()
+    /** Entre a queda do renderizador e a recriação, os WebViews antigos estão destruídos: o ciclo espera. */
+    @Volatile private var paginasProntas = false
     private val ciclo = object : Runnable {
         override fun run() {
             try {
+                if (!paginasProntas) return
                 val ativo = ligado(this@VigiaService)
                 if (ativo) manterAcordado()
                 ultimoCicloEm = System.currentTimeMillis()
@@ -166,6 +172,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
 
     override fun onDestroy() {
         principal.removeCallbacks(ciclo)
+        principal.removeCallbacks(recriarPaginas)
         soltarTrava()
         runCatching { painel.destroy() }
         runCatching { portal.destroy() }
@@ -192,6 +199,11 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             mediaPlaybackRequiresUserGesture = true
             setGeolocationEnabled(false)
         }
+        // Sem janela (tela apagada ou app fechado), o WebView rebaixa por padrão o processo que roda as páginas para
+        // "em cache": o Android congela esse processo ou o encerra para liberar memória, e o painel para de mandar o
+        // sinal mesmo com o serviço vivo e a bateria liberada. Mantém o renderizador com a prioridade do serviço em
+        // primeiro plano também sem janela.
+        w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
     }
 
     private fun abrirFora(url: String) {
@@ -212,6 +224,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { urlPainel = url ?: "" }
             override fun onPageFinished(view: WebView, url: String?) { urlPainel = url ?: "" }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = renderizadorCaiu(view)
         }
         painel.addJavascriptInterface(PontePainel(), "LFNativo")
         painel.loadUrl(PAINEL)
@@ -237,6 +250,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
                 conferirLogin()
                 seguirCaminho(url)
             }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = renderizadorCaiu(view)
         }
         // A área antiga abre o Compras.gov.br novo numa janela nova ("Você está sendo redirecionado ao módulo…").
         // Sem isto a janela era bloqueada e a tela ficava parada ali.
@@ -260,6 +274,44 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         }
         portal.addJavascriptInterface(PontePortal(), "LFPortal")
         portal.loadUrl(ENTRADA)
+        paginasProntas = true
+    }
+
+    /**
+     * O Android encerrou o processo que roda as páginas (falta de memória ou falha). Sem tratar isto, o Android fecha
+     * o app inteiro: o serviço some e o vigia fica sem sinal até o despertador (10 min) ou o cliente abrir o app. Aqui
+     * o serviço continua vivo e recria o painel e o portal (as duas páginas dividem o mesmo processo). A sessão do
+     * Compras.gov.br morava na página e se perde; o painel avisa o cliente para entrar de novo, como após reiniciar.
+     */
+    private fun renderizadorCaiu(view: WebView): Boolean {
+        principal.post {
+            if (view !== painel && view !== portal) { runCatching { view.destroy() }; return@post } // página já recriada
+            if (!paginasProntas) return@post
+            paginasProntas = false
+            portalLogado = false
+            pendentes.clear()
+            filhaAberta?.let { runCatching { it.destroy() } }
+            filhaAberta = null
+            for (w in listOf(painel, portal)) {
+                (w.parent as? ViewGroup)?.removeView(w)
+                runCatching { w.destroy() }
+            }
+            val espera = recuperacaoRenderizador.queda(SystemClock.elapsedRealtime())
+            textoStatus = "O Android fechou as páginas do vigia. Reabrindo…"
+            runCatching { atualizarFixa() }
+            principal.removeCallbacks(recriarPaginas)
+            principal.postDelayed(recriarPaginas, espera)
+        }
+        return true
+    }
+
+    private val recriarPaginas = Runnable {
+        if (paginasProntas) return@Runnable
+        criarWebViews()
+        // Telas abertas recebem as páginas novas; fechadas, recebem ao voltar (onResume).
+        (contextoPainel.value.baseContext as? MainActivity)?.anexar()
+        (contextoPortal.value.baseContext as? PortalActivity)?.anexarPortal()
+        cicloAgora()
     }
 
     /**
@@ -306,6 +358,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url != null && levar(url)) view.stopLoading()
             }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = renderizadorCaiu(view)
         }
         filha.webChromeClient = object : WebChromeClient() {
             override fun onCloseWindow(window: WebView) { if (!feita) { feita = true; encerrar() } }
@@ -315,6 +368,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     }
 
     fun conferirLogin() {
+        if (!paginasProntas) return
         val url = portal.url
         if (!doGoverno(url)) { mudarLogin(false); return }
         portal.evaluateJavascript(CODIGO_LOGADO) { v -> mudarLogin(v == "true") }
@@ -396,6 +450,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             .put("ciclo_nativo_em", ultimoCicloEm)
             .put("sinal_confirmado_em", ultimoSinalEm)
             .put("recuperacoes_painel", saudePainel.recuperacoes)
+            .put("quedas_renderizador", recuperacaoRenderizador.quedas)
             .put("tela_interativa", (getSystemService(POWER_SERVICE) as PowerManager).isInteractive)
             .toString()
         @JavascriptInterface fun bateriaLiberada(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
