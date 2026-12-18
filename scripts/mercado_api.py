@@ -42,6 +42,8 @@ INICIO_HISTORICO = date(2024, 1, 1)
 MESES_ABERTOS = 2             # meses refeitos todo dia (o atual e o anterior); os anteriores ficam como foram publicados
 DIAS_GUARDADOS = 400          # resumos diários guardados no repositório
 QUEDA_MAXIMA = 0.30
+# 2: guarda as empresas vencedoras; 3: coleta por faixas de valor (a paginação da API repetia e pulava resultados).
+VERSAO_DIA = 3
 # Uma compra acima disso no valor homologado é quase sempre erro de digitação no portal (ex.: dispensa municipal de
 # R$ 108 bi em 01/04/2026). Fica fora das somas de valor, conta nas compras e órgãos, e a tela avisa quantas saíram.
 VALOR_SUSPEITO = Decimal(1_000_000_000)
@@ -68,25 +70,41 @@ def baixar_json(url: str, tentativas: int = 4, espera: float = 5.0):
         time.sleep(espera * (n + 1))
 
 
+def _pagina_unica(dia: date, de: float, ate: float) -> dict:
+    q = urllib.parse.urlencode({'pagina': 1, 'tamanhoPagina': 500, 'situacaoCompraItemResultadoId': 1,
+                                'dataResultadoPncpInicial': dia.isoformat(), 'dataResultadoPncpFinal': dia.isoformat(),
+                                'valorTotalHomologadoInicial': f'{de:.2f}', 'valorTotalHomologadoFinal': f'{ate:.2f}'})
+    d = baixar_json(f'{API}?{q}')
+    if not isinstance(d, dict) or not isinstance(d.get('resultado'), list):
+        raise ValueError(f'Resposta inesperada da API em {dia} ({de}–{ate})')
+    return d
+
+
 def resultados_do_dia(dia: date) -> tuple[list[dict], int]:
-    """Todas as páginas do dia. Levanta erro se alguma página faltar."""
-    todos, pagina, total = [], 1, None
-    while True:
-        q = urllib.parse.urlencode({'pagina': pagina, 'tamanhoPagina': 500,
-                                    'dataResultadoPncpInicial': dia.isoformat(), 'dataResultadoPncpFinal': dia.isoformat()})
-        d = baixar_json(f'{API}?{q}')
-        if not isinstance(d, dict) or not isinstance(d.get('resultado'), list):
-            raise ValueError(f'Resposta inesperada da API em {dia} página {pagina}')
-        total = d.get('totalRegistros', total)
-        todos += d['resultado']
-        if (d.get('paginasRestantes') or 0) <= 0:
-            break
-        pagina += 1
-        if pagina > 400:
-            raise ValueError(f'Páginas demais em {dia}')
-    if total is not None and len(todos) != total:
-        raise ValueError(f'{dia}: vieram {len(todos)} de {total} resultados')
-    return todos, len(todos)
+    """Resultados ativos do dia, em faixas de valor que cabem numa página só.
+
+    A paginação da API não é estável: num dia com 5.844 resultados, as 12 páginas trouxeram 637 repetidos e deixaram
+    outros tantos de fora. Por isso cada consulta é dividida pela faixa de valor homologado até vir em uma página."""
+    todos: dict = {}
+    faixas = [(0.0, 1e13)]
+    consultas = 0
+    while faixas:
+        de, ate = faixas.pop()
+        d = _pagina_unica(dia, de, ate)
+        consultas += 1
+        if consultas > 600:
+            raise ValueError(f'Consultas demais em {dia}')
+        total = d.get('totalRegistros') or 0
+        if total > len(d['resultado']):
+            if ate - de < 0.02:
+                raise ValueError(f'{dia}: {total} resultados com o mesmo valor {de}')
+            meio = round((de * ate) ** 0.5 if de > 0 else min(ate / 2, 1000.0), 2)
+            meio = min(max(meio, de + 0.01), ate - 0.01)
+            faixas += [(de, meio), (meio, ate)]
+            continue
+        for r in d['resultado']:
+            todos[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+    return list(todos.values()), len(todos)
 
 
 def ativo(r: dict) -> bool:
@@ -133,7 +151,7 @@ def resumir_dia(dia: date, linhas: list[dict], total_api: int) -> dict:
         if r.get('niFornecedor'):
             u['empresas'].add(r['niFornecedor'])
         u['itens'].append(r.get('idCompraItem') or '')
-    return {'v': 2, 'dia': dia.isoformat(), 'coletado_em': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+    return {'v': VERSAO_DIA, 'dia': dia.isoformat(), 'coletado_em': datetime.now(timezone.utc).isoformat(timespec='seconds'),
             'total_api': total_api,
             'ufs': {uf: {'valor': format(x['valor'], 'f'), 'resultados': x['resultados'],
                          'compras': {c: [o, m, format(val, 'f')] for c, (o, m, val) in sorted(x['compras'].items())},
@@ -174,11 +192,11 @@ def gravar_dia(resumo: dict) -> str:
 
 
 def coletar(de: date, ate: date, refazer: bool = False, so_dias: list[date] | None = None) -> list[str]:
-    """Coleta os dias que faltam e os gravados antes da versão 2 (sem as empresas); com refazer=True, todos."""
+    """Coleta os dias que faltam e os gravados em versão anterior a VERSAO_DIA; com refazer=True, todos."""
     log = []
     dias = so_dias if so_dias is not None else [de + timedelta(n) for n in range((ate - de).days + 1)]
     for dia in dias:
-        if not refazer and arquivo_dia(dia).exists() and (ler_dia(arquivo_dia(dia)) or {}).get('v', 1) >= 2:
+        if not refazer and arquivo_dia(dia).exists() and (ler_dia(arquivo_dia(dia)) or {}).get('v', 1) >= VERSAO_DIA:
             continue
         t0 = time.time()
         try:

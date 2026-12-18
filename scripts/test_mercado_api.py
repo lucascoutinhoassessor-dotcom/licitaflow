@@ -38,6 +38,28 @@ class Resumo(unittest.TestCase):
         self.assertEqual(r['fornecedores']['11111111000191']['c'], {'00000368000150-1-000074/2026': [1, '50.5']})
 
 
+class Coleta(unittest.TestCase):
+    def test_divide_por_faixa_de_valor_ate_caber_numa_pagina(self):
+        import urllib.parse
+        base = [res(item=i, valor=float(i)) for i in range(1, 1201)]
+        consultas = []
+        def falsa(url, **k):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+            de, ate = float(q['valorTotalHomologadoInicial']), float(q['valorTotalHomologadoFinal'])
+            sel = [r for r in base if de <= r['valorTotalHomologado'] <= ate]
+            consultas.append((de, ate))
+            return {'resultado': sel[:500], 'totalRegistros': len(sel)}
+        original = m.baixar_json
+        m.baixar_json = falsa
+        try:
+            linhas, n = m.resultados_do_dia(date(2026, 11, 3))
+        finally:
+            m.baixar_json = original
+        self.assertEqual(n, 1200)
+        self.assertEqual(sorted(r['numeroItemPncp'] for r in linhas), list(range(1, 1201)))
+        self.assertGreater(len(consultas), 3)
+
+
 class Publicacao(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
