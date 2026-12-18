@@ -23,6 +23,7 @@ import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -44,16 +45,28 @@ class VigiaService : Service() {
         const val ENTRADA = "https://www.comprasnet.gov.br/seguro/loginPortal.asp"
 
         /**
-         * Na área antiga (a tela da faixa verde), acha o caminho para o Compras.gov.br novo: o próprio portal passa a
-         * sessão por um link de "iniciar sessão" com um código de uso único. Procura em todos os quadros da página.
-         * Devolve o endereço do link (para abrir aqui) ou "clicou" quando só deu para clicar no menu "Compras".
+         * Na área de trabalho antiga (a tela da faixa verde, intro.htm com quadros), acha o caminho para o Compras.gov.br
+         * novo. O menu dela não tem links: é montado por JavaScript a partir de variáveis (Menu2_1 = "Licitação e
+         * Dispensa (novo)", "/assinadas/dispensa_eletronica.asp"). Abrir esse endereço no quadro principal faz o próprio
+         * portal passar a sessão para o Compras.gov.br novo (visto no emulador em 18/12/2026). Devolve:
+         *  - "" quando a página não é a área de trabalho (login, escolha da empresa);
+         *  - o endereço de um link de "iniciar sessão" do portal novo, quando houver (abre aqui);
+         *  - "clicou" quando abriu o item do menu no quadro principal;
+         *  - "sem-caminho" quando é a área de trabalho, mas o item não foi achado.
          */
         private const val CODIGO_IR_PARA_COMPRAS = """(function(){var docs=[];(function juntar(d){if(!d)return;docs.push(d);
 try{var q=d.querySelectorAll('iframe,frame');for(var i=0;i<q.length;i++){try{juntar(q[i].contentDocument)}catch(e){}}}catch(e){}})(document);
-var menu=null;for(var k=0;k<docs.length;k++){var as=docs[k].querySelectorAll('a[href]');for(var i=0;i<as.length;i++){var a=as[i],h=a.href||'';
-if(/iniciar-sessao|cnetmobile|comprasnet-web/i.test(h)&&h.indexOf('https://')===0)return h;
-if(!menu&&(a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='compras')menu=a}}
-if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.removeAttribute('target');menu.click();return 'clicou'}return ''})()"""
+var texto='',caminho=null,quadro=null;
+for(var k=0;k<docs.length;k++){var d=docs[k];try{texto+=' '+((d.body&&d.body.innerText)||'')}catch(e){}
+var as=d.querySelectorAll('a[href]');for(var i=0;i<as.length;i++){var h=as[i].href||'';
+if(/iniciar-sessao|cnetmobile|comprasnet-web/i.test(h)&&h.indexOf('https://')===0)return h}
+var fs=d.querySelectorAll('frame,iframe');for(var i=0;i<fs.length;i++){if(fs[i].name==='main2')quadro=fs[i]}
+try{var w=d.defaultView;for(var n in w){if(/^Menu[0-9]+(_[0-9]+)+/.test(n)){var m=w[n];
+if(m&&m.length>1&&/dispensa.*novo/i.test(String(m[0]))&&/^[/]/.test(String(m[1]))){caminho=String(m[1])}}}}catch(e){}}
+if(!/trabalho do fornecedor|redirecionado/i.test(texto))return '';
+if(!caminho)caminho='/assinadas/dispensa_eletronica.asp';
+var url='https://www.comprasnet.gov.br'+caminho;
+try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}return 'clicou'}catch(e){return 'sem-caminho'}})()"""
         private const val CANAL_VIGIA = "vigia"
         internal const val CANAL_AVISOS = "avisos_lf"
         private const val CANAL_ESTADO = "estado_vigia"
@@ -143,6 +156,8 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         val n = notificacaoFixa()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_FIXA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID_FIXA, n)
+        // Só na versão de teste (debuggable): permite inspecionar as páginas pelo cabo (chrome://inspect).
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         criarWebViews()
         principal.postDelayed(ciclo, 5_000)
         if (ligado(this)) { manterAcordado(); Despertador.agendar(this) }
@@ -245,6 +260,15 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
                 conferirLogin()
                 seguirCaminho(url)
             }
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (url != erroUrl) erroUrl = null
+            }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame) return
+                erroUrl = request.url.toString()
+                trilha.anotar("erro${error.errorCode}", request.url.toString(), System.currentTimeMillis())
+                aoFalha?.invoke("Sem resposta do Compras.gov.br. Confira a internet do celular e toque em \"Tentar de novo\".")
+            }
             // O Compras.gov.br novo troca de tela sem recarregar a página (ex.: "acesso não autorizado").
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 conferirLogin()
@@ -290,8 +314,8 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             paginasProntas = false
             portalLogado = false
             pendentes.clear()
-            filhaAberta?.let { runCatching { it.destroy() } }
-            filhaAberta = null
+            for (f in filhas.toList()) runCatching { f.destroy() }
+            filhas.clear()
             for (w in listOf(painel, portal)) {
                 (w.parent as? ViewGroup)?.removeView(w)
                 runCatching { w.destroy() }
@@ -316,41 +340,38 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
 
     /**
      * Janela nova aberta pelo portal: fica invisível, passa pelas páginas intermediárias do Comprasnet e, quando
-     * chega ao Compras.gov.br novo (ou a qualquer outra página do governo depois delas), leva o endereço para a tela
-     * do portal e some. Endereço de fora do governo abre no navegador. Some sozinha em 30 s se não chegar a lugar algum.
+     * chega ao Compras.gov.br novo (ou ao login gov.br), leva o endereço para a tela do portal e some. Outras páginas do
+     * governo abertas em janela (ex.: o aviso do SICAF depois de escolher a empresa) não tomam o lugar do portal: ficam
+     * invisíveis e somem. Endereço de fora do governo abre no navegador. Várias janelas podem estar abertas ao mesmo
+     * tempo (a do SICAF não derruba a do caminho para o Compras). Cada uma some sozinha em 30 s.
      */
-    private var filhaAberta: WebView? = null
+    private val filhas = mutableSetOf<WebView>()
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun criarJanelaFilha(): WebView {
-        filhaAberta?.let { runCatching { it.destroy() } }
         val filha = WebView(contextoPortal.value)
         configurar(filha)
         CookieManager.getInstance().setAcceptThirdPartyCookies(filha, true)
-        filhaAberta = filha
+        filhas.add(filha)
         var feita = false
         fun encerrar() {
-            if (filhaAberta === filha) filhaAberta = null
-            principal.post { runCatching { filha.stopLoading(); filha.destroy() } }
+            principal.post { filhas.remove(filha); runCatching { filha.stopLoading(); filha.destroy() } }
         }
         fun levar(url: String): Boolean {
             if (feita) return true
-            val u = runCatching { Uri.parse(url) }.getOrNull()
-            val host = u?.host ?: ""
+            trilha.anotar("janela", url, System.currentTimeMillis())
+            val host = runCatching { Uri.parse(url) }.getOrNull()?.host ?: ""
             if (!doGoverno(url)) {
                 if (url.startsWith("https://") || url.startsWith("http://")) { feita = true; abrirFora(url); encerrar(); return true }
                 return false // about:blank e afins: deixa seguir
             }
-            val novo = host.endsWith("estaleiro.serpro.gov.br")
-            val antigaIntermediaria = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br"))
-            if (novo || !antigaIntermediaria) {
+            if (host.endsWith("estaleiro.serpro.gov.br") || host == "acesso.gov.br" || host.endsWith(".acesso.gov.br")) {
                 feita = true
-                passoEm = System.currentTimeMillis()
                 portal.loadUrl(url)
                 encerrar()
                 return true
             }
-            return false
+            return false // intermediária do Comprasnet ou outro sistema (SICAF): continua invisível
         }
         filha.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
@@ -375,43 +396,83 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
     }
 
     /**
-     * O cliente só faz o login do gov.br; o resto do caminho é do app:
-     *  - área antiga do Comprasnet (faixa verde): segue o link do próprio portal para o Compras.gov.br novo;
+     * O cliente só faz o login do gov.br e escolhe a empresa; o resto do caminho é do app:
+     *  - área de trabalho antiga do Comprasnet (faixa verde), reconhecida pelo conteúdo e não pelo endereço (ela pode
+     *    continuar no endereço do login): segue o link do próprio portal para o Compras.gov.br novo (CaminhoPortal);
      *  - "acesso não autorizado"/"sessão encerrada" do portal novo: volta para a entrada do login.
-     * Cada passo no máximo a cada 20 s, para nunca entrar em vaivém. A tela do portal mostra "Entrando…" enquanto isso.
+     * A tela do portal mostra "Entrando…" enquanto isso e, se o caminho não sair, a falha com "Tentar de novo".
      */
-    private var passoEm = 0L
-    private var repeteMarcado = false
+    private val caminho = CaminhoPortal()
+    private val trilha = TrilhaPortal()
+    private var semSessaoEm = 0L
+    /** Endereço da última página principal que não carregou (sem internet etc.): "Tentar de novo" o recarrega. */
+    @Volatile private var erroUrl: String? = null
+    private var conferenciaMarcada: Runnable? = null
+    /** true: tela de carregamento por cima; false: a página fica à vista (login, escolha da empresa). */
     @Volatile var aoPasso: ((Boolean) -> Unit)? = null
+    /** O caminho não saiu ou a página não carregou: a tela do portal mostra a mensagem e "Tentar de novo". */
+    @Volatile var aoFalha: ((String) -> Unit)? = null
+
+    private fun comprasnet(host: String) = host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br")
 
     private fun seguirCaminho(url: String?) {
+        trilha.anotar("pagina", url, System.currentTimeMillis())
         val u = runCatching { Uri.parse(url) }.getOrNull() ?: return
         val host = u.host ?: return
-        val caminho = (u.path ?: "") + "#" + (u.fragment ?: "")
-        val antiga = (host == "comprasnet.gov.br" || host.endsWith(".comprasnet.gov.br")) && !caminho.contains("login", true)
-        val semSessao = host.endsWith("estaleiro.serpro.gov.br") && Regex("acesso-nao-autorizado|sessao-encerrada").containsMatchIn(caminho)
-        aoPasso?.invoke(antiga)
-        if (!antiga && !semSessao) return
-        if (System.currentTimeMillis() - passoEm < 20_000) {
-            // Ainda dentro do passo anterior: tenta de novo quando ele vencer, se a tela continuar parada aqui.
-            if (!repeteMarcado) {
-                repeteMarcado = true
-                principal.postDelayed({ repeteMarcado = false; if (portal.url == url) seguirCaminho(url) }, 20_500 - (System.currentTimeMillis() - passoEm))
-            }
+        val rota = (u.path ?: "") + "#" + (u.fragment ?: "")
+        if (host.endsWith("estaleiro.serpro.gov.br") && Regex("acesso-nao-autorizado|sessao-encerrada").containsMatchIn(rota)) {
+            aoPasso?.invoke(true)
+            if (System.currentTimeMillis() - semSessaoEm < 20_000) return // nunca em vaivém com o login
+            semSessaoEm = System.currentTimeMillis()
+            portal.loadUrl(ENTRADA)
             return
         }
-        passoEm = System.currentTimeMillis()
-        if (semSessao) { portal.loadUrl(ENTRADA); return }
+        if (!comprasnet(host)) { aoPasso?.invoke(false); return }
         // A área antiga monta o menu depois de carregar: espera um pouco antes de procurar o caminho.
-        principal.postDelayed({
-            if (portal.url != url) return@postDelayed
-            portal.evaluateJavascript(CODIGO_IR_PARA_COMPRAS) { r ->
-                val destino = runCatching { org.json.JSONTokener(r).nextValue() as? String }.getOrNull() ?: ""
-                if (destino.startsWith("https://") && doGoverno(destino)) portal.loadUrl(destino)
-                else if (destino != "clicou") aoPasso?.invoke(false) // não achou: mostra a página como está
-            }
-        }, 1_200)
+        conferirArea(url!!, 1_200)
     }
+
+    private fun conferirArea(url: String, emMs: Long) {
+        conferenciaMarcada?.let { principal.removeCallbacks(it) }
+        val r = Runnable {
+            conferenciaMarcada = null
+            if (!paginasProntas || portal.url != url) return@Runnable
+            portal.evaluateJavascript(CODIGO_IR_PARA_COMPRAS) { v ->
+                if (!paginasProntas || portal.url != url) return@evaluateJavascript
+                val achado = runCatching { org.json.JSONTokener(v).nextValue() as? String }.getOrNull() ?: ""
+                when (val p = caminho.resultado(url, achado, SystemClock.elapsedRealtime())) {
+                    is CaminhoPortal.Passo.Aguardar -> { aoPasso?.invoke(false); conferirArea(url, p.emMs) }
+                    is CaminhoPortal.Passo.Seguindo -> { aoPasso?.invoke(true); conferirArea(url, p.emMs) }
+                    is CaminhoPortal.Passo.Abrir -> {
+                        aoPasso?.invoke(true)
+                        if (doGoverno(p.url)) { trilha.anotar("abrir", p.url, System.currentTimeMillis()); portal.loadUrl(p.url) }
+                        conferirArea(url, 20_500)
+                    }
+                    CaminhoPortal.Passo.Clicar -> { aoPasso?.invoke(true); trilha.anotar("clicou", url, System.currentTimeMillis()); conferirArea(url, 20_500) }
+                    CaminhoPortal.Passo.Falha -> {
+                        trilha.anotar("falha", url, System.currentTimeMillis())
+                        aoFalha?.invoke("O Compras.gov.br não abriu a área de compras. Toque em \"Tentar de novo\" ou veja a página como está.")
+                    }
+                    CaminhoPortal.Passo.Nada -> Unit
+                }
+            }
+        }
+        conferenciaMarcada = r
+        principal.postDelayed(r, emMs)
+    }
+
+    /** "Tentar de novo" da tela do portal: na área antiga refaz o caminho; fora dela, recarrega a página. */
+    fun tentarDeNovo() {
+        if (!paginasProntas) return
+        caminho.reiniciar()
+        erroUrl?.let { erroUrl = null; portal.loadUrl(it); return }
+        val url = portal.url
+        val host = runCatching { Uri.parse(url).host }.getOrNull() ?: ""
+        if (url != null && comprasnet(host)) conferirArea(url, 0) else portal.reload()
+    }
+
+    /** "Ver a página": o app para de navegar sozinho até um novo login ou "Tentar de novo". */
+    fun verPagina() { caminho.pausar() }
 
     /** A tela do portal se fecha sozinha quando o login dá certo. */
     @Volatile var aoLogar: (() -> Unit)? = null
@@ -420,6 +481,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         if (logado == portalLogado) return
         portalLogado = logado
         if (logado) {
+            caminho.reiniciar()
             // Login de volta: o aviso de "login caiu" já não vale; some da barra e do ícone.
             runCatching { getSystemService(NotificationManager::class.java).cancel("lf-portal", 0) }
             aoLogar?.invoke()
@@ -427,7 +489,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
         painel.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou($logado)", null)
     }
 
-    fun recarregarPortal() { passoEm = 0; portal.loadUrl(ENTRADA) }
+    fun recarregarPortal() { semSessaoEm = 0; caminho.reiniciar(); portal.loadUrl(ENTRADA) }
 
     // ---------- ponte com o painel (só a página do LicitaForce) ----------
     inner class PontePainel {
@@ -451,6 +513,7 @@ if(menu){var h2=menu.href||'';if(h2.indexOf('https://')===0)return h2;menu.remov
             .put("sinal_confirmado_em", ultimoSinalEm)
             .put("recuperacoes_painel", saudePainel.recuperacoes)
             .put("quedas_renderizador", recuperacaoRenderizador.quedas)
+            .put("portal_trilha", org.json.JSONArray(trilha.lista()))
             .put("tela_interativa", (getSystemService(POWER_SERVICE) as PowerManager).isInteractive)
             .toString()
         @JavascriptInterface fun bateriaLiberada(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
