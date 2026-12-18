@@ -1,15 +1,17 @@
 // Guardas independentes: um ciclo lento do portal não bloqueia os sinais seguintes e não executa
 // duas leituras em paralelo. O sinal só confirma que este aparelho respondeu ao LicitaForce.
-export function criarCicloVigia({ sinalizar, acompanhar, erroSinal, erroLeitura, concluir }) {
-  let sinalPendente = false
+// Um sinal preso (resposta que nunca chega) não pode calar o aparelho: passado [prazoSinalMs], o ciclo seguinte
+// tenta de novo em vez de esperar para sempre.
+export function criarCicloVigia({ sinalizar, acompanhar, erroSinal, erroLeitura, concluir, agora = Date.now, prazoSinalMs = 90_000 }) {
+  let sinalDesde = 0
   let leituraPendente = false
   return async function ciclo() {
-    if (sinalPendente) return
-    sinalPendente = true
+    if (sinalDesde && agora() - sinalDesde < prazoSinalMs) return
+    const meu = sinalDesde = agora()
     let contexto
     try { contexto = await sinalizar() }
     catch (e) { erroSinal(e) }
-    finally { sinalPendente = false; concluir() }
+    finally { if (sinalDesde === meu) sinalDesde = 0; concluir() }
 
     if (!contexto || leituraPendente) return
     leituraPendente = true

@@ -47,3 +47,19 @@ describe('ciclo Android do Sentinela', () => {
     expect(estadoPortal(true, false, false).portais_logados).toEqual(['comprasgov'])
   })
 })
+
+describe('sinal preso', () => {
+  it('um sinal cuja resposta nunca chega não cala o aparelho: depois do prazo o ciclo tenta de novo', async () => {
+    let t = 1_000
+    const preso = new Promise<never>(() => {})
+    const sinalizar = vi.fn().mockReturnValueOnce(preso).mockResolvedValue(null)
+    const ciclo = criarCicloVigia({ sinalizar, acompanhar: vi.fn(), erroSinal: vi.fn(), erroLeitura: vi.fn(), concluir: vi.fn(), agora: () => t, prazoSinalMs: 90_000 })
+    void ciclo()
+    t = 61_000; await ciclo()
+    expect(sinalizar).toHaveBeenCalledTimes(1)
+    t = 92_000; await ciclo()
+    expect(sinalizar).toHaveBeenCalledTimes(2)
+    t = 183_000; await ciclo()
+    expect(sinalizar).toHaveBeenCalledTimes(3)
+  })
+})

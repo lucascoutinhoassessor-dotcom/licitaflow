@@ -1,4 +1,5 @@
 // Mantém os links do portal na janela existente e acompanha também o popup de autenticação.
+const { ehAreaAntiga, ehAvisoSicaf, ehPassagemParaNovo, seguirParaNovo } = require('./areaAntiga.cjs')
 
 /**
  * Código -3 (ERR_ABORTED) do Chromium: a página trocou de endereço antes de terminar de carregar
@@ -10,6 +11,7 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
   const alvos = new Map()
   function ligar(win) {
     const wc = win.webContents
+    let seguindo = false
     if (alvos.has(wc.id)) return
     const ativo = () => aoAtivo?.(wc)
     const parar = monitorar(wc, conector, {
@@ -24,7 +26,10 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
       if (callbacks.habilitado && !callbacks.habilitado()) return { action: 'allow', overrideBrowserWindowOptions: { parent: janela, autoHideMenuBar: true, webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false } } }
       // Popup de verdade (window.open com tamanho, como o aviso do SICAF depois de escolher o CNPJ): abre em
       // janela própria. Carregado na janela do portal, ele tomava o lugar da página e o login ficava preso.
-      const popup = disposition === 'new-window' || /(^|,)\s*(width|height|popup)\b/i.test(features ?? '')
+      // A área antiga do Comprasnet entrega a sessão ao portal novo numa janela: ela vai para a janela do portal.
+      const popup = !ehPassagemParaNovo(url, wc.getURL()) && (disposition === 'new-window' || /(^|,)\s*(width|height|popup)\b/i.test(features ?? ''))
+      // Aviso do SICAF depois da escolha da empresa: abre escondido e fecha sozinho (o programa segue para o portal novo).
+      if (ehAvisoSicaf(url)) return { action: 'allow', overrideBrowserWindowOptions: { show: false, parent: janela, webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false } } }
       // Anexos/PDFs e qualquer link aberto de dentro da sala de disputa vão para outra janela (acompanhada):
       // a sala aberta nunca é trocada por outra página no meio da disputa.
       const arquivo = /\.(pdf|docx?|xlsx?|zip|rar|odt|png|jpe?g)(\?|$)|download|anexo|arquivo/i.test(url)
@@ -40,8 +45,20 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
       }
       return { action: 'allow', overrideBrowserWindowOptions: { parent: janela, autoHideMenuBar: true, webPreferences: { partition: particao, contextIsolation: true, sandbox: true, nodeIntegration: false } } }
     })
-    wc.on('did-create-window', (filha) => ligar(filha))
+    wc.on('did-create-window', (filha, detalhes) => {
+      if (ehAvisoSicaf(detalhes?.url)) { setTimeout(() => { if (!filha.isDestroyed()) filha.close() }, 3_000); return }
+      ligar(filha)
+    })
     wc.on('did-finish-load', async () => {
+      // Parou na Área de Trabalho do Fornecedor (Comprasnet antigo) antes do login no portal novo: segue sozinho.
+      if (win === janela && !seguindo && ehAreaAntiga(wc.getURL()) && !(callbacks.habilitado && !callbacks.habilitado()) && !callbacks.sessaoAtiva?.()) {
+        seguindo = true
+        void seguirParaNovo({
+          executar: (codigo) => wc.executeJavaScript(codigo),
+          abrir: (url) => void wc.loadURL(url).catch((e) => { if (!carregamentoInterrompido(e)) callbacks.aoErro?.(e.message) }),
+          aindaAqui: () => !wc.isDestroyed() && ehAreaAntiga(wc.getURL()),
+        }).then((r) => callbacks.aoAreaAntiga?.(r)).finally(() => { seguindo = false })
+      }
       if ((callbacks.habilitado && !callbacks.habilitado()) || !conector.paginaDoPortal?.(wc.getURL())) return
       try {
         // Só a presença, nunca o token, sai da página. Revalida também sessões já abertas.
