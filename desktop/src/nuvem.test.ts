@@ -55,3 +55,25 @@ it('uma falha de renovação é comunicada sem interpretar a conta como deslogad
   await expect(t.nuvem.usuario()).rejects.toThrow('servidor do LicitaForce')
   expect(t.nuvem.org.id).toBe('o1')
 })
+
+it('despedida tira o computador do vigia na hora e um ciclo atrasado não o religa', async () => {
+  const t = preparar()
+  await t.nuvem.prepararConta()
+  const sb = t.criarCliente.mock.results[0].value
+  const chamadas: { tabela: string; metodo: string; valor: any }[] = []
+  const original = sb.from
+  sb.from = (tabela) => {
+    const q = original(tabela)
+    for (const metodo of ['update', 'upsert']) { const f = q[metodo]; q[metodo] = (valor) => { chamadas.push({ tabela, metodo, valor }); return f(valor) } }
+    return q
+  }
+  await t.nuvem.sinalDeVida({ portais_logados: ['comprasgov'], registros: ['x'] })
+  expect(await t.nuvem.despedida()).toBe(true)
+  const adeus = chamadas.find((c) => c.metodo === 'update' && c.tabela === 'pav_computadores')!.valor
+  expect(Date.now() - Date.parse(adeus.sinal_em)).toBeGreaterThan(3 * 60_000)
+  expect(adeus.estado.portais_logados).toEqual([])
+  expect(adeus.estado.registros).toEqual(['x'])
+  chamadas.length = 0
+  await t.nuvem.sinalDeVida({ portais_logados: ['comprasgov'] })
+  expect(chamadas).toHaveLength(0)
+})
