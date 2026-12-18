@@ -24,6 +24,8 @@ const coletaPropostas = require('./coletaPropostas.cjs')
 const { criarSino } = require('./sino.cjs')
 const { mensagemErroDeConexao } = require('./conexao.cjs')
 const { criarVigiaConexao } = require('./vigiaConexao.cjs')
+const sessaoPortal = require('./sessaoPortal.cjs')
+const PAGINA_LOGIN = /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i
 let som = null
 let sino = null // sino do app: avisos do vigia dos pregões, os mesmos do sino do site
 
@@ -265,7 +267,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
   // Escondida, a janela volta sozinha quando o portal pede o usuário (login de novo, captcha, gov.br).
   // O portal é uma SPA: a ida ao login pode ser só uma troca de rota (did-navigate-in-page), sem recarregar.
   const pediuLogin = (_e, url) => {
-    if (reg.oculto && /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i.test(url)) {
+    if (reg.oculto && PAGINA_LOGIN.test(url)) {
       const ligados = [...ctx.estado.values()].filter((it) => it.chave && estrategias.de(idConector, it.chave, it.item).ligado).length
       anotarConta({ tipo: 'portal_login', nivel: ligados ? 'erro' : 'info', portal: idConector,
         texto: `O portal pediu o login de novo${ligados ? ` com ${ligados} item(ns) ligado(s): a máquina fica parada até o cliente entrar` : ''}.` })
@@ -275,6 +277,22 @@ function abrirPortal(idConector, ambiente = 'producao') {
   }
   janela.webContents.on('did-navigate', pediuLogin)
   janela.webContents.on('did-navigate-in-page', pediuLogin)
+
+  reg.reconhecerLogin = () => {
+    const primeira = !reg.logado
+    reg.logado = true
+    if (primeira) anotarConta({ tipo: 'portal_login', nivel: 'info', portal: idConector, texto: `Entrou no portal (${reg.ambiente === 'treinamento' ? 'treinamento' : 'produção'}).` })
+    status.erro = '' // erro antigo do acompanhamento não fica na tela depois de um login que deu certo
+    atualizarUi()
+    // Logado e sem a lista de compras depois de alguns segundos: leva a janela para "minhas compras".
+    if (primeira && conector.disputas) {
+      clearTimeout(reg.timerLista)
+      reg.timerLista = setTimeout(() => {
+        if (!portalLiberado(idConector) || janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
+        carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
+      }, 8_000)
+    }
+  }
 
   reg.parar = acompanharJanelas(janela, conector, monitorar, {
     habilitado: () => portalLiberado(idConector),
@@ -289,21 +307,7 @@ function abrirPortal(idConector, ambiente = 'producao') {
         atualizarUi()
       }
     },
-    aoLogin: () => {
-      const primeira = !reg.logado
-      reg.logado = true
-      if (primeira) anotarConta({ tipo: 'portal_login', nivel: 'info', portal: idConector, texto: `Entrou no portal (${reg.ambiente === 'treinamento' ? 'treinamento' : 'produção'}).` })
-      status.erro = '' // erro antigo do acompanhamento não fica na tela depois de um login que deu certo
-      atualizarUi()
-      // Logado e sem a lista de compras depois de alguns segundos: leva a janela para "minhas compras".
-      if (primeira && conector.disputas) {
-        clearTimeout(reg.timerLista)
-        reg.timerLista = setTimeout(() => {
-          if (!portalLiberado(idConector) || janela.isDestroyed() || ctx.participacoesEm || /\/seguro\/fornecedor\/compras/.test(reg.ativo?.getURL?.() ?? '')) return
-          carregar(reg, conector.disputas[reg.ambiente] ?? conector.disputas.producao)
-        }, 8_000)
-      }
-    },
+    aoLogin: () => reg.reconhecerLogin(),
     // Nos portais em fase de acompanhamento, a sessão nasce com o primeiro evento da sala (não a cada processo aberto).
     aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
     aoEventos: (chave, eventos) => { avaliar(idConector); anunciarSala(idConector, chave); receber(conector, chave, eventos).catch((e) => falha(e)) },
@@ -335,6 +339,32 @@ function abrirPortal(idConector, ambiente = 'producao') {
   atualizarUi()
 }
 
+/** O portal recusou a sessão (401): guarda a marca do token recusado para não reconhecê-lo de novo. */
+async function marcarSessaoRecusada(reg, wc) {
+  const s = wc && !wc.isDestroyed() ? await sessaoPortal.lerSessao(wc) : null
+  reg.sessaoRecusada = s?.marca ?? null
+}
+
+/**
+ * Portal marcado sem login, mas a página tem sessão (a internet caiu e voltou, a recarga passou por uma página
+ * de erro, o vigia leu numa página sem o token). Parada em "minhas participações", a página não faz nenhuma
+ * chamada nova e o login nunca era reconhecido: o selo ficava em "aguardando login" com o usuário logado.
+ */
+async function conferirLogin(id, reg) {
+  if (id !== 'comprasgov' || reg.logado || reg.conferindoLogin || !portalLiberado(id)) return
+  const wc = reg.janela.webContents
+  const url = wc.isDestroyed() ? '' : wc.getURL()
+  // Na tela de login o portal ainda pode ter o token antigo guardado: espera o usuário entrar.
+  if (!url || wc.isLoading() || !CONECTORES[id].paginaDoPortal?.(url) || PAGINA_LOGIN.test(url)) return
+  reg.conferindoLogin = true
+  try {
+    const s = await sessaoPortal.lerSessao(wc)
+    if (reg.logado || reg.janela.isDestroyed() || !sessaoPortal.sessaoValida(s, { recusada: reg.sessaoRecusada })) return
+    registrar('portal', id, 'login reconhecido pela sessão da página')
+    reg.reconhecerLogin?.()
+  } finally { reg.conferindoLogin = false }
+}
+
 /**
  * Confere a cada 10 s se a janela do portal ainda recebe a sala. A tela pode continuar mostrando o usuário
  * logado com a conexão morta (internet caiu, o Windows suspendeu a rede). Sem sinal: recarrega a página
@@ -346,6 +376,7 @@ function vigiarConexao() {
   try { online = net.isOnline() } catch { /* sem a informação, considera online */ }
   for (const [id, reg] of portais) {
     if (!reg.conexao || reg.janela.isDestroyed()) continue
+    void conferirLogin(id, reg)
     const r = reg.conexao.avaliar(agora, { online, logado: reg.logado })
     if (r.mudou) {
       const ligados = [...reg.ctx.estado.values()].filter((it) => it.chave && estrategias?.de(id, it.chave, it.item).ligado).length
@@ -651,6 +682,7 @@ async function vigiar() {
         try { r = await wc.executeJavaScript(vigiaChat.codigoLerChat(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
         if (vigiaChat.sessaoRecusada(r)) {
           reg.logado = false
+          await marcarSessaoRecusada(reg, wc)
           vigiaStatus.erro = 'O Compras.gov.br recusou a sessão. Entre de novo na janela do portal para retomar o vigia.'
           if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
           return
@@ -734,6 +766,7 @@ async function lerQuadro(p, conta, chaveCursor, anterior, wc, reg, agora) {
     try { r = await wc.executeJavaScript(vigiaQuadro.codigoLerQuadro(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
     if (vigiaChat.sessaoRecusada(r)) {
       reg.logado = false
+      await marcarSessaoRecusada(reg, wc)
       vigiaStatus.erro = 'O Compras.gov.br recusou a sessão. Entre de novo na janela do portal para retomar o vigia.'
       if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
       return 'sessao'
@@ -777,6 +810,7 @@ async function lerItensMonitorados(p, conta, chaveCursor, anterior, wc, reg, ago
     try { r = await wc.executeJavaScript(vigiaItens.codigoLerItens(urls), true) } finally { setTimeout(() => { for (const u of urls) reg.vigiaUrls.delete(u) }, 5_000) }
     if (vigiaChat.sessaoRecusada(r)) {
       reg.logado = false
+      await marcarSessaoRecusada(reg, wc)
       vigiaStatus.erro = 'O Compras.gov.br recusou a sessão. Entre de novo na janela do portal para retomar o vigia.'
       if (reg.oculto) mostrarPortal('comprasgov', false, vigiaStatus.erro)
       return 'sessao'
