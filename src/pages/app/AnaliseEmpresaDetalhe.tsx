@@ -53,8 +53,8 @@ export default function AnaliseEmpresaDetalhe() {
   const valido = /^\d{14}$/.test(cnpj)
   const q = useQuery({ queryKey: ['analise-empresa-itens-v3', org?.id, escopo, cnpj, periodo], enabled: valido && !!org && estadosCompra?.['analise-empresas'] === 'liberado', retry:1, staleTime:300_000, queryFn:({signal})=>analisarEmpresa(org!.id,cnpj,periodo.de,periodo.ate,signal) })
   const cadastro = useQuery({ queryKey: ['contato-fornecedor', cnpj], enabled: valido, retry: false, staleTime: 3_600_000, queryFn: ({ signal }) => consultarContatoFornecedor(cnpj, signal) })
-  if (!valido) return <Vazio titulo="CNPJ inválido" texto="Informe um CNPJ com 14 dígitos." acao={<Link to="/app/analise-empresas"><Button variante="contorno">Voltar</Button></Link>} />
   const historico = useQuery({ queryKey: ['historico-vitorias', org?.id, escopo, cnpj, periodo], enabled: valido && !!org && estadosCompra?.['analise-empresas'] === 'liberado', retry: 1, staleTime: 600_000, queryFn: ({ signal }) => historicoVitoriasEmpresa(org!.id, cnpj, periodo.de, periodo.ate, signal) })
+  if (!valido) return <Vazio titulo="CNPJ inválido" texto="Informe um CNPJ com 14 dígitos." acao={<Link to="/app/analise-empresas"><Button variante="contorno">Voltar</Button></Link>} />
   const aoVivo = q.data?.escopoModalidades?.liberadas.join(',') === escopo ? q.data : undefined
   const h = historico.data?.escopoModalidades.liberadas.join(',') === escopo ? historico.data : undefined
   const base = !!aoVivo && usarHistoricoNosTotais(aoVivo, h, periodo.de)
