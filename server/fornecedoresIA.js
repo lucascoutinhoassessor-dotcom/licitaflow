@@ -378,12 +378,15 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
   try {
     const hoje = new Date()
     const temIA = !!(propria || env.ANTHROPIC_API_KEY || cliente)
+    // A avaliação das vendas ao governo usa só o Claude (cliente do servidor ou ANTHROPIC_API_KEY): com apenas a IA
+    // própria dos agentes (ex.: Gemini), criar o cliente sem chave derrubava a pesquisa inteira.
+    const temClaude = !!(env.ANTHROPIC_API_KEY || cliente)
     const fontes = []
     const avisos = []
     const precisaInterpretar = !!(M.web || M.links)
     // 1. Governo e interpretação do pedido em paralelo.
     const [gov, interpretacao] = await Promise.all([
-      M.governo && itens.length ? buscarGoverno({ itens, uf, titulo, pedido: [consulta, pedido].filter(Boolean).join(' · '), fetcher, cliente, modelo, temIA, motivoSemIA, hoje }) : null,
+      M.governo && itens.length ? buscarGoverno({ itens, uf, titulo, pedido: [consulta, pedido].filter(Boolean).join(' · '), fetcher, cliente, modelo, temIA: temClaude, motivoSemIA, hoje }) : null,
       precisaInterpretar ? (temIA ? interpretarPedido({ consulta: [consulta, pedido].filter(Boolean).join(' · '), itens, cliente, modelo }) : interpretarSemIA([consulta, pedido].filter(Boolean).join(' · '), itens)) : null,
     ])
     if (gov) {
