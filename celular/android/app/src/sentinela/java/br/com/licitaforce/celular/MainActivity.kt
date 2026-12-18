@@ -58,8 +58,9 @@ class MainActivity : Activity() {
         conferirVersao()
     }
 
-    /** O serviço pode levar um instante para nascer: tenta de novo até ele existir. */
-    private fun anexar() {
+    /** O serviço pode levar um instante para nascer: tenta de novo até ele existir. Também recebe o painel recriado. */
+    fun anexar() {
+        if (!emPrimeiroPlano || isFinishing) return
         val s = VigiaService.instancia
         if (s == null) { principal.postDelayed({ if (emPrimeiroPlano && !isFinishing) anexar() }, 150); return }
         s.telaAberta = true
