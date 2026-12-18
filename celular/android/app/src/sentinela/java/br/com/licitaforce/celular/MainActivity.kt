@@ -110,6 +110,7 @@ class MainActivity : Activity() {
         if (anexado && s.painel.parent === caixa) {
             caixa.removeView(s.painel)
             s.contextoPainel.value.baseContext = applicationContext
+            s.abrigar()
         }
         anexado = false
     }

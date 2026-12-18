@@ -317,6 +317,8 @@ function abrirPortal(idConector, ambiente = 'producao') {
     aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
     aoEventos: (chave, eventos) => { avaliar(idConector); anunciarSala(idConector, chave); receber(conector, chave, eventos).catch((e) => falha(e)) },
     aoErro: (m) => falha(new Error(m)),
+    // Área de Trabalho do Fornecedor (Comprasnet antigo): o programa seguiu sozinho para o portal novo.
+    aoAreaAntiga: (r) => registrar('portal', idConector, 'área antiga do Comprasnet: ' + r),
     // Vigia do chat: aprende o endereço do chat quando o portal mostra um e não duplica as próprias leituras.
     aoResposta: idConector === 'comprasgov' ? (url) => { if (vigia?.aprender(url, conector.chaveDaUrl(url))) registrar('vigia', 'endereço do chat aprendido') } : undefined,
     ignorar: (url) => !!reg.vigiaUrls?.has(url),
@@ -1120,7 +1122,22 @@ function atualizacoes() {
 }
 
 app.on('second-instance', () => { if (principal) { principal.show(); principal.focus() } })
-app.on('before-quit', () => { saindo = true })
+// Sair pelo menu (ou pelo Windows fechando o programa): avisa o LicitaForce antes, para o site não mostrar o
+// computador "lendo agora" por mais 3 minutos e o celular assumir o vigia na hora. Espera no máximo 2,5 s.
+let despedido = false
+function despedir(motivo) {
+  if (!nuvem) return Promise.resolve()
+  registrar('conexao', 'Avisando o LicitaForce: ' + motivo)
+  const limite = new Promise((r) => setTimeout(r, 2_500))
+  return Promise.race([nuvem.despedida().catch((e) => registrar('despedida', e)), limite])
+}
+app.on('before-quit', (e) => {
+  saindo = true
+  if (despedido || !nuvem) return
+  despedido = true
+  e.preventDefault()
+  void despedir('programa fechando').finally(() => app.quit())
+})
 app.on('window-all-closed', () => { /* continua na bandeja */ })
 
 app.whenReady().then(async () => {
@@ -1245,9 +1262,16 @@ app.whenReady().then(async () => {
   setInterval(() => void vigiar(), 20_000)
   setInterval(vigiarConexao, 10_000)
   // Voltou da suspensão: a conexão antiga da sala morreu, mesmo que a página ainda mostre tudo.
-  powerMonitor.on('suspend', () => registrar('conexao', 'Windows suspenso'))
+  // Windows suspendendo ou desligando: o computador sai do vigia na hora (o celular assume) em vez de seguir
+  // "lendo agora" no site por 3 minutos. No Windows o desligamento não passa pelo before-quit.
+  powerMonitor.on('suspend', () => { registrar('conexao', 'Windows suspenso'); void despedir('Windows suspenso') })
+  powerMonitor.on('shutdown', () => void despedir('sistema desligando'))
+  principal?.on('query-session-end', () => void despedir('Windows desligando'))
+  principal?.on('session-end', () => void despedir('Windows desligando'))
   powerMonitor.on('resume', () => {
     registrar('conexao', 'Windows voltou da suspensão')
+    // O sinal de vida volta logo, sem esperar o próximo minuto (passados os 30 s de guarda da despedida).
+    setTimeout(() => void ciclo(), 31_000)
     for (const reg of portais.values()) reg.conexao?.retomou()
     setTimeout(vigiarConexao, 5_000)
   })

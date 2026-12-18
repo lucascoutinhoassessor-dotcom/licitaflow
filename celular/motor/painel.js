@@ -135,6 +135,9 @@ async function acompanhar({ orgId, logado }) {
   }
   st.logadoAntes = !st.loginRecusado
   if (st.vigia?.eleito && st.vigia.eleito.id !== st.aparelhoId) {
+    // De reserva o celular não lê; uma falha antiga não pode deixá-lo "sem login" no site para sempre.
+    // Se ele assumir e a leitura falhar de novo, lerCompras volta a marcar a falha.
+    st.leituraFalhou = false
     mudarStatus(`De reserva: ${st.vigia.eleito.tipo === 'computador' ? 'o computador' : 'o aparelho'} ${st.vigia.eleito.nome} foi selecionado para vigiar. O celular assume se ele ficar indisponível.`)
     return
   }
@@ -204,13 +207,16 @@ async function lerCompras() {
         Object.assign(ant, { itensLidoEm: agora.getTime() }, it ? { itens: it.itens } : {})
       }
       let lido = null
+      const tentados = []
       for (const modelo of L.modelosChat(estado.modelo)) {
         const r = await lerNoPortal(L.codigoChat(modelo, alvo))
         if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
-        lido = r && L.lerChat(r, ant, ctx)
+        tentados.push({ modelo, r })
+        lido = r && L.lerChat(r, ant, { ...ctx, vazioVale: modelo === estado.modelo })
         if (lido) { estado.modelo = modelo; break }
       }
+      if (!lido) void registrarFalhaChat(alvo, tentados, { org, usuario, aparelho })
       if (lido) {
         const lidaEm = agoraISO()
         if (lido.novos.length) await enviar(alvo, lido.novos)
@@ -244,7 +250,9 @@ async function lerCompras() {
     }
     gravar('estado:' + org, estado)
   }
-  if (tentativas && !confirmadas) st.leituraFalhou = true
+  // Uma compra que não respondeu não derruba o aparelho: ele só deixa de valer como vigia quando nenhuma compra
+  // foi lida há mais de 10 minutos (cada falha continua espaçando a leitura daquela compra).
+  if (tentativas && !confirmadas && L.leituraVencida(ler(chaveUltimaLeitura(usuario, org), null))) st.leituraFalhou = true
   if (st.loginRecusado) { mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.'); return }
   if (st.leituraFalhou) {
     if (falhaLicitaForce) mudarStatus('O LicitaForce não confirmou o registro da leitura. O celular vai tentar de novo.')
@@ -253,6 +261,21 @@ async function lerCompras() {
   }
   if (!confirmadas) { mudarStatus('Aguardando a próxima leitura confirmada do Compras.gov.br.'); return }
   mudarStatus(`Leitura confirmada no Compras.gov.br. Pregões configurados: ${alvos.length}.`)
+}
+
+// Falha de leitura do chat vai para o registro da conta no master (pav_registros), como no computador: no máximo
+// uma vez a cada 10 minutos por compra. Só o formato da resposta (tipo, tamanho, campos), nunca o conteúdo.
+const falhasRegistradas = new Map()
+async function registrarFalhaChat(alvo, tentados, { org, usuario, aparelho }) {
+  try {
+    const agora = Date.now()
+    if (agora - (falhasRegistradas.get(alvo.chave) ?? 0) < 10 * 60_000) return
+    falhasRegistradas.set(alvo.chave, agora)
+    const texto = ('celular: não leu o chat da compra ' + alvo.chave + ': ' + L.motivoFalhaCelular(tentados)).slice(0, 1000)
+    const versao = String(nativo?.versao?.() ?? '').slice(0, 20) || null
+    const impressao = crypto.randomUUID().replace(/-/g, '')
+    await sb.rpc('pav_registrar', { p_org: org, p_registros: [{ org_id: org, user_id: usuario, versao, nivel: 'erro', tipo: 'vigia_chat', portal: 'comprasgov', chave: alvo.chave, texto, dados: { aparelho, celular: true, painel: typeof __REVISAO_PAINEL__ === 'string' ? __REVISAO_PAINEL__ : '' }, quando: new Date(agora).toISOString(), impressao }] })
+  } catch { /* registro é só diagnóstico */ }
 }
 
 async function sessaoDe(alvo, org, aparelho, emVigia) {

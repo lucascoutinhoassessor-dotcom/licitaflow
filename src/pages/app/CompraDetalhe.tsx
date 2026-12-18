@@ -42,7 +42,8 @@ function Item({ item, todos, atas, atasCarregando, selecionado, tentarNovamente,
   }, [selecionado])
   const vencedor = mostrarConcorrentes ? item.resultados.find(r => Number(r.ordem) === 1) ?? (item.resultados.length === 1 && item.resultados[0].ordem == null ? item.resultados[0] : null) : null
   const { lista, semItem } = mostrarConcorrentes ? concorrentesDoItem(item, todos, atas, 'item') : { lista: [], semItem: [] }
-  const aberto = escolha ?? (selecionado || lista.length > 0 || todos.length === 1)
+  // Itens começam recolhidos (só o resumo); abre sozinho apenas o item pedido no link ou o único item da compra.
+  const aberto = escolha ?? (selecionado || todos.length === 1)
   // Sem marca nos dados abertos, vale a marca da proposta vencedora trazida do Compras.gov.br.
   const marcaVencedora = item.marca ?? lista.find((c) => c.situacao === 'vencedora' && c.marca)?.marca ?? null
   return (

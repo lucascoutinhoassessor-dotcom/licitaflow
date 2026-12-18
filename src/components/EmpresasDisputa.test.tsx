@@ -39,3 +39,19 @@ it('ordena por preço ofertado dentro do item e não duplica motivo desconhecido
   expect(linha).not.toContain('Motivo não informado.')
   expect(html).toContain('dentro de cada item ou grupo')
 })
+
+it('mostra um selo só para quem venceu um item e foi desclassificada em outro', () => {
+  const vicco = registro('15579052000131','VICCO GROUP LTDA')
+  const html = render({ controle:'', documentos:[], ocorrencias:[], itens:[
+    {numero:1,tipo:'item',fonte:'portal',empresas:[{...vicco,colocacao:1,adjudicada:true}]},
+    {numero:5,tipo:'item',fonte:'portal',empresas:[{...vicco,situacao:'desclassificacao',valorOfertado:1000,motivo:'Não enviou a proposta ajustada.',marca:'ITATIAIA',modelo:'ARMARIO'}]},
+  ]})
+  const linha = html.match(/<li[^>]*>[\s\S]*?<\/li>/g)!.find(l => l.includes('VICCO GROUP LTDA'))!
+  const [topo, detalhe] = linha.split('<details')
+  expect(topo).toContain('Vencedora')
+  expect(topo).not.toContain('Desclassificada')
+  expect(detalhe).toContain('1 desclassificação')
+  expect(detalhe).toContain('Desclassificada')
+  expect(detalhe).toContain('Não enviou a proposta ajustada.')
+  expect(detalhe).toContain('ITATIAIA')
+})

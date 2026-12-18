@@ -1,6 +1,6 @@
 import { useAcessoFichaEmpresa } from '@/hooks/useAcessoFichaEmpresa'
 import { Link } from 'react-router-dom'
-import { Users } from 'lucide-react'
+import { ChevronDown, Users } from 'lucide-react'
 import { Badge, Card, Carregando } from '@/components/ui'
 import { ListaOcorrencias } from '@/components/OcorrenciasAta'
 import { doComprasGov, NOME_TIPO, pesoFonte, type AtasCompra, type TipoOcorrencia } from '@/lib/atas'
@@ -46,7 +46,31 @@ function compararOfertas(a: Situacao | undefined, b: Situacao | undefined) {
     (precoDaSituacao(a) - precoDaSituacao(b) || 0)
 }
 const primeiraOferta = (l: Linha) => l.situacoes.filter(s => s.oferta).sort(compararOfertas)[0]
+// Um selo só por empresa: quem venceu algum item fica "Vencedora"; as desclassificações dela aparecem por item no detalhe.
+const ORDEM_SELO: TipoOcorrencia[] = ['desclassificacao', 'inabilitacao', 'recusa', 'sem_proposta']
+const SELO_SITUACAO: Record<TipoOcorrencia, string> = { desclassificacao: 'Desclassificada', inabilitacao: 'Inabilitada', recusa: 'Proposta recusada', sem_proposta: NOME_TIPO.sem_proposta }
+const CONTA_SITUACAO: Record<TipoOcorrencia, [string, string]> = {
+  desclassificacao: ['desclassificação', 'desclassificações'], inabilitacao: ['inabilitação', 'inabilitações'],
+  recusa: ['proposta recusada', 'propostas recusadas'], sem_proposta: ['sem proposta', 'sem proposta'],
+}
+function resumoDetalhes(l: Linha) {
+  const partes: string[] = []
+  const posicoes = l.colocacoes.length
+  if (posicoes) partes.push(`${posicoes} ${posicoes === 1 ? 'posição' : 'posições'}`)
+  for (const t of ORDEM_SELO) {
+    const n = l.situacoes.filter((s) => s.tipo === t).length
+    if (n) partes.push(`${n} ${CONTA_SITUACAO[t][n === 1 ? 0 : 1]}`)
+  }
+  return partes.join(' · ')
+}
 const so = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+function SeloEmpresa({ l }: { l: Linha }) {
+  if (l.itens > 0 || l.adjudicada) return <Badge cor="verde">Vencedora</Badge>
+  const tipo = ORDEM_SELO.find((t) => l.situacoes.some((s) => s.tipo === t))
+  if (tipo) return <Badge cor={COR_SITUACAO[tipo]}>{SELO_SITUACAO[tipo]}</Badge>
+  return l.colocacao || l.classificada ? <Badge cor="azul">Classificada</Badge> : <Badge>{l.participou ? 'Participou' : 'Mencionada nos registros'}</Badge>
+}
 
 /** Empresas identificadas pelos dados e documentos já disponíveis para esta compra. */
 export default function EmpresasDisputa({ vencedoras = [], colocacoes = [], atas, carregandoAtas = false, carregandoResultados = false, tentarNovamente }: {
@@ -143,19 +167,25 @@ export default function EmpresasDisputa({ vencedoras = [], colocacoes = [], atas
                     {podeAbrirFicha && l.cnpj && /^\d{14}$/.test(l.cnpj) ? <Link to={`/app/analise-empresas/${l.cnpj}`} className="font-semibold text-sky-700 hover:underline dark:text-sky-300">{l.nome ?? `CNPJ ${formatarCnpj(l.cnpj)}`}</Link> : <span className="font-semibold">{l.nome ?? (l.cnpj ? `CNPJ ${formatarCnpj(l.cnpj)}` : 'Empresa não identificada')}</span>}
                     <span className="block text-xs text-muted-foreground">{l.cnpj ? `CNPJ ${formatarCnpj(l.cnpj)}` : 'CNPJ não informado na ata'}</span>
                   </span>
-                  {(l.itens > 0 || l.adjudicada) && <Badge cor="verde">Vencedora</Badge>}
+                  <SeloEmpresa l={l} />
                   {l.valor > 0 && <span className="font-semibold tabular-nums">{formatarMoeda(l.valor)}</span>}
-                  {[...new Set(l.situacoes.map((s) => s.tipo))].map((t) => <Badge key={t} cor={COR_SITUACAO[t]}>{t === 'desclassificacao' ? 'Desclassificada' : t === 'inabilitacao' ? 'Inabilitada' : t === 'recusa' ? 'Proposta recusada' : NOME_TIPO[t]}</Badge>)}
-                  {!l.itens && !l.adjudicada && !l.situacoes.length && (l.colocacao || l.classificada ? <Badge cor="azul">Classificada</Badge> : <Badge>{l.participou ? 'Participou' : 'Mencionada nos registros'}</Badge>)}
                 </span>
-                {l.colocacoes.length > 0 && <span className="mt-1 block text-xs text-muted-foreground">Posições e resultados: {l.colocacoes.slice(0, 6).join(', ')}{l.colocacoes.length > 6 ? '…' : ''}</span>}
-                {l.situacoes.map((s, i) => <span key={i} className="mt-1 block space-y-0.5 text-xs text-muted-foreground">
-                  <span className="block">{s.itens ? `${s.itens}: ` : ''}{s.motivo}</span>
-                  {s.oferta && <span className="block">
-                    {s.oferta.valor != null && <><strong>Preço ofertado:</strong> {pt.format(s.oferta.valor)}{s.oferta.tipo === 'item' ? ' / un.' : ' (grupo)'} · </>}
-                    <strong>Marca:</strong> {s.oferta.marca ?? 'Não informada'} · <strong>Modelo:</strong> {s.oferta.modelo ?? 'Não informado'}
-                  </span>}
-                </span>)}
+                {(l.colocacoes.length > 0 || l.situacoes.length > 0) && <details className="group mt-1 text-xs text-muted-foreground">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-sky-700 hover:underline dark:text-sky-300 [&::-webkit-details-marker]:hidden">
+                    Ver detalhes · {resumoDetalhes(l)}
+                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-1.5 space-y-1.5 border-l-2 pl-3">
+                    {l.colocacoes.length > 0 && <p>Posições e resultados: {l.colocacoes.join(', ')}</p>}
+                    {l.situacoes.map((s, i) => <div key={i} className="space-y-0.5">
+                      <p><Badge cor={COR_SITUACAO[s.tipo]}>{SELO_SITUACAO[s.tipo]}</Badge> {s.itens ? `${s.itens}: ` : ''}{s.motivo}</p>
+                      {s.oferta && <p>
+                        {s.oferta.valor != null && <><strong>Preço ofertado:</strong> {pt.format(s.oferta.valor)}{s.oferta.tipo === 'item' ? ' / un.' : ' (grupo)'} · </>}
+                        <strong>Marca:</strong> {s.oferta.marca ?? 'Não informada'} · <strong>Modelo:</strong> {s.oferta.modelo ?? 'Não informado'}
+                      </p>}
+                    </div>)}
+                  </div>
+                </details>}
               </span>
             </li>
           ))}

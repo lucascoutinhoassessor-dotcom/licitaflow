@@ -7,12 +7,12 @@ export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLog
   const itens = [
     {
       id: 'vigia', titulo: 'Vigia ligado', estado: vigiaLigado ? 'Ativo no celular' : 'Vigia desligado',
-      urgente: !vigiaLigado, acao: 'Ir ao controle do vigia',
+      liberado: !!vigiaLigado, urgente: !vigiaLigado, acao: 'Ir ao controle do vigia',
       passo: 'Necessário para acompanhar pelo celular. Use o botão “Ligar o vigia” nesta tela.',
     },
     {
       id: 'portal', titulo: 'Sessão no Compras.gov.br', estado: portalLogado ? 'Sessão detectada; confira a última leitura' : 'Sem sessão confirmada',
-      urgente: !portalLogado, acao: 'Abrir Compras.gov.br',
+      liberado: !!portalLogado, urgente: !portalLogado, acao: 'Abrir Compras.gov.br',
       passo: 'Necessário para ler o chat autenticado. Entre no site oficial; se o portal encerrar a sessão, entre novamente.',
     },
     {
@@ -45,10 +45,11 @@ export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLog
       : 'Nas configurações do aparelho, procure “Início automático” ou “Apps em suspensão”. Confira a regra para LicitaForce Sentinela. Se o aparelho não oferecer essa opção, você pode fechar este guia.',
   })
   if (typeof p?.sobrepor === 'boolean') itens.push({
-    id: 'sobrepor', titulo: 'Exibição sobre outros apps', ajuste: 'sobrepor', acao: 'Abrir acesso opcional',
+    id: 'sobrepor', titulo: 'Exibição sobre outros apps', ajuste: 'sobrepor', acao: p.sobrepor ? 'Abrir ajuste' : 'Liberar agora',
     liberado: p.sobrepor,
-    estado: p.sobrepor ? 'Acesso opcional liberado no Android' : 'Opcional · desativado no Android',
-    passo: 'Se o botão abrir a lista do Android, escolha LicitaForce Sentinela. O caminho manual é Configurações → Apps → Acesso especial de apps → Exibir sobre outros apps. É opcional: no Android 15 ou mais recente, conceder esse acesso não garante que o Vigia possa reiniciar sozinho em segundo plano.',
+    ...(p.sobrepor ? {} : { urgente: true }),
+    estado: p.sobrepor ? 'Liberado: o vigia segue lendo com o app fechado' : 'Necessário · sem isto o vigia para poucos minutos depois de fechar o app',
+    passo: 'Com o app fechado, o Android congela a página do vigia em poucos minutos e o celular fica sem sinal. Este acesso deixa o vigia numa janela invisível de 1 pixel e ele continua lendo. Se o botão abrir a lista do Android, escolha LicitaForce Sentinela e ative. O caminho manual é Configurações → Apps → Acesso especial de apps → Exibir sobre outros apps.',
   })
   const pendentes = itens.filter((i) => i.urgente).length
   const resumo = pendentes

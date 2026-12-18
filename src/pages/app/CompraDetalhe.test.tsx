@@ -38,13 +38,16 @@ function render(itens: ItemCompraFederal[], params = '', atas?: AtasCompra) {
 }
 
 describe('Ver compra', () => {
-  it('abre de cara os concorrentes com resultado oficial sem abrir um portal', () => {
+  it('começa com os itens recolhidos e, no item aberto, mostra os concorrentes oficiais sem abrir um portal', () => {
     const primeiro = item(8, 4)
     primeiro.resultados.push({
       fornecedor: 'Empresa Reserva S.A.', cnpj: null, ordem: 2, valorUnitario: 900, valorTotal: 900,
       quantidade: 1, porte: null, meEpp: false, desconto: null, situacao: null,
     })
-    const html = render([primeiro, item(9, 5)])
+    const fechado = render([primeiro, item(9, 5)])
+    expect(fechado).toContain('1 concorrente encontrado')
+    expect(fechado).not.toContain('Licitantes identificados · item 8')
+    const html = render([primeiro, item(9, 5)], '?item=8')
     expect(html).toContain('Licitantes identificados · item 8')
     expect(html).toContain('Empresa Reserva S.A.')
     expect(html).not.toContain('2º colocado')

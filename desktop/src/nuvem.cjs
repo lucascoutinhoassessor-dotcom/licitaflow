@@ -49,6 +49,8 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     if (estado !== 'liberado') throw new Error(estado === 'indisponivel' ? CONFIRMACAO_PORTAIS : 'Este portal não está liberado para a sua conta.')
   }
   let computadorId = null
+  let despedidaEm = 0
+  let ultimoEstado = null
   let usuarioId = null
   let empresas = []
   const sessoes = new Map() // `${portal}:${chave}` → linha de pav_sessoes
@@ -116,6 +118,9 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
   /** Registra o computador e renova o sinal de vida (o site mostra "computador conectado"). */
   async function sinalDeVida(estado) {
     if (!org) return
+    // Logo depois da despedida (Windows suspendendo ou desligando), um ciclo atrasado não religa o computador.
+    if (Date.now() - despedidaEm < 30_000) return
+    if (estado) ultimoEstado = estado
     const u = await usuario()
     if (!u) return
     const { data, error } = await sb.from('pav_computadores')
@@ -127,6 +132,22 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     const vigiadas = new Set(lidasVigia); lidasVigia.clear()
     const ativas = [...sessoes.values()].filter((s) => liberacaoPortais.estado(s.portal) === 'liberado' && (s.situacao === 'acompanhando' || (s.situacao === 'vigia' && vigiadas.has(s.id)))).map((s) => s.id)
     if (ativas.length) await sb.from('pav_sessoes').update({ sinal_em: new Date().toISOString() }).in('id', ativas)
+  }
+
+  /**
+   * O programa vai fechar ou o Windows vai desligar/suspender: o computador sai do vigia na hora. Sem isto, o site
+   * seguia mostrando o computador "lendo agora" por até 3 minutos depois de desligado, e o celular só assumia
+   * depois disso. O sinal fica com mais de 3 minutos (fora da conta de "vivo" do banco) e sem portal logado.
+   */
+  async function despedida() {
+    despedidaEm = Date.now()
+    if (!org || !computadorId) return false
+    const antigo = new Date(Date.now() - 4 * 60_000).toISOString()
+    const { error } = await sb.from('pav_computadores')
+      .update({ sinal_em: antigo, estado: { ...(ultimoEstado ?? {}), portais_logados: [], desligado_em: new Date().toISOString() } })
+      .eq('id', computadorId)
+    if (error) throw new Error(erroAmigavel(error))
+    return true
   }
 
   /**
@@ -336,7 +357,7 @@ function criarNuvem({ config, arquivoSessao, safeStorage, nomeComputador, versao
     registrarConta, enviarRegistros, ajustes, registrosPendentes: () => registros.tamanho(identidade()),
     saudeRegistros: () => ({ pendentes: registros.tamanho(identidade()), erro: erroRegistros }),
     atualizarPortais, checarPortal, estadoPortal: liberacaoPortais.estado,
-    entrar, sair, prepararConta, sinalDeVida, carregarSessoes, itensMonitorados, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
+    entrar, sair, prepararConta, sinalDeVida, despedida, carregarSessoes, itensMonitorados, garantirSessao, garantirVigia, mudarSituacao, enfileirar, enviarFila, contaVigia, confirmarEventosVigia,
     marcarLidaVigia: (id) => lidasVigia.add(id),
     usuario, get org() { return org }, get empresas() { return empresas }, get sessoes() { return [...sessoes.values()] },
     sessaoPorChave: (portal, chave) => sessoes.get(`${portal}:${chave}`), pendentes: () => fila.length, erroAmigavel,

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import sha1 from './sha1.js'
-import { alvosDe, codigoChat, codigoItens, codigoQuadro, devidosDe, lerChat, lerItens, lerQuadro, limparEstado, modelosChat, ORIGEM } from './logica.js'
+import { alvosDe, antigaDemais, motivoFalhaCelular, leituraVencida, codigoChat, codigoItens, codigoQuadro, devidosDe, lerChat, lerItens, lerQuadro, limparEstado, modelosChat, ORIGEM } from './logica.js'
 
 const C1 = '15841905900122026', C2 = '09002005001592026'
 
@@ -86,5 +86,43 @@ describe('Configurar o celular (ajustes do Android)', () => {
     const p = { notificacoes: true, bateria: true, sobrepor: true, inicio: true }
     expect(itensAjustes(p, false).find((i) => i.id === 'inicio')).toMatchObject({ feito: false, confirmar: true })
     expect(itensAjustes(p, true).every((i) => i.feito)).toBe(true)
+  })
+})
+
+describe('compras antigas e falhas isoladas no celular', () => {
+  const agora = new Date('2026-12-18T15:00:00Z')
+  it('tira do rodízio as dispensas de 2022 presas no portal', () => {
+    expect(antigaDemais('39302406000132022', agora)).toBe(true)
+    expect(antigaDemais('24010606002972022', agora)).toBe(true)
+    expect(antigaDemais('25700505000972026', agora)).toBe(false)
+    expect(antigaDemais('25700505000972025', agora)).toBe(false)
+    const sessoes = [
+      { portal: 'comprasgov', chave: '39302406000132022', situacao: 'acompanhando' },
+      { portal: 'comprasgov', chave: '25700505000972026', situacao: 'vigia' },
+    ]
+    expect(alvosDe({}, sessoes, agora).map((a) => a.chave)).toEqual(['25700505000972026'])
+  })
+  it('uma falha só derruba o aparelho sem leitura confirmada há mais de 10 minutos', () => {
+    const t = agora.getTime()
+    expect(leituraVencida(new Date(t - 4 * 60_000).toISOString(), t)).toBe(false)
+    expect(leituraVencida(new Date(t - 11 * 60_000).toISOString(), t)).toBe(true)
+    expect(leituraVencida(null, t)).toBe(true)
+  })
+  it('chat vazio só vale no endereço que já leu um chat neste celular', () => {
+    const url = ORIGEM + '/comprasnet-mensagem/v2/chat/' + C1
+    const r = [{ url, ok: true, status: 200, corpo: '' }]
+    expect(lerChat(r, undefined, { agora })).toBeNull()
+    expect(lerChat(r, undefined, { agora, vazioVale: true })).toEqual({ novos: [], vistos: [] })
+  })
+})
+
+describe('motivo da falha do chat no celular', () => {
+  it('diz o que cada endereço devolveu, sem o conteúdo', () => {
+    const m = motivoFalhaCelular([
+      { modelo: '{origem}/comprasnet-mensagem/v2/chat/{chave}', r: null },
+      { modelo: '{origem}/comprasnet-mensagem/api/v2/chat/{chave}', r: [{ url: 'x', ok: false, status: 403 }] },
+    ])
+    expect(m).toContain('sem resposta do portal em 45 s')
+    expect(m).toContain('HTTP 403')
   })
 })
