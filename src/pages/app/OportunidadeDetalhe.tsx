@@ -38,7 +38,7 @@ import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
 import { ConcorrentesEdital, ConcorrentesGrupo, itemParaConcorrentes } from '@/components/ConcorrentesItem'
-import { atasDaCompra, atasEnviadas, doComprasGov, juntarAtas } from '@/lib/atas'
+import { atasDaCompra, atasEnviadas, juntarAtas } from '@/lib/atas'
 import { identificacaoGrupo } from '@/lib/itensEdital'
 import { CartaoTermometro } from '@/components/Termometro'
 import { alvoPeloNome, alvoPeloPncp } from '@/lib/termometro'
@@ -120,7 +120,6 @@ export default function OportunidadeDetalhe() {
     identificacaoGrupo(i, tipo) === id && i.numeroPortal != null && mapaPortal.data?.grupos?.[i.numeroItem] === Number(id))
   const carregandoPropostas = [atasPncp, enviadas, resolverId, mapaPortal].some(q => q.isLoading && q.fetchStatus !== 'idle')
   const carregandoResultados = consultaItens.isLoading || (resultados.isLoading && resultados.fetchStatus !== 'idle')
-  const temHomologados = new Set(resultados.data?.map(r => r.item))
   const tentarNovamente = atasPncp.isError || enviadas.isError || resultados.isError || consultaItens.isError || resolverId.isError || mapaPortal.isError ? () => {
     if (resolverId.isError) void resolverId.refetch()
     if (mapaPortal.isError) void mapaPortal.refetch()
@@ -305,9 +304,7 @@ export default function OportunidadeDetalhe() {
         {itens.isLoading ? <Carregando texto="Carregando itens…" /> : itens.isError ? (
           <Card className="p-5 text-sm">Não foi possível carregar os itens agora. <button className="font-semibold text-primary underline" onClick={() => itens.refetch()}>Tentar novamente</button></Card>
         ) : (
-          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={i => concorrentes && ((itens.data?.length ?? 0) === 1 || temHomologados.has(i.numeroItem) || Boolean(atasPorEscopo('item', i.numeroPortal)?.itens?.some(sec =>
-            sec.tipo === 'item' && sec.numero === (doComprasGov(sec.fonte) ? i.numeroPortal ?? i.numeroItem : i.numeroItem) && sec.empresas.length > 0,
-          )))} extra={(i) => {
+          <ItensAcordeao itens={itens.data ?? []} tipoEdital={compra.materialOuServico} abrirItem={() => concorrentes && (itens.data?.length ?? 0) === 1} extra={(i) => {
             const urlOficial = fonteOficialDoItem(idCompra, i, itens.data ?? [], concorrentes && estadoRecurso('recurso-abrir-edital-portal') === 'liberado')
             return <>
               <PotenciaisItem item={i} tipoEdital={compra.materialOuServico} />

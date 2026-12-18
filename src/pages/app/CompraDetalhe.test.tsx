@@ -38,13 +38,18 @@ function render(itens: ItemCompraFederal[], params = '', atas?: AtasCompra) {
 }
 
 describe('Ver compra', () => {
-  it('abre de cara os concorrentes com resultado oficial sem abrir um portal', () => {
+  it('começa com os itens e a classificação recolhidos, e mostra os concorrentes oficiais sem abrir um portal', () => {
     const primeiro = item(8, 4)
     primeiro.resultados.push({
       fornecedor: 'Empresa Reserva S.A.', cnpj: null, ordem: 2, valorUnitario: 900, valorTotal: 900,
       quantidade: 1, porte: null, meEpp: false, desconto: null, situacao: null,
     })
-    const html = render([primeiro, item(9, 5)])
+    const fechado = render([primeiro, item(9, 5)])
+    expect(fechado).toContain('1 concorrente encontrado')
+    expect(fechado).not.toContain('Licitantes identificados · item 8')
+    const html = render([primeiro, item(9, 5)], '?item=8')
+    // O item pedido abre, mas a classificação fica num detalhe fechado até o usuário clicar.
+    expect(html).toMatch(/<details class="group\/painel[^"]*">/)
     expect(html).toContain('Licitantes identificados · item 8')
     expect(html).toContain('Empresa Reserva S.A.')
     expect(html).not.toContain('2º colocado')
@@ -94,6 +99,10 @@ it('liga o item à classificação do grupo sem atribuir as posições do grupo 
   }] })
   expect(html).toContain('href="#grupo-licitantes-1"')
   expect(html).toContain('elas não viram posições individuais')
-  expect(html.match(/1º colocado na disputa/g)).toHaveLength(1)
-  expect(html.indexOf('1º colocado na disputa')).toBeLessThan(html.indexOf('Licitantes identificados · item 1'))
+  // O grupo começa recolhido e as posições dele não aparecem no item.
+  expect(html).toContain('Classificação dos concorrentes · grupo 1')
+  const cartaoItem = html.slice(html.indexOf('<article'))
+  expect(cartaoItem).toContain('Licitantes identificados · item 1')
+  expect(cartaoItem).not.toContain('Empresa do Grupo')
+  expect(html).not.toContain('1º colocado na disputa')
 })

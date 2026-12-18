@@ -42,7 +42,8 @@ function Item({ item, todos, atas, atasCarregando, selecionado, tentarNovamente,
   }, [selecionado])
   const vencedor = mostrarConcorrentes ? item.resultados.find(r => Number(r.ordem) === 1) ?? (item.resultados.length === 1 && item.resultados[0].ordem == null ? item.resultados[0] : null) : null
   const { lista, semItem } = mostrarConcorrentes ? concorrentesDoItem(item, todos, atas, 'item') : { lista: [], semItem: [] }
-  const aberto = escolha ?? (selecionado || lista.length > 0 || todos.length === 1)
+  // Itens começam recolhidos (só o resumo); abre sozinho apenas o item pedido no link ou o único item da compra.
+  const aberto = escolha ?? (selecionado || todos.length === 1)
   // Sem marca nos dados abertos, vale a marca da proposta vencedora trazida do Compras.gov.br.
   const marcaVencedora = item.marca ?? lista.find((c) => c.situacao === 'vencedora' && c.marca)?.marca ?? null
   return (
@@ -76,7 +77,7 @@ function Item({ item, todos, atas, atasCarregando, selecionado, tentarNovamente,
           {mostrarConcorrentes && item.grupo != null && item.grupo > 0 && <p className="mt-3 rounded-lg border p-2.5 text-xs text-muted-foreground">
             Este item faz parte do <a className="font-semibold text-primary underline" href={`#grupo-licitantes-${item.grupo}`}>Grupo {item.grupo}</a>. Consulte as propostas do grupo separadamente: elas não viram posições individuais para este item.
           </p>}
-          {mostrarConcorrentes && <PainelConcorrentes tipo="item" numero={item.numero} lista={lista} carregando={atasCarregando} tentarNovamente={tentarNovamente} />}
+          {mostrarConcorrentes && <PainelConcorrentes recolhido tipo="item" numero={item.numero} lista={lista} carregando={atasCarregando} tentarNovamente={tentarNovamente} />}
           {semItem.length > 0 && (
             <details className="mt-3">
               <summary className="cursor-pointer text-sm font-semibold">Outras {semItem.length} empresas citadas na ata desta compra (a ata não diz o item)</summary>

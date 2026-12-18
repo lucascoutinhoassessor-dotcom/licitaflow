@@ -108,7 +108,7 @@ export function ConcorrentesEdital({ item, todos, colocacoes, atas, carregando, 
   const federal = itemParaConcorrentes(item, colocacoes)
   const { lista } = concorrentesDoItem(federal, todos.map((i) => itemParaConcorrentes(i)), atas, 'item')
   return <>
-    <PainelConcorrentes titulo="Licitantes do item" tipo="item" numero={federal.numero} lista={lista} carregando={carregando} tentarNovamente={tentarNovamente} />
+    <PainelConcorrentes recolhido titulo="Licitantes do item" tipo="item" numero={federal.numero} lista={lista} carregando={carregando} tentarNovamente={tentarNovamente} />
     <DecisoesDoItem registros={decisoesDoEscopo(atas, 'item', federal.numeroPortal)} />
   </>
 }
@@ -127,7 +127,7 @@ export function DecisoesDoItem({ registros }: { registros: DecisaoDoTermo[] }) {
   </details>
 }
 
-export function PainelConcorrentes({ tipo, numero, lista, carregando, tentarNovamente, avisoLista, titulo }: { titulo?: string; tipo: 'item' | 'grupo' | 'lote'; numero: number; lista: Concorrente[]; carregando: boolean; tentarNovamente?: () => void; avisoLista?: string }) {
+export function PainelConcorrentes({ tipo, numero, lista, carregando, tentarNovamente, avisoLista, titulo, recolhido = false }: { titulo?: string; tipo: 'item' | 'grupo' | 'lote'; numero: number; lista: Concorrente[]; carregando: boolean; tentarNovamente?: () => void; avisoLista?: string; recolhido?: boolean }) {
   const podeAbrirFicha = useAcessoFichaEmpresa()
   const [ordenarPreco, setOrdenarPreco] = useState(false)
   const podeOrdenar = tipo === 'item' && lista.length > 1 && lista.some(c => precoOfertado(c) !== null)
@@ -143,8 +143,7 @@ export function PainelConcorrentes({ tipo, numero, lista, carregando, tentarNova
         ? 'Resultados oficiais do PNCP. A ordem do resultado não é a posição na disputa.'
         : 'Lista parcial com os resultados e atas disponíveis. A posição aparece quando informada pela fonte.'
       : `Ainda não há classificação disponível para este ${tipo}. Isso não significa que não houve concorrentes.`)
-  return <section className="mt-4 text-sm">
-    <h4 className="mb-2 flex items-center gap-2 font-semibold"><Trophy className="h-4 w-4 shrink-0 text-amber-400" />{titulo ?? tituloPadrao}{lista.length > 0 && <span className="font-normal text-muted-foreground">· {lista.length} identificados</span>}</h4>
+  const corpo = <>
     {lista.length > numerados.length && <p className="mb-2 text-xs text-muted-foreground">{numerados.length ? 'Algumas colocações não foram confirmadas na fonte.' : 'Colocações não confirmadas na fonte. A ordem abaixo não é a classificação oficial.'}</p>}
     {temDesclassificadas && <p className="mb-2 text-xs text-muted-foreground">Desclassificadas sem colocação: menor preço ofertado primeiro. Não é classificação oficial.</p>}
     {podeOrdenar && <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -158,17 +157,26 @@ export function PainelConcorrentes({ tipo, numero, lista, carregando, tentarNova
     {carregando ? <p className="mt-2 text-muted-foreground" role="status">Consultando os dados e documentos da compra…</p>
       : tentarNovamente ? <p className="mt-2 text-muted-foreground" role="status">Não foi possível consultar todas as fontes agora. <button type="button" className="font-semibold text-primary underline" onClick={tentarNovamente}>Tentar novamente</button></p>
         : <p className="mt-2 text-muted-foreground">{cobertura}</p>}
-
+  </>
+  const cabecalho = <><Trophy className="h-4 w-4 shrink-0 text-amber-400" />{titulo ?? tituloPadrao}{lista.length > 0 && <span className="font-normal text-muted-foreground">· {lista.length} identificados</span>}</>
+  // Recolhido: só o cabeçalho com a contagem; a lista e os avisos aparecem quando o usuário abre.
+  if (recolhido) return <details className="group/painel mt-4 rounded-xl border text-sm">
+    <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2.5 font-semibold hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
+      {cabecalho}{carregando && !lista.length && <span className="font-normal text-muted-foreground">· consultando…</span>}
+      <ChevronDown aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open/painel:rotate-180" />
+    </summary>
+    <div className="border-t px-3 pb-3 pt-2">{corpo}</div>
+  </details>
+  return <section className="mt-4 text-sm">
+    <h4 className="mb-2 flex items-center gap-2 font-semibold">{cabecalho}</h4>
+    {corpo}
   </section>
 }
 
-export function ConcorrentesGrupo({ tipo, numero, membros, atas, carregando, tentarNovamente }: { tipo: 'grupo' | 'lote'; numero: number; membros: ItemCompraFederal[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void }) {
+export function ConcorrentesGrupo({ tipo, numero, membros, atas, carregando, tentarNovamente, abrir = false }: { tipo: 'grupo' | 'lote'; numero: number; membros: ItemCompraFederal[]; atas?: AtasCompra; carregando: boolean; tentarNovamente?: () => void; abrir?: boolean }) {
   const [escolha, setEscolha] = useState<boolean | null>(null)
-  const temPropostasDoGrupo = Boolean(atas?.itens?.some(i => i.tipo === 'grupo' && i.numero === numero && i.empresas.length > 0))
-  const temPropostasDosItens = membros.some(m => m.resultados.length > 0 || (m.cancelados?.length ?? 0) > 0
-    || atas?.itens?.some(i => i.tipo === 'item' && i.numero === (doComprasGov(i.fonte) ? m.numeroPortal ?? m.numero : m.numero) && i.empresas.length > 0))
-  const temPropostas = temPropostasDoGrupo || temPropostasDosItens
-  const aberto = escolha ?? temPropostas
+  // Começa recolhido: o usuário abre o grupo que quiser ver.
+  const aberto = escolha ?? abrir
   if (!membros.length) return null
   const grupo = { ...membros[0], numero, grupo: numero, marca: null, resultados: [], cancelados: [] }
   const { lista } = aberto ? concorrentesDoItem(grupo, membros, atas, 'grupo') : { lista: [] }
