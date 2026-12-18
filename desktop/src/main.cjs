@@ -317,6 +317,8 @@ function abrirPortal(idConector, ambiente = 'producao') {
     aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
     aoEventos: (chave, eventos) => { avaliar(idConector); anunciarSala(idConector, chave); receber(conector, chave, eventos).catch((e) => falha(e)) },
     aoErro: (m) => falha(new Error(m)),
+    // Área de Trabalho do Fornecedor (Comprasnet antigo): o programa seguiu sozinho para o portal novo.
+    aoAreaAntiga: (r) => registrar('portal', idConector, 'área antiga do Comprasnet: ' + r),
     // Vigia do chat: aprende o endereço do chat quando o portal mostra um e não duplica as próprias leituras.
     aoResposta: idConector === 'comprasgov' ? (url) => { if (vigia?.aprender(url, conector.chaveDaUrl(url))) registrar('vigia', 'endereço do chat aprendido') } : undefined,
     ignorar: (url) => !!reg.vigiaUrls?.has(url),
