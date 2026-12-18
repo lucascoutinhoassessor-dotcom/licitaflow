@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import sha1 from './sha1.js'
-import { alvosDe, antigaDemais, leituraVencida, codigoChat, codigoItens, codigoQuadro, devidosDe, lerChat, lerItens, lerQuadro, limparEstado, modelosChat, ORIGEM } from './logica.js'
+import { alvosDe, antigaDemais, motivoFalhaCelular, leituraVencida, codigoChat, codigoItens, codigoQuadro, devidosDe, lerChat, lerItens, lerQuadro, limparEstado, modelosChat, ORIGEM } from './logica.js'
 
 const C1 = '15841905900122026', C2 = '09002005001592026'
 
@@ -113,5 +113,16 @@ describe('compras antigas e falhas isoladas no celular', () => {
     const r = [{ url, ok: true, status: 200, corpo: '' }]
     expect(lerChat(r, undefined, { agora })).toBeNull()
     expect(lerChat(r, undefined, { agora, vazioVale: true })).toEqual({ novos: [], vistos: [] })
+  })
+})
+
+describe('motivo da falha do chat no celular', () => {
+  it('diz o que cada endereço devolveu, sem o conteúdo', () => {
+    const m = motivoFalhaCelular([
+      { modelo: '{origem}/comprasnet-mensagem/v2/chat/{chave}', r: null },
+      { modelo: '{origem}/comprasnet-mensagem/api/v2/chat/{chave}', r: [{ url: 'x', ok: false, status: 403 }] },
+    ])
+    expect(m).toContain('sem resposta do portal em 45 s')
+    expect(m).toContain('HTTP 403')
   })
 })

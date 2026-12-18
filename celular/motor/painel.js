@@ -207,13 +207,16 @@ async function lerCompras() {
         Object.assign(ant, { itensLidoEm: agora.getTime() }, it ? { itens: it.itens } : {})
       }
       let lido = null
+      const tentados = []
       for (const modelo of L.modelosChat(estado.modelo)) {
         const r = await lerNoPortal(L.codigoChat(modelo, alvo))
         if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
+        tentados.push({ modelo, r })
         lido = r && L.lerChat(r, ant, { ...ctx, vazioVale: modelo === estado.modelo })
         if (lido) { estado.modelo = modelo; break }
       }
+      if (!lido) void registrarFalhaChat(alvo, tentados, { org, usuario, aparelho })
       if (lido) {
         const lidaEm = agoraISO()
         if (lido.novos.length) await enviar(alvo, lido.novos)
@@ -258,6 +261,21 @@ async function lerCompras() {
   }
   if (!confirmadas) { mudarStatus('Aguardando a próxima leitura confirmada do Compras.gov.br.'); return }
   mudarStatus(`Leitura confirmada no Compras.gov.br. Pregões configurados: ${alvos.length}.`)
+}
+
+// Falha de leitura do chat vai para o registro da conta no master (pav_registros), como no computador: no máximo
+// uma vez a cada 10 minutos por compra. Só o formato da resposta (tipo, tamanho, campos), nunca o conteúdo.
+const falhasRegistradas = new Map()
+async function registrarFalhaChat(alvo, tentados, { org, usuario, aparelho }) {
+  try {
+    const agora = Date.now()
+    if (agora - (falhasRegistradas.get(alvo.chave) ?? 0) < 10 * 60_000) return
+    falhasRegistradas.set(alvo.chave, agora)
+    const texto = ('celular: não leu o chat da compra ' + alvo.chave + ': ' + L.motivoFalhaCelular(tentados)).slice(0, 1000)
+    const versao = String(nativo?.versao?.() ?? '').slice(0, 20) || null
+    const impressao = crypto.randomUUID().replace(/-/g, '')
+    await sb.rpc('pav_registrar', { p_org: org, p_registros: [{ org_id: org, user_id: usuario, versao, nivel: 'erro', tipo: 'vigia_chat', portal: 'comprasgov', chave: alvo.chave, texto, dados: { aparelho, celular: true, painel: typeof __REVISAO_PAINEL__ === 'string' ? __REVISAO_PAINEL__ : '' }, quando: new Date(agora).toISOString(), impressao }] })
+  } catch { /* registro é só diagnóstico */ }
 }
 
 async function sessaoDe(alvo, org, aparelho, emVigia) {

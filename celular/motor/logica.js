@@ -85,6 +85,15 @@ export const itensDevidos = (anterior, agora) => vigiaItens.itensDevidos(anterio
 export const codigoItens = (alvo) => (alvo.itens.length ? vigiaItens.codigoLerItens(vigiaItens.urlsItens(ORIGEM, alvo.chave, alvo.itens)) : null)
 export const sessaoRecusada = (r) => vigiaChat.sessaoRecusada(r)
 
+/** Motivo de uma leitura de chat sem sucesso, por endereço tentado (sem o conteúdo das respostas). */
+export function motivoFalhaCelular(tentados) {
+  if (!tentados?.length) return 'nenhum endereço do chat foi tentado'
+  return tentados.map(({ modelo, r }) => {
+    const nome = String(modelo).replace('{origem}', '').replace('{chave}', '…')
+    return nome + ' → ' + (r == null ? 'sem resposta do portal em 45 s (página escondida ocupada ou recarregando)' : vigiaChat.motivoFalha(r))
+  }).join(' | ')
+}
+
 /**
  * Respostas do chat → eventos novos e o cursor a gravar. null quando nenhuma resposta parece chat.
  * [vazioVale]: resposta 2xx vazia ("", null, {}) conta como chat sem mensagens; só com o endereço que já leu um chat
