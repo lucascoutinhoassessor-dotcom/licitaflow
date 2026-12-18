@@ -135,6 +135,9 @@ async function acompanhar({ orgId, logado }) {
   }
   st.logadoAntes = !st.loginRecusado
   if (st.vigia?.eleito && st.vigia.eleito.id !== st.aparelhoId) {
+    // De reserva o celular não lê; uma falha antiga não pode deixá-lo "sem login" no site para sempre.
+    // Se ele assumir e a leitura falhar de novo, lerCompras volta a marcar a falha.
+    st.leituraFalhou = false
     mudarStatus(`De reserva: ${st.vigia.eleito.tipo === 'computador' ? 'o computador' : 'o aparelho'} ${st.vigia.eleito.nome} foi selecionado para vigiar. O celular assume se ele ficar indisponível.`)
     return
   }
