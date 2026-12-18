@@ -79,3 +79,25 @@ Uma compra cujo valor homologado passa de R$ 1 bilhão (`VALOR_SUSPEITO` em `scr
 somas de valor: quase sempre é erro de digitação no portal (por exemplo, uma dispensa municipal de R$ 108 bi em
 01/04/2026). A compra continua contada em compras, órgãos e empresas, e a tela informa quantas ficaram de fora e quanto
 somavam. Em 2026 foram 32 compras, que juntas somavam R$ 263,9 bi.
+
+## Vitórias por empresa (Análise de empresas)
+
+Desde a versão 2 dos resumos diários, cada dia guarda também as empresas vencedoras (`fornecedores`: nome, porte e, por
+compra, itens e valor). `publicar_empresas` monta um índice por mês em `server/dados-empresas-mercado/AAAA-MM/x.json.gz`,
+com 16 partes pelo primeiro caractere hex do sha256 do CNPJ. Cada compra vencida vira
+`[dia, órgão, UF, modalidade, itens, valor, controle]`, e o valor fica `null` quando a compra passa de R$ 1 bilhão.
+
+A ficha da empresa (`/api/resultados?perfil=historico-vitorias-v1`) lê uma parte por mês do período e respeita as
+modalidades liberadas da organização. Os totais, órgãos, estados e a sazonalidade da ficha passam a usar essa base quando
+ela cobre o período e a consulta ao vivo vem cortada (limite de 12.000 resultados) ou acha menos.
+
+Um mês só é publicado quando todos os seus dias já estão na versão 2. Para montar à mão:
+`python3 scripts/mercado_api.py empresas --meses 2025-01,2025-02`.
+
+## Paginação da API (versão 3 dos resumos)
+
+A paginação de `3_consultarResultadoItensContratacoes_PNCP_14133` não é estável: num dia com 5.844 resultados, as 12
+páginas traziam 637 repetidos e deixavam outros tantos de fora, o que subestimava os totais em cerca de 10%. Desde a
+versão 3, cada dia é consultado só com resultados ativos (`situacaoCompraItemResultadoId=1`) e dividido em faixas de
+`valorTotalHomologado` até cada faixa caber em uma página. Faixas com centenas de resultados do mesmo valor são
+separadas pelo porte do fornecedor. Os três anos foram recoletados assim em 18/12/2026.

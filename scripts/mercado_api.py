@@ -42,6 +42,8 @@ INICIO_HISTORICO = date(2024, 1, 1)
 MESES_ABERTOS = 2             # meses refeitos todo dia (o atual e o anterior); os anteriores ficam como foram publicados
 DIAS_GUARDADOS = 400          # resumos diários guardados no repositório
 QUEDA_MAXIMA = 0.30
+# 2: guarda as empresas vencedoras; 3: coleta por faixas de valor (a paginação da API repetia e pulava resultados).
+VERSAO_DIA = 3
 # Uma compra acima disso no valor homologado é quase sempre erro de digitação no portal (ex.: dispensa municipal de
 # R$ 108 bi em 01/04/2026). Fica fora das somas de valor, conta nas compras e órgãos, e a tela avisa quantas saíram.
 VALOR_SUSPEITO = Decimal(1_000_000_000)
@@ -68,25 +70,63 @@ def baixar_json(url: str, tentativas: int = 4, espera: float = 5.0):
         time.sleep(espera * (n + 1))
 
 
+def _pagina_unica(dia: date, de: float, ate: float, pagina: int = 1, extra: dict | None = None) -> dict:
+    q = urllib.parse.urlencode({**(extra or {}), 'pagina': pagina, 'tamanhoPagina': 500, 'situacaoCompraItemResultadoId': 1,
+                                'dataResultadoPncpInicial': dia.isoformat(), 'dataResultadoPncpFinal': dia.isoformat(),
+                                'valorTotalHomologadoInicial': f'{de:.2f}', 'valorTotalHomologadoFinal': f'{ate:.2f}'})
+    d = baixar_json(f'{API}?{q}')
+    if not isinstance(d, dict) or not isinstance(d.get('resultado'), list):
+        raise ValueError(f'Resposta inesperada da API em {dia} ({de}–{ate})')
+    return d
+
+
+def _mesmo_valor(dia: date, de: float, ate: float, total: int) -> list[dict]:
+    achados: dict = {}
+    for porte in (1, 2, 3, 4, 5):
+        extra = {'porteFornecedorId': porte}
+        d = _pagina_unica(dia, de, ate, 1, extra)
+        n = d.get('totalRegistros') or 0
+        linhas = list(d['resultado'])
+        for pagina in range(2, (n + 499) // 500 + 1):
+            linhas += _pagina_unica(dia, de, ate, pagina, extra)['resultado']
+        for r in linhas:
+            achados[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+    if len(achados) < total:   # porte fora de 1–5: percorre tudo sem filtro
+        for pagina in range(1, (total + 499) // 500 + 1):
+            for r in _pagina_unica(dia, de, ate, pagina)['resultado']:
+                achados[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+    return list(achados.values())
+
+
 def resultados_do_dia(dia: date) -> tuple[list[dict], int]:
-    """Todas as páginas do dia. Levanta erro se alguma página faltar."""
-    todos, pagina, total = [], 1, None
-    while True:
-        q = urllib.parse.urlencode({'pagina': pagina, 'tamanhoPagina': 500,
-                                    'dataResultadoPncpInicial': dia.isoformat(), 'dataResultadoPncpFinal': dia.isoformat()})
-        d = baixar_json(f'{API}?{q}')
-        if not isinstance(d, dict) or not isinstance(d.get('resultado'), list):
-            raise ValueError(f'Resposta inesperada da API em {dia} página {pagina}')
-        total = d.get('totalRegistros', total)
-        todos += d['resultado']
-        if (d.get('paginasRestantes') or 0) <= 0:
-            break
-        pagina += 1
-        if pagina > 400:
-            raise ValueError(f'Páginas demais em {dia}')
-    if total is not None and len(todos) != total:
-        raise ValueError(f'{dia}: vieram {len(todos)} de {total} resultados')
-    return todos, len(todos)
+    """Resultados ativos do dia, em faixas de valor que cabem numa página só.
+
+    A paginação da API não é estável: num dia com 5.844 resultados, as 12 páginas trouxeram 637 repetidos e deixaram
+    outros tantos de fora. Por isso cada consulta é dividida pela faixa de valor homologado até vir em uma página."""
+    todos: dict = {}
+    faixas = [(0.0, 1e13)]
+    consultas = 0
+    while faixas:
+        de, ate = faixas.pop()
+        d = _pagina_unica(dia, de, ate)
+        consultas += 1
+        if consultas > 600:
+            raise ValueError(f'Consultas demais em {dia}')
+        total = d.get('totalRegistros') or 0
+        if total > len(d['resultado']):
+            if ate - de < 0.02:
+                # Centenas de resultados com o mesmo valor (itens repetidos de uma ata): separa pelo porte do fornecedor e,
+                # se ainda não couber, percorre as páginas tirando os repetidos.
+                for r in _mesmo_valor(dia, de, ate, total):
+                    todos[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+                continue
+            meio = round((de * ate) ** 0.5 if de > 0 else min(ate / 2, 1000.0), 2)
+            meio = min(max(meio, de + 0.01), ate - 0.01)
+            faixas += [(de, meio), (meio, ate)]
+            continue
+        for r in d['resultado']:
+            todos[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+    return list(todos.values()), len(todos)
 
 
 def ativo(r: dict) -> bool:
@@ -108,9 +148,17 @@ def resumir_dia(dia: date, linhas: list[dict], total_api: int) -> dict:
         if k not in melhor or ts > melhor[k][0]:
             melhor[k] = (ts, r)
     ufs: dict[str, dict] = {}
+    fornecedores: dict[str, dict] = {}
     for _, r in melhor.values():
         if not ativo(r):
             continue
+        if r.get('niFornecedor'):
+            f = fornecedores.setdefault(r['niFornecedor'], {'n': '', 'p': '', 'c': {}})
+            f['n'] = f['n'] or (r.get('nomeRazaoSocialFornecedor') or '').strip()
+            f['p'] = f['p'] or (r.get('porteFornecedorNome') or '')
+            c = f['c'].setdefault(r['numeroControlePNCPCompra'], [0, Decimal(0)])
+            c[0] += 1
+            c[1] += Decimal(str(r['valorTotalHomologado']))
         u = ufs.setdefault(r['unidadeOrgaoUfSigla'], {'valor': Decimal(0), 'resultados': 0, 'compras': {}, 'orgaos': set(), 'empresas': set(), 'itens': []})
         v = Decimal(str(r['valorTotalHomologado']))
         u['valor'] += v
@@ -125,12 +173,15 @@ def resumir_dia(dia: date, linhas: list[dict], total_api: int) -> dict:
         if r.get('niFornecedor'):
             u['empresas'].add(r['niFornecedor'])
         u['itens'].append(r.get('idCompraItem') or '')
-    return {'v': 1, 'dia': dia.isoformat(), 'coletado_em': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+    return {'v': VERSAO_DIA, 'dia': dia.isoformat(), 'coletado_em': datetime.now(timezone.utc).isoformat(timespec='seconds'),
             'total_api': total_api,
             'ufs': {uf: {'valor': format(x['valor'], 'f'), 'resultados': x['resultados'],
                          'compras': {c: [o, m, format(val, 'f')] for c, (o, m, val) in sorted(x['compras'].items())},
                          'orgaos': sorted(x['orgaos']), 'empresas': sorted(x['empresas']), 'itens': sorted(x['itens'])}
-                    for uf, x in sorted(ufs.items())}}
+                    for uf, x in sorted(ufs.items())},
+            # Por empresa vencedora: nome, porte e, por compra, [itens, valor]. Órgão, UF e modalidade vêm da compra em `ufs`.
+            'fornecedores': {ni: {'n': f['n'], 'p': f['p'], 'c': {c: [n, format(v, 'f')] for c, (n, v) in sorted(f['c'].items())}}
+                             for ni, f in sorted(fornecedores.items())}}
 
 
 def arquivo_dia(dia: date) -> Path:
@@ -163,10 +214,11 @@ def gravar_dia(resumo: dict) -> str:
 
 
 def coletar(de: date, ate: date, refazer: bool = False, so_dias: list[date] | None = None) -> list[str]:
+    """Coleta os dias que faltam e os gravados em versão anterior a VERSAO_DIA; com refazer=True, todos."""
     log = []
     dias = so_dias if so_dias is not None else [de + timedelta(n) for n in range((ate - de).days + 1)]
     for dia in dias:
-        if not refazer and arquivo_dia(dia).exists():
+        if not refazer and arquivo_dia(dia).exists() and (ler_dia(arquivo_dia(dia)) or {}).get('v', 1) >= VERSAO_DIA:
             continue
         t0 = time.time()
         try:
@@ -387,6 +439,66 @@ def limpar_antigos(hoje: date) -> None:
 
 # Os resultados de um dia aparecem na API ao longo da semana seguinte: relê todos os dias recentes.
 DIAS_RELIDOS = 10
+EMPRESAS_SAIDA = RAIZ / 'server' / 'dados-empresas-mercado'
+PARTES_EMPRESAS = 16
+
+
+def parte_empresa(cnpj: str) -> str:
+    """Primeiro caractere hex do sha256 do CNPJ: 16 partes por mês, a consulta lê uma de cada mês."""
+    return hashlib.sha256(cnpj.encode()).hexdigest()[0]
+
+
+def publicar_empresas(meses: list[str], hoje: date | None = None) -> dict:
+    """Índice das empresas vencedoras por mês (server/dados-empresas-mercado/AAAA-MM/x.json.gz), a partir dos dias v2.
+
+    Cada compra vencida vira [dia, órgão (índice), UF, modalidade (índice), itens, valor, controle]; valor null quando a
+    compra inteira passa de VALOR_SUSPEITO (mesma regra da Análise de mercado). Mês com algum dia ainda sem as empresas
+    (versão 1) não é publicado, para não sair pela metade."""
+    hoje = hoje or hoje_brt()
+    gravados, pulados, empresas = [], [], 0
+    modalidades = completar_modalidades(set(), 0)
+    for mes in meses:
+        resumos = [r for p in sorted(DIAS.glob(f'{mes}-*.json.gz')) if (r := ler_dia(p)) and r['dia'] < hoje.isoformat()]
+        if not resumos or any(r.get('v', 1) < 2 for r in resumos):
+            pulados.append(mes)
+            continue
+        partes: dict[str, dict] = {}
+        for r in resumos:
+            compras = {c: (uf, o, mod, Decimal(v)) for uf, u in r['ufs'].items() for c, (o, mod, v) in u['compras'].items()}
+            for ni, f in r['fornecedores'].items():
+                if len(ni) != 14:
+                    continue   # pessoa física não entra
+                parte = partes.setdefault(parte_empresa(ni), {'orgaos': {}, 'modalidades': {}, 'empresas': {}})
+                e = parte['empresas'].setdefault(ni, {'n': '', 'p': '', 'c': []})
+                e['n'], e['p'] = f['n'] or e['n'], f['p'] or e['p']
+                for c, (n, v) in f['c'].items():
+                    if c not in compras:
+                        continue
+                    uf, o, mod, total = compras[c]
+                    mod = mod or modalidades.get(c, '')
+                    oi = parte['orgaos'].setdefault(o, len(parte['orgaos']))
+                    mi = parte['modalidades'].setdefault(mod, len(parte['modalidades']))
+                    e['c'].append([int(r['dia'][8:]), oi, uf, mi, n, None if total > VALOR_SUSPEITO else float(Decimal(v)), c])
+        pasta = EMPRESAS_SAIDA / mes
+        pasta.mkdir(parents=True, exist_ok=True)
+        mudou = False
+        for x in '0123456789abcdef':
+            p = partes.get(x, {'orgaos': {}, 'modalidades': {}, 'empresas': {}})
+            for e in p['empresas'].values():
+                e['c'].sort(key=lambda c: (c[0], c[6]))
+            dados = json.dumps({'versao': 1, 'mes': mes, 'parte': x, 'orgaos': list(p['orgaos']), 'modalidades': list(p['modalidades']),
+                                'empresas': p['empresas']}, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode()
+            arq = pasta / f'{x}.json.gz'
+            if arq.exists() and gzip.decompress(arq.read_bytes()) == dados:
+                continue
+            tmp = arq.with_suffix('.tmp')
+            tmp.write_bytes(gzip.compress(dados, compresslevel=9, mtime=0))
+            os.replace(tmp, arq)
+            mudou = True
+        empresas += sum(len(p['empresas']) for p in partes.values())
+        if mudou:
+            gravados.append(mes)
+    return {'gravados': gravados, 'pulados': pulados, 'empresas_mes': empresas}
 
 
 def diario() -> None:
@@ -400,11 +512,12 @@ def diario() -> None:
     meses = meses_a_refazer(hoje)
     itens = baixar_itens_seges(meses_para_catalogo(date.fromisoformat(meses[0] + '-01'), hoje), pasta)
     print(json.dumps(publicar(hoje, itens, meses), ensure_ascii=False))
+    print(json.dumps(publicar_empresas(meses, hoje), ensure_ascii=False))
 
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
-    a.add_argument('acao', choices=['coletar', 'publicar', 'diario'])
+    a.add_argument('acao', choices=['coletar', 'publicar', 'empresas', 'diario'])
     a.add_argument('--de'); a.add_argument('--ate'); a.add_argument('--refazer', action='store_true')
     a.add_argument('--meses', help='publicar: meses a montar (AAAA-MM,AAAA-MM); padrão: abertos e os que faltam')
     x = a.parse_args()
@@ -418,5 +531,9 @@ if __name__ == '__main__':
         ultimo = date.fromisoformat(meses[-1] + '-01')
         itens = baixar_itens_seges(meses_para_catalogo(date.fromisoformat(meses[0] + '-01'), min(hoje, date(ultimo.year + ultimo.month // 12, ultimo.month % 12 + 1, 1))), pasta)
         print(json.dumps(publicar(hoje, itens, meses), ensure_ascii=False))
+    elif x.acao == 'empresas':
+        hoje = hoje_brt()
+        meses = x.meses.split(',') if x.meses else meses_entre(inicio_janela(hoje), hoje)
+        print(json.dumps(publicar_empresas(meses, hoje), ensure_ascii=False))
     else:
         diario()

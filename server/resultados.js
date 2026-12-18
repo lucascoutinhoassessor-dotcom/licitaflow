@@ -1,3 +1,4 @@
+import { resumirEmpresa } from './empresas-mercado.js'
 import { emCache, excedeuLimite, usuarioLogado } from './protecao.js'
 import { cnpjBloqueado } from './bloqueio.js'
 import { controleCanonico, filtrarResultadosPorModalidade, modalidadesDaPagina } from './modalidades-homologacoes.js'
@@ -266,6 +267,12 @@ export default async function handler(req, res) {
       }
       if (excedeuLimite('participacoes-historico', usuario, 12)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
       return res.json(await consultarHistoricoEmpresa(cnpj,de,ate))
+    }
+    if (req.query?.perfil === 'historico-vitorias-v1') {
+      if (excedeuLimite('historico-vitorias', usuario, 30)) return res.status(429).json({ error: 'Aguarde um minuto para consultar novamente.' })
+      const r = resumirEmpresa({ cnpj, de, ate, liberadas: restrito ? liberadas : null })
+      if (!r) return res.status(503).json({ error: 'Histórico de vitórias indisponível no momento.' })
+      return res.json({ ...r, escopoModalidades: { liberadas, restrito } })
     }
     if (req.query?.perfil === 'derrotas-v1') {
       if (restrito || !recursoEmpresaNosEstados(estados, RECURSO_PARTICIPACOES)) {

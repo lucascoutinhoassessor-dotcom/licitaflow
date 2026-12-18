@@ -33,6 +33,31 @@ class Resumo(unittest.TestCase):
         self.assertEqual(r['ufs']['SP']['empresas'], ['11111111000191', '47208666000101'])
         self.assertEqual(r['ufs']['SP']['compras']['00000368000150-1-000074/2026'][1], 'Pregão - Eletrônico')
         self.assertEqual(r['ufs']['RJ']['compras']['00394460000141-1-000001/2026'][1], 'Dispensa')
+        f = r['fornecedores']['47208666000101']
+        self.assertEqual(f['c'], {'00000368000150-1-000074/2026': [1, '70'], '00394460000141-1-000001/2026': [1, '30']})
+        self.assertEqual(r['fornecedores']['11111111000191']['c'], {'00000368000150-1-000074/2026': [1, '50.5']})
+
+
+class Coleta(unittest.TestCase):
+    def test_divide_por_faixa_de_valor_ate_caber_numa_pagina(self):
+        import urllib.parse
+        base = [res(item=i, valor=float(i)) for i in range(1, 1201)]
+        consultas = []
+        def falsa(url, **k):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+            de, ate = float(q['valorTotalHomologadoInicial']), float(q['valorTotalHomologadoFinal'])
+            sel = [r for r in base if de <= r['valorTotalHomologado'] <= ate]
+            consultas.append((de, ate))
+            return {'resultado': sel[:500], 'totalRegistros': len(sel)}
+        original = m.baixar_json
+        m.baixar_json = falsa
+        try:
+            linhas, n = m.resultados_do_dia(date(2026, 11, 3))
+        finally:
+            m.baixar_json = original
+        self.assertEqual(n, 1200)
+        self.assertEqual(sorted(r['numeroItemPncp'] for r in linhas), list(range(1, 1201)))
+        self.assertGreater(len(consultas), 3)
 
 
 class Publicacao(unittest.TestCase):
@@ -72,6 +97,24 @@ class Publicacao(unittest.TestCase):
         self.assertEqual(d['suspeitas'], {'compras': 1, 'valor': '108720000000.00'})
         self.assertEqual(sum(float(x['valor']) for x in d['eixos']['modalidade']), 100.0)
         self.assertEqual(len(base64.b64decode(d['h']['compras'])), 8)   # a compra continua contada
+
+    def test_indice_de_empresas_por_mes(self):
+        m.EMPRESAS_SAIDA = self.tmp / 'empresas'
+        linhas = [res(), res(item=2, valor=50), res(controle='00394460000141-1-000001/2026', uf='RJ', orgaoEntidadeCnpj='00394460000141', idCompra='15000106000012026', valor=2e9),
+                  res(item=3, niFornecedor='12345678901')]   # pessoa física fica de fora
+        m.gravar_dia(m.resumir_dia(date(2026, 11, 3), linhas, len(linhas)))
+        info = m.publicar_empresas(['2026-11'], date(2026, 12, 11))
+        self.assertEqual((info['gravados'], info['empresas_mes']), (['2026-11'], 1))
+        p = json.loads(gzip.decompress((m.EMPRESAS_SAIDA / '2026-11' / f"{m.parte_empresa('47208666000101')}.json.gz").read_bytes()))
+        e = p['empresas']['47208666000101']
+        self.assertEqual(len(list((m.EMPRESAS_SAIDA / '2026-11').glob('*.json.gz'))), 16)
+        self.assertEqual([[c[0], p['orgaos'][c[1]], c[2], p['modalidades'][c[3]], c[4], c[5]] for c in e['c']],
+                         [[3, '00000368000150', 'SP', 'Pregão - Eletrônico', 2, 150.0], [3, '00394460000141', 'RJ', 'Dispensa', 1, None]])
+        self.assertEqual(m.publicar_empresas(['2026-11'], date(2026, 12, 11))['gravados'], [])
+        # Mês com dia ainda na versão 1 não sai pela metade.
+        d = m.resumir_dia(date(2026, 10, 5), [res(dataResultadoPncp='2026-10-05T00:00:00')], 1); d['v'] = 1; del d['fornecedores']
+        m.gravar_dia(d)
+        self.assertEqual(m.publicar_empresas(['2026-10'], date(2026, 12, 11))['pulados'], ['2026-10'])
 
     def test_meses_fechados_ficam_e_abertos_sao_refeitos(self):
         m.MESES_SAIDA.mkdir(parents=True)
