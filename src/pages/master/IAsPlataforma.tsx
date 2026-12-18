@@ -4,13 +4,14 @@ import { ExternalLink } from 'lucide-react'
 import { AssistenteComercialMaster } from '@/components/AssistenteComercial'
 import GeminiPorCliente from '@/components/master/GeminiPorCliente'
 import PassoAPassoFornecedores from '@/components/master/PassoAPassoFornecedores'
+import FilaIAs from '@/components/master/FilaIAs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { PROVEDORES_IA, type ProvedorIA } from '@/lib/minhaIA'
 import { Aviso, Button, CabecalhoPagina, Campo, Card, Carregando, Input, InputSenha, Select } from '@/components/ui'
 
-interface Conexao { provedor: ProvedorIA; modelo: string; modelos: string[]; disponiveis: string[]; final: string; ativa: boolean; limite_mensal: number; updated_at: string }
+interface Conexao { provedor: ProvedorIA | 'fila'; modelo: string; modelos: string[]; disponiveis: string[]; final: string; ativa: boolean; limite_mensal: number; updated_at: string }
 const PROVEDORES: ProvedorIA[] = ['google', 'anthropic', 'openai']
 const LINK_GUIA = 'font-semibold text-primary underline underline-offset-2'
 
@@ -29,7 +30,7 @@ function LinkProvedor({ href, children }: { href: string; children: string }) {
 function GuiaIA({ agentes, conexao }: { agentes: boolean; conexao?: Conexao }) {
   return <Card className="mt-5 space-y-3 p-5 text-sm">
     <h2 className="text-lg font-bold">Passo a passo {agentes ? 'dos agentes' : 'do assistente'}</h2>
-    {conexao && <p className="text-muted-foreground">{PROVEDORES_IA[conexao.provedor].nome} está {agentes ? 'em uso nos agentes' : 'ativo no assistente'} com o modelo <strong className="break-all text-foreground">{conexao.modelo}</strong>. A conexão cadastrada pode ser testada no cartão do provedor.</p>}
+    {conexao && <p className="text-muted-foreground">{conexao.provedor === 'fila' ? 'A fila de IAs' : PROVEDORES_IA[conexao.provedor].nome} está {agentes ? 'em uso nos agentes' : 'ativo no assistente'} com {conexao.provedor === 'fila' ? <>as IAs <strong className="break-all text-foreground">{conexao.modelos.map((m) => m.replace('|', ' · ')).join(' → ')}</strong></> : <>o modelo <strong className="break-all text-foreground">{conexao.modelo}</strong></>}. A conexão cadastrada pode ser testada no cartão do provedor.</p>}
     <ol className="list-decimal space-y-2 pl-5">
       <li>Abra o cartão para consultar os modelos, testar e salvar a conexão. <span className="inline-flex flex-wrap gap-x-3 gap-y-1">{PROVEDORES.map((p) => <a className={LINK_GUIA} key={p} href={`#conexao-${p}`}>{PROVEDORES_IA[p].nome}</a>)}</span></li>
       <li>Confira a liberação em <Link className={LINK_GUIA} to="/master/funcionalidades">Funcionalidades</Link> e ajuste os limites em <Link className={LINK_GUIA} to="/master/planos">Planos e franquias</Link>.</li>
@@ -64,6 +65,7 @@ export default function IAsPlataforma() {
       <NavLink to="/master/ias" end className={({ isActive }) => `rounded-full border px-4 py-2 ${isActive ? 'bg-primary text-primary-foreground' : 'text-primary'}`}>Assistente dos clientes</NavLink>
     </nav>
     <GuiaIA agentes={agentes} conexao={q.data?.find((c) => c.ativa)} />
+    {agentes && q.isSuccess && <div className="mt-5"><FilaIAs key={q.data.find((x) => x.provedor === 'fila')?.updated_at ?? 'nova'} salva={q.data.find((x) => x.provedor === 'fila')} aoSalvar={async () => { await qc.invalidateQueries({ queryKey: ['master-ias-plataforma'] }) }} /></div>}
     {q.isLoading ? <Carregando /> : q.error ? <Aviso>{q.error.message}</Aviso> : <div className="mt-5 grid items-start gap-5 xl:grid-cols-3">
       {PROVEDORES.map((p) => {
         const c = q.data?.find((x) => x.provedor === p)

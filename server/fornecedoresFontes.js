@@ -190,12 +190,29 @@ export function normalizarWeb(f, { fontesGrounding = [] } = {}) {
 }
 
 /** Gemini com a ferramenta de busca do Google. Devolve { texto, fontes }. */
+// Pesquisa no Google pelo Gemini 2.5 Flash primeiro: é o que tem pesquisa grátis na chave gratuita do AI Studio
+// (500/dia) e 1.500/dia na paga; o Gemini 3 não pesquisa no plano gratuito e cobra por pesquisa no pago.
+export const MODELOS_PESQUISA_GEMINI = ['gemini-2.5-flash', 'gemini-2.5-flash-lite']
+export function modelosParaPesquisa(modelo) {
+  return [...new Set([...MODELOS_PESQUISA_GEMINI, modelo].filter(Boolean))]
+}
 async function webGemini({ propria, prompt, fetcher }) {
-  const j = await geminiGerar(fetcher, propria.chave, propria.modelo, {
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    tools: [{ google_search: {} }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
-  }, { tempoMs: 75_000 })
+  let j, ultimo
+  for (const m of modelosParaPesquisa(propria.modelo)) {
+    try {
+      j = await geminiGerar(fetcher, propria.chave, m, {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
+      }, { tempoMs: 75_000 })
+      break
+    } catch (e) {
+      // Chave recusada vale para todos os modelos; limite, modelo indisponível ou sobrecarga: tenta o próximo.
+      if (e?.recusada || !e?.status) throw e
+      ultimo = e
+    }
+  }
+  if (!j) throw ultimo
   const c = j?.candidates?.[0]
   const texto = (c?.content?.parts ?? []).map((p) => p.text ?? '').join('')
   const fontes = (c?.groundingMetadata?.groundingChunks ?? []).map((g) => g?.web?.uri && g.web.title ? `https://${g.web.title}` : null).filter(Boolean)

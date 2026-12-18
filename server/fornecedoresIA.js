@@ -248,6 +248,16 @@ export async function dadosMasterFornecedores({ q, banco, org }) {
  * Estado de um recurso no servidor. Os de liberação explícita (custo) só valem com 'liberado'; os demais
  * seguem liberados enquanto o master não salvar outro estado (igual ao app).
  */
+/** IA que pesquisa na internet: Gemini ou Claude dos agentes; na fila, o primeiro Gemini dela. */
+export function iaParaPesquisa(propria) {
+  if (!propria) return null
+  if (['google', 'anthropic'].includes(propria.provedor)) return propria
+  if (propria.provedor !== 'fila') return null
+  try {
+    const g = JSON.parse(propria.chave).find((e) => e?.servico === 'google')
+    return g ? { provedor: 'google', chave: g.chave, modelo: g.modelo } : null
+  } catch { return null }
+}
 export function recursoLiberado(recursos, id, explicito = false) {
   const e = recursos?.[id]
   if (explicito) return e === 'liberado'
@@ -410,9 +420,9 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
     // 4. Internet, pela IA dos agentes (liberação própria no master).
     let web = null
     if (escopo && interpretacao) {
-      const iaWeb = propria && ['google', 'anthropic'].includes(propria.provedor) ? propria : null
+      const iaWeb = iaParaPesquisa(propria)
       if (!podeWeb) fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'nao_liberada', detalhe: 'A pesquisa na internet não está liberada para a sua conta (Master → Funcionalidades).' })
-      else if (!iaWeb && !(env.ANTHROPIC_API_KEY || sdkWeb)) fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'sem_ia', detalhe: propria?.provedor === 'openai' ? 'A IA configurada (ChatGPT) não faz pesquisa na internet por aqui.' : (motivoSemIA ?? 'A IA dos agentes não está ativa.') })
+      else if (!iaWeb && !(env.ANTHROPIC_API_KEY || sdkWeb)) fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'sem_ia', detalhe: propria?.provedor === 'openai' ? 'A IA configurada (ChatGPT) não faz pesquisa na internet por aqui.' : propria?.provedor === 'fila' ? 'A fila de IAs não tem um Gemini: só ele pesquisa na internet. Inclua uma chave do Google AI Studio na fila.' : (motivoSemIA ?? 'A IA dos agentes não está ativa.') })
       else {
         try {
           web = await pesquisarWeb({ ia: iaWeb, interpretacao, escopo, modo, uf, pedido: consulta || pedido, fetcher, sdk: sdkWeb, modeloPadrao: modelo?.modelo })

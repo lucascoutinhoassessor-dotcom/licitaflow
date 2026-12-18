@@ -1,4 +1,4 @@
-import { cifrar, decifrar, encontrarModelo, MODELO_VALIDO, PROVEDORES, testarChave } from './iaCliente.js'
+import { cifrar, conversarIA, decifrar, encontrarModelo, lerFila, modelosDaFila, MODELO_VALIDO, PROVEDORES, PROVEDORES_CLIENTE, SERVICOS_FILA, testarChave } from './iaCliente.js'
 
 const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status })
 const json = async (r) => {
@@ -20,7 +20,8 @@ export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segred
   if (excedeuLimite?.('ia-plataforma', usuario, 20, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
   const c = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
   const provedor = String(c.provedor ?? '')
-  if (!PROVEDORES[provedor]) throw erro(400, 'Escolha Gemini, ChatGPT ou Claude.')
+  if (provedor === 'fila' && destino === 'agentes') return atenderFila({ c, res, banco, segredo, fetcher })
+  if (!PROVEDORES_CLIENTE.includes(provedor)) throw erro(400, 'Escolha Gemini, ChatGPT ou Claude.')
   const [salva] = await json(await banco(`${tabela}?provedor=eq.${provedor}&select=*`))
   if (c.acao === 'desativar') {
     await banco(`${tabela}?provedor=eq.${provedor}`, { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() } })
@@ -56,6 +57,50 @@ export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segred
   return res.status(200).json({ ok: true, conexao: publico(dados) })
 }
 
+/**
+ * Fila de IAs dos agentes. acao: 'modelos' (de um item), 'testar' (cada item), 'salvar' (ativa e desliga as outras),
+ * 'desativar'. Itens sem chave nova (chave vazia) reaproveitam a chave salva do mesmo serviço/posição.
+ */
+async function atenderFila({ c, res, banco, segredo, fetcher }) {
+  const [salva] = await json(await banco('ia_chaves_agentes?provedor=eq.fila&select=*'))
+  if (c.acao === 'desativar') {
+    await banco('ia_chaves_agentes?provedor=eq.fila', { metodo: 'PATCH', corpo: { ativa: false, updated_at: new Date().toISOString() } })
+    return res.status(200).json({ ok: true })
+  }
+  let antigas = []
+  try { antigas = salva ? lerFila(decifrar(salva.cifrada, segredo)) : [] } catch { antigas = [] }
+  const completar = (e, i) => {
+    if (String(e?.chave ?? '').trim()) return e
+    const igual = antigas.find((a, j) => a.servico === e?.servico && (j === Number(e?.posicao ?? i))) ?? antigas.find((a) => a.servico === e?.servico)
+    return { ...e, chave: igual?.chave ?? '' }
+  }
+  if (c.acao === 'modelos') {
+    const [e] = lerFila([completar({ ...c.item, modelo: c.item?.modelo || 'x-modelo' }, Number(c.item?.posicao ?? 0))])
+    return res.status(200).json({ modelos: await modelosDaFila(e, fetcher) })
+  }
+  const fila = lerFila((Array.isArray(c.fila) ? c.fila : []).map(completar))
+  if (c.acao === 'testar' || c.ativa === true) {
+    const resultados = []
+    for (const e of fila) {
+      const t0 = Date.now()
+      try {
+        await conversarIA({ provedor: 'fila', chave: JSON.stringify([e]), sistema: 'Responda apenas: OK', mensagens: [{ papel: 'usuario', texto: 'Teste de conexão' }], fetcher, maxTokens: 64 })
+        resultados.push({ servico: e.servico, modelo: e.modelo, ok: true, ms: Date.now() - t0 })
+      } catch (err) { resultados.push({ servico: e.servico, modelo: e.modelo, ok: false, erro: String(err.message).replace(/^Nenhuma IA da fila respondeu agora\. /, '').slice(0, 300) }) }
+    }
+    if (c.acao === 'testar') return res.status(200).json({ ok: resultados.every((r) => r.ok), resultados })
+    if (!resultados.some((r) => r.ok)) return res.status(400).json({ error: 'Nenhuma IA da fila respondeu. Confira as chaves e os modelos antes de ativar.', resultados })
+  }
+  const rotulos = fila.map((e) => `${e.servico}|${e.modelo}`)
+  const limite = Number(c.limite_mensal ?? salva?.limite_mensal ?? 100)
+  if (!Number.isInteger(limite) || limite < 1 || limite > 100000) throw erro(400, 'Informe um limite mensal entre 1 e 100.000 solicitações por organização.')
+  const ativa = c.ativa === true
+  const dados = { provedor: 'fila', modelo: rotulos[0], modelos: [...new Set(rotulos)], disponiveis: [...new Set(rotulos)], limite_mensal: limite, ativa, cifrada: cifrar(JSON.stringify(fila), segredo), final: fila.map((e) => e.chave.slice(-4)).join(','), updated_at: new Date().toISOString() }
+  if (ativa) await banco('ia_chaves_agentes?provedor=neq.fila&ativa=is.true', { metodo: 'PATCH', corpo: { ativa: false } })
+  await banco('ia_chaves_agentes?on_conflict=provedor', { metodo: 'POST', prefer: 'resolution=merge-duplicates', corpo: dados })
+  return res.status(200).json({ ok: true, conexao: publico(dados), servicos: Object.keys(SERVICOS_FILA) })
+}
+
 // Consulta a autorização de testagem a cada solicitação; falha fechada se a regra não puder ser lida.
 export async function geminiPermitido({ banco, org, destino }) {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(org ?? '') || !['agentes','assistente'].includes(destino)) return false
@@ -78,6 +123,12 @@ export async function chaveDaPlataforma({ banco, org, segredo }) {
 export async function chaveDosAgentes({ banco, org, segredo }) {
   const [c] = await json(await banco('ia_chaves_agentes?ativa=is.true&select=*&limit=1'))
   if (c?.provedor === 'google' && !(await geminiPermitido({ banco, org, destino:'agentes' }))) return null
+  if (c?.provedor === 'fila') {
+    // O Gemini da fila respeita a mesma liberação por cliente; sem ele, a fila segue com as outras IAs.
+    let fila = lerFila(decifrar(c.cifrada, segredo))
+    if (fila.some((e) => e.servico === 'google') && !(await geminiPermitido({ banco, org, destino: 'agentes' }))) fila = fila.filter((e) => e.servico !== 'google')
+    return fila.length ? { provedor: 'fila', modelo: 'fila', chave: JSON.stringify(fila), origem: 'agentes', modelosPermitidos: null } : null
+  }
   return c ? { provedor: c.provedor, modelo: c.modelo, chave: decifrar(c.cifrada, segredo), origem: 'agentes', modelosPermitidos: c.modelos } : null
 }
 

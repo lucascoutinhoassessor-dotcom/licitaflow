@@ -12,7 +12,118 @@ export const PROVEDORES = {
   // Chave antiga (AIza…) ou a do formato novo do Google AI Studio (AQ.…).
   google: { nome: 'Gemini (Google)', modeloPadrao: 'gemini-2.5-pro', formato: /^([A-Za-z0-9_-]{30,60}|AQ\.[A-Za-z0-9_.-]{20,400})$/ },
   openai: { nome: 'ChatGPT (OpenAI)', modeloPadrao: 'gpt-5', formato: /^sk-[A-Za-z0-9_-]{20,}$/ },
+  // Só nos agentes da plataforma: várias IAs em ordem (a "chave" cifrada é a lista em JSON). Ver lerFila.
+  fila: { nome: 'Fila de IAs', modeloPadrao: 'fila', formato: /^\[/ },
 }
+export const PROVEDORES_CLIENTE = ['anthropic', 'google', 'openai']
+
+// ---------- fila de IAs (gratuitas ou não) ----------
+// Cada item: { servico, chave, modelo, base? }. O Gemini vai pela API nativa (lê PDF escaneado e pesquisa no
+// Google); os demais pelo formato de chat da OpenAI. Se um falhar (limite do dia, fora do ar, resposta fora do
+// formato), o próximo assume.
+export const SERVICOS_FILA = {
+  google: { nome: 'Gemini (Google AI Studio)', base: null, sugestao: 'gemini-2.5-flash' },
+  openrouter: { nome: 'OpenRouter', base: 'https://openrouter.ai/api/v1', sugestao: 'deepseek/deepseek-chat-v3.1:free' },
+  nvidia: { nome: 'NVIDIA', base: 'https://integrate.api.nvidia.com/v1', sugestao: 'deepseek-ai/deepseek-v3.1' },
+  groq: { nome: 'Groq', base: 'https://api.groq.com/openai/v1', sugestao: 'llama-3.3-70b-versatile' },
+  zai: { nome: 'Z.ai (GLM)', base: 'https://api.z.ai/api/paas/v4', sugestao: 'glm-4.5-flash' },
+  cerebras: { nome: 'Cerebras', base: 'https://api.cerebras.ai/v1', sugestao: 'gpt-oss-120b' },
+  mistral: { nome: 'Mistral', base: 'https://api.mistral.ai/v1', sugestao: 'mistral-small-latest' },
+  outro: { nome: 'Outro (compatível com OpenAI)', base: null, sugestao: '' },
+}
+export const MODELO_FILA = /^[A-Za-z0-9._:/@-]{2,120}$/
+export const MAX_FILA = 6
+
+/** Endereço de um serviço "outro": só https público (nada de localhost, IP ou rede interna). */
+export function baseValida(url) {
+  let u
+  try { u = new URL(String(url ?? '').trim()) } catch { return null }
+  const h = u.hostname.toLowerCase()
+  if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) return null
+  if (!h.includes('.') || /^[\d.]+$/.test(h) || h.includes(':') || /(^|\.)(localhost|local|internal|lan|home|corp)$/.test(h)) return null
+  return `${u.origin}${u.pathname.replace(/\/+$/, '')}`
+}
+
+/** Lê e valida a fila guardada (JSON). Lança 400 se algo estiver fora do formato. */
+export function lerFila(texto) {
+  let lista
+  try { lista = typeof texto === 'string' ? JSON.parse(texto) : texto } catch { throw erro(400, 'Fila de IAs inválida.') }
+  if (!Array.isArray(lista) || !lista.length || lista.length > MAX_FILA) throw erro(400, `Cadastre de 1 a ${MAX_FILA} IAs na fila.`)
+  return lista.map((e, i) => {
+    const servico = String(e?.servico ?? '')
+    const def = SERVICOS_FILA[servico]
+    if (!def) throw erro(400, `Serviço desconhecido na posição ${i + 1}.`)
+    const chave = String(e?.chave ?? '').trim()
+    if (servico === 'google' ? !PROVEDORES.google.formato.test(chave) : !/^[\x21-\x7e]{8,400}$/.test(chave)) throw erro(400, `Confira a chave de ${def.nome} (posição ${i + 1}).`)
+    const modelo = String(e?.modelo ?? '').trim()
+    if (!MODELO_FILA.test(modelo)) throw erro(400, `Escolha o modelo de ${def.nome} (posição ${i + 1}).`)
+    const base = servico === 'outro' ? baseValida(e?.base) : def.base
+    if (servico === 'outro' && !base) throw erro(400, `O endereço da posição ${i + 1} precisa ser https público (ex.: https://api.exemplo.com/v1).`)
+    return { servico, chave, modelo, ...(base ? { base } : {}) }
+  })
+}
+const nomeFila = (e) => `${SERVICOS_FILA[e.servico]?.nome ?? e.servico} (${e.modelo})`
+
+/** Modelos de chat de um serviço da fila (lista do próprio serviço; não gasta tokens). */
+export async function modelosDaFila(e, fetcher = fetch) {
+  if (e.servico === 'google') return testarChave({ provedor: 'google', chave: e.chave, fetcher })
+  let r
+  try { r = await fetcher(`${e.base}/models`, { headers: { Authorization: `Bearer ${e.chave}` }, signal: AbortSignal.timeout(15000) }) } catch { throw erro(502, `Não foi possível falar com ${SERVICOS_FILA[e.servico].nome} agora.`) }
+  if (r.status === 401 || r.status === 403) throw erro(400, `${SERVICOS_FILA[e.servico].nome} recusou esta chave.`)
+  if (!r.ok) throw erro(502, `${SERVICOS_FILA[e.servico].nome} não listou os modelos (código ${r.status}).`)
+  const j = await r.json().catch(() => null)
+  const ids = (Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : []).map((m) => String(m?.id ?? '')).filter((id) => MODELO_FILA.test(id))
+  return [...new Set(ids.filter((id) => !/embed|whisper|tts|audio|image|vision-only|rerank|guard|moderation/i.test(id)))].sort()
+}
+
+/** Chat no formato da OpenAI num serviço da fila. Só texto: arquivos ficam com o Gemini. */
+async function chatCompat(e, { sistema, mensagens, maxTokens, json, fetcher, tempoMs = 120_000 }) {
+  const j = await chamar(fetcher, `${e.base}/chat/completions`, {
+    tempoMs, method: 'POST', headers: { Authorization: `Bearer ${e.chave}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: e.modelo, max_tokens: maxTokens, temperature: json ? 0.2 : 0.5, messages: [{ role: 'system', content: sistema }, ...mensagens] }),
+  }, SERVICOS_FILA[e.servico].nome)
+  const escolha = j?.choices?.[0]
+  const msg = escolha?.message ?? {}
+  // Alguns modelos "pensam" em <think>…</think> antes da resposta.
+  const texto = String(msg.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+  return { texto, fim: escolha?.finish_reason, recusa: msg.refusal, modelo: j?.model ?? e.modelo, entrada: j?.usage?.prompt_tokens ?? 0, saida: j?.usage?.completion_tokens ?? 0 }
+}
+
+/** Tenta cada IA da fila, na ordem. Erro de programação sobe; erro do serviço passa para o próximo. */
+export async function naFila(entradas, fazer) {
+  const falhas = []
+  for (const e of entradas) {
+    try { return { ...(await fazer(e)), servicoUsado: e.servico } } catch (err) {
+      if (!err?.status && !err?.pular) throw err
+      falhas.push(`${nomeFila(e)}: ${String(err.detalhe || err.message).slice(0, 160)}`)
+    }
+  }
+  throw Object.assign(erro(503, `Nenhuma IA da fila respondeu agora. ${falhas.join(' | ')}`), { sobrecarga: true })
+}
+const pular = (mensagem) => Object.assign(erro(502, mensagem), { pular: true })
+
+function clienteFila({ chave, fetcher }) {
+  const fila = lerFila(chave)
+  return { beta: { messages: { parse: async (p) => {
+    const esquema = p.output_config?.format?.schema
+    const blocos = p.messages.flatMap((m) => blocosDe(m.content))
+    const temArquivo = blocos.some((b) => b.type === 'document' || b.type === 'image')
+    const r = await naFila(fila, async (e) => {
+      let saida
+      if (e.servico === 'google') saida = await clienteGemini({ chave: e.chave, modelo: e.modelo, fetcher }).beta.messages.parse(p)
+      else {
+        if (temArquivo) throw pular('não lê PDF escaneado nem imagem')
+        const c = await chatCompat(e, { sistema: String(p.system ?? '') + (esquema ? instrucaoJson(esquema) : ''), mensagens: [{ role: 'user', content: blocos.map((b) => String(b.text ?? '')).join('\n\n') }], maxTokens: p.max_tokens, json: !!esquema, fetcher })
+        saida = { model: `${e.servico}:${c.modelo}`, stop_reason: c.recusa ? 'refusal' : c.fim === 'length' ? 'max_tokens' : 'end_turn', parsed_output: c.recusa ? null : extrairJson(c.texto), usage: { input_tokens: c.entrada, output_tokens: c.saida } }
+      }
+      // Resposta cortada, recusada ou fora do formato pedido: tenta a próxima IA da fila.
+      if (esquema && (!saida.parsed_output || saida.stop_reason !== 'end_turn')) throw pular(saida.stop_reason === 'max_tokens' ? 'resposta cortada (limite de tamanho)' : 'resposta fora do formato pedido')
+      return saida
+    })
+    return r
+  } } } }
+}
+
 export const MODELO_VALIDO = /^[A-Za-z0-9._:-]{2,80}$/
 
 const chaveDeCifra = (segredo) => Buffer.from(crypto.hkdfSync('sha256', String(segredo), 'licitaforce', 'ia-chaves-cliente-v1', 32))
@@ -336,6 +447,7 @@ export function criarClienteIA({ provedor, chave, modelo, fetcher = fetch, pausa
     const criar = (mm) => (provedor === 'openai' ? clienteOpenAI : clienteGemini)({ chave, modelo: mm, fetcher })
     return { beta: { messages: { parse: (p) => comAlternativa({ provedor, chave, modelo: m, fetcher, pausa, modelosPermitidos }, (mm) => criar(mm).beta.messages.parse(p)) } } }
   }
+  if (provedor === 'fila') return clienteFila({ chave, fetcher })
   if (provedor === 'anthropic') {
     const sdk = new Anthropic({ apiKey: chave, timeout: 270_000, maxRetries: 1 })
     return { beta: { messages: { parse: (p) => sdk.beta.messages.parse({ ...p, ...(modelosPermitidos ? { fallbacks: undefined } : {}), model: m }) } } }
@@ -362,7 +474,7 @@ export async function atenderChave({ req, res, org, usuario, banco, segredo, fet
   const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {})
   const acao = String(corpo.acao ?? 'salvar')
   const provedor = String(corpo.provedor ?? '')
-  if (!PROVEDORES[provedor]) return res.status(400).json({ error: 'Escolha Claude, Gemini ou ChatGPT.' })
+  if (!PROVEDORES_CLIENTE.includes(provedor)) return res.status(400).json({ error: 'Escolha Claude, Gemini ou ChatGPT.' })
   if (excedeuLimite?.('ia-chave', usuario, 20, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
 
   const papel = (await (await banco(`memberships?org_id=eq.${org}&user_id=eq.${usuario}&select=papel`)).json())?.[0]?.papel
@@ -452,6 +564,19 @@ export function partesGemini(texto, anexos) {
  * mensagens: [{ papel: 'usuario' | 'ia', texto }]. Devolve { texto, modelo, entrada, saida }.
  */
 export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, pausa, modelosPermitidos }) {
+  if (provedor === 'fila') {
+    const fila = lerFila(chave)
+    const lista = alternar(mensagens)
+    const r = await naFila(fila, async (e) => {
+      if (e.servico === 'google') return conversarUmaVez({ provedor: 'google', chave: e.chave, modelo: e.modelo, sistema, mensagens: lista, anexos, fetcher, maxTokens })
+      if (anexos.some((a) => !a.tipo.startsWith('text/'))) throw pular('não lê PDF nem imagem')
+      const ultima = lista.length - 1
+      const c = await chatCompat(e, { sistema, maxTokens, fetcher, mensagens: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? [...anexos.map(textoDoAnexo), x.texto].join('\n\n') : x.texto })) })
+      if (!c.texto) throw pular('resposta vazia')
+      return { texto: c.texto, modelo: `${e.servico}:${c.modelo}`, entrada: c.entrada, saida: c.saida }
+    })
+    return { ...r, trocouModelo: null }
+  }
   const m0 = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
   const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa, modelosPermitidos }, (mm) => conversarUmaVez({ provedor, chave, modelo: mm, sistema, mensagens: alternar(mensagens), anexos, fetcher, maxTokens }))
   return { ...r, modelo: r.modelo ?? r.modeloUsado, trocouModelo: r.modeloUsado !== m0 ? r.modeloUsado : null }
@@ -497,6 +622,11 @@ export async function transcreverAudio({ provedor, chave, modelo, audio, tipo, f
   if (!/^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a|aac)(;.*)?$/.test(String(tipo))) throw erro(400, 'Formato de áudio não aceito.')
   if (!/^[A-Za-z0-9+/=]+$/.test(String(audio)) || audio.length * 0.75 > 3 * 1024 * 1024) throw erro(400, 'Áudio inválido ou longo demais (até cerca de 2 minutos).')
   const mime = String(tipo).split(';')[0]
+  if (provedor === 'fila') {
+    const g = lerFila(chave).find((e) => e.servico === 'google')
+    if (!g) throw Object.assign(erro(400, 'A sua IA não transcreve áudio. Usando o microfone do navegador.'), { semAudio: true })
+    return transcreverAudio({ provedor: 'google', chave: g.chave, modelo: g.modelo, audio, tipo, fetcher, pausa })
+  }
   if (provedor === 'google') {
     // Voz precisa ser rápida: começa num "flash" estável (não no modelo da conversa) e desiste em ~45 s.
     const m0 = modelosPermitidos || (/flash/i.test(modelo ?? '') && !/preview|exp/i.test(modelo)) ? modelo : 'gemini-2.5-flash'
