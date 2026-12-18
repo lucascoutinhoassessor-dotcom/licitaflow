@@ -45,17 +45,25 @@ function urlsDe(modelo, origem, chave, itens = []) {
 
 /**
  * De quanto em quanto tempo ler o chat desta participação (null = não precisa ler).
- * Perto e depois da abertura da sessão: a cada 2 minutos; julgamento/diligência: 5; resto: 15; antigas: 60.
+ * Perto e depois da abertura da sessão: a cada 2 minutos; julgamento recente/diligência: 5; resto: 15; antigas: 60.
+ * Paradas há mais de 180 dias (sem diligência) saem do vigia: o portal deixa compras antigas para sempre em
+ * "seleção de fornecedores" sem homologar (ex.: dispensas de 2022), e o chat delas não responde como chat.
  */
+const DIA = 24 * 3600e3
+const MAX_IDADE = 180 * DIA
 function intervaloDe(p, agora = new Date()) {
   if (!p || p.homologada || ENCERRADA.test(p.situacao ?? '')) return null
   const t = agora.getTime()
   const abertura = msBrasilia(p.abertura ?? p.fimPropostas)
   if (Number.isNaN(abertura)) return 15 * MIN
   if (t < abertura - 30 * MIN) return null // a sala ainda não abriu: não há chat
+  const fim = msBrasilia(p.fimDisputa)
+  const idade = t - (Number.isNaN(fim) ? abertura : Math.max(abertura, fim))
+  if (p.diligencia) return t <= abertura + 12 * 3600e3 ? 2 * MIN : 5 * MIN
+  if (idade > MAX_IDADE) return null
   if (t <= abertura + 12 * 3600e3) return 2 * MIN
-  if (p.diligencia || p.julgamentoIniciado) return 5 * MIN
-  if (t <= abertura + 30 * 24 * 3600e3) return 15 * MIN
+  if (p.julgamentoIniciado && idade <= 90 * DIA) return 5 * MIN
+  if (idade <= 30 * DIA) return 15 * MIN
   return 60 * MIN
 }
 
@@ -93,7 +101,7 @@ function codigoLerChat(urls) {
       try {
         const r = await fetch(url, { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json' }, cache: 'no-store' });
         const corpo = r.ok ? await r.text() : '';
-        saida.push({ url, ok: r.ok, status: r.status, corpo: corpo.length > 1500000 ? '' : corpo });
+        saida.push({ url, ok: r.ok, status: r.status, grande: corpo.length > 1500000, corpo: corpo.length > 1500000 ? '' : corpo });
       } catch (e) { saida.push({ url, ok: false, status: 0, erro: String((e && e.message) || e).slice(0, 200) }); }
     }
     return saida;
@@ -113,6 +121,28 @@ function pareceChat(corpo) {
     if (Array.isArray(j)) return true
     return !!j && typeof j === 'object' && Object.values(j).some(Array.isArray)
   } catch { return false }
+}
+
+/**
+ * Resposta 2xx sem conteúdo (corpo vazio, "null" ou "{}"): chat sem mensagens. Só vale para o endereço aprendido
+ * do próprio portal; com um endereço de teste seria impossível distinguir de um endereço errado.
+ */
+function chatVazio(corpo) {
+  const t = String(corpo ?? '').trim()
+  return t === '' || t === 'null' || t === '{}'
+}
+
+/** Formato de um corpo que não parece chat, sem o conteúdo (só tipo, tamanho e nomes de campos). */
+function formatoDe(corpo) {
+  const t = String(corpo ?? '')
+  if (!t.trim()) return 'corpo vazio'
+  if (/^\s*</.test(t)) return `HTML (${t.length} caracteres)`
+  let j
+  try { j = JSON.parse(t) } catch { return `texto (${t.length} caracteres)` }
+  if (j === null) return 'null'
+  if (typeof j !== 'object') return typeof j
+  const chaves = Object.keys(j).slice(0, 8).map((k) => k.replace(/[^\w.-]/g, '').slice(0, 30))
+  return chaves.length ? `objeto {${chaves.join(', ')}}` : 'objeto vazio'
 }
 
 /**
@@ -177,10 +207,11 @@ function motivoFalha(respostas) {
   const lista = Array.isArray(respostas) ? respostas.filter(Boolean) : []
   if (!lista.length) return 'nenhum endereço do chat foi tentado'
   const ok = lista.filter((r) => r.ok)
+  if (ok.length) return `o portal respondeu, mas não no formato de chat (${ok.length} resposta(s): ${[...new Set(ok.map((r) => formatoDe(r.corpo)))].join('; ')})`
   if (ok.length) return `o portal respondeu, mas não no formato de chat (${ok.length} resposta(s))`
   const porStatus = {}
   for (const r of lista) { const k = r.status ? 'HTTP ' + r.status : 'sem resposta (rede)'; porStatus[k] = (porStatus[k] ?? 0) + 1 }
   return Object.entries(porStatus).map(([k, n]) => `${k} em ${n} endereço(s)`).join(', ')
 }
 
-module.exports = { motivoFalha, confirmarLeitura, CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }
+module.exports = { motivoFalha, chatVazio, formatoDe, confirmarLeitura, CANDIDATOS, msBrasilia, aprenderModelo, urlsDe, intervaloDe, devidas, codigoLerChat, pareceChat, sessaoRecusada, separarNovos, criarVigia }

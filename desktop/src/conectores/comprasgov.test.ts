@@ -45,6 +45,18 @@ describe('Compras.gov.br', () => {
     expect(cg.interessa('https://sso.acesso.gov.br/login')).toBe(false)
     expect(cg.interessa('https://exemplo.com/comprasnet-disputa/api')).toBe(false)
     expect(cg.tituloDaChave(compra)).toBe('UASG 158419 · Pregão 90012/2026')
+    expect(cg.tituloDaChave('39302406000132022')).toBe('UASG 393024 · Dispensa 13/2022')
+    expect(cg.tituloDaChave('24010607002972022')).toBe('UASG 240106 · Inexigibilidade 297/2022')
+  })
+
+  it('dá o nome certo da modalidade e corrige títulos antigos que diziam "Pregão"', () => {
+    expect(cg.tituloParticipacao({ unidade: 'BASE NAVAL', uasg: '393024', modalidade: 6, numero: '13/2022' })).toBe('BASE NAVAL · Dispensa 13/2022')
+    expect(cg.tituloParticipacao({ unidade: '', uasg: '158419', modalidade: 5, numero: '90012/2026' })).toBe('UASG 158419 · Pregão 90012/2026')
+    expect(cg.tituloParticipacao({ uasg: '1', modalidade: 42, numero: '1/2026' })).toBe('UASG 1 · Compra 1/2026')
+    expect(cg.corrigirTitulo('UASG 393024 · Pregão 13/2022', '39302406000132022')).toBe('UASG 393024 · Dispensa 13/2022')
+    expect(cg.corrigirTitulo('Material de limpeza', '39302406000132022')).toBe('Material de limpeza')
+    expect(cg.corrigirTitulo('UASG 158419 · Pregão 90012/2026', compra)).toBe('UASG 158419 · Pregão 90012/2026')
+    expect(cg.corrigirTitulo(undefined, '39302406000132022')).toBeUndefined()
   })
 
   it('percebe o login pelo cabeçalho de autorização, sem ler o token', () => {

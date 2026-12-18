@@ -147,7 +147,43 @@ describe('motivoFalha', () => {
   const { motivoFalha } = v
   it('resume os status sem expor o corpo', () => {
     expect(motivoFalha([{ ok: false, status: 404 }, { ok: false, status: 404 }, { ok: false, status: 0 }])).toBe('HTTP 404 em 2 endereço(s), sem resposta (rede) em 1 endereço(s)')
-    expect(motivoFalha([{ ok: true, status: 200, corpo: '<html>' }])).toBe('o portal respondeu, mas não no formato de chat (1 resposta(s))')
+    expect(motivoFalha([{ ok: true, status: 200, corpo: '<html>' }])).toBe('o portal respondeu, mas não no formato de chat (1 resposta(s): HTML (6 caracteres))')
+    // Só o formato vai para o registro: nomes de campos, nunca os valores.
+    expect(motivoFalha([{ ok: true, status: 200, corpo: '{"erro":"segredo"}' }, { ok: true, status: 200, corpo: '' }])).toBe('o portal respondeu, mas não no formato de chat (2 resposta(s): objeto {erro}; corpo vazio)')
     expect(motivoFalha([])).toBe('nenhum endereço do chat foi tentado')
+  })
+})
+
+// Caso real de 18/12/2026: duas dispensas de 2022 (modalidade 06) presas em "seleção de fornecedores" (PD, julgamento
+// iniciado, sem homologação) eram lidas a cada 5 minutos e o chat delas respondia 200 sem formato de chat.
+describe('compras antigas presas em julgamento', () => {
+  const hoje = new Date('2026-12-18T10:00:00-03:00')
+  const dispensa = (extra = {}) => ({ chave: '39302406000132022', origem, modalidade: 6, situacao: 'Publicada', abertura: '2022-12-09T08:00:01.391351', fimDisputa: '2022-12-09T18:00:00', julgamentoIniciado: true, homologada: false, ...extra })
+
+  it('não entram no vigia (nem geram aviso de falha)', () => {
+    expect(v.intervaloDe(dispensa(), hoje)).toBeNull()
+    expect(v.intervaloDe(dispensa({ chave: '24010606002972022', abertura: '2022-12-08T08:00:05.763357', fimDisputa: '2022-12-08T14:00:00' }), hoje)).toBeNull()
+    expect(v.devidas([dispensa()], {}, hoje)).toEqual([])
+  })
+
+  it('continuam no vigia com diligência em andamento', () => {
+    expect(v.intervaloDe(dispensa({ diligencia: true }), hoje)).toBe(5 * 60_000)
+  })
+
+  it('pregões e dispensas ativos seguem sendo lidos', () => {
+    expect(v.intervaloDe(dispensa({ abertura: '2026-12-18T08:00:00', fimDisputa: null }), hoje)).toBe(2 * 60_000)
+    expect(v.intervaloDe(dispensa({ abertura: '2026-11-10T09:00:00', fimDisputa: null }), hoje)).toBe(5 * 60_000) // julgamento há 38 dias
+    expect(v.intervaloDe(dispensa({ abertura: '2026-08-10T09:00:00', fimDisputa: null }), hoje)).toBe(60 * 60_000) // julgamento há 4 meses
+    expect(v.intervaloDe(dispensa({ abertura: '2026-08-10T09:00:00', fimDisputa: null, julgamentoIniciado: false }), hoje)).toBe(60 * 60_000)
+    // A idade conta do fim da disputa quando ele é posterior à abertura.
+    expect(v.intervaloDe(dispensa({ abertura: '2026-05-01T09:00:00', fimDisputa: '2026-07-01T09:00:00' }), hoje)).toBe(60 * 60_000)
+    expect(v.intervaloDe(dispensa({ abertura: '2026-05-01T09:00:00', fimDisputa: null }), hoje)).toBeNull()
+  })
+})
+
+describe('chatVazio', () => {
+  it('aceita só respostas sem conteúdo', () => {
+    for (const c of ['', '  ', 'null', '{}']) expect(v.chatVazio(c)).toBe(true)
+    for (const c of ['<html></html>', '{"erro":"x"}', '[]x', 'ok']) expect(v.chatVazio(c)).toBe(false)
   })
 })

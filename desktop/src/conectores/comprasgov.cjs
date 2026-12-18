@@ -41,10 +41,26 @@ const indicaLogin = (url, cabecalhos) => HOSTS.test(host(url)) && /comprasnet[-/
 
 const paginaDoPortal = (url) => /^https:\/\//.test(url) && HOSTS.test(host(url))
 
+/** Modalidades do Compras.gov.br (ModalidadeCompraEnum do portal); a chave traz o código nos dígitos 7 e 8. */
+const MODALIDADES = { 1: 'Convite', 2: 'Tomada de preço', 3: 'Concorrência', 4: 'Concorrência internacional', 5: 'Pregão', 6: 'Dispensa', 7: 'Inexigibilidade', 8: 'Cotação', 12: 'Credenciamento', 20: 'Concurso', 25: 'Diálogo competitivo', 26: 'Diálogo competitivo', 99: 'RDC' }
+const nomeModalidade = (codigo) => MODALIDADES[Number(codigo)] ?? 'Compra'
+
 /** Título amigável da compra a partir da chave. */
 function tituloDaChave(chave) {
   if (!/^\d{17}$/.test(chave)) return chave
-  return `UASG ${chave.slice(0, 6)} · Pregão ${Number(chave.slice(8, 13))}/${chave.slice(13)}`
+  return `UASG ${chave.slice(0, 6)} · ${nomeModalidade(chave.slice(6, 8))} ${Number(chave.slice(8, 13))}/${chave.slice(13)}`
+}
+
+/** Título de uma participação ("Unidade · Dispensa 13/2022"). */
+const tituloParticipacao = (p) => `${p.unidade || 'UASG ' + p.uasg} · ${nomeModalidade(p.modalidade)} ${p.numero}`
+
+/**
+ * Títulos gravados por versões antigas chamavam toda compra de "Pregão" (UASG 393024 · Pregão 13/2022).
+ * Só corrige esse formato automático; um título escolhido no LicitaForce fica como está.
+ */
+function corrigirTitulo(titulo, chave) {
+  if (typeof titulo !== 'string' || !/^\d{17}$/.test(String(chave)) || chave.slice(6, 8) === '05') return titulo
+  return titulo === `UASG ${chave.slice(0, 6)} · Pregão ${Number(chave.slice(8, 13))}/${chave.slice(13)}` ? tituloDaChave(chave) : titulo
 }
 
 // ---------- leitura tolerante de JSON ----------
@@ -389,4 +405,4 @@ const participacoesDe = (ctx) => [...(ctx.participacoes?.values() ?? [])]
 // Peças de leitura tolerante, reaproveitadas pelos conectores dos outros portais (generico.cjs).
 const interno = { objetos, pegar, textoDe, lerMensagem, lerItem, lerRanking, K_TEXTO }
 
-module.exports = { interno, id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe, horaBrasilia, chaveDaCompra, salaDe, participacoesDe, faseDe }
+module.exports = { interno, id, nome, entradas, disputas, paginaDoPortal, chaveDaUrl, interessa, interessaWs, indicaLogin, tituloDaChave, tituloParticipacao, corrigirTitulo, nomeModalidade, lerResposta, lerQuadroWs, itensDe, faseAberta, faseFinal, codigoEnviarLance, apiBaseDe, horaBrasilia, chaveDaCompra, salaDe, participacoesDe, faseDe }
