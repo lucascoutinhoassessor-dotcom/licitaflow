@@ -672,18 +672,20 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   // 3. Histórico: editais publicados nos últimos 3 anos (o mesmo período da Análise de mercado), do dia mais recente
   //    para o mais antigo (o que mais se procura fica pronto primeiro). Cada modalidade tem o seu cursor
   //    ("historico-<m>" = "dia de publicação:página:total de páginas") e todas andam ao mesmo tempo, até 3 páginas
-  //    por vez. Roda com a varredura em dia e parada (esperando a próxima) e também de madrugada (0h-6h em Brasília,
-  //    quando o PNCP responde melhor) mesmo com a varredura andando, aí com no máximo 1/3 das consultas.
+  //    por vez. Roda sempre que a varredura está em dia: parada (esperando a próxima), com tudo o que sobrou da rodada;
+  //    andando, com no máximo 1/3 das consultas de madrugada (0h-6h em Brasília, quando o PNCP responde melhor) e 1/5
+  //    de dia. Até 18/12/2026 só rodava de madrugada ou com a varredura parada, e os pregões (~35 páginas por dia de
+  //    publicação) avançavam poucos dias por noite.
   //    É a etapa que mais escreve: fica de fora já na economia de escrita (e no nível crítico).
   const horaSP = (hoje.getUTCHours() + 21) % 24
   const madrugada = horaSP < 6
-  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && varreduraEmDia && (varreduraParada || madrugada)) await etapa('historico', async () => {
+  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && varreduraEmDia) await etapa('historico', async () => {
     const limite = dia(new Date(hoje.getTime() - HISTORICO_DIAS * 86400_000))
     const anterior = (d) => dia(new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) - 86400_000))
     // Cursor antigo (único, "dia:modalidade:página"): todas as modalidades retomam do dia em que ele parou.
     const [diaAntigo] = String(estado.historico ?? '').split(':')
     const inicio = /^\d{8}$/.test(diaAntigo ?? '') ? diaAntigo : anterior(dia(hoje))
-    let resta = varreduraParada ? Math.max(0, pncp.restantes() - 2) : Math.floor(maxConsultas / 3)
+    let resta = varreduraParada ? Math.max(0, pncp.restantes() - 2) : Math.floor(maxConsultas / (madrugada ? 3 : 5))
     const reservar = () => (resta > 0 && pncp.restantes() > 1 ? (resta--, true) : false)
     const cursores = {}
     const res = await Promise.allSettled(MODALIDADES_HISTORICO.map(async (m) => {

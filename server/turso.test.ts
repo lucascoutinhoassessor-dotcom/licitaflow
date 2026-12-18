@@ -371,6 +371,24 @@ describe('histórico de 3 anos', () => {
   })
 })
 
+describe('histórico durante o dia', () => {
+  it('anda também com a varredura em andamento, com 1/5 das consultas', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const hoje = new Date('2026-12-18T17:00:00Z') // 14h em Brasília
+    const est = (c: string, v: string) => ["insert or replace into coleta_estado(chave,valor,atualizado_em) values(?,?,datetime('now'))", [c, v]]
+    await t.pipeline([
+      // Varredura em dia (terminou há 2 h) e já recomeçada: não está parada.
+      est('carga', '20261218:0:1'), est('carga_limite', '20991231'), est('carga_completa_em', new Date(hoje.getTime() - 2 * 3600_000).toISOString()),
+      est('historico', '20251001:0:1'),
+    ] as never)
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }))
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, hoje, prazo: Date.now() + 40_000, maxConsultas: 45, intervaloMs: 0 })
+    const hist = feitos.filter((f: { etapa: string }) => f.etapa === 'historico')
+    expect(hist.length).toBeGreaterThan(0)
+    expect(hist.length).toBeLessThanOrEqual(9)
+  })
+})
+
 describe('carga contínua e documentos compactados', () => {
   it('retoma a página pendente do dia anterior sem reiniciar a modalidade', async () => {
     const t=tursoLocal(); await t.prepararEsquema()
