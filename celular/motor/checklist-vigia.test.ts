@@ -52,4 +52,12 @@ describe('orientações no Sentinela Android', () => {
     expect(inicio?.ajuste).toBeUndefined()
     expect(checklist.itens.find((i) => i.id === 'sobrepor')?.liberado).toBe(true)
   })
+  it('vigia ligado e sessão detectada aparecem em verde, como os ajustes liberados', () => {
+    const ok = prepararChecklistVigia({ vigiaLigado: true, portalLogado: true, permissoes: { notificacoes: true } })
+    expect(ok.itens.find((i) => i.id === 'vigia')).toMatchObject({ liberado: true, urgente: false })
+    expect(ok.itens.find((i) => i.id === 'portal')).toMatchObject({ liberado: true, urgente: false })
+    const nao = prepararChecklistVigia({ vigiaLigado: false, portalLogado: false })
+    expect(nao.itens.find((i) => i.id === 'vigia')).toMatchObject({ liberado: false, urgente: true })
+    expect(nao.itens.find((i) => i.id === 'portal')).toMatchObject({ liberado: false, urgente: true })
+  })
 })

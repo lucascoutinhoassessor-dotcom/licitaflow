@@ -7,12 +7,12 @@ export function prepararChecklistVigia({ permissoes: p, bateriaLegada, portalLog
   const itens = [
     {
       id: 'vigia', titulo: 'Vigia ligado', estado: vigiaLigado ? 'Ativo no celular' : 'Vigia desligado',
-      urgente: !vigiaLigado, acao: 'Ir ao controle do vigia',
+      liberado: !!vigiaLigado, urgente: !vigiaLigado, acao: 'Ir ao controle do vigia',
       passo: 'Necessário para acompanhar pelo celular. Use o botão “Ligar o vigia” nesta tela.',
     },
     {
       id: 'portal', titulo: 'Sessão no Compras.gov.br', estado: portalLogado ? 'Sessão detectada; confira a última leitura' : 'Sem sessão confirmada',
-      urgente: !portalLogado, acao: 'Abrir Compras.gov.br',
+      liberado: !!portalLogado, urgente: !portalLogado, acao: 'Abrir Compras.gov.br',
       passo: 'Necessário para ler o chat autenticado. Entre no site oficial; se o portal encerrar a sessão, entre novamente.',
     },
     {
