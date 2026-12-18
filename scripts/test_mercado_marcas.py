@@ -78,6 +78,7 @@ class Rodada(unittest.TestCase):
         # Próxima rodada: lê a loja do disco e só consulta o que falta.
         self.consultas.clear()
         loja2 = m.Loja(self.tmp / 'loja')
+        loja2.janela = m.janela(date(2026, 12, 18))[2]
         self.assertEqual(m.fila(loja2, date(2026, 12, 18)), [30])
         original = self.baixar
         self.baixar = lambda url: {'resultado': [], 'totalRegistros': 0, 'paginasRestantes': 0} if 'codigo=30' in url else original(url)
@@ -94,6 +95,7 @@ class Rodada(unittest.TestCase):
             (m.HISTORICO / f'{mes}.json.gz').write_bytes(gzip.compress(b'{}'))
         loja = m.Loja(self.tmp / 'cad')
         loja.pdms = [1]
+        loja.janela = m.janela(date(2026, 12, 1))[2]
         def dados(n):
             loja.guardar_pdm(1, [[f'2026-{mes}-02', 'SP', 'ACME', 1.0, n] for mes in ('08', '09', '10', '11')], '2026-12-01')
         dados(1)
@@ -109,9 +111,34 @@ class Rodada(unittest.TestCase):
     def test_fila_refaz_ativos_antes_dos_vazios(self):
         loja = m.Loja(self.tmp / 'vazia')
         loja.pdms = [1, 2, 3, 4]
-        loja.consultas = {'1': ['2026-12-01', 0], '2': ['2026-12-01', 5], '3': ['2026-12-16', 5]}
+        loja.janela = 'J'
+        loja.consultas = {'1': ['2026-12-01', 0, 'J'], '2': ['2026-12-01', 5, 'J'], '3': ['2026-12-16', 5, 'J']}
         self.assertEqual(m.fila(loja, date(2026, 12, 17)), [4, 2])
         self.assertEqual(m.fila(loja, date(2027, 2, 1)), [4, 2, 3, 1])
+
+
+    def test_janela_nova_reconsulta_tudo_e_nao_publica_meses_pela_metade(self):
+        loja = m.Loja(self.tmp / 'janela')
+        r = m.rodar(5, date(2026, 12, 17), lambda u: {'resultado': [], 'totalRegistros': 0, 'paginasRestantes': 0} if 'codigo=30' in u else self.baixar(u), loja)
+        self.assertTrue(r['completa'])
+        # Consultas da versão anterior (sem janela gravada) também voltam para a fila.
+        loja.consultas['10'] = loja.consultas['10'][:2]
+        self.assertEqual(m.fila(loja, date(2026, 12, 18)), [10])
+        # O panorama ganha meses mais antigos: a janela muda e todas as consultas voltam para a fila.
+        (m.HISTORICO / '2025-01.json.gz').write_bytes(gzip.compress(b'{}'))
+        loja.janela = m.janela(date(2026, 12, 18))[2]
+        self.assertEqual(loja.janela, '2024-07-01')
+        self.assertFalse(loja.completa())
+        self.assertEqual(m.fila(loja, date(2026, 12, 18)), [10, 20, 30])
+        r = m.publicar(loja, date(2026, 12, 18))
+        self.assertEqual((r['consultados'], r['completa'], r['gravados']), (0, False, []))
+        # Já a janela que encolhe (o mês mais antigo sai) não reconsulta nada.
+        loja.janela = '2024-07-01'
+        for p in (10, 20, 30):
+            loja.guardar_pdm(p, [], '2026-12-18')
+        (m.HISTORICO / '2025-01.json.gz').unlink()
+        self.assertEqual(m.publicar(loja, date(2026, 12, 19))['completa'], True)
+        self.assertEqual(m.fila(loja, date(2026, 12, 19)), [])
 
 
 if __name__ == '__main__':
