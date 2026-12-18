@@ -1,0 +1,63 @@
+name: Atualizar marcas da Análise de mercado
+
+# Levantamento das marcas do panorama a partir do Painel de Preços, um PDM de material por consulta (~20 mil).
+# A primeira passada leva umas 7 horas: roda duas vezes por dia, cada vez continua de onde parou. Depois disso só
+# reconsulta os PDMs vencidos (com compras a cada 7 dias, vazios a cada 45). O que já foi consultado fica no cache do
+# Actions (pasta dados-mercado-marcas/, fora do git); na main vão só os arquivos por mês e o andamento.
+# Detalhes em docs/carga-mercado/marcas.md.
+on:
+  schedule:
+    - cron: '7 4 * * *'  # 01:07 em Brasília
+    - cron: '7 16 * * *' # 13:07 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atualizar-marcas
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testes da carga
+        run: python3 scripts/test_mercado_marcas.py
+      - name: Recuperar o que já foi consultado
+        uses: actions/cache/restore@v4
+        with:
+          path: dados-mercado-marcas
+          key: marcas-loja-${{ github.run_id }}
+          restore-keys: marcas-loja-
+      - name: Consultar um lote de PDMs e montar os arquivos
+        run: python3 scripts/mercado_marcas.py rodar --minutos 300
+      - name: Guardar o que foi consultado
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: dados-mercado-marcas
+          key: marcas-loja-${{ github.run_id }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Conferir os arquivos novos com as telas
+        run: npx vitest run server/mercado-historico src/pages/app/AnaliseMercado
+      - name: Publicar
+        run: |
+          git add -A server/dados-mercado-historico/marcas
+          if git diff --cached --quiet; then echo "Sem mudança nas marcas."; exit 0; fi
+          git config user.name "LicitaForce dados"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Atualiza as marcas da Análise de mercado"
+          git pull --rebase origin main
+          git push origin HEAD:main
