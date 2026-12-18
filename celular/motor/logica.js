@@ -22,10 +22,27 @@ export const POR_CICLO = 3
 const CHAVE = /^\d{17}$/
 
 /**
+ * Compra de dois anos atrás ou mais (o ano são os 4 últimos dígitos da chave): o portal deixa dispensas antigas para
+ * sempre em "seleção de fornecedores" e o chat delas não responde como chat. O computador já as tira do rodízio
+ * (intervaloDe, 180 dias); o celular não tem as datas, então usa o ano da compra.
+ */
+export function antigaDemais(chave, agora = new Date()) {
+  const ano = Number(String(chave).slice(-4))
+  return ano > 2000 && ano <= agora.getFullYear() - 2
+}
+
+/** Sem nenhuma leitura confirmada há mais de 10 minutos: só então o aparelho deixa de valer como vigia. */
+export const TOLERANCIA_LEITURA = 10 * MIN
+export function leituraVencida(ultimaISO, agora = Date.now()) {
+  const t = Date.parse(ultimaISO ?? '')
+  return Number.isNaN(t) || agora - t > TOLERANCIA_LEITURA
+}
+
+/**
  * Compras do Compras.gov.br a vigiar: as dos processos monitorados pelo Sentinela (canais) e as sessões do
  * Pregão ao Vivo/vigia. Sessão pausada ou encerrada pelo cliente fica de fora.
  */
-export function alvosDe(canais, sessoes) {
+export function alvosDe(canais, sessoes, agora = new Date()) {
   const mapa = new Map()
   for (const c of Object.values(canais ?? {})) {
     if (CHAVE.test(String(c?.compra ?? ''))) mapa.set(c.compra, { chave: c.compra, titulo: null, itens: [] })
@@ -36,7 +53,7 @@ export function alvosDe(canais, sessoes) {
     const a = mapa.get(s.chave) ?? { chave: s.chave, titulo: null, itens: [] }
     mapa.set(s.chave, { ...a, titulo: s.titulo ?? a.titulo, itens: vigiaItens.itensValidos(s.itens_monitorados) })
   }
-  return [...mapa.values()]
+  return [...mapa.values()].filter((a) => !antigaDemais(a.chave, agora))
 }
 
 /** Compras cuja leitura do chat venceu, as mais atrasadas primeiro. */
@@ -68,12 +85,16 @@ export const itensDevidos = (anterior, agora) => vigiaItens.itensDevidos(anterio
 export const codigoItens = (alvo) => (alvo.itens.length ? vigiaItens.codigoLerItens(vigiaItens.urlsItens(ORIGEM, alvo.chave, alvo.itens)) : null)
 export const sessaoRecusada = (r) => vigiaChat.sessaoRecusada(r)
 
-/** Respostas do chat → eventos novos e o cursor a gravar. null quando nenhuma resposta parece chat. */
-export function lerChat(respostas, anterior, { empresas = [], agora = new Date() } = {}) {
-  const boas = (respostas ?? []).filter((x) => x?.ok && vigiaChat.pareceChat(x.corpo))
+/**
+ * Respostas do chat → eventos novos e o cursor a gravar. null quando nenhuma resposta parece chat.
+ * [vazioVale]: resposta 2xx vazia ("", null, {}) conta como chat sem mensagens; só com o endereço que já leu um chat
+ * neste celular (com um endereço de teste seria impossível distinguir de um endereço errado).
+ */
+export function lerChat(respostas, anterior, { empresas = [], agora = new Date(), vazioVale = false } = {}) {
+  const boas = (respostas ?? []).filter((x) => x?.ok && (vigiaChat.pareceChat(x.corpo) || (vazioVale && !x.grande && vigiaChat.chatVazio(x.corpo))))
   if (!boas.length) return null
   const ctx = { empresas, agora }
-  const eventos = boas.flatMap((x) => comprasgov.lerResposta(x.url, x.corpo, ctx).eventos)
+  const eventos = boas.flatMap((x) => (vigiaChat.pareceChat(x.corpo) ? comprasgov.lerResposta(x.url, x.corpo, ctx).eventos : []))
   const { novos, vistos } = vigiaChat.separarNovos(eventos, anterior, agora)
   return { novos, vistos }
 }

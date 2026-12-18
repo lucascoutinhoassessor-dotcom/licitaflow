@@ -211,7 +211,7 @@ async function lerCompras() {
         const r = await lerNoPortal(L.codigoChat(modelo, alvo))
         if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
-        lido = r && L.lerChat(r, ant, ctx)
+        lido = r && L.lerChat(r, ant, { ...ctx, vazioVale: modelo === estado.modelo })
         if (lido) { estado.modelo = modelo; break }
       }
       if (lido) {
@@ -247,7 +247,9 @@ async function lerCompras() {
     }
     gravar('estado:' + org, estado)
   }
-  if (tentativas && !confirmadas) st.leituraFalhou = true
+  // Uma compra que não respondeu não derruba o aparelho: ele só deixa de valer como vigia quando nenhuma compra
+  // foi lida há mais de 10 minutos (cada falha continua espaçando a leitura daquela compra).
+  if (tentativas && !confirmadas && L.leituraVencida(ler(chaveUltimaLeitura(usuario, org), null))) st.leituraFalhou = true
   if (st.loginRecusado) { mudarStatus('O Compras.gov.br encerrou o login. Entre de novo no portal.'); return }
   if (st.leituraFalhou) {
     if (falhaLicitaForce) mudarStatus('O LicitaForce não confirmou o registro da leitura. O celular vai tentar de novo.')
