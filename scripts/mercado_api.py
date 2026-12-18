@@ -70,14 +70,32 @@ def baixar_json(url: str, tentativas: int = 4, espera: float = 5.0):
         time.sleep(espera * (n + 1))
 
 
-def _pagina_unica(dia: date, de: float, ate: float) -> dict:
-    q = urllib.parse.urlencode({'pagina': 1, 'tamanhoPagina': 500, 'situacaoCompraItemResultadoId': 1,
+def _pagina_unica(dia: date, de: float, ate: float, pagina: int = 1, extra: dict | None = None) -> dict:
+    q = urllib.parse.urlencode({**(extra or {}), 'pagina': pagina, 'tamanhoPagina': 500, 'situacaoCompraItemResultadoId': 1,
                                 'dataResultadoPncpInicial': dia.isoformat(), 'dataResultadoPncpFinal': dia.isoformat(),
                                 'valorTotalHomologadoInicial': f'{de:.2f}', 'valorTotalHomologadoFinal': f'{ate:.2f}'})
     d = baixar_json(f'{API}?{q}')
     if not isinstance(d, dict) or not isinstance(d.get('resultado'), list):
         raise ValueError(f'Resposta inesperada da API em {dia} ({de}–{ate})')
     return d
+
+
+def _mesmo_valor(dia: date, de: float, ate: float, total: int) -> list[dict]:
+    achados: dict = {}
+    for porte in (1, 2, 3, 4, 5):
+        extra = {'porteFornecedorId': porte}
+        d = _pagina_unica(dia, de, ate, 1, extra)
+        n = d.get('totalRegistros') or 0
+        linhas = list(d['resultado'])
+        for pagina in range(2, (n + 499) // 500 + 1):
+            linhas += _pagina_unica(dia, de, ate, pagina, extra)['resultado']
+        for r in linhas:
+            achados[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+    if len(achados) < total:   # porte fora de 1–5: percorre tudo sem filtro
+        for pagina in range(1, (total + 499) // 500 + 1):
+            for r in _pagina_unica(dia, de, ate, pagina)['resultado']:
+                achados[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+    return list(achados.values())
 
 
 def resultados_do_dia(dia: date) -> tuple[list[dict], int]:
@@ -97,7 +115,11 @@ def resultados_do_dia(dia: date) -> tuple[list[dict], int]:
         total = d.get('totalRegistros') or 0
         if total > len(d['resultado']):
             if ate - de < 0.02:
-                raise ValueError(f'{dia}: {total} resultados com o mesmo valor {de}')
+                # Centenas de resultados com o mesmo valor (itens repetidos de uma ata): separa pelo porte do fornecedor e,
+                # se ainda não couber, percorre as páginas tirando os repetidos.
+                for r in _mesmo_valor(dia, de, ate, total):
+                    todos[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+                continue
             meio = round((de * ate) ** 0.5 if de > 0 else min(ate / 2, 1000.0), 2)
             meio = min(max(meio, de + 0.01), ate - 0.01)
             faixas += [(de, meio), (meio, ate)]
