@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { prepararChecklistVigia } from './checklist-vigia.js'
 
 describe('orientações no Sentinela Android', () => {
-  it('distingue login, vigia e notificações bloqueadas dos ajustes opcionais', () => {
+  it('distingue login, vigia, notificações e exibição sobre outros apps dos ajustes opcionais', () => {
     const r = prepararChecklistVigia({ vigiaLigado: false, portalLogado: false, permissoes: { notificacoes: false, bateria: false, sobrepor: false } })
-    expect(r.itens.filter((i) => i.urgente).map((i) => i.id)).toEqual(['vigia', 'portal', 'notificacoes'])
-    expect(r.resumo).toContain('3 ajustes necessários pendentes')
-    expect(r.itens.find((i) => i.id === 'sobrepor')?.estado).toContain('Opcional')
+    expect(r.itens.filter((i) => i.urgente).map((i) => i.id)).toEqual(['vigia', 'portal', 'notificacoes', 'sobrepor'])
+    expect(r.resumo).toContain('4 ajustes necessários pendentes')
+    expect(r.itens.find((i) => i.id === 'sobrepor')?.estado).toContain('Necessário')
   })
 
   it('não toma permissão do app ou ajuste do fabricante como comprovação de entrega', () => {
@@ -38,8 +38,7 @@ describe('orientações no Sentinela Android', () => {
     const bateria = negado.itens.find((i) => i.id === 'bateria')
     const sobrepor = negado.itens.find((i) => i.id === 'sobrepor')
     expect(bateria).toMatchObject({ liberado: false, alternativa: 'detalhes', passo: expect.stringContaining('exiba todos os apps') })
-    expect(sobrepor).toMatchObject({ liberado: false, passo: expect.stringContaining('não garante') })
-    expect(sobrepor?.urgente).toBeUndefined()
+    expect(sobrepor).toMatchObject({ liberado: false, urgente: true, passo: expect.stringContaining('congela') })
     const depoisDaVolta = prepararChecklistVigia({ permissoes: { bateria: true, sobrepor: true } })
     expect(depoisDaVolta.itens.find((i) => i.id === 'bateria')?.liberado).toBe(true)
     expect(depoisDaVolta.itens.find((i) => i.id === 'sobrepor')?.liberado).toBe(true)

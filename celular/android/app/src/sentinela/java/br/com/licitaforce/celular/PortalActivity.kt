@@ -127,6 +127,7 @@ class PortalActivity : Activity() {
             caixa.removeView(s.portal)
             s.contextoPortal.value.baseContext = applicationContext
             anexado = false
+            s.abrigar()
             s.conferirLogin()
         }
         super.onPause()

@@ -142,7 +142,7 @@ export const TUTORIAIS: Tutorial[] = [
       'No app LicitaForce Sentinela, abra “Configurar o celular”. Toque em “Liberar” apenas no ajuste de que precisa. Os nomes das telas variam de acordo com a versão do Android e a marca do aparelho.',
       'Permita as notificações para ver os avisos do app. Se também usa o app LicitaForce para receber o sino da conta, confira as notificações nele.',
       'Se o sinal parar com a tela apagada, confira “Bateria sem restrição” para o Sentinela. Isso permite que o app continue trabalhando em segundo plano e pode aumentar o consumo de bateria.',
-      'Se quiser que o Sentinela tente voltar à tela quando o Android o encerrar, avalie “Aparecer sobre outros apps”. Em celulares que oferecem “Início automático”, habilite-o apenas para o Sentinela se quiser que ele tente voltar sozinho. Só toque em “Já liberei” depois de conferir a configuração.',
+      'Libere “Aparecer sobre outros apps” para o Sentinela: sem isso, o Android congela o vigia poucos minutos depois de você sair do app, mesmo com a tela ligada. Em celulares que oferecem “Início automático”, habilite-o apenas para o Sentinela se quiser que ele tente voltar sozinho. Só toque em “Já liberei” depois de conferir a configuração.',
       'Volte ao painel e confira se o vigia está ligado. Se precisar manter as restrições, acompanhe pelo Pregão ao Vivo no computador ou consulte o portal oficial.',
     ],
     dica: 'Não é preciso ativar um serviço de acessibilidade nem escolher “Permitir configurações restritas” para seguir este guia.',

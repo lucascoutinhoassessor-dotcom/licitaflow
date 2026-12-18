@@ -19,7 +19,12 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.webkit.CookieManager
 import android.os.Message
+import android.graphics.PixelFormat
+import android.provider.Settings
+import android.view.Gravity
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -189,6 +194,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
         principal.removeCallbacks(ciclo)
         principal.removeCallbacks(recriarPaginas)
         soltarTrava()
+        desfazerAbrigo()
         runCatching { painel.destroy() }
         runCatching { portal.destroy() }
         instancia = null
@@ -227,7 +233,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
 
     @SuppressLint("JavascriptInterface")
     private fun criarWebViews() {
-        painel = WebView(contextoPainel.value)
+        painel = WebViewVigia(contextoPainel.value)
         configurar(painel)
         painel.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -244,7 +250,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
         painel.addJavascriptInterface(PontePainel(), "LFNativo")
         painel.loadUrl(PAINEL)
 
-        portal = WebView(contextoPortal.value)
+        portal = WebViewVigia(contextoPortal.value)
         configurar(portal)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(portal, true)
@@ -299,6 +305,47 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
         portal.addJavascriptInterface(PontePortal(), "LFPortal")
         portal.loadUrl(ENTRADA)
         paginasProntas = true
+        abrigar()
+    }
+
+    /**
+     * Sem janela, o WebView dá a página como escondida e o Chromium a congela uns 5 minutos depois (o sinal e a
+     * leitura param até a página ser recarregada; o celular ficava "sem sinal" no site com o app fechado, mesmo de
+     * tela ligada). Enquanto nenhuma tela do app mostra o painel ou o portal, eles ficam numa janela de 1 pixel,
+     * transparente e sem toque, por cima dos outros apps (permissão "Aparecer sobre outros apps"). As telas do app
+     * tiram as páginas daqui ao abrir e as devolvem ao fechar. Sem a permissão, fica como antes.
+     */
+    private var abrigo: FrameLayout? = null
+
+    fun abrigar() {
+        principal.post {
+            if (!paginasProntas) return@post
+            val soltas = listOf(painel, portal).filter { it.parent == null }
+            if (soltas.isEmpty() || !Settings.canDrawOverlays(this)) return@post
+            val caixa = abrigo ?: criarAbrigo() ?: return@post
+            val tela = resources.displayMetrics
+            for (w in soltas) runCatching { caixa.addView(w, FrameLayout.LayoutParams(tela.widthPixels, tela.heightPixels)) }
+        }
+    }
+
+    private fun criarAbrigo(): FrameLayout? = runCatching {
+        val caixa = FrameLayout(this)
+        val p = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START; alpha = 0f; title = "LicitaForce vigia" }
+        (getSystemService(WINDOW_SERVICE) as WindowManager).addView(caixa, p)
+        abrigo = caixa
+        caixa
+    }.getOrNull()
+
+    private fun desfazerAbrigo() {
+        val caixa = abrigo ?: return
+        abrigo = null
+        caixa.removeAllViews()
+        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(caixa) }
     }
 
     /**
@@ -349,7 +396,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun criarJanelaFilha(): WebView {
-        val filha = WebView(contextoPortal.value)
+        val filha = WebViewVigia(contextoPortal.value)
         configurar(filha)
         CookieManager.getInstance().setAcceptThirdPartyCookies(filha, true)
         filhas.add(filha)
