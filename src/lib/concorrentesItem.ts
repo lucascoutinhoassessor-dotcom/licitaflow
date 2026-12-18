@@ -1,4 +1,4 @@
-import type { AtasCompra, DecisaoDoTermo, TipoOcorrencia } from './atas'
+import { doComprasGov, pesoFonte, type AtasCompra, type DecisaoDoTermo, type TipoOcorrencia } from './atas'
 import type { ItemCompraFederal } from './compraFederal'
 import { apenasDigitos } from './format'
 
@@ -110,9 +110,9 @@ export function concorrentesDoItem(item: ItemCompraFederal, todos: ItemCompraFed
 
   // O termo e o portal podem registrar propostas do próprio item ou grupo mesmo sem preço.
   // Propostas do portal primeiro: são o registro oficial da disputa, e a leitura de PDF só completa o que faltar.
-  const secoes = [...(atas?.itens ?? [])].sort((a, b) => Number(b.fonte === 'portal') - Number(a.fonte === 'portal'))
+  const secoes = [...(atas?.itens ?? [])].sort((a, b) => pesoFonte(b.fonte) - pesoFonte(a.fonte))
   for (const sec of secoes) {
-    const portal = sec.fonte === 'portal'
+    const portal = doComprasGov(sec.fonte)
     const doItem = sec.tipo === 'item'
       ? escopo !== 'grupo' && sec.numero === (portal || sec.fonte === 'termo-comprasgov' ? item.numeroPortal ?? item.numero : item.numero)
       : escopo !== 'item' && sec.numero === item.grupo
@@ -188,7 +188,7 @@ export function atasComItensDoPortalConfirmados(
   const itensPortal = new Set(numeros), gruposPortal = new Set(grupos)
   return {
     ...atas,
-    itens: atas.itens?.filter(i => i.fonte !== 'portal' ||
+    itens: atas.itens?.filter(i => !doComprasGov(i.fonte) ||
       (compraConfirmada && (i.tipo === 'item' ? itensPortal : gruposPortal).has(i.numero))),
   }
 }

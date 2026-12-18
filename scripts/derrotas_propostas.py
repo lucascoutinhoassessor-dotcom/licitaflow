@@ -9,6 +9,9 @@ Uso:
 
   python3 scripts/derrotas_propostas.py enviar SAIDA --url https://licitaforce.com.br   (só no GitHub Actions: usa o token OIDC)
 
+  Com --ranking ARQUIVO.db, o `montar` também guarda o ranking de cada item (scripts/ranking_itens.py), e
+  python3 scripts/derrotas_propostas.py enviar-ranking ARQUIVO.db   manda só as compras que mudaram.
+
 Saída: SAIDA/manifesto.json e SAIDA/<2 hex de sha256(cnpj)>.json.gz (256 partes).
 Cada parte é {cnpj: empresa}, empresa = {
   "n": nome,
@@ -252,10 +255,10 @@ def token_github() -> str:
         return json.load(r)['value']
 
 
-def postar(url: str, corpo: dict, tentativas: int = 5) -> dict:
+def postar(url: str, corpo: dict, tentativas: int = 5, perfil: str = 'derrotas-carga') -> dict:
     dados = json.dumps(corpo).encode()
     for n in range(tentativas):
-        req = urllib.request.Request(f'{url}/api/resultados?perfil=derrotas-carga', data=dados, method='POST',
+        req = urllib.request.Request(f'{url}/api/resultados?perfil={perfil}', data=dados, method='POST',
                                      headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {token_github()}', **UA})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
@@ -282,9 +285,39 @@ def enviar(saida: Path, url: str, versao: str):
     print('concluída', postar(url, {'versao': versao, 'concluir': True, 'manifesto': manifesto}), flush=True)
 
 
+LOTE_RANKING_BYTES = 2_800_000  # base64 do lote abaixo do limite de corpo da Vercel (4,5 MB)
+
+
+def postar_ranking(url: str, corpo: dict) -> dict:
+    return postar(url, corpo, perfil='ranking-carga')
+
+
+def enviar_ranking(banco: Path, url: str, versao: str):
+    """Pergunta ao servidor quais compras mudaram (pelo hash) e manda só essas, em lotes."""
+    import base64
+    from ranking_itens import compras
+    depois, total, enviadas = '', 0, 0
+    while lista := compras(banco, depois, 2000):
+        depois = lista[-1][0]
+        total += len(lista)
+        mudaram = set(postar_ranking(url, {'versao': versao, 'conferir': [[c, h] for c, h, _ in lista]})['mudaram'])
+        lote, tamanho = [], 0
+        for c, h, gz in lista:
+            if c not in mudaram:
+                continue
+            b = base64.b64encode(gz).decode()
+            if lote and tamanho + len(b) > LOTE_RANKING_BYTES:
+                postar_ranking(url, {'versao': versao, 'gravar': lote}); enviadas += len(lote); lote, tamanho = [], 0
+            lote.append([c, h, b]); tamanho += len(b) + 40
+        if lote:
+            postar_ranking(url, {'versao': versao, 'gravar': lote}); enviadas += len(lote)
+        print(f'ranking: {total} compras conferidas, {enviadas} enviadas', flush=True)
+    print(json.dumps({'ranking': {'compras': total, 'enviadas': enviadas}}), flush=True)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument('acao', choices=['montar', 'enviar'])
+    p.add_argument('acao', choices=['montar', 'enviar', 'enviar-ranking'])
     p.add_argument('saida', type=Path)
     p.add_argument('--de', default='2022-01')
     p.add_argument('--ate', default=date.today().strftime('%Y-%m'))
@@ -294,7 +327,16 @@ def main(argv=None):
     p.add_argument('--url', default='https://licitaforce.com.br')
     p.add_argument('--pausa', type=float, default=20.0, help='segundos entre um mês e outro')
     p.add_argument('--versao', default=datetime.now(timezone.utc).strftime('%Y%m%d') + '-0')
+    p.add_argument('--ranking', type=Path, help='SQLite onde guardar também o ranking de cada item')
     a = p.parse_args(argv)
+    if a.acao == 'enviar-ranking':
+        if not re.fullmatch(r'\d{8}-\d{1,14}', a.versao):
+            raise ValueError('versão inválida')
+        return enviar_ranking(a.saida, a.url.rstrip('/'), a.versao)
+    ranking = None
+    if a.ranking:
+        from ranking_itens import Ranking
+        ranking = Ranking(a.ranking)
     if a.acao == 'enviar':
         if not re.fullmatch(r'\d{8}-\d{1,14}', a.versao):
             raise ValueError('versão inválida')
@@ -305,6 +347,8 @@ def main(argv=None):
         mont = Montador(ate)
         for mes, f in sorted(lista):
             mont.ler(f, mes)
+            if ranking:
+                ranking.ler(f, mes)
         man = gravar(mont, a.saida, min(m for m, _ in lista), ate)
     else:
         a.pasta.mkdir(parents=True, exist_ok=True)
@@ -319,11 +363,15 @@ def main(argv=None):
                 print(mes, 'ainda sem arquivo', flush=True)
                 continue
             mont.ler(arq, mes)
+            if ranking:
+                ranking.ler(arq, mes)
             arq.unlink()
             print(mes, mont.recibo[-1], f'{time.time() - t:.0f}s', flush=True)
         man = gravar(mont, a.saida, a.de, a.ate)
         conferir(man, a.minimo_empresas)
-    print(json.dumps({k: man[k] for k in ('de', 'ate', 'total', 'bytes')}, ensure_ascii=False))
+    if ranking:
+        man['ranking'] = ranking.fechar()
+    print(json.dumps({k: man[k] for k in ('de', 'ate', 'total', 'bytes', 'ranking') if k in man}, ensure_ascii=False))
     return man
 
 
