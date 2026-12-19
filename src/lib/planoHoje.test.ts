@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-import { INDICADORES_PLANO, NIVEIS, nivelDe, percentual, PERIODOS_PLANO, progressoNivel, textoSequencia } from './planoHoje'
+import { formatarMeta, INDICADORES_PLANO, NIVEIS, nivelDe, percentual, PERIODOS_PLANO, PONTOS_META, progressoNivel, textoSequencia } from './planoHoje'
 
 const migracao = readFileSync('supabase/migrations/20261212140000_plano_de_hoje.sql', 'utf8')
+const equipe = readFileSync('supabase/migrations/20261220120000_metas_equipe_rotina_pessoal.sql', 'utf8')
 
 describe('Plano de hoje (tela)', () => {
   it('níveis iguais aos do banco', () => {
@@ -12,11 +13,18 @@ describe('Plano de hoje (tela)', () => {
     expect(doBanco).toEqual(NIVEIS)
   })
 
-  it('indicadores e períodos iguais aos aceitos pelo banco', () => {
-    const ind = /indicador text not null check \(indicador in \(([^)]+)\)\)/.exec(migracao)?.[1] ?? ''
+  it('indicadores, períodos e pontos iguais aos aceitos pelo banco (migração das metas da equipe)', () => {
+    const ind = /plano_metas_indicador_check check \(indicador in \(([^)]+)\)\)/.exec(equipe)?.[1] ?? ''
     expect([...ind.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort()).toEqual(Object.keys(INDICADORES_PLANO).sort())
-    const per = /periodo text not null check \(periodo in \(([^)]+)\)\)/.exec(migracao)?.[1] ?? ''
+    const per = /plano_metas_periodo_check check \(periodo in \(([^)]+)\)\)/.exec(equipe)?.[1] ?? ''
     expect([...per.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort()).toEqual(Object.keys(PERIODOS_PLANO).sort())
+    const pts = /function licitaflow_plano\.pontos_meta[\s\S]*?\$\$([\s\S]*?)\$\$/.exec(equipe)?.[1] ?? ''
+    expect(Object.fromEntries([...pts.matchAll(/when '(\w+)' then (\d+)/g)].map((m) => [m[1], Number(m[2])]))).toEqual(PONTOS_META)
+  })
+
+  it('formata reais e quantidades', () => {
+    expect(formatarMeta(38500.5, 'reais').replace(/\s/g, ' ')).toBe('R$ 38.500,50')
+    expect(formatarMeta(3)).toBe('3')
   })
 
   it('calcula o nível e o caminho até o próximo', () => {

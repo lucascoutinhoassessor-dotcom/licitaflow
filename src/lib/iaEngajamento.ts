@@ -57,7 +57,7 @@ export const nomeTela = (l: string) => TELAS.find(([v]) => v === l)?.[1] ?? l
 export interface ConfigEngajamento {
   ativo: boolean; ia_redige: boolean; revisao: boolean; tom: Tom; max_dia: number; dias: number[]
   manha: string | null; almoco: string | null; tarde: string | null; fim: string | null
-  descanso_dias: number; reserva: boolean; orientacao: string | null; plano_ativo: boolean
+  descanso_dias: number; reserva: boolean; orientacao: string | null; plano_ativo: boolean; rotina_pessoal?: boolean
 }
 export interface ModeloEngajamento { id: string; turno: Turno | 'qualquer'; gatilho: Gatilho; titulo: string; texto: string; link: string; ativo: boolean }
 export interface RegraCliente { org_id: string; pausado: boolean; max_dia: number | null; orientacao: string | null }

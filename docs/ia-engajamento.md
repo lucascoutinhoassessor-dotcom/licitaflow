@@ -81,3 +81,39 @@ falam do plano.
 8. **Master**: cada cliente mostra nível, pontos, sequência e o plano de hoje (`admin_plano_resumo`).
 
 Testes: `scripts/test-plano.mjs` (58 verificações), `src/lib/planoHoje.test.ts`, `src/pages/app/Metas.test.tsx`.
+
+## Metas da equipe e rotina pessoal (migração `20261220120000_metas_equipe_rotina_pessoal.sql`)
+
+**Metas da equipe** (`plano_metas`, página **Metas e pontos**):
+
+1. **Períodos**: dia, semana, mês, **trimestre** e **ano** (fuso de Brasília). Pontos por meta batida: 15 (dia), 30
+   (semana ou mês), 60 (trimestre), 120 (ano), em `licitaflow_plano.pontos_meta`.
+2. **Responsável**: o gestor (proprietário ou administrador) atribui a meta a um colaborador (não leitor) ou à empresa
+   toda. O colaborador cria metas só para si ou para a empresa toda e não muda nem encerra a meta que o gestor deu a ele.
+   Limites: 10 ativas por responsável, 40 por empresa.
+3. **Regra de contagem**: "só o que o responsável fizer" ou "tudo o que a equipe fizer". Quem fez: quem decidiu a
+   oportunidade, quem criou o processo ou o documento, o responsável do prazo; nas etapas do Kanban, o responsável do
+   processo (ou quem moveu o cartão).
+4. **Unidade**: quantidade ou reais (coluna gerada pelo indicador). **Valor ganho** = adjudicado (ou o proposto, se o
+   adjudicado está vazio) dos processos homologados/concluídos; **valor disputado** = estimado dos editais com proposta
+   enviada. O estimado nunca entra no valor ganho.
+5. **Fonte**: automática (o app conta), manual (só registros) ou mista. O indicador **livre** é sempre manual.
+6. **Registros manuais** (`plano_registros`): aparecem marcados como "manual", com quem fez, e o andamento mostra
+   "App" e "Manual" separados. Nada conta duas vezes: cada atividade tem uma chave (`licitaflow_plano.atividades`); o
+   mesmo processo não é registrado duas vezes na mesma meta, o registro de um processo que o app já contou é recusado e,
+   se o app passar a contar depois, o registro é ignorado no total (aparece como "ignorado").
+
+**Rotina pessoal** (Configurações → **Minha rotina de metas**; master liga em IA de engajamento → "Rotina pessoal de
+cada usuário"; nasce **desligada**):
+
+1. No fuso de cada pessoa: **planejamento** (8h), **acompanhamento** (12h) e **revisão** (17h), nos dias da rotina;
+   na segunda o planejamento vira o **da semana**, na sexta a revisão vira o **resumo da semana** e no último dia do mês
+   (qualquer dia da semana) sai o **fechamento**. Cada pessoa muda os horários, desliga cada momento ou tudo.
+2. Texto montado no banco (`licitaflow_engajamento.rotina_texto`), sem IA: só números reais e só o que falta fazer.
+   Sem pendência, nada sai (fica registrado como `sem_pendencia` em `engajamento_rotina`).
+3. Roda dentro do cron `licitaflow-engajamento` (a cada 5 min, até 2 h depois do horário, uma vez por bloco do dia),
+   entrega no sino e na fila de push (reserva só se ligada no master). Respeita pausa do cliente e o Plano de hoje.
+4. Quem desliga "Receber as mensagens de engajamento" também deixa de receber os turnos da IA de engajamento.
+
+Testes: `scripts/test-plano.mjs` (90 verificações), `scripts/test-engajamento.mjs` (82), `src/lib/planoHoje.test.ts`,
+`src/pages/app/Metas.test.tsx`.

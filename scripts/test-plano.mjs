@@ -176,4 +176,74 @@ ok((await como('authenticated', B, 'select public.plano_hoje($1) p', [orgB]))[0]
 ok((await q("select licitaflow_plano.disparar('2026-12-16 06:35-03') n"))[0].n === 0, 'desligado: a rotina não monta planos')
 ok((await q("select licitaflow_engajamento.sinais($1,'2026-12-16 12:00-03') s", [orgB]))[0].s.plano_total === 0, 'desligado: as mensagens não falam do plano')
 
+// ---------------------------------------------------------------- metas da equipe (migração 20261220120000)
+await como('authenticated', M, 'update public.engajamento_config set plano_ativo = true')
+const D = '44444444-4444-4444-4444-444444444444'
+await q("insert into auth.users(id,email,last_sign_in_at) values($1,'d@t.com','2026-12-13 10:00-03')", [D])
+await q("insert into public.memberships(org_id,user_id,papel) values($1,$2,'membro')", [orgB, D])
+await q("update public.profiles set nome = 'Diego Lima' where id = $1", [D])
+// Libera espaço: encerra as metas extras da empresa toda.
+await q("update public.plano_metas set ativo = false where org_id = $1 and titulo like 'Meta extra%'", [orgB])
+
+ok(await falha(() => como('authenticated', D, "select public.plano_meta_salvar($1,'Meta do Bruno','processos',2,'mes',null,$2)", [orgB, B])), 'colaborador não atribui meta a outra pessoa')
+ok(await falha(() => como('authenticated', B, "select public.plano_meta_salvar($1,'Meta do leitor','processos',2,'mes',null,$2)", [orgB, C])), 'leitor não pode ser responsável')
+ok(await falha(() => como('authenticated', B, "select public.plano_meta_salvar($1,'Meta de fora','processos',2,'mes',null,$2)", [orgB, A])), 'responsável precisa ser da empresa')
+const metaTri = (await como('authenticated', B, "select public.plano_meta_salvar($1,'Diego: 2 avanços no trimestre','avancos',2,'trimestre',null,$2,'mista','responsavel') id", [orgB, D]))[0].id
+const metaAno = (await como('authenticated', B, "select public.plano_meta_salvar($1,'R$ 50 mil ganhos no ano','valor_ganho',50000,'ano') id", [orgB]))[0].id
+const metaEst = (await como('authenticated', B, "select public.plano_meta_salvar($1,'R$ 100 mil disputados no ano','valor_disputado',100000,'ano') id", [orgB]))[0].id
+const metaLivre = (await como('authenticated', B, "select public.plano_meta_salvar($1,'Diego: 5 visitas a órgãos','livre',5,'mes',null,$2,'automatica','responsavel') id", [orgB, D]))[0].id
+const linhaMeta = async (id) => (await q('select * from public.plano_metas where id = $1', [id]))[0]
+ok((await linhaMeta(metaTri)).periodo === 'trimestre' && (await linhaMeta(metaAno)).periodo === 'ano', 'períodos trimestral e anual aceitos')
+ok((await linhaMeta(metaAno)).unidade === 'reais' && (await linhaMeta(metaTri)).unidade === 'quantidade', 'unidade sai do indicador (reais ou quantidade)')
+ok((await linhaMeta(metaLivre)).fonte === 'manual', 'meta livre é sempre manual')
+ok((await linhaMeta(metaAno)).regra === 'equipe' && (await linhaMeta(metaTri)).regra === 'responsavel', 'sem responsável a regra é a equipe toda')
+ok(await falha(() => como('authenticated', D, "select public.plano_meta_salvar($1,'Mudando','avancos',1,'trimestre',$2,$3,'mista','responsavel')", [orgB, metaTri, D])), 'colaborador não muda a meta que o gestor deu a ele')
+ok(await falha(() => como('authenticated', D, 'select public.plano_meta_encerrar($1)', [metaTri])), 'colaborador não encerra a meta que o gestor deu a ele')
+const metaPropriaD = (await como('authenticated', D, "select public.plano_meta_salvar($1,'Minha meta','processos',2,'semana',null,$2) id", [orgB, D]))[0].id
+ok((await como('authenticated', D, "select public.plano_meta_salvar($1,'Minha meta ajustada','processos',3,'semana',$2,$3) id", [orgB, metaPropriaD, D]))[0].id === metaPropriaD, 'colaborador cria e muda a própria meta')
+
+// Valores: o processo homologado conta o adjudicado no valor ganho; o estimado só no valor disputado.
+const procV = (await q("insert into public.processos(org_id,empresa_id,objeto,etapa,valor_estimado,valor_proposto,valor_adjudicado,responsavel_id) values($1,$2,'Toner','proposta',90000,40000,38500.5,$3) returning id", [orgB, empB, D]))[0].id
+await q("update public.processos set etapa = 'disputa' where id = $1", [procV])
+await q("update public.processos set etapa = 'homologado' where id = $1", [procV])
+const T9 = '2026-12-14 09:30-03'
+s = await sit(orgB, T9)
+const mm = (id) => s.minhas.find((m) => m.id === id)
+ok(mm(metaAno).realizado === 38500.5 && mm(metaAno).unidade === 'reais', 'valor ganho = adjudicado (38.500,50), nunca o estimado')
+ok(mm(metaEst).realizado === 90000, 'valor disputado = estimado dos editais com proposta enviada')
+ok(mm(metaTri).auto === 1 && mm(metaTri).responsavel === 'Diego Lima', 'meta do Diego conta o processo em que ele é o responsável')
+
+// Registro manual identificado e sem dupla contagem.
+ok(await falha(() => como('authenticated', B, "select public.plano_registro_salvar($1,1,'Avanço já contado','2026-12-14',null)", [metaAno])), 'meta automática não aceita registro manual')
+ok(await falha(() => como('authenticated', D, "select public.plano_registro_salvar($1,1,'Processo do Kanban','2026-12-14',$2)", [metaTri, procV])), 'processo já contado pelo app não é registrado de novo')
+ok(await falha(() => como('authenticated', D, "select public.plano_registro_salvar($1,1,'Data no futuro','2026-12-20')", [metaTri])), 'registro com data futura é recusado')
+ok(await falha(() => como('authenticated', D, "select public.plano_registro_salvar($1,1.5,'Meio avanço','2026-12-14')", [metaTri])), 'quantidade precisa ser inteira')
+ok(await falha(() => como('authenticated', C, "select public.plano_registro_salvar($1,1,'Leitor registrando','2026-12-14')", [metaLivre])), 'leitor não registra')
+const procM = (await q("insert into public.processos(org_id,empresa_id,objeto,etapa) values($1,$2,'Cadeiras','analise') returning id", [orgB, empB]))[0].id
+const reg1 = (await como('authenticated', D, "select public.plano_registro_salvar($1,1,'Avanço fora do app (pregão presencial)','2026-12-14',$2) id", [metaTri, procM]))[0].id
+ok(await falha(() => como('authenticated', D, "select public.plano_registro_salvar($1,1,'De novo o mesmo processo','2026-12-14',$2)", [metaTri, procM])), 'o mesmo processo não é registrado duas vezes')
+await como('authenticated', D, "select public.plano_registro_salvar($1,2,'Visitas à prefeitura e à câmara','2026-12-14')", [metaLivre])
+s = await sit(orgB, T9)
+ok(mm(metaTri).auto === 1 && mm(metaTri).manual === 1 && mm(metaTri).realizado === 2, 'automático e manual aparecem separados e somam')
+ok(mm(metaLivre).manual === 2 && mm(metaLivre).auto === 0, 'meta livre só conta o manual')
+// O processo registrado à mão depois avança no app: conta uma vez só.
+await q("update public.processos set etapa = 'proposta', responsavel_id = $2 where id = $1", [procM, D])
+s = await sit(orgB, T9)
+ok(mm(metaTri).realizado === 2 && mm(metaTri).repetidos === 1, 'registro manual de processo que o app passou a contar é ignorado (sem dupla contagem)')
+// Regra "responsável": o avanço de um processo de outra pessoa não conta para o Diego.
+const procOutro = (await q("insert into public.processos(org_id,empresa_id,objeto,etapa,responsavel_id) values($1,$2,'Mesas','analise',$3) returning id", [orgB, empB, B]))[0].id
+await q("update public.processos set etapa = 'proposta' where id = $1", [procOutro])
+s = await sit(orgB, T9)
+ok(mm(metaTri).auto === 2 && mm(metaTri).realizado === 2, 'regra do responsável: o processo da Bruna não conta para o Diego')
+const pD = (await como('authenticated', D, 'select public.plano_hoje($1) p', [orgB]))[0].p
+ok(pD.pode_atribuir === false && pD.eu === D && pD.membros.some((x) => x.id === D) && !pD.membros.some((x) => x.id === C), 'plano_hoje traz a equipe (sem leitores) e quem pode atribuir')
+ok(pD.registros.some((r) => r.manual && r.quem === 'Diego Lima' && r.pode_excluir), 'registros manuais aparecem identificados, com quem fez')
+ok((await q('select count(*)::int n from public.plano_conquistas where ref like $1', [`meta:${metaTri}:%`]))[0].n === 1, 'meta trimestral batida vira conquista')
+ok((await q('select pontos from public.plano_conquistas where ref like $1', [`meta:${metaTri}:%`]))[0].pontos === 60, 'meta trimestral vale 60 pontos')
+ok(await falha(() => como('authenticated', C, 'select public.plano_registro_excluir($1)', [reg1])), 'leitor não exclui registro')
+ok((await como('authenticated', B, 'select public.plano_registro_excluir($1) r', [reg1]))[0].r === true, 'gestor exclui registro manual')
+ok((await q("select licitaflow_plano.inicio('trimestre','2026-12-14 10:00-03')::text v"))[0].v.startsWith('2026-10-01'), 'trimestre começa em 1º de outubro')
+ok((await q("select licitaflow_plano.fim('ano','2026-12-14 10:00-03')::text v"))[0].v.startsWith('2027-01-01'), 'ano termina em 1º de janeiro')
+ok((await q("select licitaflow_plano.formatar(38500.5,'reais') v"))[0].v === 'R$ 38.500,50', 'valor em reais no formato brasileiro')
+
 console.log(`\n${n} verificações do Plano de hoje passaram`)

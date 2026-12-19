@@ -58,8 +58,8 @@ export default function Engajamento() {
     if (!ORDEM_TURNOS.some((t) => cfg[t])) { toast.error('Ligue pelo menos um turno.'); return }
     setSalvando(true)
     try {
-      const { ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao, plano_ativo } = cfg
-      await gravar({ ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao: orientacao?.trim() || null, plano_ativo }, 'Rotina salva.')
+      const { ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao, plano_ativo, rotina_pessoal } = cfg
+      await gravar({ ia_redige, revisao, tom, max_dia, dias, manha, almoco, tarde, fim, descanso_dias, reserva, orientacao: orientacao?.trim() || null, plano_ativo, rotina_pessoal }, 'Rotina salva.')
     } catch (e) { toast.error(mensagemErro(e)) } finally { setSalvando(false) }
   }
   async function ligarDesligar() {
@@ -158,6 +158,8 @@ export default function Engajamento() {
           texto={<>Desligado, quem não ativou as notificações vê só no sino. Ligado, recebe pelo canal de reserva de <Link to="/master/notificacoes" className="text-primary hover:underline">Notificações e lembretes</Link>.</>} />
         <Opcao marcado={cfg.plano_ativo ?? true} aoMudar={(v) => setCfg({ ...cfg, plano_ativo: v })} titulo="Plano de hoje, metas e pontos no app do cliente"
           texto={<>Toda manhã (6h30) o LicitaForce monta até 3 metas do dia para cada cliente, pelo que ele tem para fazer (prazos, Radar, documentos, Kanban). O cliente também cria metas próprias e vê as da Mentoria, ganha pontos, sobe de nível e mantém uma sequência de dias. As mensagens desta rotina passam a citar o plano. Desligado, o cartão e a página <i>Metas e pontos</i> somem.</>} />
+        <Opcao marcado={cfg.rotina_pessoal ?? false} aoMudar={(v) => setCfg({ ...cfg, rotina_pessoal: v })} titulo="Rotina pessoal de cada usuário (planejamento, acompanhamento e revisão)"
+          texto={<>Cada pessoa recebe, no fuso dela, o planejamento (8h), o acompanhamento (12h) e a revisão (17h); na segunda, o planejamento da semana; na sexta, o resumo; no último dia do mês, o fechamento. Só números do banco e só o que falta fazer: sem pendência, nada sai. Cada um desliga ou muda os horários em Configurações; quem desliga também deixa de receber os turnos acima. Não depende de "Ligar rotina diária".</>} />
         <Campo rotulo="Orientação para a IA (vale para todos)" htmlFor="eng-orientacao">
           <Textarea id="eng-orientacao" rows={3} maxLength={1000} placeholder='Ex.: "Nesta semana, incentive a Sentinela. Lembre que dezembro tem muitos pregões de fim de exercício."' value={cfg.orientacao ?? ''} onChange={(e) => setCfg({ ...cfg, orientacao: e.target.value })} />
         </Campo>

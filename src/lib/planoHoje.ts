@@ -23,16 +23,52 @@ export const INDICADORES_PLANO = {
   vitorias: 'Vitórias',
   documentos: 'Documentos cadastrados ou renovados',
   prazos: 'Prazos cumpridos',
+  valor_ganho: 'Valor ganho (adjudicado)',
+  valor_disputado: 'Valor estimado dos editais disputados',
+  livre: 'Outra atividade (só registro manual)',
 } as const
 export type IndicadorPlano = keyof typeof INDICADORES_PLANO
 
-export const PERIODOS_PLANO = { dia: 'por dia', semana: 'por semana', mes: 'por mês' } as const
+export const PERIODOS_PLANO = { dia: 'por dia', semana: 'por semana', mes: 'por mês', trimestre: 'por trimestre', ano: 'por ano' } as const
 export type PeriodoPlano = keyof typeof PERIODOS_PLANO
 
-export const PONTOS = { meta_dia: 10, plano_completo: 20, propria_dia: 15, propria: 30, mentoria: 30 } as const
+export const PONTOS = { meta_dia: 10, plano_completo: 20, propria_dia: 15, propria: 30, propria_trimestre: 60, propria_ano: 120, mentoria: 30 } as const
+
+/** Pontos de uma meta própria batida, pelo período (igual a licitaflow_plano.pontos_meta). */
+export const PONTOS_META: Record<PeriodoPlano, number> = { dia: 15, semana: 30, mes: 30, trimestre: 60, ano: 120 }
+
+/** De onde vem o realizado. */
+export const FONTES_PLANO = {
+  automatica: 'Automática (o app conta)',
+  manual: 'Manual (registros da equipe)',
+  mista: 'Automática + registros manuais',
+} as const
+export type FontePlano = keyof typeof FONTES_PLANO
+
+/** Regra de contagem de uma meta com responsável. */
+export const REGRAS_PLANO = {
+  responsavel: 'Só o que o responsável fizer',
+  equipe: 'Tudo o que a equipe fizer',
+} as const
+export type RegraPlano = keyof typeof REGRAS_PLANO
+
+export const ehValor = (indicador: string) => indicador === 'valor_ganho' || indicador === 'valor_disputado'
+
+/** Número de uma meta: reais no formato brasileiro ou quantidade. */
+export function formatarMeta(v: number, unidade: 'reais' | 'quantidade' | string = 'quantidade') {
+  if (unidade === 'reais') return (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return (v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+}
 
 export interface MetaDia { id: string; titulo: string; indicador: string; alvo: number; feito: number; feita: boolean; link: string }
-export interface MetaPropria { id: string; titulo: string; indicador: IndicadorPlano; alvo: number; periodo: PeriodoPlano; feito: number; batida: boolean; pontos: number }
+export interface MetaPropria {
+  id: string; titulo: string; indicador: IndicadorPlano; alvo: number; periodo: PeriodoPlano; feito: number; batida: boolean; pontos: number
+  /** Total sem teto (automático + manual), na unidade da meta. */
+  realizado?: number; auto?: number; manual?: number; repetidos?: number
+  responsavel_id?: string | null; responsavel?: string | null; unidade?: 'reais' | 'quantidade'; fonte?: FontePlano; regra?: RegraPlano; criada_por?: string | null
+}
+export interface Membro { id: string; nome: string; papel: string }
+export interface RegistroManual { id: string; meta_id: string; quantidade: number; dia: string; descricao: string; processo_id: string | null; quem: string | null; manual: true; pode_excluir: boolean }
 export interface MetaMentoria { id: string; titulo: string; indicador: string; alvo: number; periodo: 'semana' | 'mes'; feito: number; batida: boolean; pontos: number }
 export interface Nivel { nivel: number; nome: string; minimo: number; proximo: number | null; proximo_nome: string | null }
 export interface PlanoHoje {
@@ -48,6 +84,10 @@ export interface PlanoHoje {
   nivel?: Nivel
   sequencia?: number
   pode_editar?: boolean
+  pode_atribuir?: boolean
+  eu?: string
+  membros?: Membro[]
+  registros?: RegistroManual[]
   historico?: { dia: string; feitas: number; total: number; pontos: number }[]
   conquistas?: { titulo: string; pontos: number; dia: string }[]
 }
@@ -69,6 +109,16 @@ export const percentual = (feito: number, alvo: number) => (alvo > 0 ? Math.min(
 
 export const textoSequencia = (dias: number) => (dias === 1 ? '1 dia seguido' : `${dias} dias seguidos`)
 
+/** Quem pode mudar a meta: o gestor sempre; os demais só nas da empresa toda e nas que criaram para si (igual ao banco). */
+export function podeMudarMeta(plano: Pick<PlanoHoje, 'pode_editar' | 'pode_atribuir' | 'eu'>, m: MetaPropria) {
+  if (!plano.pode_editar) return false
+  return !!plano.pode_atribuir || !m.responsavel_id || (m.responsavel_id === plano.eu && m.criada_por === plano.eu)
+}
+export function podeRegistrar(plano: Pick<PlanoHoje, 'pode_editar' | 'pode_atribuir' | 'eu'>, m: MetaPropria) {
+  if (!plano.pode_editar || (m.fonte ?? 'automatica') === 'automatica') return false
+  return !!plano.pode_atribuir || !m.responsavel_id || m.responsavel_id === plano.eu
+}
+
 export function usePlanoHoje(org: string | undefined) {
   return useQuery({
     queryKey: ['plano-hoje', org], enabled: !!org, staleTime: 60_000, retry: 1, refetchOnWindowFocus: true,
@@ -80,14 +130,31 @@ export function usePlanoHoje(org: string | undefined) {
   })
 }
 
-export async function salvarMetaPropria(org: string, m: { titulo: string; indicador: IndicadorPlano; alvo: number; periodo: PeriodoPlano }, id?: string) {
-  const { data, error } = await supabase.rpc('plano_meta_salvar', { p_org: org, p_titulo: m.titulo, p_indicador: m.indicador, p_alvo: m.alvo, p_periodo: m.periodo, p_id: id ?? null })
+export interface FormMeta { titulo: string; indicador: IndicadorPlano; alvo: number; periodo: PeriodoPlano; responsavel?: string | null; fonte?: FontePlano; regra?: RegraPlano }
+
+export async function salvarMetaPropria(org: string, m: FormMeta, id?: string) {
+  const { data, error } = await supabase.rpc('plano_meta_salvar', {
+    p_org: org, p_titulo: m.titulo, p_indicador: m.indicador, p_alvo: m.alvo, p_periodo: m.periodo, p_id: id ?? null,
+    p_responsavel: m.responsavel ?? null, p_fonte: m.fonte ?? 'automatica', p_regra: m.regra ?? 'responsavel',
+  })
   if (error) throw error
   return data as string
 }
 
 export async function encerrarMetaPropria(id: string) {
   const { error } = await supabase.rpc('plano_meta_encerrar', { p_id: id })
+  if (error) throw error
+}
+
+/** Registro manual (aparece sempre marcado como manual). */
+export async function registrarManual(meta: string, r: { quantidade: number; descricao: string; dia?: string; processo?: string | null }) {
+  const { data, error } = await supabase.rpc('plano_registro_salvar', { p_meta: meta, p_quantidade: r.quantidade, p_descricao: r.descricao, p_dia: r.dia ?? null, p_processo: r.processo ?? null })
+  if (error) throw error
+  return data as string
+}
+
+export async function excluirRegistro(id: string) {
+  const { error } = await supabase.rpc('plano_registro_excluir', { p_id: id })
   if (error) throw error
 }
 

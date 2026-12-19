@@ -157,5 +157,80 @@ await q("insert into public.engajamento_mensagens(org_id, dia, turno, gatilho, t
 await q('select licitaflow_engajamento.disparar()')
 ok((await q("select status from public.engajamento_mensagens where titulo = 'Velha'"))[0].status === 'descartada', 'revisão de dia anterior expira sem sair')
 
+// ---------------------------------------------------------------- rotina pessoal (migração 20261220120000)
+await q("update auth.users set last_sign_in_at = '2026-12-14 08:00-03' where id in ($1, $2)", [A, B])
+const rotinaDe = async (u, dia) => q('select bloco, momento, status, titulo, texto from public.engajamento_rotina where user_id = $1 and dia = $2 order by created_at', [u, dia])
+const sinoDe = async (u) => (await q("select count(*)::int n from public.notificacoes where user_id = $1 and tipo = 'engajamento'", [u]))[0].n
+const salvarRotina = (u, a) => como('authenticated', u, 'select public.engajamento_minha_rotina_salvar($1,$2,$3,$4,$5,$6,$7,$8) r', a)
+ok((await q("select licitaflow_engajamento.rotina_pessoal('2026-12-15 08:05-03') n"))[0].n === 0, 'rotina pessoal nasce desligada')
+ok(await falha(() => como('authenticated', A, 'update public.engajamento_config set rotina_pessoal = true')) || (await q('select rotina_pessoal from public.engajamento_config'))[0].rotina_pessoal === false, 'cliente não liga a rotina pessoal')
+await como('authenticated', M, 'update public.engajamento_config set rotina_pessoal = true, ativo = false')
+ok(await falha(() => salvarRotina(B, [true, 'Marte/Base_Alfa', '08:00', '12:00', '17:00', true, true, true])), 'fuso desconhecido é recusado')
+ok(await falha(() => salvarRotina(B, [true, 'America/Sao_Paulo', '03:00', '12:00', '17:00', true, true, true])), 'planejamento fora das 5h às 11h é recusado')
+ok(await falha(() => como('anon', '', 'select public.engajamento_minha_rotina()')), 'anônimo não lê preferências')
+
+// Terça 15/12, 8h05: planejamento para cada pessoa, só com o que falta.
+ok((await q("select count(*)::int n from licitaflow_engajamento.rotina_pendentes('2026-12-15 07:55-03')"))[0].n === 0, 'antes das 8h nada chega')
+const sinoB0 = await sinoDe(B)
+ok((await q("select licitaflow_engajamento.rotina_pessoal('2026-12-15 08:05-03') n"))[0].n === 2, '8h: planejamento para as duas pessoas')
+let xA = (await rotinaDe(A, '2026-12-15'))[0], xB = (await rotinaDe(B, '2026-12-15'))[0]
+ok(xA.momento === 'planejamento' && xA.texto.includes('1 meta para hoje: Cadastrar a sua empresa'), 'planejamento cita a meta que falta, com o número real')
+ok(xB.status === 'enviada' && xB.titulo === 'Seu plano para hoje', 'B recebe o plano de hoje')
+ok(await sinoDe(B) === sinoB0 + 1 && (await q("select count(*)::int n from public.notificacoes_envios where user_id = $1 and refs[1] like 'rot:%' and canal = 'push'", [B]))[0].n === 1, 'vai ao sino e à fila de push de quem tem aparelho')
+ok((await q("select licitaflow_engajamento.rotina_pessoal('2026-12-15 08:20-03') n"))[0].n === 0, 'cada momento sai uma vez por dia')
+// A cumpre a meta antes do meio-dia: o acompanhamento não lembra o que já foi feito.
+await q("insert into public.empresas(org_id,cnpj,razao_social) values($1,'98765432000110','A Ltda')", [orgA])
+const sinoA0 = await sinoDe(A)
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-15 12:05-03')")
+xA = (await rotinaDe(A, '2026-12-15')).find((r) => r.bloco === 'meio')
+ok(xA.status === 'sem_pendencia' && await sinoDe(A) === sinoA0, 'meta cumprida: o acompanhamento não manda nada')
+xB = (await rotinaDe(B, '2026-12-15')).find((r) => r.bloco === 'meio')
+ok(xB?.status === 'enviada' && /\d+ de \d+ metas de hoje cumpridas\. Falta:/.test(xB.texto), 'acompanhamento de B traz quantas cumpriu e o que falta')
+
+// Fuso da pessoa: B no Acre (2 h atrás de Brasília) recebe às 8h de lá.
+ok((await salvarRotina(B, [true, 'America/Rio_Branco', '08:00', null, '17:00', true, true, true]))[0].r === true, 'pessoa muda o fuso e desliga o acompanhamento')
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-16 08:05-03')")
+ok((await rotinaDe(B, '2026-12-16')).length === 0 && (await rotinaDe(A, '2026-12-16')).length === 1, '8h de Brasília: só quem está em Brasília recebe')
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-16 10:05-03')")
+ok((await rotinaDe(B, '2026-12-16'))[0]?.momento === 'planejamento', '8h do Acre (10h de Brasília): B recebe')
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-16 14:05-03')")
+ok(!(await rotinaDe(B, '2026-12-16')).some((r) => r.bloco === 'meio'), 'acompanhamento desligado não sai')
+ok((await como('authenticated', A, 'select * from public.engajamento_usuarios')).length === 0, 'cada pessoa só vê as próprias preferências')
+await salvarRotina(B, [true, 'America/Sao_Paulo', '08:00', '12:00', '17:00', true, true, true])
+
+// Sexta: resumo da semana no lugar da revisão; sábado fora dos dias da rotina.
+await como('authenticated', B, "select public.plano_meta_salvar($1,'Decidir 5 oportunidades na semana','oportunidades',5,'semana')", [orgB])
+await como('authenticated', B, "select public.plano_meta_salvar($1,'Dois processos no mês','processos',2,'mes')", [orgB])
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-18 17:05-03')")
+xB = (await rotinaDe(B, '2026-12-18')).find((r) => r.bloco === 'fim')
+ok(xB?.momento === 'sexta' && xB.titulo === 'Resumo da semana' && xB.texto.includes('Decidir 5 oportunidades na semana: 0 de 5'), 'sexta 17h: resumo da semana com realizado e alvo')
+ok((await q("select count(*)::int n from licitaflow_engajamento.rotina_pendentes('2026-12-19 08:05-03')"))[0].n === 0, 'sábado fora dos dias da rotina')
+// Segunda: planejamento da semana.
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-21 08:05-03')")
+xB = (await rotinaDe(B, '2026-12-21'))[0]
+ok(xB?.momento === 'semana' && xB.texto.startsWith('Metas da semana: Decidir 5 oportunidades na semana (alvo 5)'), 'segunda 8h: planejamento da semana com as metas da semana')
+// Último dia do mês: fechamento.
+await q("select licitaflow_engajamento.rotina_pessoal('2026-12-31 17:05-03')")
+xB = (await rotinaDe(B, '2026-12-31')).find((r) => r.bloco === 'fim')
+ok(xB?.momento === 'mes' && xB.titulo === 'Fechamento de dezembro' && xB.texto.includes('Dois processos no mês: 1 de 2'), 'último dia do mês: fechamento com o realizado real do mês (1 processo)')
+await salvarRotina(B, [true, 'America/Sao_Paulo', '08:00', '12:00', '17:00', true, true, false])
+await q("delete from public.engajamento_rotina where user_id = $1 and dia = '2026-12-31'", [B])
+ok((await q("select momento from licitaflow_engajamento.rotina_pendentes('2026-12-31 17:05-03', $1)", [B]))[0]?.momento === 'revisao', 'com o fechamento do mês desligado, o último dia tem a revisão de sempre')
+
+// Prévia, painel do master e desligar por pessoa.
+const minha = (await como('authenticated', B, 'select public.engajamento_minha_rotina($1) r', [orgB]))[0].r
+ok(minha.liberada && minha.fuso === 'America/Sao_Paulo' && minha.mes === false && minha.previa.length === 6 && minha.ultimas.length >= 3, 'pessoa vê preferências, prévia de cada momento e as últimas mensagens')
+ok(await falha(() => como('authenticated', A, 'select public.admin_engajamento_rotina_resumo()')), 'cliente não vê o resumo do master')
+const resumoRot = (await como('authenticated', M, 'select public.admin_engajamento_rotina_resumo() r'))[0].r
+ok(resumoRot.enviadas_7d >= 1 && resumoRot.sem_pendencia_7d >= 1, 'master vê o que a rotina pessoal mandou')
+await salvarRotina(B, [false, 'America/Sao_Paulo', '08:00', '12:00', '17:00', true, true, true])
+ok((await q("select count(*)::int n from licitaflow_engajamento.rotina_pendentes('2027-01-05 08:05-03', $1)", [B]))[0].n === 0, 'quem desliga não recebe a rotina pessoal')
+await como('authenticated', M, 'update public.engajamento_config set revisao = false, ia_redige = false')
+const sinoB1 = await sinoDe(B)
+ok((await como('authenticated', M, "select public.admin_engajamento_rodar('tarde', array[$1::uuid]) n", [orgB]))[0].n === 1, 'turno da IA de engajamento roda para a empresa')
+ok(await sinoDe(B) === sinoB1, 'quem desligou também não recebe as mensagens dos turnos')
+await como('authenticated', M, 'update public.engajamento_config set rotina_pessoal = false')
+ok((await q("select licitaflow_engajamento.rotina_pessoal('2027-01-05 08:05-03') n"))[0].n === 0, 'master desliga: nada sai')
+
 console.log(`\n${n} verificações da IA de engajamento passaram`)
 await db.close()

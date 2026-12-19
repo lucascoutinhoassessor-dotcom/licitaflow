@@ -1,6 +1,7 @@
 import { InstalarApp } from '@/components/InstalarApp'
 import PreferenciasAssistentes from '@/components/PreferenciasAssistentes'
 import PreferenciasLembretes from '@/components/PreferenciasLembretes'
+import RotinaPessoal from '@/components/RotinaPessoal'
 import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { supabase, mensagemErro } from '@/lib/supabase'
@@ -95,6 +96,7 @@ export default function Configuracoes() {
         </Card>
       </div>
       <PreferenciasLembretes />
+      <RotinaPessoal />
       <PreferenciasAssistentes />
     </>
   )
