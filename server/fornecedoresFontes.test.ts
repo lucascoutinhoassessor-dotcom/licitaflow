@@ -57,6 +57,8 @@ describe('fontes de fornecedores', () => {
   it('pesquisa na internet pelo Gemini com a busca do Google e guarda por 6 horas', async () => {
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toContain('generativelanguage.googleapis.com')
+      // Lista de modelos da chave (sem tokens), consultada antes de escolher a ordem de tentativa.
+      if (url.includes('/models?')) return json({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] })
       expect(JSON.parse(String(init!.body)).tools).toEqual([{ google_search: {} }])
       return respostaGemini([FABRICANTE, CHINES, { ...FABRICANTE, nome: 'Ventisol repetida' }])
     })
@@ -66,7 +68,7 @@ describe('fontes de fornecedores', () => {
     expect(r.fontes).toEqual(['https://ventisol.com.br', 'https://alibaba.com'])
     expect(r.mensagem_cotacao_en).toContain('quote')
     await pesquisarWeb(args)
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher.mock.calls.filter(([u]) => !String(u).includes('/models?'))).toHaveLength(1)
   })
 
   it('IA sem pesquisa na internet (ChatGPT) vira limitação informada', async () => {
