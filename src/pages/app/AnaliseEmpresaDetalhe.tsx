@@ -345,7 +345,7 @@ export function CoberturaOcorrencias({ dados, reconsultar }: { dados: AtasEmpres
   const c = dados.cobertura
   const podeRepetir = c?.novaTentativaUtil ?? (dados.importadasIndisponiveis || dados.importadasParciais || dados.consultaParcial)
   return <>
-    <p className="mb-3 text-sm text-muted-foreground">Esta lista mostra apenas decisões confirmadas nos documentos consultados. Não é um histórico completo e pode incluir decisões de fora do período selecionado.</p>
+    <p className="mb-3 text-sm text-muted-foreground">Esta lista junta as decisões confirmadas nas atas das compras desta empresa, nas atas e propostas importadas e nas atas lidas quando alguém abriu a oportunidade no LicitaForce, inclusive nas compras que ela perdeu. Não é um histórico completo e pode incluir decisões de fora do período selecionado.</p>
     {c?.semAtaDeDecisao && <p className="mb-2 text-sm text-muted-foreground">Não localizamos ata ou termo de julgamento para todas as compras consultadas.</p>}
     {c?.arquivoNaoInterpretado && <p className="mb-2 text-sm text-muted-foreground">Alguns arquivos não puderam ser lidos automaticamente.</p>}
     {dados.importadasIncompletas && <p className="mb-2 text-sm text-muted-foreground">A consulta inclui os registros importados mais recentes.</p>}
