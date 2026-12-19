@@ -5,6 +5,12 @@ import react from '@vitejs/plugin-react'
 import { metadadosPainel } from './scripts/versoes-android.mjs'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
+/** Marca secreta no HTML publicado (src/lib/marcaDagua.ts): prova de que um clone veio daqui. */
+function marcaDagua(): Plugin {
+  const id = fs.readFileSync(path.resolve('src/lib/marcaDagua.ts'), 'utf8').match(/MARCA_ID = '([^']+)'/)![1]
+  return { name: 'licitaflow-marca', apply: 'build', transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <!-- LicitaForce ${id} -->`) }
+}
+
 /** Recursos PDF.js servidos pelo próprio site, sem CDN nem envio do documento a terceiros. */
 function recursosPdf(): Plugin {
  const arquivos=new Map<string,Buffer>()
@@ -119,7 +125,7 @@ function basesEstaticasArquivo(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), recursosPdf(), recursosOcr(), apiLocal(), basesEstaticasArquivo()],
+  plugins: [react(), recursosPdf(), recursosOcr(), apiLocal(), basesEstaticasArquivo(), marcaDagua()],
   define: { __BASES_ESTATICAS__: JSON.stringify(basesEstaticas()), __REVISAO_PAINEL__: JSON.stringify(metadadosPainel('').revisao) },
   resolve: {
     alias: {
@@ -131,7 +137,12 @@ export default defineConfig({
   // /sb repete o repasse do Supabase da Vercel: o navegador só vê o próprio domínio (src/lib/supabase.ts).
   server: { port: 3100, strictPort: true, proxy: { '/sb': { target: 'https://tbsjasyvnuylnjrqrtba.supabase.co', changeOrigin: true, rewrite: (p) => p.replace(/^\/sb/, '') }, '/pncp-arquivos': { target: 'https://pncp.gov.br', changeOrigin: true, rewrite: (p) => p.replace(/^\/pncp-arquivos/, '/pncp-api/v1') } } },
   preview: { port: 3100 },
+  // Produção sem source map (o código original não fica legível no navegador), minificada,
+  // sem comentários de licença no meio do código e sem `debugger` (as licenças de terceiros seguem nos arquivos próprios).
+  esbuild: { legalComments: 'none', drop: process.env.NODE_ENV === 'production' ? ['debugger'] : [] },
   build: {
+    sourcemap: false,
+    minify: 'esbuild',
     rollupOptions: {
       output: {
         manualChunks: {

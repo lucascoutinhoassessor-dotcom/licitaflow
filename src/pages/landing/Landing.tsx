@@ -14,6 +14,7 @@ import { useDiasTeste } from '@/hooks/useDiasTeste'
 import { HeroMockup } from './HeroMockup'
 import { LinkAcessoLanding, AvisoNavegadorInstagram, oferecerPainelNaLanding } from './AcessoLanding'
 import { icone } from './icones'
+import { marcaInvisivel } from '@/lib/marcaDagua'
 
 const ease = [0.16, 1, 0.3, 1] as const
 
@@ -597,7 +598,7 @@ export function PaginaLanding({ conteudo: c, previa, secaoAtiva }: { conteudo: C
             {!previa && <a href="/baixar" className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Versões e downloads</a>}
             {c.rodape.contato && <a href={`mailto:${c.rodape.contato}`} onClick={(e) => previa && e.preventDefault()} className="inline-flex min-h-11 items-center px-1 hover:text-slate-300 sm:min-h-0">Contato</a>}
           </nav>
-          {c.rodape.copyright && <p>© {new Date().getFullYear()} {c.rodape.copyright}</p>}
+          {c.rodape.copyright && <p>© {new Date().getFullYear()} {c.rodape.copyright}{marcaInvisivel()}</p>}
         </div>
       </footer>
     </div>
