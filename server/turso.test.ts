@@ -389,6 +389,24 @@ describe('histórico durante o dia', () => {
   })
 })
 
+describe('histórico: prioridade da modalidade mais atrasada', () => {
+  it('as modalidades que já desceram muito esperam o pregão alcançar', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const hoje = new Date('2026-12-19T04:00:00Z') // 1h em Brasília
+    const est = (c: string, v: string) => ["insert or replace into coleta_estado(chave,valor,atualizado_em) values(?,?,datetime('now'))", [c, v]]
+    await t.pipeline([
+      est('carga', '20261219:13:1'), est('carga_limite', '20991231'), est('carga_completa_em', new Date(hoje.getTime() - 10 * 60_000).toISOString()),
+      est('historico', '20251002:0:1'), est('historico-6', '20251002:1:0'),
+      ...[1, 2, 3, 4, 5, 7, 10, 11, 12, 13].map((m) => est(`historico-${m}`, '20240501:1:0')),
+    ] as never)
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }))
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, hoje, prazo: Date.now() + 40_000, maxConsultas: 45, intervaloMs: 0 })
+    const hist = feitos.filter((f: { etapa: string }) => f.etapa === 'historico') as { modalidade: number }[]
+    expect(hist.length).toBeGreaterThan(5)
+    expect(new Set(hist.map((h) => h.modalidade))).toEqual(new Set([6]))
+  })
+})
+
 describe('carga contínua e documentos compactados', () => {
   it('retoma a página pendente do dia anterior sem reiniciar a modalidade', async () => {
     const t=tursoLocal(); await t.prepararEsquema()
