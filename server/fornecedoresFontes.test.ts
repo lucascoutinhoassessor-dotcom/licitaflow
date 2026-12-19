@@ -57,6 +57,8 @@ describe('fontes de fornecedores', () => {
   it('pesquisa na internet pelo Gemini com a busca do Google e guarda por 6 horas', async () => {
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toContain('generativelanguage.googleapis.com')
+      // Lista de modelos da chave (sem tokens), consultada antes de escolher a ordem de tentativa.
+      if (url.includes('/models?')) return json({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] })
       expect(JSON.parse(String(init!.body)).tools).toEqual([{ google_search: {} }])
       return respostaGemini([FABRICANTE, CHINES, { ...FABRICANTE, nome: 'Ventisol repetida' }])
     })
@@ -66,7 +68,7 @@ describe('fontes de fornecedores', () => {
     expect(r.fontes).toEqual(['https://ventisol.com.br', 'https://alibaba.com'])
     expect(r.mensagem_cotacao_en).toContain('quote')
     await pesquisarWeb(args)
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher.mock.calls.filter(([u]) => !String(u).includes('/models?'))).toHaveLength(1)
   })
 
   it('IA sem pesquisa na internet (ChatGPT) vira limitação informada', async () => {
@@ -169,12 +171,24 @@ describe('rota: pesquisa multifonte', () => {
 
   it('mesma pesquisa em 24 h volta do histórico sem contar no limite', async () => {
     const primeira = ambiente()
-    const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: {} })
+    const web = { 'recurso-fornecedores-web': 'liberado' }
+    const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: web })
     const guardada = r1.json.mock.calls[0][0].busca
     const amb = ambiente({ recente: guardada })
-    const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: {} })
+    const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: web })
     expect(r.json.mock.calls[0][0]).toMatchObject({ cache: true })
     expect(amb.banco).not.toHaveBeenCalledWith('rpc/ia_limite_e_uso', expect.anything())
+  })
+
+  it('busca com fonte não liberada ou que falhou não é reaproveitada: repetir pesquisa de novo', async () => {
+    const primeira = ambiente()
+    const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: {} })
+    const guardada = r1.json.mock.calls[0][0].busca
+    expect(guardada.resultado.fontes.some((f: { status: string }) => f.status === 'nao_liberada')).toBe(true)
+    const amb = ambiente({ recente: guardada })
+    const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: { 'recurso-fornecedores-web': 'liberado' } })
+    expect(r.json.mock.calls[0][0].cache).toBeUndefined()
+    expect(r.json.mock.calls[0][0].busca.resultado.fontes.find((f: { id: string }) => f.id === 'web')?.status).toBe('consultada')
   })
 
   it('"sem histórico": tira quem já vendeu ao governo', async () => {

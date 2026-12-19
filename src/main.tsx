@@ -12,6 +12,10 @@ import { iniciarRegistroUso } from './lib/registroUso'
 import { recarregarParaVersaoNova } from './components/LimiteDeErro'
 import { LimiteErro } from './components/LimiteErro'
 import { avisarFaltaNoBanco } from './lib/faltaBanco'
+import { instalarMarca } from './lib/marcaDagua'
+
+// Marca secreta no código publicado: prova de cópia (src/lib/marcaDagua.ts).
+instalarMarca()
 
 // Propostas do botão favorito do Compras.gov.br chegam depois do # do endereço. Guarda antes do login,
 // que pode trocar de página e perder o #; a página /app/importar-propostas lê daqui.

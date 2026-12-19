@@ -114,7 +114,8 @@ export default function AnaliseEmpresaDetalhe() {
           ) : cadastro.data ? <DadosCadastrais dados={cadastro.data} /> : <p className="text-sm text-muted-foreground">CNPJ não localizado no cadastro público.</p>}
           <a href="https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/Cnpjreva_Solicitacao.asp" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Consultar comprovante na Receita Federal <ExternalLink className="h-3.5 w-3.5" /></a>
         </Secao>
-        {(q.isSuccess || q.isError) && <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} />}
+        {/* Não espera os resultados oficiais: as decisões lidas nas oportunidades e as importadas saem pelo CNPJ. */}
+        <ParticipacaoEmpresa cnpj={cnpj} nome={a?.nome ?? cadastro.data?.razaoSocial ?? ''} compras={a?.compras ?? [...new Set(a?.ultimos.map((u) => u.controle) ?? [])]} />
       </div>
 
       {estadosCompra === null || q.isLoading ? <Carregando texto="Consultando resultados oficiais…" /> : q.isError ? (
@@ -247,7 +248,8 @@ function ParticipacaoEmpresa({ cnpj, nome, compras }: { cnpj: string; nome: stri
   const [compraConsultada,setCompraConsultada]=useState<string | null>(null)
   const [erroCompra,setErroCompra]=useState(false)
   const lista = [...new Set([...(compraConsultada ? [compraConsultada] : []),...(compras ?? []).filter(c=>/^\d{14}-1-\d+\/\d{4}$/.test(c))])].slice(0,15)
-  const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista], staleTime: 300_000, retry: 1, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
+  // Ao chegarem as vitórias (ou o nome), a consulta é refeita sem apagar o que já apareceu (só da mesma empresa).
+  const q = useQuery({ queryKey: ['atas-empresa', cnpj, nome, lista], staleTime: 300_000, retry: 1, placeholderData: (anterior: AtasEmpresa | undefined, consulta) => consulta?.queryKey[1] === cnpj ? anterior : undefined, queryFn: ({ signal }) => atasDaEmpresa(cnpj, nome, lista, signal) })
   const cobertura = 'Marcas indicam propostas registradas, não desclassificações. As importações podem incluir compras fora do período selecionado.'
   const reconsultar = <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button>
   const consultaPontual = <Card className="space-y-2 p-4">
@@ -345,7 +347,7 @@ export function CoberturaOcorrencias({ dados, reconsultar }: { dados: AtasEmpres
   const c = dados.cobertura
   const podeRepetir = c?.novaTentativaUtil ?? (dados.importadasIndisponiveis || dados.importadasParciais || dados.consultaParcial)
   return <>
-    <p className="mb-3 text-sm text-muted-foreground">Esta lista mostra apenas decisões confirmadas nos documentos consultados. Não é um histórico completo e pode incluir decisões de fora do período selecionado.</p>
+    <p className="mb-3 text-sm text-muted-foreground">Esta lista junta as decisões confirmadas nas atas das compras desta empresa, nas atas e propostas importadas e nas atas lidas quando alguém abriu a oportunidade no LicitaForce, inclusive nas compras que ela perdeu. Não é um histórico completo e pode incluir decisões de fora do período selecionado.</p>
     {c?.semAtaDeDecisao && <p className="mb-2 text-sm text-muted-foreground">Não localizamos ata ou termo de julgamento para todas as compras consultadas.</p>}
     {c?.arquivoNaoInterpretado && <p className="mb-2 text-sm text-muted-foreground">Alguns arquivos não puderam ser lidos automaticamente.</p>}
     {dados.importadasIncompletas && <p className="mb-2 text-sm text-muted-foreground">A consulta inclui os registros importados mais recentes.</p>}

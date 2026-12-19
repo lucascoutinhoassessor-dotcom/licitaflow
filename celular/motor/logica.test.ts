@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import sha1 from './sha1.js'
-import { alvosDe, antigaDemais, motivoFalhaCelular, leituraVencida, codigoChat, codigoItens, codigoQuadro, devidosDe, lerChat, lerItens, lerQuadro, limparEstado, modelosChat, ORIGEM } from './logica.js'
+import { alvosDe, antigaDemais, motivoFalhaCelular, leituraVencida, codigoChat, codigoItens, codigoQuadro, devidosDe, lerChat, lerItens, lerQuadro, limparEstado, modelosChat, ORIGEM, vazioValeChat } from './logica.js'
 
 const C1 = '15841905900122026', C2 = '09002005001592026'
 
@@ -113,6 +113,16 @@ describe('compras antigas e falhas isoladas no celular', () => {
     const r = [{ url, ok: true, status: 200, corpo: '' }]
     expect(lerChat(r, undefined, { agora })).toBeNull()
     expect(lerChat(r, undefined, { agora, vazioVale: true })).toEqual({ novos: [], vistos: [] })
+  })
+  it('chat vazio vale quando outro endereço do chat deu 404 na mesma compra', () => {
+    const [a, b] = modelosChat(null)
+    const r404 = [{ ok: false, status: 404, corpo: '' }]
+    expect(vazioValeChat(b, null, [{ modelo: a, r: r404 }])).toBe(true)
+    expect(vazioValeChat(b, null, [])).toBe(false)
+    expect(vazioValeChat(b, null, [{ modelo: a, r: [{ ok: false, status: 500 }] }])).toBe(false)
+    expect(vazioValeChat(b, null, [{ modelo: a, r: null }])).toBe(false)
+    expect(vazioValeChat(a, a, [])).toBe(true)
+    expect(vazioValeChat(b, null, [{ modelo: b, r: r404 }])).toBe(false)
   })
 })
 

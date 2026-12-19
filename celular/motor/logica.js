@@ -104,6 +104,17 @@ export function motivoFalhaCelular(tentados) {
  * [vazioVale]: resposta 2xx vazia ("", null, {}) conta como chat sem mensagens; só com o endereço que já leu um chat
  * neste celular (com um endereço de teste seria impossível distinguir de um endereço errado).
  */
+/**
+ * A resposta vazia deste endereço vale como "chat sem mensagens"? Sim para o endereço que já leu um chat neste celular
+ * e também quando, nesta mesma compra, outro endereço do chat respondeu 404: o serviço distingue rotas, então um 2xx
+ * vazio é o chat de verdade, ainda sem mensagens. Sem isso, um celular cujas compras ainda não têm mensagem nunca
+ * aprendia o endereço e ficava em "sem leitura" para sempre (19/12/2026).
+ */
+export function vazioValeChat(modelo, modeloAprendido, tentados) {
+  if (modelo === modeloAprendido) return true
+  return (tentados ?? []).some(({ modelo: m, r }) => m !== modelo && Array.isArray(r) && r.length > 0 && r.every((x) => x?.status === 404))
+}
+
 export function lerChat(respostas, anterior, { empresas = [], agora = new Date(), vazioVale = false } = {}) {
   const boas = (respostas ?? []).filter((x) => x?.ok && (vigiaChat.pareceChat(x.corpo) || (vazioVale && !x.grande && vigiaChat.chatVazio(x.corpo))))
   if (!boas.length) return null

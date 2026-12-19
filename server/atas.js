@@ -534,11 +534,11 @@ async function emLotes(lista, n, fn) {
 }
 
 /** Localiza propostas e ocorrências pelo CNPJ dentro das atas já importadas, inclusive quando a empresa não venceu. */
-async function atasImportadasDaEmpresa(base, anon, token, cnpj) {
+async function atasImportadasDaEmpresa(base, anon, token, cnpj, { tabela = 'atas_enviadas', select = 'id_compra,hash,arquivo,resultado', ordem = 'created_at.desc' } = {}) {
   const filtros = [{ itens: [{ empresas: [{ cnpj }] }] }, { ocorrencias: [{ cnpj }] }, { participantes: [{ cnpj }] }, { decisoes: [{ cnpj }] }]
   const respostas = await Promise.allSettled(filtros.map(async (filtro) => {
-    const query = new URLSearchParams({ select: 'id_compra,hash,arquivo,resultado', resultado: `cs.${JSON.stringify(filtro)}`, order: 'created_at.desc', limit: '101' })
-    const r = await fetch(`${base}/rest/v1/atas_enviadas?${query}`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(10000) })
+    const query = new URLSearchParams({ select, resultado: `cs.${JSON.stringify(filtro)}`, order: ordem, limit: '101' })
+    const r = await fetch(`${base}/rest/v1/${tabela}?${query}`, { headers: { apikey: anon, Authorization: token }, signal: AbortSignal.timeout(10000) })
     if (!r.ok) throw new Error('Não foi possível consultar as propostas importadas.')
     const lista = await r.json()
     if (!Array.isArray(lista)) throw new Error('Resposta inválida das propostas importadas.')
@@ -548,7 +548,7 @@ async function atasImportadasDaEmpresa(base, anon, token, cnpj) {
   if (!paginas.length) throw new Error('Não foi possível consultar as propostas importadas.')
   const porArquivo = new Map()
   for (const pagina of paginas) for (const a of pagina.slice(0, 100)) {
-    porArquivo.set(`${a.id_compra}:${a.hash ?? a.arquivo}`, a)
+    porArquivo.set(a.controle ?? `${a.id_compra}:${a.hash ?? a.arquivo}`, a)
   }
   return { atas: [...porArquivo.values()], incompleto: paginas.some((p) => p.length > 100), parcial: paginas.length !== filtros.length }
 }
@@ -640,7 +640,40 @@ export function diagnosticoOcorrencias(lidas, importadas) {
   return { semAtaDeDecisao, arquivoNaoInterpretado, novaTentativaUtil }
 }
 
-const lerNaVisita = criarCacheAtasNaVisita(lerAtas)
+const controleDaCompra = (c) => { const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(c ?? ''); return m ? `${m[1]}-1-${m[2]}/${m[3]}` : null }
+
+/** Há algo na leitura que a ficha por CNPJ consiga usar (empresa citada, decisão, proposta por item)? */
+export function leituraUtil(dados) {
+  if (!dados || dados.documentos?.some(d => d.novaTentativa)) return false
+  return !!(dados.ocorrencias?.length || dados.decisoes?.length || dados.participantes?.length || dados.itens?.some(i => i.empresas?.length))
+}
+
+/**
+ * Guarda a leitura da ata do PNCP feita ao abrir uma oportunidade, para a Análise de empresa encontrar depois
+ * as desclassificações e inabilitações de cada participante, inclusive nas compras que ele perdeu.
+ * Falha ao gravar não atrapalha a consulta.
+ */
+export async function guardarLeituraPncp(controle, dados, { env = process.env, fetchImpl = fetch } = {}) {
+  const base = env.SUPABASE_URL || env.VITE_SUPABASE_URL, servico = env.SUPABASE_SERVICE_ROLE_KEY
+  const chave = controleDaCompra(controle)
+  if (!base || !servico || !chave || !leituraUtil(dados)) return false
+  const resultado = { ...dados, controle: chave }
+  try {
+    const r = await fetchImpl(`${base}/rest/v1/atas_lidas_pncp?on_conflict=controle`, {
+      method: 'POST', body: JSON.stringify({ controle: chave, resultado, atualizado_em: new Date().toISOString() }), signal: AbortSignal.timeout(4000),
+      headers: { apikey: servico, Authorization: `Bearer ${servico}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+    })
+    return r.ok
+  } catch { return false }
+}
+
+async function lerEGuardar(controle) {
+  const dados = await lerAtas(controle)
+  await guardarLeituraPncp(controle, dados)
+  return dados
+}
+
+const lerNaVisita = criarCacheAtasNaVisita(lerEGuardar)
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -672,17 +705,23 @@ export default async function handler(req, res) {
     const usuario = await usuarioLogado(base, anon, token)
     if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
     if (excedeuLimite('atas', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto e tente de novo.' })
-    const ler = (c) => emCache('atas-v8', c, 6 * 60 * 60_000, () => lerAtas(c), 500, l => !l.documentos.some(d => d.novaTentativa))
+    const ler = (c) => emCache('atas-v8', c, 6 * 60 * 60_000, () => lerEGuardar(c), 500, l => !l.documentos.some(d => d.novaTentativa))
     if (controle) { const {dados,segundos} = await lerNaVisita(controle); if(segundos>0) guardarNoNavegador(res, segundos); return res.json(dados) }
     // Empresa: lê as atas das compras dela e fica só com o que fala dela.
     const nome = String(q.nome ?? '').slice(0, 200)
-    const [lidas, importadas] = await Promise.all([
+    const [lidas, importadas, guardadas] = await Promise.all([
       emLotes([...new Set(controles)].slice(0, 15), 4, (c) => ler(c).catch(e => ({ controle: c, documentos: [], ocorrencias: [], falha: true, novaTentativa: e.novaTentativa !== false }))),
       atasImportadasDaEmpresa(base, anon, token, cnpj).catch(() => null),
+      // Atas do PNCP lidas quando alguém abriu a oportunidade: trazem as compras em que a empresa perdeu.
+      atasImportadasDaEmpresa(base, anon, token, cnpj, { tabela: 'atas_lidas_pncp', select: 'controle,resultado', ordem: 'atualizado_em.desc' }).catch(() => null),
     ])
     const cobertura = diagnosticoOcorrencias(lidas, importadas)
     if (!cobertura.novaTentativaUtil) guardarNoNavegador(res, 300)
-    const resumo = resumirParticipacaoEmpresa(cnpj, nome, lidas, importadas?.atas ?? [])
+    const lidasAgora = new Set(lidas.filter(l => !l.falha).map(l => controleDaCompra(l.controle)))
+    const dasOportunidades = (guardadas?.atas ?? [])
+      .filter(a => a.resultado && !lidasAgora.has(controleDaCompra(a.controle)))
+      .map(a => ({ ...a.resultado, controle: a.controle }))
+    const resumo = resumirParticipacaoEmpresa(cnpj, nome, [...lidas, ...dasOportunidades], importadas?.atas ?? [])
     return res.json({
       cnpj,
       propostas: resumo.propostas,

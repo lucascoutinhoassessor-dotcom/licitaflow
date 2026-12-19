@@ -24,9 +24,9 @@ try {
   insert into public.testemunha_oportunidades values(7,'intacta');
  `)
  await db.exec(readFileSync('docs/carga-mercado/schema-candidato.sql','utf8'))
- for(const h of [0,6,7,8,10,13,16,19,20,23]) {
+ for(const h of [0,1,2,4,6,7,8,10,13,16,19,20,22,23]) {
   const w=await value("select licitaflow_dados_mercado.janela(($1::timestamp at time zone 'America/Sao_Paulo'))::text r",[`2026-12-09 ${String(h).padStart(2,'0')}:18:00`])
-  assert.equal(w!==null,[7,10,13,16,19].includes(h))
+  assert.equal(w!==null,[1,7,10,13,16,19,22].includes(h))
  }
  await role('anon');await assert.rejects(status(),/permission denied/);await assert.rejects(value("select public.svc_dados_mercado_sinal('pca') r"),/permission denied/)
  await adm('false');await assert.rejects(pedir('pca'),/Acesso negado/)
@@ -35,7 +35,7 @@ try {
  await assert.rejects(db.query('select * from licitaflow_dados_mercado.bases'),/permission denied/)
  assert.equal((await pedir('pca')).acao,'indisponivel')
  await assert.rejects(pedir('turso'),/Base inválida/)
- const s=await status();assert.deepEqual(s.horarios,[7,10,13,16,19]);assert.equal(s.bases[0].automatico,false)
+ const s=await status();assert.deepEqual(s.horarios,[1,7,10,13,16,19,22]);assert.equal(s.bases[0].automatico,false)
  await worker();assert.equal(await proxima('pca'),null);assert.equal(await proxima('homologadas'),null)
  await adm();assert.equal((await pedir('pca')).acao,'agendada');assert.equal((await pedir('pca')).acao,'ja_na_fila');assert.equal((await pedir('homologadas')).acao,'ocupada_outra')
  await worker();const p=await proxima('pca');assert.equal(p.origem,'manual');assert.equal(await proxima('homologadas'),null)
@@ -81,5 +81,5 @@ try {
  const w=(await db.query('select * from public.testemunha_oportunidades')).rows[0]
  assert.deepEqual(w,{id:7,estado:'intacta'})
  assert.equal(await value("select to_regclass('cron.job')::text r"),null)
- console.log('PASS: cinco horários Brasília, autorização, dois acervos, deduplicação manual, pausa quando indisponível, lease exclusivo, atomicidade/CAS e última carga preservada. Nenhuma dependência de Oportunidades ou cron ativado.')
+ console.log('PASS: sete horários Brasília, autorização, dois acervos, deduplicação manual, pausa quando indisponível, lease exclusivo, atomicidade/CAS e última carga preservada. Nenhuma dependência de Oportunidades ou cron ativado.')
 } finally {await db.close()}

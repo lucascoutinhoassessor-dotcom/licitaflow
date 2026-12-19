@@ -13,8 +13,9 @@
 // Nova fonte: acrescente em FONTES (e, se integrada, a consulta e o teste).
 import Anthropic from '@anthropic-ai/sdk'
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema'
+import { createHash } from 'node:crypto'
 import { emCache } from './protecao.js'
-import { geminiGerar } from './iaCliente.js'
+import { geminiGerar, ordenarParaTeste, testarChave, textoCota } from './iaCliente.js'
 
 const DIA = 86_400_000
 const limpar = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -193,12 +194,47 @@ export function normalizarWeb(f, { fontesGrounding = [] } = {}) {
 // Pesquisa no Google pelo Gemini 2.5 Flash primeiro: é o que tem pesquisa grátis na chave gratuita do AI Studio
 // (500/dia) e 1.500/dia na paga; o Gemini 3 não pesquisa no plano gratuito e cobra por pesquisa no pago.
 export const MODELOS_PESQUISA_GEMINI = ['gemini-2.5-flash', 'gemini-2.5-flash-lite']
-export function modelosParaPesquisa(modelo) {
-  return [...new Set([...MODELOS_PESQUISA_GEMINI, modelo].filter(Boolean))]
+// Apelidos que o Google mantém apontando para o Flash atual (seguem valendo quando um modelo fixo é retirado).
+const APELIDOS_PESQUISA = ['gemini-flash-latest', 'gemini-flash-lite-latest']
+/**
+ * Ordem de tentativa da pesquisa. Com a lista de modelos da chave (`disponiveis`), só entra o que a chave tem:
+ * o 2.5 foi retirado de chaves novas (404 em cada tentativa, 19/12/2026) e insistir nele só gastava tempo.
+ * Ordem: 2.5 (pesquisa grátis), apelidos do Flash, o modelo da fila e mais dois Flash da chave.
+ */
+export function modelosParaPesquisa(modelo, disponiveis = null) {
+  const lista = Array.isArray(disponiveis) && disponiveis.length ? disponiveis : null
+  if (!lista) return [...new Set([...MODELOS_PESQUISA_GEMINI, modelo].filter(Boolean))]
+  const tem = (m) => lista.includes(m)
+  const outros = ordenarParaTeste('google', lista.filter((m) => /flash/.test(m) && !/preview|exp|thinking/.test(m)))
+  const antes = [...MODELOS_PESQUISA_GEMINI.filter(tem), ...APELIDOS_PESQUISA.filter(tem), modelo].filter(Boolean)
+  const extras = outros.filter((m) => !antes.includes(m)).slice(0, 2)
+  return [...new Set([...antes, ...extras])].slice(0, 6)
 }
+
+/** Modelos que a chave do Gemini lista (sem gastar tokens), guardados por 1 h. Falha: null (vale a ordem fixa). */
+async function modelosDaChaveGemini(chave, fetcher) {
+  const id = createHash('sha256').update(String(chave)).digest('hex').slice(0, 16)
+  try { return await emCache('gemini-modelos-pesquisa', id, 60 * 60_000, () => testarChave({ provedor: 'google', chave, fetcher }), 50, (v) => Array.isArray(v) && v.length > 0) } catch { return null }
+}
+/**
+ * Todos os modelos falharam: diz o que o Google respondeu em cada um (qual limite, quando tentar de novo),
+ * em vez de só o último erro genérico. Sem cota envolvida, devolve null e vale o último erro.
+ */
+export function resumirFalhasGemini(falhas) {
+  if (!falhas.length || !falhas.some((f) => f.erro?.cota)) return null
+  const partes = falhas.map(({ modelo, erro: e }) => `${modelo}: ${e?.cota ? textoCota(e.cotaInfo) || `limite de pedidos atingido${e.detalhe ? ` — Google: "${limpar(e.detalhe, 160)}"` : ''}` : e?.indisponivel ? 'modelo indisponível nesta chave' : e?.tempo ? 'demorou demais' : 'sobrecarregado'}`)
+  const cotas = falhas.filter((f) => f.erro?.cota).map((f) => f.erro.cotaInfo ?? {})
+  const espera = Math.max(0, ...cotas.filter((c) => c.periodo !== 'dia').map((c) => c.tentarEm ?? 0))
+  const dica = cotas.some((c) => c.periodo === 'dia' || c.gratis || c.limite === 0)
+    ? 'Os limites do plano grátis do Google AI Studio são baixos; com o faturamento ativo no projeto da chave eles sobem. A cota por dia renova à meia-noite do Pacífico (cerca de 5h em Brasília).'
+    : espera ? `Tente de novo em ${espera} s.` : 'Tente de novo em alguns minutos.'
+  return Object.assign(erro(429, `O Google recusou a pesquisa por limite de uso da chave (${partes.join(' · ')}). ${dica}`), { cota: true })
+}
+
 async function webGemini({ propria, prompt, fetcher }) {
   let j, ultimo
-  for (const m of modelosParaPesquisa(propria.modelo)) {
+  const falhas = []
+  for (const m of modelosParaPesquisa(propria.modelo, await modelosDaChaveGemini(propria.chave, fetcher))) {
     try {
       j = await geminiGerar(fetcher, propria.chave, m, {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -210,9 +246,10 @@ async function webGemini({ propria, prompt, fetcher }) {
       // Chave recusada vale para todos os modelos; limite, modelo indisponível ou sobrecarga: tenta o próximo.
       if (e?.recusada || !e?.status) throw e
       ultimo = e
+      falhas.push({ modelo: m, erro: e })
     }
   }
-  if (!j) throw ultimo
+  if (!j) throw resumirFalhasGemini(falhas) ?? ultimo
   const c = j?.candidates?.[0]
   const texto = (c?.content?.parts ?? []).map((p) => p.text ?? '').join('')
   const fontes = (c?.groundingMetadata?.groundingChunks ?? []).map((g) => g?.web?.uri && g.web.title ? `https://${g.web.title}` : null).filter(Boolean)

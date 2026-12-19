@@ -7,14 +7,14 @@ import { supabase } from '@/lib/supabase'
 type Base = 'homologadas' | 'pca'
 type Rodada = { estado:'na_fila'|'em_andamento'|'concluida'|'falhou'; solicitado_em:string; motivo:string|null; encerrado_em?:string|null }
 type Pedido = Rodada & { id:string; origem:'manual'|'automatica' }
-type Janela = { hora:7|10|13|16|19; pedido:Rodada|null; sem_registro:'ainda_nao'|'agenda_pausada'|'nenhum_pedido'|null }
+type Janela = { hora:1|7|10|13|16|19|22; pedido:Rodada|null; sem_registro:'ainda_nao'|'agenda_pausada'|'nenhum_pedido'|null }
 type Historico = { dia:string; hoje:string; bases:{ base:Base; automaticas:Janela[]; manuais:Rodada[] }[] }
 type Status = { base:Base; automatico:boolean; worker_disponivel:boolean; ultimo_sucesso:string|null; atualizado_ate:string|null; linhas:number|null; pedido:Pedido|null }
 type Resposta = {acao:'agendada'|'ja_na_fila'|'aguarde'|'indisponivel'|'processada'|'ocupada_outra'; tentar_em?:string; pedido?:string}
 const CHAVE = ['master-dados-mercado-carga']
 const CHAVE_HISTORICO = ['master-dados-mercado-historico']
 const NOMES:Record<Base,string> = {homologadas:'Compras homologadas',pca:'Contratações futuras'}
-const HORARIOS = '7h, 10h, 13h, 16h e 19h, horário de Brasília'
+const HORARIOS = '7h, 10h, 13h, 16h, 19h, 22h e 1h da madrugada, horário de Brasília (a de 1h aparece no dia em que acontece)'
 const ALCANCE:Record<Base,string> = {
   homologadas:'Atualiza os quadros do panorama na abertura da Análise de mercado. A análise por item já consulta o Compras.gov na hora.',
   pca:'Atualiza a busca por produto ou serviço em Contratações futuras. A busca por órgão já consulta o PNCP na hora.',

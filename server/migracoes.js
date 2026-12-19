@@ -60,6 +60,16 @@ export function mudancasDoArquivo(sql) {
 }
 
 /**
+ * Restrição com o nome que o Postgres dá sozinho (tabela_coluna_check, _fkey, _key, _pkey, _excl) pode já existir
+ * desde a criação da tabela, declarada na própria coluna: a presença dela não prova que o arquivo rodou.
+ */
+function nomeAutomatico(obj) {
+  if (!obj.startsWith('k:')) return false
+  const [, tabela, restricao] = obj.slice(2).split('.')
+  return restricao.startsWith(`${tabela}_`) && /_(check|fkey|key|pkey|excl)$/.test(restricao)
+}
+
+/**
  * Manifesto: para cada arquivo, os objetos que ele cria e que continuam existindo no fim de todas as migrações.
  * Função recriada em arquivo posterior (create or replace) fica com o primeiro arquivo que a criou.
  */
@@ -80,7 +90,7 @@ export function analisarMigracoes(arquivos) {
       if (m.tabela) tabelaDoIndice.set(m.criar, m.tabela)
       if (m.criar && !dono.has(m.criar)) {
         dono.set(m.criar, nome)
-        if (removidosAqui.has(m.criar)) fracos.add(m.criar)
+        if (removidosAqui.has(m.criar) || nomeAutomatico(m.criar)) fracos.add(m.criar)
         else fracos.delete(m.criar)
       }
     }
