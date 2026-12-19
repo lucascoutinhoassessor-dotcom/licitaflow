@@ -364,7 +364,10 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
   if (org && corpo.forcar !== true) {
     const desde = new Date(Date.now() - DIA).toISOString()
     const recentes = await banco(`ia_fornecedores_buscas?org_id=eq.${org}&modo=eq.${modo}&created_at=gte.${desde}&select=*&order=created_at.desc&limit=15`).then((r) => r.json()).catch(() => [])
-    const igual = (Array.isArray(recentes) ? recentes : []).find((b) => b?.resultado?.chave_cache === chave)
+    // Busca em que alguma fonte falhou, estava sem IA ou sem liberação não serve de atalho: repetir é
+    // justamente para tentar de novo (limite do Google que já renovou, liberação recém-feita no master).
+    const incompleta = (b) => (b?.resultado?.fontes ?? []).some((f) => ['falhou', 'nao_liberada', 'sem_ia'].includes(f?.status))
+    const igual = (Array.isArray(recentes) ? recentes : []).find((b) => b?.resultado?.chave_cache === chave && !incompleta(b))
     if (igual) return res.status(200).json({ busca: igual, cache: true, guardada: true })
   }
 
@@ -429,7 +432,7 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
           fontes.push({ id: 'web', nome: iaWeb?.provedor === 'google' ? 'Internet (Gemini + Google Search)' : 'Internet (Claude + pesquisa na web)', status: 'consultada', detalhe: `${web.fornecedores.length} fornecedor(es) em ${web.fontes.length} página(s) consultada(s).` })
           externos.push(...web.fornecedores)
         } catch (e) {
-          fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'falhou', detalhe: limpar(e?.message, 200) || 'A pesquisa na internet não respondeu.' })
+          fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'falhou', detalhe: limpar(e?.message, 600) || 'A pesquisa na internet não respondeu.' })
         }
       }
     }

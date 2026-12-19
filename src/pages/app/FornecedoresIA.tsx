@@ -49,6 +49,9 @@ function BuscaDeFornecedores() {
   const { org, podeEditar } = useOrg()
   const cotador = useRecursos().estado('recurso-agente-cotador')
   const qc = useQueryClient()
+  // As liberações ficam guardadas por 1 min no app: ao abrir a tela, relê do banco para que uma liberação
+  // recém-feita no master (ex.: pesquisa na internet) não continue aparecendo como "não liberada".
+  useEffect(() => { void qc.invalidateQueries({ queryKey: ['modulos-org'] }) }, [qc])
   const [params, setParams] = useSearchParams()
   const [origem, setOrigem] = useState<Origem>(params.get('controle') ? 'oportunidade' : params.get('processo') ? 'processo' : params.get('consulta') ? 'livre' : 'processo')
   const [processoId, setProcessoId] = useState(params.get('processo') ?? '')
@@ -151,7 +154,7 @@ function BuscaDeFornecedores() {
       if (!r.ok) throw new Error(corpo?.error ?? 'Não foi possível buscar fornecedores agora.')
       if (corpo.cache) toast.info('Mesma pesquisa feita nas últimas 24 horas: abrimos o resultado guardado (não contou no limite).', { action: { label: 'Pesquisar de novo', onClick: () => void buscar(true) } })
       setAberta(corpo.busca as BuscaFornecedores)
-      await Promise.all([qc.invalidateQueries({ queryKey: ['ia-uso-resumo'] }), qc.invalidateQueries({ queryKey: ['ia-fornecedores-buscas'] })])
+      await Promise.all([qc.invalidateQueries({ queryKey: ['ia-uso-resumo'] }), qc.invalidateQueries({ queryKey: ['ia-fornecedores-buscas'] }), qc.invalidateQueries({ queryKey: ['modulos-org'] })])
       setTimeout(() => document.getElementById('resultado-fornecedores')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
     } catch (e) { if ((e as Error)?.name !== 'AbortError') toast.error(mensagemErro(e)) } finally { if (controlador.current === ctrl) { controlador.current = null; setBuscando(false) } }
   }

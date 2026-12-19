@@ -14,7 +14,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema'
 import { emCache } from './protecao.js'
-import { geminiGerar } from './iaCliente.js'
+import { geminiGerar, textoCota } from './iaCliente.js'
 
 const DIA = 86_400_000
 const limpar = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -196,8 +196,24 @@ export const MODELOS_PESQUISA_GEMINI = ['gemini-2.5-flash', 'gemini-2.5-flash-li
 export function modelosParaPesquisa(modelo) {
   return [...new Set([...MODELOS_PESQUISA_GEMINI, modelo].filter(Boolean))]
 }
+/**
+ * Todos os modelos falharam: diz o que o Google respondeu em cada um (qual limite, quando tentar de novo),
+ * em vez de só o último erro genérico. Sem cota envolvida, devolve null e vale o último erro.
+ */
+export function resumirFalhasGemini(falhas) {
+  if (!falhas.length || !falhas.some((f) => f.erro?.cota)) return null
+  const partes = falhas.map(({ modelo, erro: e }) => `${modelo}: ${e?.cota ? textoCota(e.cotaInfo) || 'limite de pedidos atingido' : e?.indisponivel ? 'modelo indisponível nesta chave' : e?.tempo ? 'demorou demais' : 'sobrecarregado'}`)
+  const cotas = falhas.filter((f) => f.erro?.cota).map((f) => f.erro.cotaInfo ?? {})
+  const espera = Math.max(0, ...cotas.filter((c) => c.periodo !== 'dia').map((c) => c.tentarEm ?? 0))
+  const dica = cotas.some((c) => c.periodo === 'dia' || c.gratis || c.limite === 0)
+    ? 'Os limites do plano grátis do Google AI Studio são baixos; com o faturamento ativo no projeto da chave eles sobem. A cota por dia renova à meia-noite do Pacífico (cerca de 5h em Brasília).'
+    : espera ? `Tente de novo em ${espera} s.` : 'Tente de novo em alguns minutos.'
+  return Object.assign(erro(429, `O Google recusou a pesquisa por limite de uso da chave (${partes.join(' · ')}). ${dica}`), { cota: true })
+}
+
 async function webGemini({ propria, prompt, fetcher }) {
   let j, ultimo
+  const falhas = []
   for (const m of modelosParaPesquisa(propria.modelo)) {
     try {
       j = await geminiGerar(fetcher, propria.chave, m, {
@@ -210,9 +226,10 @@ async function webGemini({ propria, prompt, fetcher }) {
       // Chave recusada vale para todos os modelos; limite, modelo indisponível ou sobrecarga: tenta o próximo.
       if (e?.recusada || !e?.status) throw e
       ultimo = e
+      falhas.push({ modelo: m, erro: e })
     }
   }
-  if (!j) throw ultimo
+  if (!j) throw resumirFalhasGemini(falhas) ?? ultimo
   const c = j?.candidates?.[0]
   const texto = (c?.content?.parts ?? []).map((p) => p.text ?? '').join('')
   const fontes = (c?.groundingMetadata?.groundingChunks ?? []).map((g) => g?.web?.uri && g.web.title ? `https://${g.web.title}` : null).filter(Boolean)
