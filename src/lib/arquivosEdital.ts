@@ -1,8 +1,9 @@
 import { fetchPncp } from './pncpFetch'
 // Arquivos publicados de um edital no PNCP (edital, termo de referência, ETP, anexos, atas...).
 // A lista vem direto do PNCP (CORS liberado) e, se o navegador não alcançar a fonte, pelo repasse /pncp-arquivos do
-// próprio domínio (Vercel e Vite), que aponta para o mesmo endpoint oficial. Os arquivos vêm sempre pelo repasse:
-// ao entregar o arquivo, o PNCP já mandou "Access-Control-Allow-Origin" duplicado e o navegador bloqueou a leitura.
+// próprio domínio (Vercel e Vite), que aponta para o mesmo endpoint oficial. Os arquivos seguem a mesma ordem: em
+// www.pncp.gov.br o PNCP entrega o arquivo com CORS válido; o repasse da Vercel (servidor nos EUA) falha em parte das
+// conexões com o PNCP (ROUTER_EXTERNAL_TARGET_CONNECTION_ERROR, ~30 s), então fica como alternativa.
 
 export interface ArquivoEdital {
   url: string; titulo: string; tipo: string; sequencial: number; publicadoEm: string | null
@@ -13,6 +14,8 @@ export interface ConteudoArquivo { bytes: Uint8Array; formato: Formato; mime: st
 const MAX_BYTES = 60 * 1024 * 1024
 const TEMPO_LISTA_MS = 15_000
 const TEMPO_ARQUIVO_MS = 90_000
+/** Até o PNCP começar a responder no acesso direto; passado isso, tenta o repasse. */
+const TEMPO_DIRETO_MS = 20_000
 
 /**
  * Por que a fonte oficial não entregou: comunicação (rede, certificado, CORS, tempo esgotado), fonte indisponível
@@ -77,7 +80,7 @@ function comTempo(signal: AbortSignal | undefined, ms: number) {
   const relogio = setTimeout(() => c.abort(new DOMException('Tempo esgotado', 'TimeoutError')), ms)
   const repassar = () => c.abort(signal?.reason)
   if (signal?.aborted) repassar(); else signal?.addEventListener('abort', repassar, { once: true })
-  return { signal: c.signal, liberar: () => { clearTimeout(relogio); signal?.removeEventListener('abort', repassar) } }
+  return { signal: c.signal, pararRelogio: () => clearTimeout(relogio), liberar: () => { clearTimeout(relogio); signal?.removeEventListener('abort', repassar) } }
 }
 
 function categoriaDoStatus(status: number): CategoriaFalha {
@@ -165,31 +168,34 @@ export function urlArquivoLocal(url: string) {
 }
 
 /**
- * Baixa o arquivo do PNCP pelo repasse do próprio domínio; se o repasse não responder, tenta o link oficial direto.
+ * Baixa o arquivo do PNCP pelo link oficial direto (www.pncp.gov.br); se não vier, pelo repasse do próprio domínio.
  * O PNCP às vezes responde 422 ("Erro ao tentar carregar arquivo") e acerta na tentativa seguinte: até 3 tentativas.
  */
 export async function baixarArquivo(url: string, nome: string, signal?: AbortSignal, chamar: typeof fetch = fetch): Promise<ConteudoArquivo> {
   const local = urlArquivoLocal(url)
-  const enderecos = local === url ? [url] : [local, local, url]
+  const direto = local === url ? url : url.replace(/^https:\/\/pncp\.gov\.br\//, 'https://www.pncp.gov.br/')
+  const enderecos = local === url ? [url] : [direto, local, local]
   let r: Response | null = null
   let categoria: CategoriaFalha = 'comunicacao'
   for (let tentativa = 0; tentativa < enderecos.length; tentativa++) {
     if (tentativa) await new Promise((ok) => setTimeout(ok, 700 * tentativa))
     signal?.throwIfAborted()
     const tempo = comTempo(signal, TEMPO_ARQUIVO_MS)
+    // No acesso direto, se o PNCP nem começar a responder em 20 s, passa ao repasse (o corpo segue com o limite total).
+    const semResposta = enderecos[tentativa] === direto && enderecos.length > 1 ? comTempo(tempo.signal, TEMPO_DIRETO_MS) : null
     try {
-      r = await chamar(enderecos[tentativa], { signal: tempo.signal })
+      r = await chamar(enderecos[tentativa], { signal: semResposta?.signal ?? tempo.signal })
     } catch (e) {
       if (signal?.aborted) throw e
       r = null; categoria = 'comunicacao'
-      registrarFalhaFonte({ contratacao: url, fonte: enderecos[tentativa] === url ? 'pncp' : 'repasse-pncp', endpoint: enderecos[tentativa], categoria, detalhe: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
+      registrarFalhaFonte({ contratacao: url, fonte: enderecos[tentativa] === direto ? 'pncp' : 'repasse-pncp', endpoint: enderecos[tentativa], categoria, detalhe: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
       tempo.liberar()
       continue
-    }
+    } finally { semResposta?.pararRelogio() } // o limite total (tempo) continua valendo durante a leitura do corpo
     if (r.ok) { r = await lerComLimite(r, tempo); break }
     tempo.liberar()
     categoria = categoriaDoStatus(r.status)
-    registrarFalhaFonte({ contratacao: url, fonte: enderecos[tentativa] === url ? 'pncp' : 'repasse-pncp', endpoint: enderecos[tentativa], categoria, status: r.status })
+    registrarFalhaFonte({ contratacao: url, fonte: enderecos[tentativa] === direto ? 'pncp' : 'repasse-pncp', endpoint: enderecos[tentativa], categoria, status: r.status })
     if (r.status !== 422 && r.status !== 429 && r.status < 500) break
   }
   if (!r?.ok) {

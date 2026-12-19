@@ -85,22 +85,49 @@ describe('download do arquivo', () => {
     expect(urlArquivoLocal('https://exemplo.com/a.pdf')).toBe('https://exemplo.com/a.pdf')
   })
 
-  it('baixa o PDF pelo repasse e reconhece o formato', async () => {
+  it('baixa o PDF direto do PNCP (www) e reconhece o formato, sem passar pelo repasse', async () => {
     const f = vi.fn(async () => new Response(new TextEncoder().encode('%PDF-1.7 conteudo')))
     const r = await baixarArquivo(RESPOSTA_REAL[1].url, 'Edital', undefined, f as unknown as typeof fetch)
     expect(r.formato).toBe('pdf')
-    expect((f.mock.calls[0] as unknown[])[0]).toBe('/pncp-arquivos/orgaos/00394544000185/compras/2026/2736/arquivos/2')
+    expect(f.mock.calls.map((c) => (c as unknown[])[0])).toEqual([RESPOSTA_REAL[1].url])
   })
 
-  it('repete o 422 do PNCP e, se o repasse não responder, tenta o link oficial direto', async () => {
+  it('link antigo sem www é baixado direto pelo www', async () => {
+    const f = vi.fn(async () => new Response(new TextEncoder().encode('%PDF-1')))
+    await baixarArquivo('https://pncp.gov.br/pncp-api/v1/orgaos/00394544000185/compras/2026/2736/arquivos/2', 'Edital', undefined, f as unknown as typeof fetch)
+    expect((f.mock.calls[0] as unknown[])[0]).toBe(RESPOSTA_REAL[1].url)
+  })
+
+  it('se o acesso direto falha, usa o repasse do próprio domínio; o 422 do repasse é repetido', async () => {
     silenciar()
     vi.useFakeTimers()
     try {
-      const f = vi.fn(async (url: string) => url.startsWith('/') ? new Response('x', { status: 422 }) : new Response(new TextEncoder().encode('%PDF-1')))
+      let repasse = 0
+      const f = vi.fn(async (url: string) => {
+        if (!url.startsWith('/')) throw new TypeError('Failed to fetch')
+        return ++repasse === 1 ? new Response('x', { status: 422 }) : new Response(new TextEncoder().encode('%PDF-1'))
+      })
       const p = baixarArquivo(RESPOSTA_REAL[1].url, 'Edital', undefined, f as unknown as typeof fetch)
       await vi.runAllTimersAsync()
       expect((await p).formato).toBe('pdf')
-      expect(f.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['/pncp-arquivos/orgaos/00394544000185/compras/2026/2736/arquivos/2', '/pncp-arquivos/orgaos/00394544000185/compras/2026/2736/arquivos/2', RESPOSTA_REAL[1].url])
+      const local = '/pncp-arquivos/orgaos/00394544000185/compras/2026/2736/arquivos/2'
+      expect(f.mock.calls.map((c) => (c as unknown[])[0])).toEqual([RESPOSTA_REAL[1].url, local, local])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('se o PNCP direto não começa a responder em 20 s, passa ao repasse', async () => {
+    silenciar()
+    vi.useFakeTimers()
+    try {
+      const f = vi.fn((url: string, opcoes?: RequestInit) => url.startsWith('/')
+        ? Promise.resolve(new Response(new TextEncoder().encode('%PDF-1')))
+        : new Promise<Response>((_, falhar) => opcoes?.signal?.addEventListener('abort', () => falhar(opcoes.signal!.reason))))
+      const p = baixarArquivo(RESPOSTA_REAL[1].url, 'Edital', undefined, f as unknown as typeof fetch)
+      await vi.advanceTimersByTimeAsync(19_000)
+      expect(f).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect((await p).formato).toBe('pdf')
+      expect(f).toHaveBeenCalledTimes(2)
     } finally { vi.useRealTimers() }
   })
 
