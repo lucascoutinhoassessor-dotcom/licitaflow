@@ -518,7 +518,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     if (pausar) return
     try { await fn() } catch (e) {
       if (e.bloqueado) throw e // banco bloqueado pelo Turso: encerra a rodada (o endereço responde "bloqueado")
-      if (e.pausa) { pausar = true; pncp.parar(); feitos.push({ etapa: nome, pausado: true }) }
+      if (e.pausa) { pausar = pausar || nome; pncp.parar(); feitos.push({ etapa: nome, pausado: true }) }
       else if (!e.fim) feitos.push({ etapa: nome, erro: `${e.message ?? e}${e.cause?.code ? ` (${e.cause.code})` : ''}`.slice(0, 120) })
     }
   }
@@ -679,7 +679,10 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   //    É a etapa que mais escreve: fica de fora já na economia de escrita (e no nível crítico).
   const horaSP = (hoje.getUTCHours() + 21) % 24
   const madrugada = horaSP < 6
-  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && varreduraEmDia) await etapa('historico', async () => {
+  //    Um 429 do PNCP aqui pausa só o histórico (5 min, "historico_pausado_ate"): antes pausava a coleta inteira por
+  //    3 min, e em 19/12/2026 toda rodada terminava assim (a coleta das oportunidades rodava 1 vez a cada 4 min).
+  const historicoPausado = !!estado.historico_pausado_ate && estado.historico_pausado_ate > agoraIso()
+  if (!enxuta && !peloMenos(cota.escritasNivel, 'economia') && varreduraEmDia && !historicoPausado) await etapa('historico', async () => {
     const limite = dia(new Date(hoje.getTime() - HISTORICO_DIAS * 86400_000))
     const anterior = (d) => dia(new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) - 86400_000))
     // Cursor antigo (único, "dia:modalidade:página"): todas as modalidades retomam do dia em que ele parou.
@@ -688,6 +691,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     let resta = varreduraParada ? Math.max(0, pncp.restantes() - 2) : Math.floor(maxConsultas / (madrugada ? 3 : 5))
     const reservar = () => (resta > 0 && pncp.restantes() > 1 ? (resta--, true) : false)
     const cursores = {}
+    let esperar = false
     // As consultas vão primeiro para as modalidades mais atrasadas (cursor mais recente): as que já desceram mais de
     // 30 dias além da mais atrasada esperam. Sem isso, as 11 modalidades dividiam a rodada e os pregões (~35 páginas
     // por dia de publicação) ficavam com uma página por vez.
@@ -702,7 +706,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
       cursores[m] = d
       if (janela && d < janela) return
       // Cada página espera no máximo o que resta da rodada (espera()): 12 s bastam para começar uma leva.
-      while (d >= limite && daTempo(12_000)) {
+      while (d >= limite && daTempo(12_000) && !esperar) {
         const quantas = total ? Math.min(3, total - pg + 1) : 1
         const pedidas = []
         for (let k = 0; k < Math.max(1, quantas) && reservar(); k++) pedidas.push(pg + k)
@@ -721,13 +725,16 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
         if (acabou) { d = anterior(d); pg = 1; total = 0 }
         cursores[m] = d
         await turso.pipeline([guardar(chave, `${d}:${pg}:${total}`)])
+        if (falha?.pausa) { esperar = true; break }
         if (falha) throw falha
       }
     }))
     // Resumo para a tela: "carregado até" = o dia da modalidade mais atrasada; completo quando todas passaram do limite.
     const maisAtrasado = Object.values(cursores).sort().at(-1) ?? inicio
     const completo = Object.values(cursores).every((d) => d < limite)
-    await turso.pipeline([guardar('historico', `${maisAtrasado}:0:1`), guardar('historico_completo_em', completo ? (estado.historico_completo_em || agoraIso()) : '')])
+    await turso.pipeline([guardar('historico', `${maisAtrasado}:0:1`), guardar('historico_completo_em', completo ? (estado.historico_completo_em || agoraIso()) : ''),
+      ...(esperar ? [guardar('historico_pausado_ate', new Date(Date.now() + 5 * 60_000).toISOString())] : [])])
+    if (esperar) feitos.push({ etapa: 'historico', pausado: true, global: false })
     const erro = res.find((r) => r.status === 'rejected')
     if (erro) throw erro.reason
   })
@@ -790,7 +797,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   })
   const fim = [guardar('ultima_coleta_em', agoraIso()), guardar('cota_nivel', cota.nivel),
     ['delete from cache_busca where expira < ?', [agoraIso()]]]
-  if (pausar) fim.push(guardar('pausado_ate', new Date(Date.now() + 3 * 60_000).toISOString()))
+  if (pausar) fim.push(guardar('pausado_ate', new Date(Date.now() + 3 * 60_000).toISOString()), guardar('pausa_etapa', `${pausar} ${agoraIso()}`))
   const rodada = registrarRodadaProgramada(estado[CHAVE_RODADAS], hoje, feitos, MODALIDADES)
   if (rodada) fim.push(guardar(CHAVE_RODADAS, rodada))
   await turso.pipeline(fim, { descarregar: true })
