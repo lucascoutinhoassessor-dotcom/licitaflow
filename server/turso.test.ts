@@ -407,6 +407,33 @@ describe('histórico: prioridade da modalidade mais atrasada', () => {
   })
 })
 
+describe('histórico: 429 do PNCP', () => {
+  it('pausa só o histórico, não a coleta das oportunidades', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const hoje = new Date()
+    const est = (c: string, v: string) => ["insert or replace into coleta_estado(chave,valor,atualizado_em) values(?,?,datetime('now'))", [c, v]]
+    await t.pipeline([
+      est('carga', '20261219:13:1'), est('carga_limite', '20991231'), est('carga_completa_em', new Date(hoje.getTime() - 10 * 60_000).toISOString()),
+    ] as never)
+    const historico = vi.fn(async () => new Response(null, { status: 429 }))
+    // Histórico = publicações de um único dia anterior a hoje (as publicações recentes pedem hoje ou a semana).
+    const hojeSP = new Date(hoje.getTime() - 3 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '')
+    const doHistorico = (u: string) => { const m = u.match(/publicacao\?dataInicial=(\d{8})&dataFinal=(\d{8})/); return !!m && m[1] === m[2] && m[1] !== hojeSP }
+    const fetcher = vi.fn(async (u: string) => (doHistorico(u) ? historico() : new Response(null, { status: 204 })))
+    const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, hoje, prazo: Date.now() + 40_000, maxConsultas: 45, intervaloMs: 0 })
+    expect(historico).toHaveBeenCalled()
+    expect(feitos).toContainEqual({ etapa: 'historico', pausado: true, global: false })
+    expect(await t.consultar("select valor from coleta_estado where chave = 'pausado_ate'")).toEqual([])
+    const [{ valor }] = await t.consultar("select valor from coleta_estado where chave = 'historico_pausado_ate'") as { valor: string }[]
+    expect(valor > new Date().toISOString()).toBe(true)
+    // Na rodada seguinte, o histórico espera e o resto da coleta roda.
+    historico.mockClear()
+    const seguinte = await coletarRodada(t as never, { fetcher: fetcher as never, hoje, prazo: Date.now() + 40_000, maxConsultas: 45, intervaloMs: 0 })
+    expect(historico).not.toHaveBeenCalled()
+    expect(seguinte.some((f: { pausado?: unknown }) => typeof f.pausado === 'string')).toBe(false)
+  })
+})
+
 describe('carga contínua e documentos compactados', () => {
   it('retoma a página pendente do dia anterior sem reiniciar a modalidade', async () => {
     const t=tursoLocal(); await t.prepararEsquema()
