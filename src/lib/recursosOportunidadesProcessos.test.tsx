@@ -97,17 +97,40 @@ it('mostra na oportunidade empresas vindas de PDF e propostas salvas antes de ha
     { tipo: 'item', numero: 1, empresas: [empresa('11222333000181', 'Empresa do PDF')] },
     { tipo: 'item', numero: 2, fonte: 'portal', empresas: [empresa('10020030000108', 'Empresa da proposta salva')] },
   ] } }]
-  const html = detalhe({ encerramento: '2099-01-01T10:00:00', portal: 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=12345678901234567' })
+  // Sessão já ocorreu (prazo de propostas passado), sem homologação.
+  const html = detalhe({ encerramento: '2020-01-01T10:00:00', portal: 'https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=12345678901234567' })
   for (const texto of ['href="#empresas-identificadas"', 'Empresa do PDF', 'Empresa da proposta salva', 'Classificada', 'Lista parcial']) expect(html).toContain(texto)
   expect(html).not.toMatch(/Complementar a lista|Sincronizar propostas|Baixe a extensão|Importar ata|Enviar ata|<iframe/)
 })
 
 it('quadros sem dados não desaparecem e nem afirmam que não houve concorrentes', () => {
   dados.dados['itens-edital-cobertura'] = { itens: [] }
-  const html = detalhe({ encerramento: '2099-01-01T10:00:00' })
+  const html = detalhe({ encerramento: '2020-01-01T10:00:00' })
   expect(html).toContain('Ainda não há empresas identificadas')
   expect(html).toContain('Isso não significa que não houve concorrentes')
   expect(html).not.toContain('Cadastro de reserva')
+})
+
+it('oportunidade recebendo propostas não mostra concorrentes, classificação nem consulta propostas; avisa discretamente', () => {
+  dados.dados['itens-edital-cobertura'] = { itens: [{ numeroItem: 1, situacaoCompraItemNome: 'Em andamento', temResultado: false }] }
+  dados.dados['oportunidade'] = { numeroControlePNCP: '00000000000000-1-1/2026', situacaoCompraId: 1, situacaoCompraNome: 'Divulgada no PNCP', existeResultado: false,
+    dataAberturaProposta: '2020-01-01T10:00:00', dataEncerramentoProposta: '2099-01-01T10:00:00' }
+  const html = detalhe({ encerramento: '2099-01-01T10:00:00' })
+  expect(html).toContain('Recebendo propostas')
+  expect(html).toContain('As propostas e a classificação dos participantes serão disponibilizadas conforme a divulgação oficial da contratação.')
+  for (const texto of ['Empresas identificadas na compra', 'Classificação dos concorrentes', 'Ainda não há empresas identificadas', 'href="#empresas-identificadas"']) expect(html).not.toContain(texto)
+  expect(dados.consultas.get('atas-compra')).toBe(false)
+  expect(dados.consultas.get('atas-enviadas')).toBe(false)
+  // Edital, arquivos e itens continuam disponíveis.
+  for (const texto of ['Arquivos oficiais de teste', 'Itens publicados de teste', 'Edital e arquivos']) expect(html).toContain(texto)
+})
+
+it('situação oficial prevalece sobre a cópia da lista: revogada antes da disputa não mostra concorrentes', () => {
+  dados.dados['itens-edital-cobertura'] = { itens: [] }
+  dados.dados['oportunidade'] = { numeroControlePNCP: '00000000000000-1-1/2026', situacaoCompraId: 2, situacaoCompraNome: 'Revogada', dataEncerramentoProposta: '2099-01-01T10:00:00' }
+  const html = detalhe({ encerramento: '2099-01-01T10:00:00' })
+  expect(html).toContain('Revogada, anulada ou cancelada')
+  expect(html).not.toContain('Empresas identificadas na compra')
 })
 
 it('pela rota padrão sem compra= usa o controle do PNCP e encontra empresas por ata e resultado', () => {
@@ -138,7 +161,7 @@ const controlePae = '59593430000107-1-000047/2025'
 const compraPae = '93284507000302025'
 const nomePae = 'PAE EDITORA E DISTRIBUIDORA DE LIVROS LTDA'
 const cnpjPae = '01146871000180'
-const fontePae = 'https://pncp.gov.br/app/editais/59593430000107/2025/47'
+const fontePae = 'https://www.pncp.gov.br/app/editais/59593430000107/2025/47'
 const pncpPae = { numeroControlePNCP: controlePae, anoCompra: 2025, sequencialCompra: 47, modalidadeId: 9, modalidadeNome: 'Inexigibilidade', modoDisputaId: 5,
   dataEncerramentoProposta: null, dataAberturaProposta: null, orgaoEntidade: { cnpj: '59593430000107', razaoSocial: 'Órgão contratante' } }
 

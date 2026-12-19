@@ -22,6 +22,7 @@ import { concorrentesDoItem } from '@/lib/concorrentesItem'
 import { ConcorrentesGrupo, LinhaConcorrente, PainelConcorrentes } from '@/components/ConcorrentesItem'
 import { cn } from '@/lib/utils'
 import { PedidoConcorrentesApp } from '@/components/PedidoConcorrentesApp'
+import { classificarContratacao } from '@/lib/cicloContratacao'
 
 type ConsultaCompra = CompraFederal & { consulta?: { contratacao: boolean; itens: boolean; resultados: boolean } }
 type MarcasCompra = { marcas: Record<number, { marca: string | null }>; parcial: boolean }
@@ -121,6 +122,11 @@ export default function CompraDetalhe() {
   const atas = useQuery({ queryKey: ['atas-compra', controleAta], enabled: concorrentes && !!controleAta, staleTime: 15 * 60_000, refetchOnWindowFocus: false, retry: 1, queryFn: ({ signal }) => atasDaCompra(controleAta!, signal) })
   const enviadas = useQuery({ queryKey: ['atas-enviadas', idCompra], enabled: valido && !!c && concorrentes, staleTime: 300_000, refetchOnWindowFocus: false, retry: 1, queryFn: ({ signal }) => atasEnviadas(idCompra, signal) })
   const atasJuntas = juntarAtas(atas.data, enviadas.data)
+  // Mesma regra da página da oportunidade: o pedido de propostas ao app/extensão só existe depois do prazo de propostas.
+  const ciclo = classificarContratacao({
+    situacaoNome: c?.situacao, abertura: c?.abertura, encerramento: c?.encerramento,
+    itens: c?.itens.map((i) => ({ situacao: i.situacao, temResultado: i.resultados.length > 0 })),
+  })
   if (!valido) return <Vazio titulo="Compra não encontrada" texto="O código desta compra está incompleto." />
   const rota = rotaEditalHistorico(c?.controle)
   const fontePncp = linkPncpPorControle(c?.controle)
@@ -190,7 +196,7 @@ export default function CompraDetalhe() {
           {mostrarDocumentos && partesPncp && fontePncp && <div id="arquivos" className="mb-5 scroll-mt-20"><ArquivosEdital cnpj={partesPncp.cnpj} ano={Number(partesPncp.ano)} seq={Number(partesPncp.seq)} linkFonte={fontePncp} /></div>}
           {concorrentes && <EmpresasDisputa colocacoes={colocacoesDa(c)} atas={atasJuntas} carregandoAtas={carregandoPropostas} tentarNovamente={tentarNovamente} />}
           <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Tag className="h-5 w-5 text-sky-400" />{concorrentes ? 'Itens e concorrentes' : 'Itens da compra'}</h2>
-          {concorrentes && <PedidoConcorrentesApp idCompra={idCompra} itens={itensDaCompra.map((i) => i.numeroPortal ?? i.numero)} temPropostas={Boolean(atasJuntas?.itens?.some((sec) => sec.fonte === 'portal' && sec.empresas.length > 0))} />}
+          {concorrentes && <PedidoConcorrentesApp ciclo={ciclo} idCompra={idCompra} itens={itensDaCompra.map((i) => i.numeroPortal ?? i.numero)} temPropostas={Boolean(atasJuntas?.itens?.some((sec) => sec.fonte === 'portal' && sec.empresas.length > 0))} />}
           {concorrentes && <p className="mb-3 text-sm text-muted-foreground">Veja os dados do item, o preço homologado e os licitantes identificados. A posição na disputa só aparece quando publicada.</p>}
           {concorrentes && [...grupos].sort(([a], [b]) => a - b).map(([numero, membros]) => <div key={numero} id={`grupo-licitantes-${numero}`} className="scroll-mt-28"><ConcorrentesGrupo tipo="grupo" numero={numero} membros={membros} atas={atasJuntas} carregando={carregandoPropostas} tentarNovamente={tentarNovamente} /></div>)}
           <div className="space-y-2">{itensDaCompra.map((i) => <Item key={i.numero} item={i} todos={itensDaCompra} atas={atasJuntas} atasCarregando={carregandoPropostas} selecionado={i.numero === itemAlvo} tentarNovamente={tentarNovamente} mostrarConcorrentes={concorrentes} coberturaResultados={coberturaResultados} marcasPendentes={marcasPendentes} podeAbrirFicha={podeAbrirFicha} />)}</div>

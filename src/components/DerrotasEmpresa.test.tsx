@@ -27,7 +27,7 @@ describe('vitórias e derrotas', () => {
     expect(h).toContain('16,7% mais barato')
     expect(h).toContain('2º lugar')
     expect(h).toContain('Sem classificação')
-    expect(h).toContain('https://pncp.gov.br/app/editais/00394700000108/2025/447')
+    expect(h).toContain('https://www.pncp.gov.br/app/editais/00394700000108/2025/447')
     expect(h).toContain('jan/22 a dez/26')
   })
   it('estados sem dados', () => {

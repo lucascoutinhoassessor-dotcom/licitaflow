@@ -1,7 +1,9 @@
 // O PNCP responde em pncp.gov.br e em www.pncp.gov.br. Em 19/12/2026 o certificado de pncp.gov.br saiu só para
 // www.pncp.gov.br e o navegador recusava a conexão. Quando um endereço nem chega a responder, tenta o outro e
-// passa a preferir o que respondeu por alguns minutos. Mesma regra de server/pncpHost.js.
+// passa a preferir o que respondeu por alguns minutos. O PNCP devolve os links com "www": é o endereço padrão.
+// Mesma regra de server/pncpHost.js.
 const HOSTS = ['pncp.gov.br', 'www.pncp.gov.br']
+const PADRAO = 'www.pncp.gov.br'
 const LEMBRAR_MS = 10 * 60_000
 let preferido: { host: string; ate: number } | null = null
 
@@ -11,7 +13,7 @@ export async function fetchPncp(endereco: string, opcoes?: RequestInit): Promise
   let url: URL
   try { url = new URL(endereco) } catch { return fetch(endereco, opcoes) }
   if (!HOSTS.includes(url.hostname)) return fetch(endereco, opcoes)
-  if (preferido && preferido.ate > Date.now() && preferido.host !== url.hostname) url.hostname = preferido.host
+  url.hostname = preferido && preferido.ate > Date.now() ? preferido.host : PADRAO
   try {
     return await fetch(url.toString(), opcoes)
   } catch (erro) {
