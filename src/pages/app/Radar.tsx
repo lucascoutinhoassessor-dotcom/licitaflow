@@ -25,6 +25,7 @@ import { SeloTermometro } from '@/components/Termometro'
 import { Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import Paginacao, { POR_PAGINA } from '@/components/Paginacao'
 import IdentificacaoRadar from '@/components/IdentificacaoRadar'
+import { fetchPncp } from '@/lib/pncpFetch'
 
 const nomeModalidade = (id: number | null) => MODALIDADES.find(([m]) => Number(m) === id)?.[1] ?? 'Outra modalidade'
 
@@ -33,7 +34,7 @@ async function compraCompleta(s: SugestaoRadar): Promise<CompraPNCP | null> {
   const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(s.controle)
   if (m) {
     try {
-      const r = await fetch(`https://pncp.gov.br/api/consulta/v1/orgaos/${m[1]}/compras/${m[3]}/${m[2]}`)
+      const r = await fetchPncp(`https://pncp.gov.br/api/consulta/v1/orgaos/${m[1]}/compras/${m[3]}/${m[2]}`)
       if (r.ok) { const c = await r.json(); if (c?.numeroControlePNCP) return c as CompraPNCP }
     } catch { /* usa a cópia */ }
   }

@@ -4,6 +4,7 @@ import {consultarChatPublico,eventosChatPublico,enviarAlertasChat} from './chatP
 // Não usa IA. Detalhes em docs/sentinela.md.
 import webpushPadrao from './pushNativo.js'
 import { filtrarPushAgente, registrarNoSino } from './pushAgentes.js'
+import { fetchPncpResiliente } from './pncpHost.js'
 
 const CONSULTA = 'https://pncp.gov.br/api/consulta/v1/orgaos'
 const PNCP = 'https://pncp.gov.br/api/pncp/v1/orgaos'
@@ -268,7 +269,7 @@ export function fotoDeReserva(antes, coleta, arquivos, agora = new Date()) {
  * Nunca depende de uma fonte só: se a consulta da compra não responder, segue com a compra da coleta (Turso) e a
  * foto anterior; se a lista de arquivos falhar, mantém a anterior. Só dá erro quando nada responde.
  */
-export async function verificarEdital({ controle, estado: antes }, { fetcher = fetch, agora = new Date(), turso = null, ate = Infinity } = {}) {
+export async function verificarEdital({ controle, estado: antes }, { fetcher = fetchPncpResiliente, agora = new Date(), turso = null, ate = Infinity } = {}) {
   const m = CONTROLE.exec(controle)
   if (!m) return { erro: 'Número de controle inválido' }
   const [, cnpj, seq, ano] = m
@@ -411,7 +412,7 @@ async function emLotes(lista, n, fn) {
  * Rodada da Sentinela: pega o lote vencido, verifica cada edital, grava e manda os pushes.
  * `rpc(nome, corpo)` chama o banco com a chave de serviço; `chamar(caminho)` lê tabelas com ela.
  */
-export async function rodadaSentinela({ token, rpc, chamar, fetcher = fetch, webpush = webpushPadrao, agora = () => new Date(), prazoMs = 200_000, turso = null }) {
+export async function rodadaSentinela({ token, rpc, chamar, fetcher = fetchPncpResiliente, webpush = webpushPadrao, agora = () => new Date(), prazoMs = 200_000, turso = null }) {
   const inicio = Date.now()
   const lote = (await rpc('sentinela_lote', { p_token: token, p_limite: 30 })) ?? []
   const itens = await emLotes(lote, 8, async (e) => {

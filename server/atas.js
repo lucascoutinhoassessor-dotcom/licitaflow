@@ -6,6 +6,7 @@ import { decisoesComprasGov } from './decisoes-comprasgov.js'
 import { propostasNoTermoComprasGov } from './termo-propostas-comprasgov.js'
 import { HASH_PORTAL } from './propostas-portal.js'
 import { rankingDaCompra } from './ranking-itens.js'
+import { fetchPncpResiliente } from './pncpHost.js'
 // Leitura das atas de sessão publicadas no PNCP: abre os PDFs (ata da sessão, julgamento, homologação)
 // e separa os trechos de desclassificação, inabilitação e recusa, com empresa, itens e motivo.
 // As atas do Compras.gov.br (federais) ficam atrás de captcha e normalmente não vão para o PNCP;
@@ -226,7 +227,7 @@ export function colocacoesNoTexto(textoBruto) {
 const podeResponderDepois = (status) => status === 408 || status === 429 || status >= 500
 async function textoDoPdf(url) {
   let r
-  try { r = await fetch(url, { headers: { 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(25000) }) }
+  try { r = await fetchPncpResiliente(url, { headers: { 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(25000) }) }
   catch { return { erro: 'A fonte não respondeu ao baixar o arquivo da ata.', novaTentativa: true } }
   if (!r.ok) return { erro: 'O arquivo da ata não pôde ser aberto.', novaTentativa: podeResponderDepois(r.status) }
   if (Number(r.headers.get('content-length')) > MAX_BYTES) return { erro: 'Arquivo grande demais para ler aqui.' }
@@ -258,7 +259,7 @@ async function textoDosBytes(bytes, maxPaginas = MAX_PAGINAS, comPosicoes = fals
 export async function lerAtas(controle) {
   const m = /^(\d{14})-1-0*(\d+)\/(\d{4})$/.exec(controle)
   if (!m) throw Object.assign(new Error('Número de controle inválido.'), { status: 400 })
-  const r = await fetch(`${PNCP}/${m[1]}/compras/${m[3]}/${m[2]}/arquivos`, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(15000) })
+  const r = await fetchPncpResiliente(`${PNCP}/${m[1]}/compras/${m[3]}/${m[2]}/arquivos`, { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-atas' }, signal: AbortSignal.timeout(15000) })
   const arquivos = r.status === 204 || r.status === 404 ? [] : r.ok ? await r.json().catch(() => null) : null
   if (!Array.isArray(arquivos)) throw Object.assign(new Error('Não foi possível consultar os documentos no PNCP.'), { status: 502, novaTentativa: r.ok || r.status === 301 || podeResponderDepois(r.status) })
   const candidatos = (Array.isArray(arquivos) ? arquivos : [])

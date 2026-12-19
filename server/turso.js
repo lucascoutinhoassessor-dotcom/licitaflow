@@ -11,6 +11,7 @@ import { limparObjetoPCP, PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminenci
 import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
 import { chavesConsumo, cicloAtual, comandoSomar, configCota, nivelCota, peloMenos } from './turso-cota.js'
 import { CHAVE_RODADAS, registrarRodadaProgramada, situacaoRodadasProgramadas } from './turso-rodadas.js'
+import { comHostAlternativoPncp } from './pncpHost.js'
 
 const PNCP = 'https://pncp.gov.br/api/consulta/v1'
 const PNCP_ITENS = 'https://pncp.gov.br/api/pncp/v1/orgaos'
@@ -449,7 +450,7 @@ export function pncpComLimite(fetcher, maximo = 20, intervaloMs = 300) {
 // O fetch do Node desiste de abrir a conexão em 10 s (UND_ERR_CONNECT_TIMEOUT). Nas horas de pico o PNCP demora mais
 // que isso só para aceitar a conexão (04/12/2026: a maioria dos "fetch failed" da coleta). Até 30 s para conectar.
 const conexaoPncp = new Agent({ connect: { timeout: 30_000 }, headersTimeout: 0, bodyTimeout: 0 })
-export const fetchPncp = (url, opcoes = {}) => fetchUndici(url, { ...opcoes, dispatcher: conexaoPncp })
+export const fetchPncp = comHostAlternativoPncp((url, opcoes = {}) => fetchUndici(url, { ...opcoes, dispatcher: conexaoPncp }))
 
 export const INTERVALO_VARREDURA_MS = 60 * 60_000
 export const MODALIDADES_SEMPRE = [6, 8]

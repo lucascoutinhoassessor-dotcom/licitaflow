@@ -1,5 +1,6 @@
 import { emCache } from './protecao.js'
 import { controleCanonico, modalidadeOficial } from './modalidades-homologacoes.js'
+import { fetchPncpResiliente } from './pncpHost.js'
 
 export const MAX_COMPRAS_PARTICIPACOES = 24
 export const RECURSO_PARTICIPACOES = 'recurso-analise-participacoes-empresa'
@@ -56,7 +57,7 @@ async function consultarCompra(controle, prazo, fetcher) {
 }
 
 /** Recebe somente homologações oficiais, válidas no período, já comprovadas por CNPJ exato. */
-export async function participacoesIdentificadas(homologacoes, { resultadosParciais = false, prazo = Date.now() + 18_000, fetcher = fetch } = {}) {
+export async function participacoesIdentificadas(homologacoes, { resultadosParciais = false, prazo = Date.now() + 18_000, fetcher = fetchPncpResiliente } = {}) {
   const controles = [...new Set(homologacoes.map(r => controleCanonico(r.controle)).filter(Boolean))]
   const amostra = controles.slice(0, MAX_COMPRAS_PARTICIPACOES)
   let competitivas = 0, diretasSemDisputa = 0, outrasModalidades = 0, naoClassificadas = 0, consultadas = 0

@@ -7,10 +7,11 @@ import { gruposDaCompra, idCompraComprasnet } from './resultadosEdital'
 import { sugestoesPadrao, type SugestaoTarefa } from './tarefasModelo'
 import { dataPncp, dataPncpComoUtc, type CompraPNCP } from './pncp'
 import type { Modalidade } from './dominio'
+import { fetchPncp } from './pncpFetch'
 
 /** Edital completo direto do PNCP (cnpj/ano/sequencial). */
 export async function buscarCompra(cnpj: string, ano: string | number, seq: string | number, signal?: AbortSignal): Promise<CompraPNCP> {
-  const r = await fetch(`https://pncp.gov.br/api/consulta/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${encodeURIComponent(ano)}/${encodeURIComponent(seq)}`, { signal })
+  const r = await fetchPncp(`https://pncp.gov.br/api/consulta/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${encodeURIComponent(ano)}/${encodeURIComponent(seq)}`, { signal })
   if (!r.ok) throw new Error('Não foi possível abrir este edital na fonte oficial.')
   const c = await r.json()
   if (!c?.numeroControlePNCP || !c?.orgaoEntidade?.cnpj) throw new Error('A fonte retornou o edital em formato inesperado.')
