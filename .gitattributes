@@ -1,0 +1,2 @@
+# Scripts de shell rodam no Linux (ex.: scripts/oracle-evolution/instalar.sh na Oracle): sempre LF.
+*.sh text eol=lf
