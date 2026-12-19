@@ -12,6 +12,7 @@ import { atenderFornecedores, dadosMasterFornecedores } from './fornecedoresIA.j
 import { atenderCotadorIA } from './cotadorIA.js'
 import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
+import { fetchPncpResiliente } from './pncpHost.js'
 // Agentes de IA (Claude API). Uma rota só para todos os agentes, por causa do limite de funções da Vercel.
 //
 // Leitor de editais (?agente=leitor):
@@ -161,7 +162,7 @@ async function baixar(url, fetcher) {
 }
 
 /** Baixa os arquivos da compra e monta o que vai para o Claude. Tudo que fica de fora aparece em `documentos`. */
-export async function prepararDocumentos(controle, fetcher = fetch) {
+export async function prepararDocumentos(controle, fetcher = fetchPncpResiliente) {
   const m = CONTROLE.exec(controle)
   if (!m) throw Object.assign(new Error('Número de controle PNCP inválido.'), { status: 400 })
   const [, cnpj, seq, ano] = m
@@ -264,7 +265,7 @@ export function conferirTrechos(resultado, documentos) {
 }
 
 /** Pede ao Claude o checklist do edital. `cliente` é injetável para testes. */
-export async function lerEdital(controle, { fetcher = fetch, cliente } = {}) {
+export async function lerEdital(controle, { fetcher = fetchPncpResiliente, cliente } = {}) {
   const prep = await prepararDocumentos(controle, fetcher)
   const claude = cliente ?? new Anthropic({ timeout: 270_000, maxRetries: 1 })
   const resposta = await claude.beta.messages.parse({

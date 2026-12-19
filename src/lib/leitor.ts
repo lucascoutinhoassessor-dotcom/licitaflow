@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { prazoDaPeca } from './juridico'
+import { fetchPncp } from './pncpFetch'
 
 /** Trecho do edital que comprova um item. `conferido`: achado no texto (true), não achado (false), PDF escaneado (null). */
 export interface TrechoEdital { texto: string; documento: string; pagina: number | null; conferido: boolean | null }
@@ -64,7 +65,7 @@ export function fichaDaCompra(c: any): FichaCompra | null {
 
 /** Busca a ficha da compra na consulta pública do PNCP. */
 export async function buscarFicha(cnpj: string, ano: string, seq: string, signal?: AbortSignal): Promise<FichaCompra | null> {
-  const r = await fetch(`https://pncp.gov.br/api/consulta/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${encodeURIComponent(ano)}/${encodeURIComponent(seq)}`, { signal })
+  const r = await fetchPncp(`https://pncp.gov.br/api/consulta/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${encodeURIComponent(ano)}/${encodeURIComponent(seq)}`, { signal })
   if (!r.ok) return null
   return fichaDaCompra(await r.json().catch(() => null))
 }

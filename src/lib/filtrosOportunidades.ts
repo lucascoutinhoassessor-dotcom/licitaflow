@@ -1,5 +1,6 @@
 import { type CompraPNCP, type FiltrosPNCP } from './pncp'
 import { PORTAIS } from './portais'
+import { fetchPncp } from './pncpFetch'
 
 // Códigos de modalidade do PNCP (Lei 14.133). Todas são coletadas pelo catálogo.
 export const MODALIDADES = [['6','Pregão eletrônico'],['8','Dispensa Eletrônica'],['4','Concorrência eletrônica'],['5','Concorrência presencial'],['7','Pregão presencial'],['9','Inexigibilidade'],
@@ -115,7 +116,7 @@ export async function consultarItens(c: CompraPNCP, signal?: AbortSignal, confir
   for (let pagina=1; pagina<=limite+1; pagina++) {
     try {
       const u=`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(c.orgaoEntidade.cnpj)}/compras/${c.anoCompra}/${c.sequencialCompra}/itens?pagina=${pagina}&tamanhoPagina=${tamanho}`
-      const r=await fetch(u,{signal})
+      const r=await fetchPncp(u,{signal})
       if (r.status===204) return itens
       if (!r.ok) throw new Error('Não foi possível verificar os itens de todos os editais. Tente novamente ou remova os filtros por item.')
       const dados=await r.json()

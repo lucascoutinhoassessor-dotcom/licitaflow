@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import type { CompraPNCP } from './pncp'
 import type { ItemCompra } from './filtrosOportunidades'
+import { fetchPncp } from './pncpFetch'
 
 /** Código da compra no Compras.gov (UASG+modalidade+número+ano), tirado do link de origem do edital. */
 export function idCompraComprasnet(c: Pick<CompraPNCP, 'linkSistemaOrigem'>) {
@@ -32,7 +33,7 @@ export async function resultadosDoEdital(c: CompraPNCP, itens: ItemCompra[], sig
   for (let k = 0; k < alvo.length; k += 6) {
     const lotes = await Promise.all(alvo.slice(k, k + 6).map(async (i) => {
       try {
-        const r = await fetch(`${base}/${i.numeroItem}/resultados`, { signal })
+        const r = await fetchPncp(`${base}/${i.numeroItem}/resultados`, { signal })
         if (!r.ok) return []
         const lista = await r.json()
         return Array.isArray(lista) ? lista : []

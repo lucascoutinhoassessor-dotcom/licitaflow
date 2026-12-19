@@ -5,6 +5,7 @@ import { UFS_PCA, PCA_MAX_PAGINA, facetasPca, normalPcaProduto, termosPca, lerIn
 import { consultarPcaPorNome, nomePcaConsultavel, sugerirOrgaosPca, consultarPcaOrgaoSelecionado } from './pca-busca-orgao.js'
 import { emCache, excedeuLimite, usuarioLogado } from './protecao.js'
 import { lerSnapshotDinamicoMercado } from './mercado-snapshot-dinamico.js'
+import { fetchPncpResiliente } from './pncpHost.js'
 
 export const RECURSO_PCA = 'recurso-contratacoes-futuras'
 const BASE = 'https://pncp.gov.br/api/pncp/v1/orgaos'
@@ -111,7 +112,7 @@ function itemPca(d, plano, cnpj, ano) {
 }
 
 /** Só primeira página de unidades e até três planos por órgão, uma página por plano. O limite é sempre visível. */
-export async function consultarOrgaoPca(cnpj, ano, { fetcher = fetch, sinal = AbortSignal.timeout(18_000), consultarUf = false, ufNecessaria = null, maxUnidades = maxPlanos, maxPaginasItens = 1 } = {}) {
+export async function consultarOrgaoPca(cnpj, ano, { fetcher = fetchPncpResiliente, sinal = AbortSignal.timeout(18_000), consultarUf = false, ufNecessaria = null, maxUnidades = maxPlanos, maxPaginasItens = 1 } = {}) {
   const orgUrl = `https://pncp.gov.br/app/pca/${cnpj}/${ano}`
   const base = `${BASE}/${cnpj}/pca/${ano}`
   let unidades

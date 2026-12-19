@@ -1,3 +1,4 @@
+import { fetchPncp } from './pncpFetch'
 // Arquivos publicados de um edital no PNCP (edital, termo de referência, ETP, anexos, atas...).
 // O PNCP libera CORS para esses arquivos: o navegador baixa direto, sem passar pelo servidor do LicitaForce.
 
@@ -26,7 +27,7 @@ export function tituloLegivel(titulo: string) {
 
 /** Lista os arquivos ativos do edital, na ordem de leitura (edital, TR, ETP, anexos...). */
 export async function listarArquivos(cnpj: string, ano: number | string, seq: number | string, signal?: AbortSignal): Promise<ArquivoEdital[]> {
-  const r = await fetch(`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${ano}/${seq}/arquivos`, { signal })
+  const r = await fetchPncp(`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${ano}/${seq}/arquivos`, { signal })
   if (r.status === 204 || r.status === 404) return []
   if (!r.ok) throw new Error('A fonte oficial não entregou a lista de arquivos agora.')
   const lista = await r.json().catch(() => [])

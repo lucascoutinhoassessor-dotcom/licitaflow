@@ -2,6 +2,7 @@
 // Complementa a base de resultados do Compras.gov, que não traz as homologações de muitas prefeituras e estados
 // que usam outras plataformas de pregão. Nada é guardado no banco.
 
+import { fetchPncpResiliente } from './pncpHost.js'
 const BUSCA = 'https://pncp.gov.br/api/search/'
 const POR_PAGINA = 100
 const MAX_PAGINAS = 5
@@ -60,7 +61,7 @@ export function resumirContratosPncp(contratos) {
 }
 
 /** Lê as páginas da busca (mais recentes primeiro) até sair do período, acabar ou chegar ao limite. */
-export async function contratosEmpresaPncp(cnpj, de, ate, { fetcher = fetch, prazo = Date.now() + 20_000 } = {}) {
+export async function contratosEmpresaPncp(cnpj, de, ate, { fetcher = fetchPncpResiliente, prazo = Date.now() + 20_000 } = {}) {
   const itens = []
   let incompleto = false
   for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {

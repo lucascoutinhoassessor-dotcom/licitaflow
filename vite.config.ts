@@ -135,7 +135,7 @@ export default defineConfig({
   // Porta 3100 (a 3000 costuma estar ocupada por outros projetos). Precisa estar nas Redirect URLs do Supabase Auth.
   // /pncp-arquivos repete o rewrite da Vercel (arquivos do edital pelo próprio domínio; o PNCP duplica o cabeçalho de CORS).
   // /sb repete o repasse do Supabase da Vercel: o navegador só vê o próprio domínio (src/lib/supabase.ts).
-  server: { port: 3100, strictPort: true, proxy: { '/sb': { target: 'https://tbsjasyvnuylnjrqrtba.supabase.co', changeOrigin: true, rewrite: (p) => p.replace(/^\/sb/, '') }, '/pncp-arquivos': { target: 'https://pncp.gov.br', changeOrigin: true, rewrite: (p) => p.replace(/^\/pncp-arquivos/, '/pncp-api/v1') } } },
+  server: { port: 3100, strictPort: true, proxy: { '/sb': { target: 'https://tbsjasyvnuylnjrqrtba.supabase.co', changeOrigin: true, rewrite: (p) => p.replace(/^\/sb/, '') }, '/pncp-arquivos': { target: 'https://www.pncp.gov.br', changeOrigin: true, rewrite: (p) => p.replace(/^\/pncp-arquivos/, '/pncp-api/v1') } } },
   preview: { port: 3100 },
   // Produção sem source map (o código original não fica legível no navegador), minificada,
   // sem comentários de licença no meio do código e sem `debugger` (as licenças de terceiros seguem nos arquivos próprios).
