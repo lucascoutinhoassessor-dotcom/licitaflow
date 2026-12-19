@@ -133,6 +133,7 @@ export default function Notificacoes() {
       </Card>
       {config.data && <WhatsappConfig config={config.data} aoSalvar={() => void qc.invalidateQueries({ queryKey: ['master-notif-config'] })} />}
       <SentinelaEmail smtp={!!smtp.data} hora={config.data?.hora} />
+      <AvisosVigia />
     </div>
 
     <h2 className="mb-1 text-lg font-semibold">Lembretes automáticos de pendências</h2>
@@ -298,6 +299,47 @@ function SentinelaEmail({ smtp, hora }: { smtp: boolean; hora?: number }) {
             <span><span className="font-medium">{rotulo}</span><span className="block text-xs text-muted-foreground">{texto}</span></span></label>)}
       </fieldset>
       {!smtp && <Aviso tipo="info">O e-mail da plataforma (SMTP) ainda não está configurado em Integrações: os e-mails ficam na fila até ele ser configurado.</Aviso>}
+    </>}
+  </Card>
+}
+
+type ConfigVigia = { repetir: boolean; intervalo_min: number; confirmar_min: number; max_rapidos: number; intervalo_lento_min: number; hora_inicio: number; hora_fim: number }
+
+/** Aviso de vigia desconectado (pg_cron licitaflow-pav-vigias, a cada minuto): repetição e horário. */
+function AvisosVigia() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['master-vigia-avisos'], retry: false, queryFn: async () => {
+    const { data, error } = await supabase.rpc('admin_vigia_avisos', { p_config: null })
+    if (error) throw error
+    return data as ConfigVigia
+  } })
+  const [salvando, setSalvando] = useState(false)
+  async function salvar(dados: Partial<ConfigVigia>) {
+    setSalvando(true)
+    try {
+      const { data, error } = await supabase.rpc('admin_vigia_avisos', { p_config: dados })
+      if (error) throw error
+      qc.setQueryData(['master-vigia-avisos'], data); toast.success('Avisos do vigia atualizados.')
+    } catch (e) { toast.error(mensagemErro(e)) } finally { setSalvando(false) }
+  }
+  const numero = (campo: keyof ConfigVigia, rotulo: string, min: number, max: number) => q.data && <Campo rotulo={rotulo} htmlFor={'vigia-' + campo}>
+    <Input id={'vigia-' + campo} type="number" min={min} max={max} defaultValue={String(q.data[campo])} disabled={salvando}
+      onBlur={e => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= min && v <= max && v !== q.data![campo]) void salvar({ [campo]: v }) }} />
+  </Campo>
+  return <Card className="space-y-4 p-5 lg:col-span-2">
+    <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 font-semibold">Aviso de vigia desconectado</h2>
+      {q.data && <Badge cor={q.data.repetir ? 'verde' : 'neutro'}>{q.data.repetir ? 'Repetindo' : 'Só o primeiro aviso'}</Badge>}</div>
+    <p className="text-sm text-muted-foreground">Quando nenhum computador ou celular está lendo o Compras.gov.br (sem sinal, sem login ou com leituras falhando), o cliente recebe o aviso no sino e por push assim que a queda se confirma, e de novo a cada intervalo enquanto durar. A volta gera "Conexão restabelecida". Cada usuário pode desligar a repetição em Configurações → Lembretes e avisos. A entrega no aparelho depende do Android/iPhone e do serviço de push: o intervalo é o do envio, não uma garantia de chegada.</p>
+    {q.isLoading ? <Carregando /> : q.isError ? <Aviso tipo={ehFaltaNoBanco(q.error) ? 'info' : 'erro'}>{ehFaltaNoBanco(q.error) ? 'Falta aplicar a atualização do banco (20261220120000).' : mensagemErro(q.error)}</Aviso> : q.data && <>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={q.data.repetir} disabled={salvando} onChange={e => void salvar({ repetir: e.target.checked })} />Repetir o aviso enquanto o vigia estiver desconectado</label>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {numero('confirmar_min', 'Confirmar a queda depois de (min)', 1, 30)}
+        {numero('intervalo_min', 'Repetir a cada (min)', 1, 60)}
+        {numero('max_rapidos', 'Repetições nesse ritmo', 0, 200)}
+        {numero('intervalo_lento_min', 'Depois, a cada (min)', 5, 240)}
+        {numero('hora_inicio', 'Avisar a partir de (hora)', 0, 23)}
+        {numero('hora_fim', 'Até (hora)', 1, 24)}
+      </div>
     </>}
   </Card>
 }

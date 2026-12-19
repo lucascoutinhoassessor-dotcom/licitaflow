@@ -5,9 +5,10 @@ import { Card } from '@/components/ui'
 import { useAuth } from '@/providers/AuthProvider'
 import { supabase, mensagemErro } from '@/lib/supabase'
 
-type Pref = { lembretes: boolean; canal_reserva: boolean }
+type Pref = { lembretes: boolean; canal_reserva: boolean; sentinela_repetir: boolean }
 const OPCOES: { id: keyof Pref; titulo: string; texto: string }[] = [
   { id: 'lembretes', titulo: 'Lembretes de pendências', texto: 'Prazos chegando, documentos vencendo, tarefas atrasadas e passos que faltam na sua conta.' },
+  { id: 'sentinela_repetir', titulo: 'Repetir o aviso de vigia desconectado', texto: 'Enquanto o Sentinela estiver sem ler o Compras.gov.br, o aviso se repete a cada 3 minutos (das 7h às 21h) até a conexão voltar.' },
   { id: 'canal_reserva', titulo: 'E-mail e WhatsApp', texto: 'Quando nenhum aparelho seu estiver com as notificações ativas, os avisos chegam pelo e-mail ou celular do seu cadastro.' },
 ]
 
@@ -18,9 +19,9 @@ export default function PreferenciasLembretes() {
   const chave = ['preferencias-lembretes', user?.id]
   const [salvando, setSalvando] = useState(false)
   const q = useQuery({ queryKey: chave, enabled: !!user, queryFn: async () => {
-    const { data, error } = await supabase.from('push_agentes_preferencias').select('lembretes,canal_reserva').eq('user_id', user!.id).maybeSingle()
+    const { data, error } = await supabase.from('push_agentes_preferencias').select('lembretes,canal_reserva,sentinela_repetir').eq('user_id', user!.id).maybeSingle()
     if (error) throw error
-    return (data ?? { lembretes: true, canal_reserva: true }) as Pref
+    return { lembretes: true, canal_reserva: true, sentinela_repetir: true, ...(data ?? {}) } as Pref
   } })
   async function salvar(id: keyof Pref, valor: boolean) {
     if (!user || !q.data) return

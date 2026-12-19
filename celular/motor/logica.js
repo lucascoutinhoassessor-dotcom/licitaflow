@@ -6,6 +6,7 @@ import vigiaChat from '../../desktop/src/vigiaChat.cjs'
 import vigiaQuadro from '../../desktop/src/vigiaQuadro.cjs'
 import vigiaItens from '../../desktop/src/vigiaItens.cjs'
 import comprasgov from '../../desktop/src/conectores/comprasgov.cjs'
+import tokenPortal from '../../desktop/src/tokenPortal.cjs'
 
 export const ORIGEM = 'https://cnetmobile.estaleiro.serpro.gov.br'
 /** Tela do portal onde o fornecedor entra (gov.br) e que fica aberta, escondida, para o vigia. */
@@ -84,6 +85,10 @@ export const codigoQuadro = (alvo) => vigiaQuadro.codigoLerQuadro(vigiaQuadro.ur
 export const itensDevidos = (anterior, agora) => vigiaItens.itensDevidos(anterior, agora)
 export const codigoItens = (alvo) => (alvo.itens.length ? vigiaItens.codigoLerItens(vigiaItens.urlsItens(ORIGEM, alvo.chave, alvo.itens)) : null)
 export const sessaoRecusada = (r) => vigiaChat.sessaoRecusada(r)
+/** Renova o token do portal antes de vencer, pelo endpoint do próprio portal (desktop/src/tokenPortal.cjs). */
+export const codigoManterSessao = () => tokenPortal.codigoManterSessao()
+/** Manutenção da sessão no máximo uma vez por minuto (o ciclo do app é de 1 minuto). */
+export const INTERVALO_SESSAO = MIN
 
 /** Motivo de uma leitura de chat sem sucesso, por endereço tentado (sem o conteúdo das respostas). */
 export function motivoFalhaCelular(tentados) {

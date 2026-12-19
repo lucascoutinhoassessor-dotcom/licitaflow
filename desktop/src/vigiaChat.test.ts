@@ -49,7 +49,7 @@ describe('vigia do chat', () => {
 
   it('o código da página só pede o serviço de mensagens e nunca devolve o token', () => {
     const codigo = v.codigoLerChat([`${origem}/comprasnet-mensagem/v2/chat/${chave}`])
-    expect(codigo).toContain("sessionStorage.getItem('accessToken')")
+    expect(codigo).toContain("const AC = 'accessToken'")
     expect(codigo).not.toMatch(/return[^;]*\bt\b\s*[,}]/)
     expect(() => v.codigoLerChat(['https://exemplo.com/roubar'])).toThrow()
     expect(() => v.codigoLerChat([`${origem}/comprasnet-disputa/api/v1/compras/${chave}/itens/1/lances`])).toThrow()

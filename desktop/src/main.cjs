@@ -25,6 +25,7 @@ const { criarSino } = require('./sino.cjs')
 const { mensagemErroDeConexao } = require('./conexao.cjs')
 const { criarVigiaConexao } = require('./vigiaConexao.cjs')
 const sessaoPortal = require('./sessaoPortal.cjs')
+const tokenPortal = require('./tokenPortal.cjs')
 const PAGINA_LOGIN = /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i
 let som = null
 let sino = null // sino do app: avisos do vigia dos pregões, os mesmos do sino do site
@@ -373,6 +374,32 @@ async function conferirLogin(id, reg) {
 }
 
 /**
+ * Mantém a sessão do Compras.gov.br viva (uma vez por minuto): renova o token pelo endpoint do próprio portal antes de
+ * ele vencer (tokenPortal.cjs). Parada numa tela, a página não renova sozinha e o token vencia em minutos. Só uma
+ * renovação recusada pelo portal (refreshToken encerrado) conta como login encerrado; falha de rede, não.
+ */
+async function manterSessao(id, reg, agora) {
+  if (id !== 'comprasgov' || !reg.logado || reg.mantendoSessao || agora - (reg.sessaoMantidaEm ?? 0) < 60_000) return
+  const wc = reg.ativo && !reg.ativo.isDestroyed() && CONECTORES[id].paginaDoPortal?.(reg.ativo.getURL()) ? reg.ativo : reg.janela.webContents
+  if (!wc || wc.isDestroyed() || wc.isLoading() || !CONECTORES[id].paginaDoPortal?.(wc.getURL()) || PAGINA_LOGIN.test(wc.getURL())) return
+  reg.mantendoSessao = true
+  reg.sessaoMantidaEm = agora
+  try {
+    const r = await wc.executeJavaScript(tokenPortal.codigoManterSessao(), true)
+    if (r?.[0]?.renovou) registrar('portal', id, 'sessão renovada pelo portal antes de vencer')
+    if (vigiaChat.sessaoRecusada(r) && reg.logado) {
+      reg.logado = false
+      await marcarSessaoRecusada(reg, wc)
+      registrar('portal', id, 'renovação da sessão recusada pelo portal:', r?.[0]?.motivo)
+      anotarConta({ tipo: 'portal_conexao', nivel: 'erro', portal: id, texto: 'O Compras.gov.br encerrou o login (a renovação da sessão foi recusada). Entre de novo na janela do portal.' })
+      if (reg.oculto) mostrarPortal(id, false, 'O Compras.gov.br encerrou o login. Entre de novo na janela do portal para o vigia continuar.')
+      atualizarUi()
+    }
+  } catch (e) { registrar('portal', id, 'manutenção da sessão sem resposta', e) }
+  finally { reg.mantendoSessao = false }
+}
+
+/**
  * Confere a cada 10 s se a janela do portal ainda recebe a sala. A tela pode continuar mostrando o usuário
  * logado com a conexão morta (internet caiu, o Windows suspendeu a rede). Sem sinal: recarrega a página
  * (a sessão fica no sessionStorage e a sala reabre no mesmo endereço), com espera crescente entre tentativas.
@@ -384,6 +411,7 @@ function vigiarConexao() {
   for (const [id, reg] of portais) {
     if (!reg.conexao || reg.janela.isDestroyed()) continue
     void conferirLogin(id, reg)
+    void manterSessao(id, reg, agora)
     const r = reg.conexao.avaliar(agora, { online, logado: reg.logado })
     if (r.mudou) {
       const ligados = [...reg.ctx.estado.values()].filter((it) => it.chave && estrategias?.de(id, it.chave, it.item).ligado).length

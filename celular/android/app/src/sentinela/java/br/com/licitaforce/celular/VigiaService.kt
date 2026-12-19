@@ -452,6 +452,8 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
     private val caminho = CaminhoPortal()
     private val trilha = TrilhaPortal()
     private var semSessaoEm = 0L
+    /** Voltas seguidas a "acesso não autorizado" (zera no login e quando o cliente pede para entrar de novo). */
+    private var semSessaoVoltas = 0
     /** Endereço da última página principal que não carregou (sem internet etc.): "Tentar de novo" o recarrega. */
     @Volatile private var erroUrl: String? = null
     private var conferenciaMarcada: Runnable? = null
@@ -468,9 +470,21 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
         val host = u.host ?: return
         val rota = (u.path ?: "") + "#" + (u.fragment ?: "")
         if (host.endsWith("estaleiro.serpro.gov.br") && Regex("acesso-nao-autorizado|sessao-encerrada").containsMatchIn(rota)) {
+            val agora = System.currentTimeMillis()
+            if (agora - semSessaoEm < 20_000) return // nunca em vaivém com o login
+            // A área antiga só passa a sessão ao Compras.gov.br novo uma vez por login: se ela já levou de volta a
+            // "acesso não autorizado", repetir o caminho é um laço (visto em 18/12: compras → não autorizado →
+            // loginPortal → intro → compras a cada 2 s). Depois de 2 voltas em 10 min, para e pede o login ao cliente.
+            semSessaoVoltas = if (agora - semSessaoEm < 10 * 60_000) semSessaoVoltas + 1 else 1
+            semSessaoEm = agora
+            if (semSessaoVoltas > 2) {
+                trilha.anotar("parou", url, agora)
+                caminho.pausar()
+                aoPasso?.invoke(false)
+                aoFalha?.invoke("O Compras.gov.br pediu um login novo. Toque em \"Validar conexão\" e entre com a sua conta gov.br.")
+                return
+            }
             aoPasso?.invoke(true)
-            if (System.currentTimeMillis() - semSessaoEm < 20_000) return // nunca em vaivém com o login
-            semSessaoEm = System.currentTimeMillis()
             portal.loadUrl(ENTRADA)
             return
         }
@@ -512,6 +526,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
     fun tentarDeNovo() {
         if (!paginasProntas) return
         caminho.reiniciar()
+        semSessaoVoltas = 0
         erroUrl?.let { erroUrl = null; portal.loadUrl(it); return }
         val url = portal.url
         val host = runCatching { Uri.parse(url).host }.getOrNull() ?: ""
@@ -528,6 +543,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
         if (logado == portalLogado) return
         portalLogado = logado
         if (logado) {
+            semSessaoVoltas = 0
             caminho.reiniciar()
             // Login de volta: o aviso de "login caiu" já não vale; some da barra e do ícone.
             runCatching { getSystemService(NotificationManager::class.java).cancel("lf-portal", 0) }
@@ -536,7 +552,7 @@ try{if(quadro){quadro.contentWindow.location.href=url}else{location.href=url}ret
         painel.evaluateJavascript("window.lfCelular&&window.lfCelular.portalMudou($logado)", null)
     }
 
-    fun recarregarPortal() { semSessaoEm = 0; caminho.reiniciar(); portal.loadUrl(ENTRADA) }
+    fun recarregarPortal() { semSessaoEm = 0; semSessaoVoltas = 0; caminho.reiniciar(); portal.loadUrl(ENTRADA) }
 
     // ---------- ponte com o painel (só a página do LicitaForce) ----------
     inner class PontePainel {

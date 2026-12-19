@@ -70,25 +70,62 @@ v = await vigia()
 ok(v.situacao === 'nenhum' && v.motivo === 'sem_login', 'celular ligado sem login no portal: ninguém vigiando, por falta de login')
 await conferir(); await passar(6)
 ok(await conferir(23) === 0, 'à noite o aviso de "ninguém vigiando" espera')
-ok(await conferir(7) === 1 && (await avisos()).at(-1) === 'Vigia fora do Compras.gov.br', 'de manhã avisa a falta de login')
+ok(await conferir(7) === 1 && (await avisos()).at(-1) === 'Compras.gov.br pedindo validação', 'de manhã avisa a falta de login')
+ok((await vigia()).estado === 'AUTH_REQUIRED', 'estado do vigia: validação do portal necessária')
+await db.query(`update public.pav_computadores set estado='{"portais_logados":[],"leitura_portal":"sem_leitura"}' where id=$1`, [cel])
+ok((await vigia()).estado === 'DEGRADED' && (await vigia()).motivo_detalhe.includes('leituras'), 'logado mas sem leitura válida: estado degradado, com o motivo')
+await db.query(`update public.pav_computadores set estado='{"portais_logados":[]}' where id=$1`, [cel])
+
+// Aviso recorrente: a cada 3 minutos enquanto durar, sem empilhar o sino.
+const voltar = (min) => db.query(`update licitaflow_pav.vigia_estado set avisado_em=avisado_em-interval '${min} minutes' where org_id=$1`, [org])
+const noSino = async () => (await avisos()).length
+let sino = await noSino(), enviados = await pushes()
+ok(await conferir(7) === 0, 'antes de 3 minutos não repete')
+await voltar(3)
+ok(await conferir(7) === 1 && await pushes() === enviados + 1, 'depois de 3 minutos repete o push')
+ok(await noSino() === sino && (await estado()).repeticoes === 1, 'a repetição atualiza o mesmo aviso do sino, sem empilhar')
+await voltar(3)
+ok(await conferir(23) === 0, 'à noite não repete')
+await db.query(`update licitaflow_pav.vigia_avisos_config set repetir=false`)
+ok(await conferir(8) === 0, 'master desligou a repetição: não repete')
+await db.query(`update licitaflow_pav.vigia_avisos_config set repetir=true`)
+await db.query(`insert into public.push_agentes_preferencias(user_id, sentinela_repetir) values($1,false) on conflict (user_id) do update set sentinela_repetir=false`, [U1])
+enviados = await pushes()
+await conferir(8)
+ok(await pushes() === enviados, 'usuário desligou a repetição: não recebe o push repetido')
+await db.query(`update public.push_agentes_preferencias set sentinela_repetir=true where user_id=$1`, [U1])
+await db.query(`update licitaflow_pav.vigia_estado set repeticoes=10 where org_id=$1`, [org])
+await voltar(5)
+ok(await conferir(8) === 0, 'depois de 10 repetições espaça (30 min)')
+await voltar(30)
+ok(await conferir(8) === 1, 'e repete no intervalo lento')
+await db.query(`update public.notificacoes set lida_em=now() where org_id=$1`, [org])
+sino = await noSino()
+await voltar(30)
+await conferir(8)
+ok(await noSino() === sino + 1, 'aviso já lido: a repetição volta a aparecer no sino')
 
 // Tudo desligado.
 await db.query(`update public.pav_computadores set sinal_em=now()-interval '10 minutes' where id=$1`, [cel])
 await conferir(); await passar(6); await conferir()
-ok((await avisos()).at(-1) === 'Sentinela sem vigia no Compras.gov.br' && (await vigia()).motivo === 'desligado', 'aparelhos desligados: aviso de Sentinela sem vigia')
+ok((await avisos()).at(-1) === 'Sentinela desconectado' && (await vigia()).motivo === 'desligado', 'aparelhos desligados: aviso de Sentinela desconectado')
+ok((await vigia()).estado === 'DEVICE_OFFLINE', 'estado do vigia: aparelhos sem sinal')
 
 // Computador volta.
 await db.query(`update public.pav_computadores set sinal_em=now() where id=$1`, [pc])
 await conferir(); await passar(6); await conferir()
-ok((await avisos()).at(-1) === 'Vigia de volta no computador', 'computador de volta avisa')
-ok(await pushes() === 4, 'cada aviso vai uma vez para o aparelho inscrito')
+ok((await avisos()).at(-1) === 'Conexão restabelecida' && (await vigia()).estado === 'CONNECTED', 'computador de volta: conexão restabelecida')
+ok((await estado()).caiu_em === null && (await estado()).repeticoes === 0, 'a volta zera a contagem de repetições')
+await voltar(10)
+const depois = await pushes()
+ok(await conferir(10) === 0 && await pushes() === depois, 'conectado: não repete nada')
 
 // Fila de push continua aceitando os eventos do chat e a retirada leva os avisos da tríade.
 const token = (await db.query('select token from licitaflow_sentinela.config')).rows[0].token
 await db.exec('set role service_role')
 const lote = (await db.query('select public.sentinela_chat_retirar($1) r', [token])).rows[0].r
 await db.exec('reset role')
-ok(lote.length === 4 && lote.every((x) => x.payload.url === '/app/agentes/sentinela'), 'serviço de push retira os avisos da tríade')
+ok(lote.length === depois && lote.every((x) => x.payload.url === '/app/agentes/sentinela'), 'serviço de push retira os avisos da tríade')
 
 // Sem pregão para vigiar: o estado é limpo e nada é avisado.
 await db.query(`update public.pav_sessoes set situacao='encerrada' where org_id=$1`, [org])
