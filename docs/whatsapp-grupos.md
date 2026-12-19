@@ -11,7 +11,7 @@ O esquema veio do Onix Burger (Evolution API: instância, QR Code, status, envio
 | Onde | O quê |
 | --- | --- |
 | Oracle Cloud (grátis) | Evolution API + Postgres + Caddy (HTTPS) — `scripts/oracle-evolution/instalar.sh` |
-| `supabase/migrations/20261221120000_whatsapp_grupos_plataforma.sql` | `whatsapp_config`, `whatsapp_grupos`, `whatsapp_envios`, gatilho da IA de engajamento, painel, pg_cron `licitaflow-whatsapp-grupos` (a cada 10 min) |
+| `supabase/migrations/20261223120000_whatsapp_grupos_plataforma.sql` | `whatsapp_config`, `whatsapp_grupos`, `whatsapp_envios`, gatilho da IA de engajamento, painel, pg_cron `licitaflow-whatsapp-grupos` (a cada 10 min) |
 | `server/evolution.js` | Cliente da Evolution e rodada do agendador (`processarWhatsapp`) |
 | `server/whatsappMaster.js` | Ações do master `wpp_*` em `/api/push` |
 | `src/pages/master/WhatsappGrupos.tsx` | Tela do master |

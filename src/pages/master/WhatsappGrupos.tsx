@@ -31,7 +31,7 @@ export default function WhatsappGrupos() {
   if (config.isError || !config.data) {
     return <>
       <CabecalhoPagina titulo="WhatsApp e grupos" />
-      <Aviso>{ehFaltaNoBanco(config.error) || !config.data ? 'Falta aplicar no banco a migração 20261221120000_whatsapp_grupos_plataforma.sql.' : mensagemErro(config.error)}</Aviso>
+      <Aviso>{ehFaltaNoBanco(config.error) || !config.data ? 'Falta aplicar no banco a migração 20261223120000_whatsapp_grupos_plataforma.sql.' : mensagemErro(config.error)}</Aviso>
     </>
   }
   const c = config.data
