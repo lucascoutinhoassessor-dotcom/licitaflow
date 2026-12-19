@@ -20,6 +20,10 @@ export interface CompraPNCP {
   dataPublicacaoPncp: string | null
   dataAberturaProposta: string | null
   dataEncerramentoProposta: string | null
+  /** Do registro oficial (PNCP): 1 Divulgada, 2 Revogada, 3 Anulada, 4 Suspensa. Ausentes na cópia do catálogo. */
+  situacaoCompraId?: number | null
+  situacaoCompraNome?: string | null
+  existeResultado?: boolean | null
   /** Preenchidos pelo catálogo indexado quando conhecidos. */
   modoDisputaId?: number
   materialOuServico?: 'M' | 'S' | 'MS'
@@ -35,7 +39,7 @@ export function rotaOportunidade(c: Pick<CompraPNCP, 'orgaoEntidade' | 'anoCompr
 }
 
 export function linkCompra(c: CompraPNCP) {
-  return `https://pncp.gov.br/app/editais/${encodeURIComponent(c.orgaoEntidade.cnpj)}/${c.anoCompra}/${c.sequencialCompra}`
+  return `https://www.pncp.gov.br/app/editais/${encodeURIComponent(c.orgaoEntidade.cnpj)}/${c.anoCompra}/${c.sequencialCompra}`
 }
 
 // A modalidade e o modo oficiais são a única evidência para distinguir uma compra sem disputa.
@@ -47,7 +51,7 @@ export function contratacaoSemDisputa(id: number | null | undefined, nome: strin
 
 export function linkPncpPorControle(controle: string | null | undefined) {
   const p = /^(\d{14})-1-(\d{1,6})\/(\d{4})$/.exec(controle ?? '')
-  return p && Number(p[2]) > 0 ? `https://pncp.gov.br/app/editais/${p[1]}/${p[3]}/${Number(p[2])}` : null
+  return p && Number(p[2]) > 0 ? `https://www.pncp.gov.br/app/editais/${p[1]}/${p[3]}/${Number(p[2])}` : null
 }
 
 export function dadosProcesso(c: CompraPNCP, empresaId: string) {

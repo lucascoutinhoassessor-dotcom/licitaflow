@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Download, ExternalLink, FileArchive, FileImage, FileSpreadsheet, FileText, FolderOpen, Maximize2, X } from 'lucide-react'
 import { Badge, Button, Card, Carregando } from '@/components/ui'
-import { abrirZip, baixarArquivo, listarArquivos, mimeDe, nomeParaSalvar, type ArquivoEdital, type Formato } from '@/lib/arquivosEdital'
+import { abrirZip, baixarArquivo, FalhaFonteOficial, listarArquivos, mimeDe, nomeParaSalvar, type ArquivoEdital, type Formato } from '@/lib/arquivosEdital'
 import { formatarData } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLeitorPdfComputador } from '@/hooks/useLeitorPdfComputador'
@@ -17,7 +17,8 @@ const ICONE = { pdf: FileText, zip: FileArchive, rar: FileArchive, word: FileTex
  * aplicativo: PDF e imagem na própria página, ZIP aberto no navegador, e "Tela cheia" para ler numa aba do navegador.
  */
 export default function ArquivosEdital({ cnpj, ano, seq, linkFonte }: { cnpj: string; ano: number | string; seq: number | string; linkFonte?: string }) {
-  const q = useQuery({ queryKey: ['arquivos-edital', cnpj, ano, seq], staleTime: 10 * 60_000, retry: 1, queryFn: ({ signal }) => listarArquivos(cnpj, ano, seq, signal) })
+  // retry: false — listarArquivos já tenta o PNCP direto e o repasse oficial; repetir aqui só duplicaria consultas.
+  const q = useQuery({ queryKey: ['arquivos-edital', cnpj, ano, seq], staleTime: 10 * 60_000, retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => listarArquivos(cnpj, ano, seq, signal) })
   const [aberto, setAberto] = useState<string | null>(null)
   const grupos = useMemo(() => {
     const m = new Map<string, ArquivoEdital[]>()
@@ -34,8 +35,8 @@ export default function ArquivosEdital({ cnpj, ano, seq, linkFonte }: { cnpj: st
         {linkFonte && <a href={linkFonte} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"><ExternalLink className="h-4 w-4" />Abrir na fonte oficial</a>}
       </div>
       {q.isLoading ? <Carregando texto="Buscando os arquivos publicados…" />
-        : q.isError ? <p className="text-sm">{(q.error as Error).message} <button className="font-semibold text-primary underline" onClick={() => q.refetch()}>Tentar novamente</button></p>
-        : !q.data?.length ? <p className="text-sm text-muted-foreground">O órgão ainda não publicou arquivos deste edital na fonte oficial.</p>
+        : q.isError ? <FalhaDocumentos erro={q.error} tentar={() => void q.refetch()} tentando={q.isFetching} linkFonte={linkFonte} />
+        : !q.data?.length ? <p role="status" className="text-sm text-muted-foreground">Nenhum documento publicado no PNCP para esta contratação até agora. Quando o órgão publicar, ele aparece aqui.</p>
         : <div className="space-y-4">
           {grupos.map(([tipo, lista]) => (
             <section key={tipo}>
@@ -60,10 +61,25 @@ export default function ArquivosEdital({ cnpj, ano, seq, linkFonte }: { cnpj: st
   )
 }
 
+/** Mensagem da falha para o usuário: nunca o texto técnico (ex.: "Failed to fetch"), que fica no registro do console. */
+function mensagemFalhaDocumento(erro: unknown) {
+  return erro instanceof FalhaFonteOficial ? erro.message : 'Não foi possível consultar os documentos agora. Tente novamente ou abra a fonte oficial.'
+}
+
+function FalhaDocumentos({ erro, tentar, tentando, linkFonte }: { erro: unknown; tentar: () => void; tentando: boolean; linkFonte?: string }) {
+  return <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+    <p>{mensagemFalhaDocumento(erro)}</p>
+    <div className="mt-2 flex flex-wrap items-center gap-3">
+      <Button tamanho="sm" variante="contorno" onClick={tentar} carregando={tentando}>Tentar novamente</Button>
+      {linkFonte && <a href={linkFonte} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-primary underline"><ExternalLink className="h-4 w-4" />Abrir na fonte oficial</a>}
+    </div>
+  </div>
+}
+
 function VisorRemoto({ arquivo }: { arquivo: ArquivoEdital }) {
-  const q = useQuery({ queryKey: ['arquivo-edital', arquivo.url], staleTime: 10 * 60_000, gcTime: 3 * 60_000, retry: 1, queryFn: ({ signal }) => baixarArquivo(arquivo.url, arquivo.titulo, signal) })
-  if (q.isLoading) return <p className="border-t p-3 text-sm text-muted-foreground">Baixando o arquivo da fonte oficial…</p>
-  if (q.isError) return <p role="alert" className="border-t p-3 text-sm text-destructive">{(q.error as Error).message} <a href={arquivo.url} className="underline" target="_blank" rel="noopener noreferrer">Abrir na fonte</a></p>
+  const q = useQuery({ queryKey: ['arquivo-edital', arquivo.url], staleTime: 10 * 60_000, gcTime: 3 * 60_000, retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => baixarArquivo(arquivo.url, arquivo.titulo, signal) })
+  if (q.isLoading) return <p role="status" className="border-t p-3 text-sm text-muted-foreground">Baixando o arquivo da fonte oficial…</p>
+  if (q.isError) return <div className="border-t p-3"><FalhaDocumentos erro={q.error} tentar={() => void q.refetch()} tentando={q.isFetching} linkFonte={arquivo.url} /></div>
   if (!q.data) return null
   return <Visor nome={arquivo.titulo} bytes={q.data.bytes} formato={q.data.formato} fonte={arquivo.url} />
 }

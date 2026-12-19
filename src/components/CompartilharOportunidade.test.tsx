@@ -7,7 +7,7 @@ import CompartilharOportunidade from './CompartilharOportunidade'
 const compra = { orgaoEntidade: { cnpj: '08258295000102' }, anoCompra: 2026, sequencialCompra: 26,
   objetoCompra: 'Não compartilhe o objeto nem outro texto privado', org_id: 'privado' } as unknown as CompraPNCP
 const interno = 'https://licitaforce.com.br/cliente/app/oportunidades/08258295000102/2026/26'
-const publico = 'https://pncp.gov.br/app/editais/08258295000102/2026/26'
+const publico = 'https://www.pncp.gov.br/app/editais/08258295000102/2026/26'
 
 describe('compartilhamento de oportunidade', () => {
   it('gera endereços canônicos usando só os identificadores públicos, sem dados da tela', () => {

@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('integração PNCP', () => {
   it('importa a identificação e a empresa sem inventar dados ausentes', () => {
-    expect(dadosProcesso(compra, 'empresa-1')).toMatchObject({ empresa_id: 'empresa-1', modalidade: 'pregao_eletronico', pncp_controle: compra.numeroControlePNCP, valor_estimado: 10000, data_abertura: null, link_edital: 'https://pncp.gov.br/app/editais/12345678000100/2026/1' })
+    expect(dadosProcesso(compra, 'empresa-1')).toMatchObject({ empresa_id: 'empresa-1', modalidade: 'pregao_eletronico', pncp_controle: compra.numeroControlePNCP, valor_estimado: 10000, data_abertura: null, link_edital: 'https://www.pncp.gov.br/app/editais/12345678000100/2026/1' })
     expect(dadosProcesso({ ...compra, modalidadeId: 8 }, 'empresa-2').modalidade).toBe('dispensa')
   })
 

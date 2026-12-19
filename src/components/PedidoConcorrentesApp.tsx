@@ -3,13 +3,25 @@ import { Download, Loader2, Puzzle } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { PACOTE_EXTENSAO, VERSAO_EXTENSAO, useBuscaPropostas, type EstadoBusca } from '@/lib/extensao'
 import { itensValidos, textoPedido, usePedidoPropostasApp } from '@/lib/pedidoPropostas'
+import type { CicloContratacao } from '@/lib/cicloContratacao'
+
+/** Tempo para a extensão instalada responder ao "ping" antes de oferecer a instalação (evita o aviso piscar). */
+const ESPERA_DETECCAO_MS = 1500
 
 /**
  * Ao abrir a compra, pede ao app Pregão ao Vivo da empresa (se houver um computador ligado) que traga
  * as propostas do Compras.gov.br. Sem o app aberto, a extensão do navegador faz a mesma busca; sem nenhum
  * dos dois, mostra como baixar e instalar a extensão.
+ *
+ * Regra de acionamento (cicloContratacao): só depois do prazo de propostas, quando elas podem estar públicas.
+ * Antes disso não há o que capturar, então nada é pedido ao app, nada é enviado à extensão e o convite não aparece.
  */
-export function PedidoConcorrentesApp({ idCompra, itens, temPropostas }: { idCompra: string | null; itens: number[]; temPropostas: boolean }) {
+export function PedidoConcorrentesApp({ ciclo, ...props }: { ciclo: CicloContratacao; idCompra: string | null; itens: number[]; temPropostas: boolean }) {
+  if (!ciclo.permiteCapturaPropostas) return null
+  return <PedidoConcorrentesLiberado {...props} />
+}
+
+function PedidoConcorrentesLiberado({ idCompra, itens, temPropostas }: { idCompra: string | null; itens: number[]; temPropostas: boolean }) {
   const pedido = usePedidoPropostasApp(idCompra, itens, temPropostas)
   const { estado, buscar, mostrarPortal } = useBuscaPropostas(idCompra)
   const alvos = itensValidos(itens)
@@ -48,10 +60,16 @@ function LinhaExtensao({ estado, temPropostas, appAberto, podeBuscar, buscar, mo
   estado: EstadoBusca; temPropostas: boolean; appAberto: boolean; podeBuscar: boolean; buscar: () => void; mostrarPortal: () => void
 }) {
   const [comoInstalar, setComoInstalar] = useState(false)
+  const [detectando, setDetectando] = useState(true)
+  useEffect(() => {
+    const t = window.setTimeout(() => setDetectando(false), ESPERA_DETECCAO_MS)
+    return () => window.clearTimeout(t)
+  }, [])
 
   if (estado.fase === 'sem-extensao' || estado.fase === 'desatualizada') {
     // Com o app aberto, a extensão não faz falta; o convite só aparece quando ainda faltam as propostas.
-    if (appAberto || (temPropostas && estado.fase === 'sem-extensao')) return null
+    // Enquanto a extensão instalada ainda pode responder ao ping, não oferece a instalação.
+    if (appAberto || (temPropostas && estado.fase === 'sem-extensao') || (detectando && estado.fase === 'sem-extensao')) return null
     return (
       <div className="rounded-xl border bg-muted/40 px-3 py-2 text-sm">
         <p className="flex flex-wrap items-center gap-2">

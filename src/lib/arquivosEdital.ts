@@ -1,6 +1,8 @@
 import { fetchPncp } from './pncpFetch'
 // Arquivos publicados de um edital no PNCP (edital, termo de referência, ETP, anexos, atas...).
-// O PNCP libera CORS para esses arquivos: o navegador baixa direto, sem passar pelo servidor do LicitaForce.
+// A lista vem direto do PNCP (CORS liberado) e, se o navegador não alcançar a fonte, pelo repasse /pncp-arquivos do
+// próprio domínio (Vercel e Vite), que aponta para o mesmo endpoint oficial. Os arquivos vêm sempre pelo repasse:
+// ao entregar o arquivo, o PNCP já mandou "Access-Control-Allow-Origin" duplicado e o navegador bloqueou a leitura.
 
 export interface ArquivoEdital {
   url: string; titulo: string; tipo: string; sequencial: number; publicadoEm: string | null
@@ -9,6 +11,34 @@ export type Formato = 'pdf' | 'zip' | 'word' | 'planilha' | 'imagem' | 'texto' |
 export interface ConteudoArquivo { bytes: Uint8Array; formato: Formato; mime: string }
 
 const MAX_BYTES = 60 * 1024 * 1024
+const TEMPO_LISTA_MS = 15_000
+const TEMPO_ARQUIVO_MS = 90_000
+
+/**
+ * Por que a fonte oficial não entregou: comunicação (rede, certificado, CORS, tempo esgotado), fonte indisponível
+ * (5xx, 422 persistente), limite de consultas (429) ou resposta em formato inesperado. "Não publicado" não é erro:
+ * vira lista vazia.
+ */
+export type CategoriaFalha = 'comunicacao' | 'indisponivel' | 'limite' | 'formato' | 'tamanho'
+export class FalhaFonteOficial extends Error {
+  constructor(readonly categoria: CategoriaFalha, mensagem: string, readonly status?: number) {
+    super(mensagem)
+    this.name = 'FalhaFonteOficial'
+  }
+}
+
+const MENSAGEM_LISTA: Record<CategoriaFalha, string> = {
+  comunicacao: 'Não conseguimos falar com o PNCP agora. Os documentos podem estar publicados: tente novamente ou abra a fonte oficial.',
+  indisponivel: 'O PNCP está instável e não entregou a lista de documentos. Tente novamente em instantes ou abra a fonte oficial.',
+  limite: 'O PNCP limitou as consultas por alguns instantes. Tente novamente em seguida ou abra a fonte oficial.',
+  formato: 'O PNCP respondeu num formato inesperado. Tente novamente ou abra a fonte oficial.',
+  tamanho: 'Arquivo grande demais para abrir aqui.',
+}
+
+/** Registro técnico para diagnóstico (sem dados de usuário). A interface mostra só a mensagem da categoria. */
+export function registrarFalhaFonte(dados: { contratacao: string; fonte: string; endpoint: string; categoria: CategoriaFalha; status?: number; detalhe?: string }) {
+  console.warn('[fonte-oficial]', JSON.stringify({ evento: 'documentos', ...dados }))
+}
 
 /** Ordem dos tipos na lista: o que o licitante lê primeiro vem antes. */
 const ORDEM_TIPO = ['edital', 'termo de referencia', 'estudo tecnico', 'projeto basico', 'anexo', 'minuta', 'aviso', 'esclarecimento', 'impugna', 'ata', 'resultado', 'homologa', 'contrato']
@@ -25,16 +55,72 @@ export function tituloLegivel(titulo: string) {
   return t.replace(/\+/g, ' ').replace(/\s+/g, ' ').trim() || 'Documento'
 }
 
-/** Lista os arquivos ativos do edital, na ordem de leitura (edital, TR, ETP, anexos...). */
-export async function listarArquivos(cnpj: string, ano: number | string, seq: number | string, signal?: AbortSignal): Promise<ArquivoEdital[]> {
-  const r = await fetchPncp(`https://pncp.gov.br/api/pncp/v1/orgaos/${encodeURIComponent(cnpj)}/compras/${ano}/${seq}/arquivos`, { signal })
-  if (r.status === 204 || r.status === 404) return []
-  if (!r.ok) throw new Error('A fonte oficial não entregou a lista de arquivos agora.')
-  const lista = await r.json().catch(() => [])
-  return (Array.isArray(lista) ? lista : [])
-    .filter((a) => a?.statusAtivo !== false && typeof a?.url === 'string' && a.url.startsWith('https://pncp.gov.br/'))
-    .map((a) => ({ url: a.url, titulo: tituloLegivel(String(a.titulo ?? '')), tipo: String(a.tipoDocumentoNome ?? a.tipoDocumentoDescricao ?? 'Outros documentos'), sequencial: Number(a.sequencialDocumento) || 0, publicadoEm: a.dataPublicacaoPncp ?? null }))
+/** Link oficial de arquivo do PNCP, com ou sem "www" (o PNCP passou a devolver com "www" em 19/12/2026). */
+const LINK_ARQUIVO = /^https:\/\/(?:www\.)?pncp\.gov\.br\/(pncp-api\/v1\/orgaos\/\d{14}\/compras\/\d{4}\/\d+\/arquivos\/\d+)$/
+const DOMINIO_PNCP = /^https:\/\/(?:www\.)?pncp\.gov\.br\//
+
+/**
+ * Converte a resposta do PNCP na lista mostrada (só arquivos ativos com link do próprio PNCP; nada é inventado).
+ * O link fica como o PNCP mandou: ele identifica o documento nas anotações do leitor de PDF.
+ */
+export function arquivosDaResposta(lista: unknown): ArquivoEdital[] {
+  if (!Array.isArray(lista)) throw new FalhaFonteOficial('formato', MENSAGEM_LISTA.formato)
+  return lista
+    .filter((a) => a?.statusAtivo !== false && typeof a?.url === 'string' && DOMINIO_PNCP.test(a.url))
+    .map((a) => ({ url: String(a.url), titulo: tituloLegivel(String(a.titulo ?? '')), tipo: String(a.tipoDocumentoNome ?? a.tipoDocumentoDescricao ?? 'Outros documentos'), sequencial: Number(a.sequencialDocumento) || 0, publicadoEm: a.dataPublicacaoPncp ?? null }))
     .sort((a, b) => pesoTipo(a.tipo) - pesoTipo(b.tipo) || a.sequencial - b.sequencial)
+}
+
+/** Sinal que cancela pelo chamador ou pelo tempo limite (sem depender de AbortSignal.any). */
+function comTempo(signal: AbortSignal | undefined, ms: number) {
+  const c = new AbortController()
+  const relogio = setTimeout(() => c.abort(new DOMException('Tempo esgotado', 'TimeoutError')), ms)
+  const repassar = () => c.abort(signal?.reason)
+  if (signal?.aborted) repassar(); else signal?.addEventListener('abort', repassar, { once: true })
+  return { signal: c.signal, liberar: () => { clearTimeout(relogio); signal?.removeEventListener('abort', repassar) } }
+}
+
+function categoriaDoStatus(status: number): CategoriaFalha {
+  return status === 429 ? 'limite' : status >= 500 || status === 422 ? 'indisponivel' : 'formato'
+}
+
+type Tentativa = { fonte: string; endpoint: string; chamar: (signal: AbortSignal) => Promise<Response> }
+
+/**
+ * Lista os arquivos ativos do edital, na ordem de leitura (edital, TR, ETP, anexos...).
+ * 1) PNCP direto do navegador; 2) o mesmo endpoint oficial pelo repasse do próprio domínio. Lista vazia = nada publicado.
+ */
+export async function listarArquivos(cnpj: string, ano: number | string, seq: number | string, signal?: AbortSignal, chamar: typeof fetch = fetch): Promise<ArquivoEdital[]> {
+  const caminho = `orgaos/${encodeURIComponent(cnpj)}/compras/${encodeURIComponent(String(ano))}/${encodeURIComponent(String(seq))}/arquivos`
+  const contratacao = `${cnpj}/${ano}/${seq}`
+  const tentativas: Tentativa[] = [
+    { fonte: 'pncp', endpoint: `/api/pncp/v1/${caminho}`, chamar: (s) => chamar === fetch ? fetchPncp(`https://www.pncp.gov.br/api/pncp/v1/${caminho}`, { signal: s }) : chamar(`https://www.pncp.gov.br/api/pncp/v1/${caminho}`, { signal: s }) },
+    { fonte: 'repasse-pncp', endpoint: `/pncp-arquivos/${caminho}`, chamar: (s) => chamar(`/pncp-arquivos/${caminho}`, { signal: s }) },
+  ]
+  let falha: FalhaFonteOficial | null = null
+  for (const t of tentativas) {
+    signal?.throwIfAborted()
+    const tempo = comTempo(signal, TEMPO_LISTA_MS)
+    try {
+      const r = await t.chamar(tempo.signal)
+      if (r.status === 204 || r.status === 404) return []
+      if (!r.ok) {
+        falha = new FalhaFonteOficial(categoriaDoStatus(r.status), MENSAGEM_LISTA[categoriaDoStatus(r.status)], r.status)
+        registrarFalhaFonte({ contratacao, fonte: t.fonte, endpoint: t.endpoint, categoria: falha.categoria, status: r.status })
+        continue
+      }
+      const corpo = await r.json().catch(() => undefined)
+      try { return arquivosDaResposta(corpo) } catch (e) {
+        falha = e as FalhaFonteOficial
+        registrarFalhaFonte({ contratacao, fonte: t.fonte, endpoint: t.endpoint, categoria: 'formato', status: r.status })
+      }
+    } catch (e) {
+      if (signal?.aborted) throw e
+      falha = new FalhaFonteOficial('comunicacao', MENSAGEM_LISTA.comunicacao)
+      registrarFalhaFonte({ contratacao, fonte: t.fonte, endpoint: t.endpoint, categoria: 'comunicacao', detalhe: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
+    } finally { tempo.liberar() }
+  }
+  throw falha ?? new FalhaFonteOficial('comunicacao', MENSAGEM_LISTA.comunicacao)
 }
 
 /** Formato pelo conteúdo (a fonte manda tudo como application/octet-stream) e, na falta, pelo nome. */
@@ -70,30 +156,79 @@ export function mimeDe(formato: Formato, bytes: Uint8Array) {
 
 /**
  * Endereço do arquivo pelo próprio domínio (rewrite /pncp-arquivos na Vercel e no Vite): quando entrega o arquivo,
- * o PNCP manda "Access-Control-Allow-Origin: *" duas vezes e o navegador bloqueia a leitura direta.
+ * o PNCP manda "Access-Control-Allow-Origin: *" duas vezes e o navegador bloqueia a leitura direta. Aceita o link
+ * com ou sem "www".
  */
 export function urlArquivoLocal(url: string) {
-  const m = url.match(/^https:\/\/pncp\.gov\.br\/pncp-api\/v1\/(orgaos\/\d{14}\/compras\/\d{4}\/\d+\/arquivos\/\d+)$/)
-  return m ? `/pncp-arquivos/${m[1]}` : url
+  const m = url.match(LINK_ARQUIVO)
+  return m ? `/pncp-arquivos/${m[1].replace(/^pncp-api\/v1\//, '')}` : url
 }
 
-/** Baixa o arquivo do PNCP. O PNCP às vezes responde 422 ("Erro ao tentar carregar arquivo") e acerta na tentativa seguinte. */
-export async function baixarArquivo(url: string, nome: string, signal?: AbortSignal): Promise<ConteudoArquivo> {
+/**
+ * Baixa o arquivo do PNCP pelo repasse do próprio domínio; se o repasse não responder, tenta o link oficial direto.
+ * O PNCP às vezes responde 422 ("Erro ao tentar carregar arquivo") e acerta na tentativa seguinte: até 3 tentativas.
+ */
+export async function baixarArquivo(url: string, nome: string, signal?: AbortSignal, chamar: typeof fetch = fetch): Promise<ConteudoArquivo> {
+  const local = urlArquivoLocal(url)
+  const enderecos = local === url ? [url] : [local, local, url]
   let r: Response | null = null
-  for (let tentativa = 0; tentativa < 4; tentativa++) {
+  let categoria: CategoriaFalha = 'comunicacao'
+  for (let tentativa = 0; tentativa < enderecos.length; tentativa++) {
     if (tentativa) await new Promise((ok) => setTimeout(ok, 700 * tentativa))
-    r = await fetch(urlArquivoLocal(url), { signal }).catch((e) => { if (signal?.aborted) throw e; return null })
-    if (r?.ok || (r && r.status !== 422 && r.status < 500)) break
+    signal?.throwIfAborted()
+    const tempo = comTempo(signal, TEMPO_ARQUIVO_MS)
+    try {
+      r = await chamar(enderecos[tentativa], { signal: tempo.signal })
+    } catch (e) {
+      if (signal?.aborted) throw e
+      r = null; categoria = 'comunicacao'
+      registrarFalhaFonte({ contratacao: url, fonte: enderecos[tentativa] === url ? 'pncp' : 'repasse-pncp', endpoint: enderecos[tentativa], categoria, detalhe: e instanceof Error ? `${e.name}: ${e.message}` : String(e) })
+      tempo.liberar()
+      continue
+    }
+    if (r.ok) { r = await lerComLimite(r, tempo); break }
+    tempo.liberar()
+    categoria = categoriaDoStatus(r.status)
+    registrarFalhaFonte({ contratacao: url, fonte: enderecos[tentativa] === url ? 'pncp' : 'repasse-pncp', endpoint: enderecos[tentativa], categoria, status: r.status })
+    if (r.status !== 422 && r.status !== 429 && r.status < 500) break
   }
-  if (!r?.ok) throw new Error('A fonte oficial não entregou o arquivo agora. Tente de novo em instantes.')
-  if (Number(r.headers.get('content-length')) > MAX_BYTES) throw new Error('Arquivo grande demais para abrir aqui (mais de 60 MB). Use “Abrir na fonte”.')
-  const leitor = r.body?.getReader()
-  const partes: Uint8Array[] = []; let total=0
-  if(leitor){try{for(;;){const {done,value}=await leitor.read();if(done)break;total+=value.length;if(total>MAX_BYTES){await leitor.cancel();throw Error('Arquivo acima de 60 MB. Use “Abrir na fonte”.')}partes.push(value)}}finally{leitor.releaseLock()}}
-  else {const b=new Uint8Array(await r.arrayBuffer());if(b.length>MAX_BYTES)throw Error('Arquivo acima de 60 MB.');partes.push(b);total=b.length}
-  const bytes=new Uint8Array(total);let offset=0;for(const parte of partes){bytes.set(parte,offset);offset+=parte.length}
+  if (!r?.ok) {
+    if (r?.status === 404) throw new FalhaFonteOficial('indisponivel', 'O PNCP não encontrou este arquivo agora (pode ter sido substituído). Abra a fonte oficial para conferir.', 404)
+    throw new FalhaFonteOficial(categoria, categoria === 'comunicacao'
+      ? 'Não conseguimos baixar o arquivo do PNCP agora. Tente novamente ou abra na fonte oficial.'
+      : categoria === 'limite' ? 'O PNCP limitou as consultas por alguns instantes. Tente novamente em seguida.'
+      : 'O PNCP não entregou o arquivo agora. Tente novamente em instantes ou abra na fonte oficial.', r?.status)
+  }
+  const bytes = new Uint8Array(await r.arrayBuffer())
   const formato = detectarFormato(bytes, nome)
   return { bytes, formato, mime: mimeDe(formato, bytes) }
+}
+
+/** Lê o corpo respeitando o limite de 60 MB (o tempo limite continua valendo durante a leitura). */
+async function lerComLimite(r: Response, tempo: { liberar: () => void }): Promise<Response> {
+  try {
+    if (Number(r.headers.get('content-length')) > MAX_BYTES) throw new FalhaFonteOficial('tamanho', 'Arquivo grande demais para abrir aqui (mais de 60 MB). Use “Abrir na fonte”.')
+    const leitor = r.body?.getReader()
+    const partes: Uint8Array[] = []; let total = 0
+    if (leitor) {
+      try {
+        for (;;) {
+          const { done, value } = await leitor.read()
+          if (done) break
+          total += value.length
+          if (total > MAX_BYTES) { await leitor.cancel(); throw new FalhaFonteOficial('tamanho', 'Arquivo acima de 60 MB. Use “Abrir na fonte”.') }
+          partes.push(value)
+        }
+      } finally { leitor.releaseLock() }
+    } else {
+      const b = new Uint8Array(await r.arrayBuffer())
+      if (b.length > MAX_BYTES) throw new FalhaFonteOficial('tamanho', 'Arquivo acima de 60 MB. Use “Abrir na fonte”.')
+      partes.push(b); total = b.length
+    }
+    const bytes = new Uint8Array(total); let offset = 0
+    for (const parte of partes) { bytes.set(parte, offset); offset += parte.length }
+    return new Response(bytes, { status: 200 })
+  } finally { tempo.liberar() }
 }
 
 export interface ItemZip { nome: string; caminho: string; bytes: Uint8Array; formato: Formato }
