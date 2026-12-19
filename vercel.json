@@ -37,7 +37,7 @@
     },
     {
       "source": "/pncp-arquivos/:caminho*",
-      "destination": "https://pncp.gov.br/pncp-api/v1/:caminho*"
+      "destination": "https://www.pncp.gov.br/pncp-api/v1/:caminho*"
     },
     {
       "source": "/guias/encontrar-editais-pncp",
