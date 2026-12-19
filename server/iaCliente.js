@@ -271,7 +271,36 @@ function extrairJson(texto) {
   return null
 }
 
-export async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nome) {
+/**
+ * Lê do erro 429 qual limite foi atingido. O Google manda em error.details (QuotaFailure com quotaId tipo
+ * "GenerateRequestsPerDayPerProjectPerModel-FreeTier" e quotaValue; RetryInfo com retryDelay "37s") e repete
+ * parte disso na mensagem ("... limit: 20 ... Please retry in 37.5s").
+ */
+export function lerCota(j) {
+  const msg = String(j?.error?.message ?? '')
+  const det = Array.isArray(j?.error?.details) ? j.error.details : []
+  const violacoes = det.flatMap((d) => (Array.isArray(d?.violations) ? d.violations : []))
+  const ids = [...violacoes.map((v) => `${v?.quotaId ?? ''} ${v?.quotaMetric ?? ''}`), msg].join(' ')
+  const periodo = /PerDay|per[_ ]day|daily/i.test(ids) ? 'dia' : /PerMinute|per[_ ]minute/i.test(ids) ? 'minuto' : null
+  const gratis = /free[_ ]?tier/i.test(ids)
+  const lim = violacoes.find((v) => v?.quotaValue != null)?.quotaValue ?? msg.match(/limit:\s*(\d+)/i)?.[1]
+  const limite = lim != null && Number.isFinite(Number(lim)) ? Number(lim) : null
+  const atraso = parseFloat(String(det.find((d) => d?.retryDelay)?.retryDelay ?? msg.match(/retry in ([\d.]+)\s*s/i)?.[1] ?? ''))
+  return { periodo, gratis, limite, tentarEm: Number.isFinite(atraso) ? Math.ceil(atraso) : null }
+}
+
+/** Frase curta do limite atingido ("limite por dia do plano grátis (20 pedidos)"); vazio quando não dá para saber. */
+export function textoCota(c) {
+  if (!c) return ''
+  const partes = []
+  if (c.limite === 0) partes.push(c.gratis ? 'o plano grátis não inclui este modelo' : 'a cota deste modelo é zero')
+  else if (c.periodo) partes.push(`limite por ${c.periodo}${c.gratis ? ' do plano grátis' : ''}${c.limite ? ` (${c.limite} pedidos)` : ''}`)
+  else if (c.gratis) partes.push('limite do plano grátis')
+  if (c.tentarEm && c.periodo !== 'dia' && c.limite !== 0) partes.push(`tente de novo em ${c.tentarEm} s`)
+  return partes.join('; ')
+}
+
+export async function chamar(fetcher, url,{ tempoMs = 250_000, ...opcoes }, nome) {
   let r
   try { r = await fetcher(url, { ...opcoes, signal: AbortSignal.timeout(tempoMs) }) } catch (e) {
     // Demorou demais: trata como sobrecarga para tentar outro modelo.
@@ -291,7 +320,8 @@ export async function chamar(fetcher, url, { tempoMs = 250_000, ...opcoes }, nom
     if (j?.error?.code === 'insufficient_quota' || /insufficient[_ ]quota|credit balance|insufficient credits/i.test(msg)) {
       throw erro(429, `A sua conta na ${nome} ficou sem crédito. Confira o faturamento no painel da ${nome}.`)
     }
-    throw Object.assign(erro(429, `A ${nome} limitou os pedidos deste modelo agora (limite por minuto ou por dia).`), { sobrecarga: true, cota: true, detalhe: msg.slice(0, 300) })
+    const cotaInfo = lerCota(j)
+    throw Object.assign(erro(429, `A ${nome} limitou os pedidos deste modelo agora (${textoCota(cotaInfo) || 'limite por minuto ou por dia'}).`), { sobrecarga: true, cota: true, cotaInfo, detalhe: msg.slice(0, 300) })
   }
   if (r.status === 404) throw Object.assign(erro(400, `O modelo escolhido não está disponível na sua conta da ${nome}.`), { sobrecarga: true, indisponivel: true, detalhe: msg.slice(0, 300) || 'não encontrado (404)' })
   if (!r.ok) throw erro(502, `A ${nome} respondeu com erro: ${msg.slice(0, 200) || r.status}`)

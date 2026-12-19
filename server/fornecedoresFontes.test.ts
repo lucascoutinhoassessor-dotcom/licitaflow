@@ -169,12 +169,24 @@ describe('rota: pesquisa multifonte', () => {
 
   it('mesma pesquisa em 24 h volta do histórico sem contar no limite', async () => {
     const primeira = ambiente()
-    const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: {} })
+    const web = { 'recurso-fornecedores-web': 'liberado' }
+    const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: web })
     const guardada = r1.json.mock.calls[0][0].busca
     const amb = ambiente({ recente: guardada })
-    const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: {} })
+    const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: web })
     expect(r.json.mock.calls[0][0]).toMatchObject({ cache: true })
     expect(amb.banco).not.toHaveBeenCalledWith('rpc/ia_limite_e_uso', expect.anything())
+  })
+
+  it('busca com fonte não liberada ou que falhou não é reaproveitada: repetir pesquisa de novo', async () => {
+    const primeira = ambiente()
+    const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: {} })
+    const guardada = r1.json.mock.calls[0][0].busca
+    expect(guardada.resultado.fontes.some((f: { status: string }) => f.status === 'nao_liberada')).toBe(true)
+    const amb = ambiente({ recente: guardada })
+    const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: { 'recurso-fornecedores-web': 'liberado' } })
+    expect(r.json.mock.calls[0][0].cache).toBeUndefined()
+    expect(r.json.mock.calls[0][0].busca.resultado.fontes.find((f: { id: string }) => f.id === 'web')?.status).toBe('consultada')
   })
 
   it('"sem histórico": tira quem já vendeu ao governo', async () => {
