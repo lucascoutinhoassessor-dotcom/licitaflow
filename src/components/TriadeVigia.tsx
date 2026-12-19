@@ -8,7 +8,7 @@ import { useOrg } from '@/providers/OrgProvider'
 import { haQuanto } from '@/lib/agentesProcesso'
 import { cn } from '@/lib/utils'
 import { ativarPush, estadoPush, precisaInstalar, type EstadoPush } from '@/lib/push'
-import { LINK_APP_ANDROID, estadoAparelho, textoSituacao, type ResumoVigia } from '@/lib/triadeVigia'
+import { LINK_APP_ANDROID, acaoDoEstado, estadoAparelho, textoSituacao, type ResumoVigia } from '@/lib/triadeVigia'
 import { Badge, Button } from '@/components/ui'
 
 const ehIphone = () => typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent)
@@ -21,6 +21,7 @@ export function TriadeVigia() {
   const { org } = useOrg()
   const [push, setPush] = useState<EstadoPush | null>(null)
   const [ativando, setAtivando] = useState(false)
+  const [verAcao, setVerAcao] = useState(false)
   const r = useQuery({ queryKey: ['pav-vigia', org?.id], enabled: !!org, refetchInterval: 60_000, queryFn: async () => {
     const { data, error } = await supabase.rpc('pav_vigia', { p_org: org!.id })
     if (error) throw error
@@ -31,6 +32,7 @@ export function TriadeVigia() {
   if (!r.data) return null
   const s = textoSituacao(r.data)
   const eleito = r.data.eleito?.id
+  const acao = r.data.precisa ? acaoDoEstado(r.data.estado) : null
 
   async function ativar() {
     setAtivando(true)
@@ -48,6 +50,17 @@ export function TriadeVigia() {
         <Badge cor={s.cor}>{s.titulo}</Badge>
       </div>
       <p className="mt-1 max-w-2xl text-muted-foreground [overflow-wrap:anywhere]">{s.detalhe}</p>
+      <p className="mt-1 text-xs text-muted-foreground" data-testid="triade-atualizacao">
+        {r.data.situacao === 'nenhum' && r.data.desde ? `Interrompido ${haQuanto(r.data.desde)}. ` : ''}
+        {r.data.ultimo_sinal_em ? `Último sinal de um aparelho ${haQuanto(r.data.ultimo_sinal_em)}. ` : ''}
+        {r.data.conferido_em ? `Conferido ${haQuanto(r.data.conferido_em)}.` : ''}
+      </p>
+      {acao && (
+        <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 dark:border-amber-700 dark:bg-amber-950/40">
+          <Button type="button" tamanho="sm" onClick={() => setVerAcao((v) => !v)} aria-expanded={verAcao}>{acao.botao}</Button>
+          {verAcao && <p className="mt-2 text-xs">{acao.texto}</p>}
+        </div>
+      )}
       {r.data.dispositivos.length > 0 && (
         <ul className="mt-3 divide-y rounded-lg border">
           {r.data.dispositivos.map((a) => {

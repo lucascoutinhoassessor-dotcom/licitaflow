@@ -143,3 +143,37 @@ O agendador verifica pendências a cada minuto, respeitando a próxima consulta 
 ## Está funcionando? (11/12/2026)
 
 Master → Saúde do sistema → **Rotinas automáticas e bases de dados** mostra a Sentinela em uma frase ("Funcionando: 40 de 42 editais conferidos nas últimas 24 h"), com atrasados, erros, mudanças encontradas e a última execução da rotina. Se a rotina parar, o selo da Saúde do sistema acende no menu. Ver [saude-sistema.md](saude-sistema.md#rotinas-automáticas-e-bases-de-dados-11122026).
+
+## Sessão do Compras.gov.br, estados do vigia e aviso repetido (20/12/2026)
+
+**Por que o vigia "caía" e o portal pedia captcha.** O token do Compras.gov.br novo (`sessionStorage.accessToken`) vence
+em minutos. A própria página renova sozinha quando recebe 401 (`PUT /comprasnet-usuario/api/v2/sessao/fornecedor/retoken`
+com o `refreshToken` guardado nela), mas parada numa tela ela não chama nada. As leituras do vigia usavam o token direto
+e, no primeiro 401 por vencimento, davam a sessão como encerrada. O celular então voltava ao login e entrava no laço
+`compras → acesso-nao-autorizado → loginPortal → intro → compras` (a área antiga só passa a sessão ao portal novo uma
+vez por login), até o cliente entrar de novo no gov.br, onde aparece o captcha.
+
+- **Renovação pelo caminho do próprio portal** (`desktop/src/tokenPortal.cjs`, usado pelo chat, quadro e itens, no
+  computador e no celular): renova antes de vencer (3 min) e, num 401, renova uma vez e repete. Uma renovação por vez
+  na página. Só renovação **recusada** pelo portal (refreshToken vencido/encerrado) conta como login encerrado; falha de
+  rede na renovação não derruba a sessão. Nada de senha, captcha ou outro cliente: é a sessão que o usuário abriu.
+- **Manutenção a cada minuto**, mesmo sem leitura devida e mesmo com o celular de reserva (`manterSessao` no painel do
+  celular, `manterSessao` em `desktop/src/main.cjs`). O celular publica em `pav_computadores.estado.sessao_portal` só os
+  vencimentos (nunca o token).
+- **Laço de login interrompido** (Sentinela 1.2.17, `VigiaService.kt`): depois de 2 voltas a "acesso não autorizado" em
+  10 min, o app para de navegar sozinho e pede ao cliente "Validar conexão".
+- O painel do celular vem do site (`/celular/`): a renovação chega ao celular com a publicação do site, sem APK novo.
+  O laço interrompido precisa do APK 1.2.17; o computador precisa de uma versão nova do Pregão ao Vivo.
+
+**Estados calculados pelo servidor** (`pav_vigia` → `estado`, migração `20261220120000_vigia_estados_avisos.sql`), sem
+depender do aparelho conseguir avisar: `CONNECTED`, `DEGRADED` (logado, leituras falhando há 10 min),
+`AUTH_REQUIRED` (aparelho ligado sem login válido), `DEVICE_OFFLINE` (sem sinal há 3 min), `DISCONNECTED` (nenhum
+aparelho). O painel do Sentinela mostra o estado, há quanto tempo caiu, o último sinal e o botão de ação.
+O servidor não afirma "captcha": ele só sabe que o portal pede login/validação.
+
+**Aviso de desconexão repetido** (`licitaflow_pav.conferir_vigias`, pg_cron a cada minuto): confirmada a queda
+(padrão 3 min estável), sai o primeiro aviso; depois repete a cada 3 min enquanto durar (10 vezes), então a cada 30 min,
+das 7h às 21h. A repetição atualiza o mesmo aviso não lido do sino (não empilha) e o push usa a mesma etiqueta
+(substitui na barra, com som). A volta gera "Conexão restabelecida". Master → Notificações e lembretes → **Aviso de vigia
+desconectado** (liga/desliga e intervalos, `admin_vigia_avisos`); cada usuário desliga a repetição em Configurações →
+Lembretes e avisos (`push_agentes_preferencias.sentinela_repetir`). Teste: `node scripts/test-pav-triade.mjs`.

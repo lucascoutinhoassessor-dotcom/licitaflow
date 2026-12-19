@@ -4,6 +4,7 @@
 // colocado e nova intenção de recurso viram aviso. O token nunca sai da página: só o corpo das respostas volta.
 const crypto = require('node:crypto')
 const { limpar } = require('./conectores/comum.cjs')
+const { codigoLerComSessao } = require('./tokenPortal.cjs')
 
 const HOST_PORTAL = /^https:\/\/[a-z0-9.-]+\.(serpro\.gov\.br|compras\.gov\.br|comprasnet\.gov\.br)$/
 const URL_ITEM = /^https:\/\/[a-z0-9.-]+\.(serpro\.gov\.br|compras\.gov\.br|comprasnet\.gov\.br)\/comprasnet-fase-externa\/api\/v1\/compras\/(\d{17})\/itens\/(\d{1,5})\/(propostas|intencoes-recurso)$/
@@ -35,19 +36,7 @@ function urlsItens(origem, chave, itens) {
 function codigoLerItens(urls) {
   const lista = urls.filter((u) => URL_ITEM.test(u)).slice(0, MAX_ITENS * 2)
   if (!lista.length) throw new Error('Endereço do item inválido')
-  return `(async () => {
-    const t = sessionStorage.getItem('accessToken');
-    if (!t) return [{ url: null, ok: false, status: 0, sessao: false }];
-    const saida = [];
-    for (const url of ${JSON.stringify(lista)}) {
-      try {
-        const r = await fetch(url, { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json' }, cache: 'no-store' });
-        const corpo = r.ok ? await r.text() : '';
-        saida.push({ url, ok: r.ok, status: r.status, corpo: corpo.length > 1500000 ? '' : corpo });
-      } catch (e) { saida.push({ url, ok: false, status: 0, erro: String((e && e.message) || e).slice(0, 200) }); }
-    }
-    return saida;
-  })()`
+  return codigoLerComSessao(lista)
 }
 
 const json = (corpo) => { try { return typeof corpo === 'string' ? JSON.parse(corpo) : corpo } catch { return undefined } }

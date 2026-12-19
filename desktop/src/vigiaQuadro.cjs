@@ -7,6 +7,7 @@
 // Cada informativo traz dataHoraInclusao, mensagem e (esclarecimentos e impugnações) a resposta do órgão.
 const crypto = require('node:crypto')
 const { limpar, lerData, citaCliente } = require('./conectores/comum.cjs')
+const { codigoLerComSessao } = require('./tokenPortal.cjs')
 
 const HOST_PORTAL = /^https:\/\/[a-z0-9.-]+\.(serpro\.gov\.br|compras\.gov\.br|comprasnet\.gov\.br)$/
 const URL_QUADRO = /^https:\/\/[a-z0-9.-]+\.(serpro\.gov\.br|compras\.gov\.br|comprasnet\.gov\.br)\/comprasnet-fase-externa\/api\/v1\/compras\/\d{17}\/quadro-informativo\/(avisos|esclarecimentos|impugnacoes)$/
@@ -32,19 +33,7 @@ function quadroDevido(anterior, agora = new Date()) {
 function codigoLerQuadro(urls) {
   const lista = urls.filter((u) => URL_QUADRO.test(u)).slice(0, 3)
   if (!lista.length) throw new Error('Endereço do quadro inválido')
-  return `(async () => {
-    const t = sessionStorage.getItem('accessToken');
-    if (!t) return [{ url: null, ok: false, status: 0, sessao: false }];
-    const saida = [];
-    for (const url of ${JSON.stringify(lista)}) {
-      try {
-        const r = await fetch(url, { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json' }, cache: 'no-store' });
-        const corpo = r.ok ? await r.text() : '';
-        saida.push({ url, ok: r.ok, status: r.status, corpo: corpo.length > 1500000 ? '' : corpo });
-      } catch (e) { saida.push({ url, ok: false, status: 0, erro: String((e && e.message) || e).slice(0, 200) }); }
-    }
-    return saida;
-  })()`
+  return codigoLerComSessao(lista)
 }
 
 const impressao = (...partes) => crypto.createHash('sha1').update(partes.map((p) => String(p ?? '')).join('|')).digest('hex')

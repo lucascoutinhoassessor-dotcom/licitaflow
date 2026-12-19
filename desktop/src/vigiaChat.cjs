@@ -5,6 +5,7 @@
 // O endereço do chat é aprendido do tráfego real da página (a primeira vez que o portal mostra um chat) e,
 // até lá, o programa testa os endereços conhecidos do serviço comprasnet-mensagem.
 const fs = require('node:fs')
+const { codigoLerComSessao } = require('./tokenPortal.cjs')
 
 const HOST_PORTAL = /^https:\/\/[a-z0-9.-]+\.(serpro\.gov\.br|compras\.gov\.br|comprasnet\.gov\.br)$/
 const CANDIDATOS = ['{origem}/comprasnet-mensagem/v2/chat/{chave}', '{origem}/comprasnet-mensagem/api/v2/chat/{chave}']
@@ -93,19 +94,7 @@ function devidas(participacoes, estado, agora = new Date(), max = 3) {
 function codigoLerChat(urls) {
   const lista = urls.filter((u) => /^https:\/\/[a-z0-9.-]+\.(serpro\.gov\.br|compras\.gov\.br|comprasnet\.gov\.br)\/comprasnet-mensagem\/[A-Za-z0-9/_.-]+$/.test(u)).slice(0, 60)
   if (!lista.length) throw new Error('Endereço do chat inválido')
-  return `(async () => {
-    const t = sessionStorage.getItem('accessToken');
-    if (!t) return [{ url: null, ok: false, status: 0, sessao: false }];
-    const saida = [];
-    for (const url of ${JSON.stringify(lista)}) {
-      try {
-        const r = await fetch(url, { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json' }, cache: 'no-store' });
-        const corpo = r.ok ? await r.text() : '';
-        saida.push({ url, ok: r.ok, status: r.status, grande: corpo.length > 1500000, corpo: corpo.length > 1500000 ? '' : corpo });
-      } catch (e) { saida.push({ url, ok: false, status: 0, erro: String((e && e.message) || e).slice(0, 200) }); }
-    }
-    return saida;
-  })()`
+  return codigoLerComSessao(lista, { marcarGrande: true })
 }
 
 /** Só uma negativa inequívoca encerra o estado autenticado; um item proibido não é um logout. */

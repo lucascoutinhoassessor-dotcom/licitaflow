@@ -94,6 +94,7 @@ const publicacaoLeitura = criarPublicacaoDeLeitura(async ({ org, usuario, nome, 
   const ajustes = lerAjustes()
   const estado = { ...estadoPortal(logado, leituraConfirmada ? false : st.loginRecusado, leituraConfirmada ? false : st.leituraFalhou), celular: true, ...(lidaEm ? { ultima_leitura_confirmada_em: lidaEm } : {}), ...(ajustes ? { ajustes: { bateria: ajustes.bateria, notificacoes: ajustes.notificacoes, sobrepor: ajustes.sobrepor } } : {}) }
   try { if (nativo.diagnosticoVigia) estado.execucao = JSON.parse(nativo.diagnosticoVigia()) } catch { /* versões antigas não oferecem diagnóstico */ }
+  if (st.sessaoPortal) estado.sessao_portal = st.sessaoPortal
   const tabela = sb.from('pav_computadores')
   const registro = aparelho
     ? tabela.update({ estado }).eq('org_id', org).eq('user_id', usuario).eq('id', aparelho).eq('nome', nome).eq('tipo', 'android')
@@ -134,6 +135,9 @@ async function acompanhar({ orgId, logado }) {
     return
   }
   st.logadoAntes = !st.loginRecusado
+  // Mantém a sessão do portal viva também de reserva: quando o celular assumir, o login ainda vale.
+  if (await manterSessao() === 'recusada') return
+  if (!nativo.vigiaLigado?.() || st.org?.id !== orgId) return
   if (st.vigia?.eleito && st.vigia.eleito.id !== st.aparelhoId) {
     // De reserva o celular não lê; uma falha antiga não pode deixá-lo "sem login" no site para sempre.
     // Se ele assumir e a leitura falhar de novo, lerCompras volta a marcar a falha.
@@ -309,6 +313,19 @@ function marcarLeitura(alvo, sessaoId, org, aparelho) {
 }
 
 const abrirPortal = () => abrirPortalPelaPonte(nativo, st.loginRecusado)
+
+// Renova o token do Compras.gov.br antes de ele vencer (a página parada não renova sozinha). Só uma renovação recusada
+// pelo portal encerra o login; sem resposta da página ou sem rede, a sessão fica como está.
+let sessaoMantidaEm = 0
+async function manterSessao() {
+  if (st.loginRecusado || Date.now() - sessaoMantidaEm < L.INTERVALO_SESSAO - 5_000) return 'cedo'
+  sessaoMantidaEm = Date.now()
+  const r = await lerNoPortal(L.codigoManterSessao(), 30_000)
+  if (!r) return 'sem_resposta'
+  if (L.sessaoRecusada(r)) { sessaoCaiu(); return 'recusada' }
+  st.sessaoPortal = { renovadaEm: r[0]?.renovou ? agoraISO() : st.sessaoPortal?.renovadaEm ?? null, venceEm: r[0]?.exp ? new Date(r[0].exp).toISOString() : null, refreshVenceEm: r[0]?.refreshExp ? new Date(r[0].refreshExp).toISOString() : null }
+  return 'ok'
+}
 
 function sessaoCaiu() {
   const novaRecusa = !st.loginRecusado
