@@ -217,7 +217,7 @@ async function lerCompras() {
         if (!emVigia()) return
         if (L.sessaoRecusada(r)) return sessaoCaiu()
         tentados.push({ modelo, r })
-        lido = r && L.lerChat(r, ant, { ...ctx, vazioVale: modelo === estado.modelo })
+        lido = r && L.lerChat(r, ant, { ...ctx, vazioVale: L.vazioValeChat(modelo, estado.modelo, tentados) })
         if (lido) { estado.modelo = modelo; break }
       }
       if (!lido) void registrarFalhaChat(alvo, tentados, { org, usuario, aparelho })
