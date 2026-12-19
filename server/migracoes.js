@@ -19,6 +19,47 @@ export function limparSql(sql) {
 
 const chave = (tipo, esquema, ...partes) => `${tipo}:${[esquema || 'public', ...partes].join('.')}`
 
+/** Divide pelas vírgulas fora de parênteses. */
+function partesNoTopo(txt) {
+  const partes = []
+  let nivel = 0, ini = 0
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i]
+    if (ch === '(') nivel++
+    else if (ch === ')') nivel--
+    else if (ch === ',' && nivel === 0) { partes.push(txt.slice(ini, i)); ini = i + 1 }
+  }
+  partes.push(txt.slice(ini))
+  return partes
+}
+
+/** Texto entre o parêntese aberto em `abre` e o que o fecha. */
+function dentroDosParenteses(s, abre) {
+  let nivel = 0
+  for (let i = abre; i < s.length; i++) {
+    if (s[i] === '(') nivel++
+    else if (s[i] === ')' && --nivel === 0) return s.slice(abre + 1, i)
+  }
+  return s.slice(abre + 1)
+}
+
+// Sufixos que o Postgres dá às restrições sem nome declaradas junto da coluna.
+const SUFIXOS = [['check', 'check'], ['unique', 'key'], ['primary\\s+key', 'pkey'], ['references', 'fkey']]
+
+/**
+ * Restrições que vêm junto de uma coluna (ou da tabela): `check`/`unique`/`primary key`/`references` sem nome
+ * ganham o nome automático tabela_coluna_sufixo; `constraint nome ...` usa o nome dado.
+ */
+function restricoesDaDefinicao(esq, tab, def, coluna) {
+  const nomes = []
+  for (const m of def.matchAll(new RegExp(`constraint\\s+${NOME}`, 'g'))) nomes.push(m[1])
+  if (coluna) {
+    const semNomeadas = def.replace(new RegExp(`constraint\\s+${NOME}\\s+(?:check|unique|primary\\s+key|references|not\\s+null|null|default)`, 'g'), ' ')
+    for (const [palavra, sufixo] of SUFIXOS) if (new RegExp(`\\b${palavra}\\b`).test(semNomeadas)) nomes.push(`${tab}_${coluna}_${sufixo}`)
+  }
+  return nomes.filter((n) => n.length <= 63).map((n) => chave('k', esq, tab, n))
+}
+
 /** Mudanças de estrutura de um arquivo, na ordem em que aparecem. */
 export function mudancasDoArquivo(sql) {
   const s = limparSql(sql)
@@ -26,7 +67,14 @@ export function mudancasDoArquivo(sql) {
   const re = (padrao) => new RegExp(padrao, 'g')
   const achar = (padrao, fn) => { for (const m of s.matchAll(re(padrao))) mudancas.push({ pos: m.index, ...fn(m) }) }
 
-  achar(`create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${QUALIFICADO}\\s*\\(`, (m) => ({ criar: chave('t', m[1], m[2]) }))
+  for (const m of s.matchAll(re(`create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${QUALIFICADO}\\s*\\(`))) {
+    mudancas.push({ pos: m.index, criar: chave('t', m[1], m[2]) })
+    for (const parte of partesNoTopo(dentroDosParenteses(s, m.index + m[0].length - 1))) {
+      const col = parte.match(new RegExp(`^\\s*${NOME}`))
+      const ehColuna = col && !/^(constraint|check|unique|primary|foreign|exclude|like)$/.test(col[1])
+      for (const k of restricoesDaDefinicao(m[1], m[2], parte, ehColuna ? col[1] : null)) mudancas.push({ pos: m.index, implicita: k })
+    }
+  }
   achar(`create\\s+(?:or\\s+replace\\s+)?(?:materialized\\s+)?view\\s+(?:if\\s+not\\s+exists\\s+)?${QUALIFICADO}`, (m) => ({ criar: chave('t', m[1], m[2]) }))
   achar(`create\\s+(?:or\\s+replace\\s+)?function\\s+${QUALIFICADO}\\s*\\(`, (m) => ({ criar: chave('f', m[1], m[2]) }))
   achar(`drop\\s+(?:materialized\\s+)?(?:table|view)\\s+(?:if\\s+exists\\s+)?((?:${QUALIFICADO}\\s*,?\\s*)+)`, (m) => ({
@@ -51,7 +99,11 @@ export function mudancasDoArquivo(sql) {
     if (ren) { mudancas.push({ pos: m.index, remover: [chave('t', esq, tab)], criar: chave('t', esq, ren[1]) }); continue }
     const renCol = resto.match(new RegExp(`^\\s*rename\\s+(?:column\\s+)?${NOME}\\s+to\\s+${NOME}`))
     if (renCol) { mudancas.push({ pos: m.index, remover: [chave('c', esq, tab, renCol[1])], criar: chave('c', esq, tab, renCol[2]) }); continue }
-    for (const a of resto.matchAll(new RegExp(`add\\s+column\\s+(?:if\\s+not\\s+exists\\s+)?${NOME}`, 'g'))) mudancas.push({ pos: m.index + a.index, criar: chave('c', esq, tab, a[1]) })
+    for (const a of resto.matchAll(new RegExp(`add\\s+column\\s+(?:if\\s+not\\s+exists\\s+)?${NOME}`, 'g'))) {
+      mudancas.push({ pos: m.index + a.index, criar: chave('c', esq, tab, a[1]) })
+      const def = partesNoTopo(resto.slice(a.index + a[0].length))[0]
+      for (const k of restricoesDaDefinicao(esq, tab, def, a[1])) mudancas.push({ pos: m.index + a.index, implicita: k })
+    }
     for (const d of resto.matchAll(new RegExp(`drop\\s+column\\s+(?:if\\s+exists\\s+)?${NOME}`, 'g'))) mudancas.push({ pos: m.index + d.index, remover: [chave('c', esq, tab, d[1])] })
     for (const a of resto.matchAll(new RegExp(`add\\s+constraint\\s+${NOME}`, 'g'))) mudancas.push({ pos: m.index + a.index, criar: chave('k', esq, tab, a[1]) })
     for (const d of resto.matchAll(new RegExp(`drop\\s+constraint\\s+(?:if\\s+exists\\s+)?${NOME}`, 'g'))) mudancas.push({ pos: m.index + d.index, remover: [chave('k', esq, tab, d[1])] })
@@ -68,6 +120,9 @@ export function analisarMigracoes(arquivos) {
   const tabelaDoIndice = new Map()
   // Objeto apagado e recriado no mesmo arquivo não prova que o arquivo rodou (podia já existir antes).
   const fracos = new Set()
+  // Restrições que nasceram junto de coluna/tabela: a coluna/tabela já prova o arquivo, mas elas ficam com ele
+  // para que um arquivo posterior que as apague em bloco DO (invisível aqui) e recrie não as tome para si.
+  const implicitas = new Set()
   for (const { nome, sql } of arquivos) {
     const removidosAqui = new Set()
     for (const m of mudancasDoArquivo(sql)) {
@@ -77,9 +132,11 @@ export function analisarMigracoes(arquivos) {
         // Tabela removida leva junto colunas, gatilhos, políticas, restrições e índices dela.
         if (r.startsWith('t:')) for (const k of [...dono.keys()]) if ((/^[cgpk]:/.test(k) && k.slice(2).startsWith(`${r.slice(2)}.`)) || tabelaDoIndice.get(k) === r) dono.delete(k)
       }
+      if (m.implicita && !dono.has(m.implicita)) { dono.set(m.implicita, nome); implicitas.add(m.implicita) }
       if (m.tabela) tabelaDoIndice.set(m.criar, m.tabela)
       if (m.criar && !dono.has(m.criar)) {
         dono.set(m.criar, nome)
+        implicitas.delete(m.criar)
         if (removidosAqui.has(m.criar)) fracos.add(m.criar)
         else fracos.delete(m.criar)
       }
@@ -88,7 +145,7 @@ export function analisarMigracoes(arquivos) {
   // Coluna de tabela criada no mesmo arquivo já é coberta pela tabela.
   const porArquivo = new Map(arquivos.map((a) => [a.nome, []]))
   for (const [obj, nome] of dono) {
-    if (fracos.has(obj)) continue
+    if (fracos.has(obj) || implicitas.has(obj)) continue
     if (obj.startsWith('c:')) {
       const tabela = 't:' + obj.slice(2).split('.').slice(0, 2).join('.')
       if (dono.get(tabela) === nome) continue
