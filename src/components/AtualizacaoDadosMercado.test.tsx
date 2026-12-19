@@ -15,7 +15,7 @@ describe('controles da carga independente no Master',()=>{
   expect(txt).toContain('Este botão não mexe em Oportunidades')
   expect(txt).toContain('Histórico de preços')
   expect(txt).toContain('Análise de empresas')
-  expect(txt).toContain('7h, 10h, 13h, 16h e 19h')
+  expect(txt).toContain('7h, 10h, 13h, 16h, 19h, 22h e 1h da madrugada')
   expect(txt).toContain('quadros do panorama')
   expect(txt).toContain('busca por produto ou serviço')
   expect(txt.match(/disabled=""/g)).toHaveLength(2)

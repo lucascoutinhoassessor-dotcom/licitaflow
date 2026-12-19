@@ -37,7 +37,7 @@ export default function PreviaCargaMercado() {
       <h2 className="font-semibold">Base da Análise de mercado</h2>
       <Badge cor="amarelo">Coleta automática desativada</Badge>
     </div>
-    <p className="text-sm text-muted-foreground">Base separada de Oportunidades. Horários previstos: 7h, 10h, 13h, 16h e 19h, horário de Brasília.</p>
+    <p className="text-sm text-muted-foreground">Base separada de Oportunidades. Horários previstos: 7h, 10h, 13h, 16h, 19h, 22h e 1h, horário de Brasília.</p>
     <p className="text-sm text-muted-foreground">Neste teste, você pode simular uma atualização. A simulação não atualiza dados nem altera o estado real da coleta.</p>
     <div className="grid gap-3 md:grid-cols-2">
       <BaseMercado nome="Compras homologadas" recorte="Recorte verificado na última publicação: 1 a 20/11/2026." />

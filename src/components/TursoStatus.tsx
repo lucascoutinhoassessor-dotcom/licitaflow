@@ -53,9 +53,9 @@ export default function TursoStatus() {
       </div>
       <AtualizacaoManualEditais disponivel={!!s?.configurado && s.coletaAgendada && !s.bloqueado && s.cota?.nivel !== 'parado'} consultandoColetor={q.isPending} />
       <section className="space-y-2 rounded-lg border p-3" aria-labelledby="titulo-rodadas-automaticas">
-        <h3 id="titulo-rodadas-automaticas" className="text-sm font-medium">Cinco rodadas automáticas de editais</h3>
-        <p className="text-xs text-muted-foreground">Horário de Brasília. Cada janela registra o avanço da coleta contínua, sem substituir o botão manual. Uma rodada só fica concluída quando o PNCP responde até a última página do dia nas 13 modalidades.</p>
-        {s?.rodadasProgramadas?.length ? <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <h3 id="titulo-rodadas-automaticas" className="text-sm font-medium">Sete rodadas automáticas de editais</h3>
+        <p className="text-xs text-muted-foreground">Horário de Brasília, de 3 em 3 horas das 7h à 1h da madrugada (a de 1h conta no dia em que acontece). Cada janela registra o avanço da coleta contínua, sem substituir o botão manual. Uma rodada só fica concluída quando o PNCP responde até a última página do dia nas 13 modalidades.</p>
+        {s?.rodadasProgramadas?.length ? <ul className="grid gap-2 sm:grid-cols-4 lg:grid-cols-7">
           {s.rodadasProgramadas.map(r => <li key={r.hora} className="min-w-0 rounded border p-2 text-xs">
             <p className="font-semibold">{String(r.hora).padStart(2, '0')}:00</p>
             <p className="mt-1">{RODADA_ROTULO[r.estado]}</p>

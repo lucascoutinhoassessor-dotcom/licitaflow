@@ -39,7 +39,7 @@ insert into licitaflow_dados_mercado.bases(id) values ('homologadas'),('pca');
 
 create function licitaflow_dados_mercado.janela(p_hora timestamptz) returns timestamp
 language sql stable set search_path='' as $$
- select case when extract(hour from p_hora at time zone 'America/Sao_Paulo') in (7,10,13,16,19)
+ select case when extract(hour from p_hora at time zone 'America/Sao_Paulo') in (1,7,10,13,16,19,22)
  then date_trunc('hour',p_hora at time zone 'America/Sao_Paulo') else null end
 $$;
 create function licitaflow_dados_mercado.limpar_expirados() returns void
@@ -53,7 +53,7 @@ language plpgsql stable security definer set search_path='' as $$
 declare saida jsonb;
 begin
  perform public.exigir_admin();
- select jsonb_build_object('horarios',jsonb_build_array(7,10,13,16,19),'bases',jsonb_agg(jsonb_build_object(
+ select jsonb_build_object('horarios',jsonb_build_array(1,7,10,13,16,19,22),'bases',jsonb_agg(jsonb_build_object(
   'base', b.id, 'automatico', b.automatico, 'worker_disponivel', coalesce(b.worker_visto_em>now()-interval '15 min',false),
   'ultimo_sucesso',b.ultimo_sucesso,'atualizado_ate',b.atualizado_ate,'linhas',b.linhas,
   'pedido',(select jsonb_build_object('id',p.id,'origem',p.origem,'estado',

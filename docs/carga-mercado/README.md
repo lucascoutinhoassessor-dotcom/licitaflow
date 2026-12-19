@@ -11,7 +11,7 @@ não são consultados nem alterados por este fluxo.
   transação. Falhas/queda de cobertura mantêm o artefato ativo, ou o publicado
   no aplicativo se ainda não houver ativo. A atualização idêntica não muda a
   data da última carga nova.
-- Agenda: 07, 10, 13, 16 e 19, fuso America/Sao_Paulo. Invocação curta e
+- Agenda: 01, 07, 10, 13, 16, 19 e 22, fuso America/Sao_Paulo. Invocação curta e
   recorrente do worker é necessária para descobrir a janela e pegar pedidos
   manuais fora dela. Uma janela automática concluída não enfileira outra.
   Entrega manual não precisa estar na janela; usa a mesma fila e limitador.
