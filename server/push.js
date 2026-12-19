@@ -20,7 +20,7 @@ import { previaEngajamentoIA, publicarEngajamento, redigirComChave } from './eng
 import { chaveDosAgentes } from './iaPlataforma.js'
 import { publicarRascunhos } from './mentoriaAgente.js'
 import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
-import { executarWhatsappMaster } from './whatsappMaster.js'
+import { atualizarEnderecoEvolution, executarWhatsappMaster } from './whatsappMaster.js'
 import { processarWhatsapp } from './evolution.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -221,6 +221,11 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível processar o WhatsApp dos grupos' })
         }
+      }
+      // Evolution no PC do master: o túnel muda de endereço a cada reinício e o próprio PC avisa o novo (chave da Evolution como prova).
+      if (corpo.acao === 'whatsapp-endereco') {
+        const r = await atualizarEnderecoEvolution({ url: corpo.url, chave: req.headers.apikey, chamar, fetcher })
+        return res.status(r.status).json(r.json)
       }
       // Vigia das cargas do GitHub (pg_cron de hora em hora): dispara a carga atrasada e avisa os masters.
       if (corpo.acao === 'vigia-cargas') {

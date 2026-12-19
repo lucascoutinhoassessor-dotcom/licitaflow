@@ -62,3 +62,15 @@ Manutenção: `cd /opt/evolution && sudo docker compose pull && sudo docker comp
 - O celular do chip pode ficar desligado depois de conectado, mas o WhatsApp desconecta aparelhos que passam ~14 dias sem o celular entrar na internet.
 - Números que bloqueiam "quem pode me adicionar a grupos" não entram direto. O grupo é criado mesmo assim, e o link de convite aparece na tela.
 - A Z-API da Mentoria (`server/zapi.js`) continua em espera e não tem relação com esta tela.
+
+## Evolution no PC (sem servidor na nuvem)
+
+Em 19/12/2026 a Oracle estava sem máquina grátis em São Paulo, e o Google Cloud pedia pagamento antecipado. Por isso a Evolution do LicitaForce roda no PC do master, em Docker, na pasta `C:\Users\Lucas\licitaforce-whatsapp`:
+
+- `evolution` (v2.3.8: a 2.4 exige cadastro de licença) e `postgres`;
+- `cloudflared`: túnel rápido da Cloudflare (`*.trycloudflare.com`), sem conta. O endereço muda a cada reinício;
+- `avisa`: lê o endereço do túnel e chama `/api/push {acao:'whatsapp-endereco', url}` com o cabeçalho `apikey` igual à chave da Evolution. O servidor só troca `whatsapp_config.url` se a chave bater com a guardada e o endereço novo responder com ela.
+
+O Avast do PC intercepta o HTTPS, então `ca-bundle.crt` = certificados públicos + raiz "Avast Web/Mail Shield Root", montado nos containers `cloudflared` e `avisa`. O ngrok não funciona nesse PC (o Avast troca o certificado próprio dele).
+
+Tudo tem `restart: unless-stopped` e sobe quando o Docker Desktop abre (Settings → General → "Start Docker Desktop when you sign in"). Com o PC desligado, as mensagens esperam na fila `whatsapp_envios`.

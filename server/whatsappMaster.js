@@ -1,7 +1,7 @@
 // Ações do master para o WhatsApp com grupos (ações "wpp_*" de /api/push, só para o master).
 // A chave da Evolution é cifrada aqui e nunca volta ao navegador.
-import { randomUUID } from 'node:crypto'
-import { cifrar } from './asaas.js'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { cifrar, decifrar } from './asaas.js'
 import { telefoneWhatsapp } from './notificacoes.js'
 import {
   JID_GRUPO, conectarEvolution, desconectarEvolution, enviarTexto, estadoEvolution, montarEvolution, montarGrupoEmpresa,
@@ -46,6 +46,27 @@ export function dadosConfig(body, linha, env = process.env) {
     if (!url || !temChave) throw new Error('Informe o endereço e a chave da Evolution antes de ligar')
   }
   return d
+}
+
+/**
+ * O próprio servidor da Evolution avisa o endereço novo (túnel do PC muda a cada reinício).
+ * Sem login: só vale se a chave enviada for a mesma guardada no master e o endereço novo responder com ela.
+ */
+export async function atualizarEnderecoEvolution({ url, chave, chamar, fetcher = fetch, env = process.env }) {
+  const nova = urlEvolution(url)
+  const k = String(chave ?? '').trim()
+  if (!nova || !/^[A-Za-z0-9_-]{16,200}$/.test(k)) return erro('Endereço ou chave inválidos')
+  const [linha] = (await chamar('/rest/v1/whatsapp_config?select=url,chave_cifrada&id=eq.true')) ?? []
+  if (!linha?.chave_cifrada) return erro('Salve a chave da Evolution no master primeiro', 409)
+  let guardada = ''
+  try { guardada = decifrar(linha.chave_cifrada, env) } catch { return erro('Chave guardada ilegível', 500) }
+  const a = Buffer.from(k), b = Buffer.from(String(guardada))
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return erro('Não autorizado', 401)
+  if (linha.url === nova) return ok({ ok: true, mudou: false })
+  const r = await fetcher(`${nova}/instance/fetchInstances`, { headers: { apikey: k }, signal: AbortSignal.timeout(20000) }).catch(() => null)
+  if (!r?.ok) return erro('O endereço novo não respondeu com essa chave', 502)
+  await chamar('/rest/v1/whatsapp_config?id=eq.true', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ url: nova }) })
+  return ok({ ok: true, mudou: true })
 }
 
 export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, env = process.env }) {
