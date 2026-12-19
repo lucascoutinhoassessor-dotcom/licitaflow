@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import handler, { cnpjValido, colocacoesNoTexto, diagnosticoOcorrencias, extrairOcorrencias, extrairParticipantes, falaDaEmpresa, lerPorItem, prioridadeDocumento, resumirParticipacaoEmpresa } from './atas.js'
+import handler, { guardarLeituraPncp, leituraUtil, cnpjValido, colocacoesNoTexto, diagnosticoOcorrencias, extrairOcorrencias, extrairParticipantes, falaDaEmpresa, lerPorItem, prioridadeDocumento, resumirParticipacaoEmpresa } from './atas.js'
 
 const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
 
@@ -218,7 +218,7 @@ describe('cobertura e ocorrências na ficha por CNPJ', () => {
     vi.stubGlobal('fetch', async (url: string) => {
       if (url.includes('/auth/v1/')) return Response.json({ id: '8aabab39-bc03-435b-85c6-af8b456c37bb' })
       const filtro = new URL(url).searchParams.get('resultado')!
-      if (filtro.includes('itens')) return Response.json([{
+      if (filtro.includes('itens') && url.includes('/atas_enviadas?')) return Response.json([{
         id_compra: compra, hash: 'portal', arquivo: 'Propostas', resultado: { itens: [{
           tipo: 'item', numero: 3, fonte: 'portal', empresas: [{ cnpj, nome, situacao: 'inabilitacao', marca: 'MARCA', motivo: 'Documento não apresentado' }],
         }] },
@@ -231,6 +231,65 @@ describe('cobertura e ocorrências na ficha por CNPJ', () => {
       propostas: 1, marcas: [{ marca: 'MARCA', n: 1 }], importadasIndisponiveis: false, importadasParciais: true,
       ocorrencias: [{ idCompra: compra, numeroItem: 3, numeroItemPortal: true, motivo: 'Documento não apresentado' }],
     })
+  })
+})
+
+describe('atas lidas nas oportunidades entram na ficha por CNPJ', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+
+  it('traz a inabilitação lida numa oportunidade que a empresa perdeu', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://exemplo.supabase.co')
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon')
+    const cnpj = '11222333000181'
+    const controle = '12345678000199-1-180/2026'
+    const guardada = { controle, resultado: {
+      controle, documentos: [{ titulo: 'Termo de julgamento', url: 'https://pncp.gov.br/t.pdf', lido: true }],
+      participantes: [{ cnpj, nome: 'ALFA COMERCIO LTDA' }],
+      ocorrencias: [{ cnpj, empresa: 'ALFA COMERCIO LTDA', tipo: 'inabilitacao', itens: 'Item 4', motivo: 'Certidão vencida.', data: '10/12/2026 10:00', url: 'https://pncp.gov.br/t.pdf' }],
+    } }
+    const tabelas: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/auth/v1/')) return Response.json({ id: '589894ad-1ec4-4d42-a621-a315b122faa9' })
+      if (url.includes('/rest/v1/atas_enviadas?')) { tabelas.push('enviadas'); return Response.json([]) }
+      if (url.includes('/rest/v1/atas_lidas_pncp?')) {
+        tabelas.push('lidas')
+        return Response.json(new URL(url).searchParams.get('resultado')!.includes('ocorrencias') ? [guardada] : [])
+      }
+      throw new Error(`URL inesperada: ${url}`)
+    }))
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() }
+    await handler({ method: 'GET', headers: { authorization: 'Bearer token' }, query: { cnpj } }, res)
+    const payload = res.json.mock.calls[0][0]
+    expect(tabelas).toContain('lidas')
+    expect(payload.ocorrencias).toEqual([expect.objectContaining({ tipo: 'inabilitacao', cnpj, controle, itens: 'Item 4', motivo: 'Certidão vencida.' })])
+    expect(JSON.stringify(payload)).not.toMatch(/https:/)
+  })
+
+  it('segue sem as atas guardadas quando a tabela ainda não existe', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://exemplo.supabase.co')
+    vi.stubEnv('SUPABASE_ANON_KEY', 'anon')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/auth/v1/')) return Response.json({ id: '589894ad-1ec4-4d42-a621-a315b122faa9' })
+      if (url.includes('/rest/v1/atas_enviadas?')) return Response.json([])
+      return Response.json({ message: 'relation does not exist' }, { status: 404 })
+    }))
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() }
+    await handler({ method: 'GET', headers: { authorization: 'Bearer token' }, query: { cnpj: '11222333000181' } }, res)
+    expect(res.json.mock.calls[0][0]).toMatchObject({ ocorrencias: [], importadasIndisponiveis: false })
+  })
+
+  it('guarda só leituras úteis, com o controle sem zeros à esquerda', async () => {
+    const env = { SUPABASE_URL: 'https://exemplo.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'srv' }
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 }))
+    const util = { documentos: [{ titulo: 'Ata', lido: true }], ocorrencias: [{ cnpj: '11222333000181', tipo: 'desclassificacao', motivo: 'x' }], participantes: [], itens: [], decisoes: [] }
+    expect(await guardarLeituraPncp('12345678000199-1-000180/2026', util, { env, fetchImpl })).toBe(true)
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toContain('/rest/v1/atas_lidas_pncp?on_conflict=controle')
+    expect(JSON.parse(String(init.body))).toMatchObject({ controle: '12345678000199-1-180/2026', resultado: { controle: '12345678000199-1-180/2026' } })
+    expect(leituraUtil({ documentos: [], ocorrencias: [], participantes: [], itens: [], decisoes: [] })).toBe(false)
+    expect(leituraUtil({ ...util, documentos: [{ lido: false, novaTentativa: true }] })).toBe(false)
+    expect(await guardarLeituraPncp('12345678000199-1-180/2026', util, { env: { SUPABASE_URL: env.SUPABASE_URL }, fetchImpl })).toBe(false)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })
 
