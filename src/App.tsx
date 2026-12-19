@@ -105,6 +105,7 @@ const MasterSomAviso = lazy(() => import('@/pages/master/SomAviso'))
 const MasterNotificacoes = lazy(() => import('@/pages/master/Notificacoes'))
 const MasterMensagensIA = lazy(() => import('@/pages/master/MensagensIA'))
 const MasterEngajamento = lazy(() => import('@/pages/master/Engajamento'))
+const MasterWhatsappGrupos = lazy(() => import('@/pages/master/WhatsappGrupos'))
 const NaoEncontrada = lazy(() => import('@/pages/NaoEncontrada'))
 
 function ExigeLogin({ children }: { children: ReactNode }) {
@@ -309,6 +310,7 @@ export default function App() {
             <Route path="notificacoes" element={<MasterNotificacoes />} />
             <Route path="mensagens-ia" element={<MasterMensagensIA />} />
             <Route path="engajamento" element={<MasterEngajamento />} />
+            <Route path="whatsapp" element={<MasterWhatsappGrupos />} />
           </Route>
 
           <Route path="*" element={<NaoEncontrada />} />

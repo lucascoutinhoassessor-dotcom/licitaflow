@@ -1,0 +1,64 @@
+# WhatsApp com grupos automáticos
+
+Master → **WhatsApp e grupos** (`/master/whatsapp`).
+
+Um número comum de WhatsApp, conectado por QR Code, cria um grupo para cada empresa cliente. Entram no grupo as pessoas da empresa (pelo celular do perfil) e o celular do master, que fica como administrador. As mensagens da IA de engajamento vão também para esse grupo, e o master pode mandar mensagens para um grupo ou para todos.
+
+O esquema veio do Onix Burger (Evolution API: instância, QR Code, status, envio). A parte de grupos foi escrita aqui.
+
+## Peças
+
+| Onde | O quê |
+| --- | --- |
+| Oracle Cloud (grátis) | Evolution API + Postgres + Caddy (HTTPS) — `scripts/oracle-evolution/instalar.sh` |
+| `supabase/migrations/20261221120000_whatsapp_grupos_plataforma.sql` | `whatsapp_config`, `whatsapp_grupos`, `whatsapp_envios`, gatilho da IA de engajamento, painel, pg_cron `licitaflow-whatsapp-grupos` (a cada 10 min) |
+| `server/evolution.js` | Cliente da Evolution e rodada do agendador (`processarWhatsapp`) |
+| `server/whatsappMaster.js` | Ações do master `wpp_*` em `/api/push` |
+| `src/pages/master/WhatsappGrupos.tsx` | Tela do master |
+
+Fluxo: a IA de engajamento marca uma mensagem como `enviada` → o gatilho põe o texto na fila `whatsapp_envios` (se o WhatsApp estiver ligado, com "mandar a IA de engajamento" marcado e o grupo da empresa ativo) → o banco chama `/api/push {acao:'whatsapp-grupos'}` com o token do agendador → a Vercel cria os grupos que faltam (no limite por hora), coloca gente nova nos grupos e entrega a fila devagar. O agendador de 10 em 10 minutos só chama a Vercel quando há trabalho.
+
+## Controle do master
+
+- **Chave geral**: desligada, nada é criado nem enviado.
+- **Criar grupos automaticamente**: toda empresa ativa (não suspensa, não cancelada) com pelo menos um celular ganha um grupo. A opção "incluir contas em teste grátis" decide se o plano `trial` entra.
+- **Grupos novos por hora** (padrão 4): contra bloqueio do número.
+- **Mandar a IA de engajamento nos grupos**.
+- **Seu WhatsApp**: entra em todos os grupos como administrador.
+- **Nome do grupo** e **boas-vindas** (com `{empresa}`).
+- Por empresa: criar agora, mensagem, testar, pôr gente nova, pausar/retomar, "nunca criar" e remover (o número sai do grupo, e a criação automática não recria).
+- Mensagem para todos os grupos (entra na fila).
+- Histórico das últimas 100 mensagens.
+
+## Instalar na Oracle Cloud (grátis)
+
+1. Crie a conta em oracle.com/cloud/free. Eles pedem cartão só para verificar a identidade e não cobram no plano Always Free. Escolha a região **Brazil East (São Paulo)** ou **Vinhedo**. A região não muda depois.
+2. **Computação → Instâncias → Criar instância**
+   - Imagem: **Canonical Ubuntu 24.04** (ou 22.04).
+   - Forma: **VM.Standard.A1.Flex** (Ampere), com 1 OCPU e 6 GB de memória. Se aparecer "sem capacidade", tente outro domínio de disponibilidade ou a forma **VM.Standard.E2.1.Micro**.
+   - Rede: deixe criar a VCN, com IP público.
+   - Chave SSH: baixe a chave privada.
+3. **Abrir as portas 80 e 443**: na página da instância → Sub-rede → Lista de segurança padrão → *Adicionar regras de entrada*: origem `0.0.0.0/0`, TCP, porta de destino `80`. Repita para a `443`.
+4. **Entrar na VM** (PowerShell do Windows):
+   ```powershell
+   ssh -i C:\caminho\da\chave.key ubuntu@IP_DA_VM
+   ```
+5. **Instalar**: copie o script do seu PC para a VM (PowerShell, na pasta do projeto) e rode lá:
+   ```powershell
+   scp -i C:\caminho\da\chave.key scripts\oracle-evolution\instalar.sh ubuntu@IP_DA_VM:~
+   ```
+   ```bash
+   sudo bash instalar.sh
+   ```
+   No fim o script mostra o **endereço** (`https://IP-COM-TRACOS.sslip.io`) e a **chave**.
+6. No LicitaForce → Master → **WhatsApp e grupos**: cole o endereço e a chave, salve e clique em **Gerar QR Code**. No celular do chip: WhatsApp → Aparelhos conectados → Conectar um aparelho.
+7. Preencha o seu WhatsApp, clique em **Enviar teste**, crie o grupo de uma empresa à mão para conferir e só depois ligue a criação automática.
+
+Manutenção: `cd /opt/evolution && sudo docker compose pull && sudo docker compose up -d` atualiza a Evolution. A chave fica em `/opt/evolution/.env`.
+
+## Cuidados
+
+- **Não é a API oficial.** Use um chip dedicado. Se o número for bloqueado, conecte outro chip e recrie os grupos. Os grupos antigos continuam com você como administrador.
+- O celular do chip pode ficar desligado depois de conectado, mas o WhatsApp desconecta aparelhos que passam ~14 dias sem o celular entrar na internet.
+- Números que bloqueiam "quem pode me adicionar a grupos" não entram direto. O grupo é criado mesmo assim, e o link de convite aparece na tela.
+- A Z-API da Mentoria (`server/zapi.js`) continua em espera e não tem relação com esta tela.

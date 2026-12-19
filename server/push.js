@@ -20,6 +20,8 @@ import { previaEngajamentoIA, publicarEngajamento, redigirComChave } from './eng
 import { chaveDosAgentes } from './iaPlataforma.js'
 import { publicarRascunhos } from './mentoriaAgente.js'
 import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
+import { executarWhatsappMaster } from './whatsappMaster.js'
+import { processarWhatsapp } from './evolution.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONTATO = 'https://licitaforce.com.br'
@@ -208,6 +210,16 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           return res.status(200).json(await entregarFilaWhatsapp({ token: coleta, chamar, fetcher }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível entregar as mensagens nos grupos' })
+        }
+      }
+      // WhatsApp com grupos automáticos (Evolution na Oracle): o banco chama quando há grupo a criar ou mensagem na fila.
+      if (corpo.acao === 'whatsapp-grupos') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await processarWhatsapp({ token: coleta, chamar, fetcher }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível processar o WhatsApp dos grupos' })
         }
       }
       // Vigia das cargas do GitHub (pg_cron de hora em hora): dispara a carga atrasada e avisa os masters.
@@ -480,6 +492,14 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
           const fora = Array.isArray(r?.phonesNotAdded) ? r.phonesNotAdded.length : 0
           return res.status(200).json({ ok: true, grupo: idGrupo, convite, participantes: fones.length - fora, nao_adicionados: fora, sem_celular: ids.length - daEmpresa.length })
         } catch (e) { return res.status(400).json({ error: e.message }) }
+      }
+
+      // Master → WhatsApp e grupos: conexão por QR Code, configuração e controle de cada grupo.
+      if (typeof body.acao === 'string' && body.acao.startsWith('wpp_')) {
+        const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
+        if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
+        const r = await executarWhatsappMaster(body, { chamar, fetcher })
+        return res.status(r.status).json(r.json)
       }
 
       return res.status(400).json({ error: 'Ação inválida' })
