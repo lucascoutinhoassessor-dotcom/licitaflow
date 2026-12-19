@@ -918,7 +918,7 @@ describe('reaproveita páginas oficiais sem esconder lacunas', () => {
     expect(await t.consultar('select sequencial from editais order by sequencial')).toEqual([{ sequencial: 402 }, { sequencial: 403 }, { sequencial: 404 }])
   })
 
-  it('um 429 em qualquer página do lote preserva a pausa e não reaproveita páginas além da lacuna', async () => {
+  it('um 429 em qualquer página do lote pausa a varredura e não reaproveita páginas além da lacuna', async () => {
     const t = tursoLocal(); await t.prepararEsquema()
     await t.pipeline([[estadoSql, ['carga', `${dataBr()}:0:2:4`]], [estadoSql, ['carga_limite', '20991231']]])
     const fetcher = async (u: string) => {
@@ -928,10 +928,17 @@ describe('reaproveita páginas oficiais sem esconder lacunas', () => {
       return pg === 2 ? new Response(null, { status: 503 }) : pg === 4 ? new Response(null, { status: 429 }) : ok([edital(430)], 4)
     }
     const feitos = await coletarRodada(t as never, { fetcher: fetcher as never, intervaloMs: 0 })
-    expect(feitos).toContainEqual({ etapa: 'carga', pausado: true })
+    expect(feitos).toContainEqual({ etapa: 'carga', pausado: true, global: false })
     expect(await t.consultar("select valor from coleta_estado where chave = 'carga'")).toEqual([{ valor: `${dataBr()}:0:2:4` }])
     expect(await t.consultar('select controle from editais')).toEqual([])
-    expect(await t.consultar("select valor from coleta_estado where chave = 'pausado_ate'")).toHaveLength(1)
+    // Só a varredura espera: o resto da coleta (publicações recentes, atualizações) segue na próxima rodada.
+    expect(await t.consultar("select valor from coleta_estado where chave = 'pausado_ate'")).toEqual([])
+    const [{ valor }] = await t.consultar("select valor from coleta_estado where chave = 'carga_pausado_ate'") as { valor: string }[]
+    expect(valor > new Date().toISOString()).toBe(true)
+    const proposta: string[] = []
+    const seguinte = await coletarRodada(t as never, { fetcher: (async (u: string) => { if (u.includes('/contratacoes/proposta')) proposta.push(u); return new Response(null, { status: 204 }) }) as never, intervaloMs: 0 })
+    expect(proposta).toEqual([])
+    expect(seguinte.some((f: { etapa?: string }) => f.etapa === 'publicacoes-recentes' || f.etapa === 'atualizacao')).toBe(true)
   })
 
   it('uma página curta de atualizações não descarta a página seguinte indicada pela fonte', async () => {

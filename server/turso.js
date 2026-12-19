@@ -515,11 +515,15 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   const espera = () => prazo - Date.now() - 1_500
   const pncp = pncpComLimite(fetcher, maxConsultas, intervaloMs)
   let pausar = false
-  async function etapa(nome, fn) {
+  // pausaPropria (ms): um 429 nessa etapa pausa só ela ("<etapa>_pausado_ate"), e as outras seguem.
+  async function etapa(nome, fn, { pausaPropria = 0 } = {}) {
     if (pausar) return
     try { await fn() } catch (e) {
       if (e.bloqueado) throw e // banco bloqueado pelo Turso: encerra a rodada (o endereço responde "bloqueado")
-      if (e.pausa) { pausar = pausar || nome; pncp.parar(); feitos.push({ etapa: nome, pausado: true }) }
+      if (e.pausa && pausaPropria) {
+        await turso.pipeline([guardar(`${nome}_pausado_ate`, new Date(Date.now() + pausaPropria).toISOString())])
+        feitos.push({ etapa: nome, pausado: true, global: false })
+      } else if (e.pausa) { pausar = pausar || nome; pncp.parar(); feitos.push({ etapa: nome, pausado: true }) }
       else if (!e.fim) feitos.push({ etapa: nome, erro: `${e.message ?? e}${e.cause?.code ? ` (${e.cause.code})` : ''}`.slice(0, 120) })
     }
   }
@@ -552,8 +556,11 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   })
   // 2. Varredura completa (/proposta), 3 páginas ao mesmo tempo. Cursor "marca:índice da modalidade:página:total de páginas".
   //    Recomeça 1 h depois de terminar: o que as atualizações deixaram passar entra em poucas horas, não no dia seguinte.
+  //    Um 429 aqui pausa só a varredura (3 min, "carga_pausado_ate"): em 19/12/2026 o /proposta respondia 429 em
+  //    toda rodada e a pausa global deixava as publicações recentes e as atualizações rodando 1 vez a cada 4 min.
   let varreduraParada = true
-  const cargaP = enxuta || somenteIncremental ? Promise.resolve() : etapa('carga', async () => {
+  const cargaPausada = !!estado.carga_pausado_ate && estado.carga_pausado_ate > agoraIso()
+  const cargaP = enxuta || somenteIncremental || cargaPausada ? Promise.resolve() : etapa('carga', async () => {
     let [marca, im, pg, total] = String(estado.carga ?? '').split(':')
     im = Number(im) || 0; pg = Number(pg) || 1
     const comandosInicio = []
@@ -606,7 +613,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
         throw falha
       }
     }
-  })
+  }, { pausaPropria: 3 * 60_000 })
   // 3. Atualizações do dia (Brasília), que trazem também os publicados: o PNCP ordena pela hora da atualização, então
   //    a última página lida fica aberta e o que entra depois aparece nela ou nas seguintes. Pregão e dispensa (o grosso
   //    do volume) em toda rodada; as outras 2 por rodada, em rodízio. Cada modalidade em paralelo.
