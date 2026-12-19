@@ -12,7 +12,7 @@ begin
   raise exception 'Verifique a agenda de mercado já instalada.';
  end if;
 end $$;
-select cron.schedule('licitaforce-mercado-rodada','0 10,13,16,19,22 * * *',$tarefa$
+select cron.schedule('licitaforce-mercado-rodada','0 1,4,10,13,16,19,22 * * *',$tarefa$
  select net.http_get(
   url := 'https://licitaforce.com.br/api/mercado?acao=carga',
   headers := jsonb_build_object('Authorization',

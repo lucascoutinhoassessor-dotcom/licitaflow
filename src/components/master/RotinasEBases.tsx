@@ -53,7 +53,7 @@ export default function RotinasEBases() {
       detalhe: turso.isLoading ? 'Consultando o coletor…' : turso.isError ? mensagemErro(turso.error)
         : turso.data?.erro ? turso.data.erro : !turso.data?.configurado ? 'Coletor de editais (Turso) não configurado: veja Asaas e integrações.'
         : `${(turso.data.editais ?? 0).toLocaleString('pt-BR')} editais na base rápida${turso.data.abertos != null ? `, ${turso.data.abertos.toLocaleString('pt-BR')} abertos` : ''}${turso.data.coletaAgendada ? '' : ' · coleta automática desligada'}`,
-      como: 'Automática: coleta do PNCP o dia todo (cinco rodadas completas por dia).',
+      como: 'Automática: coleta do PNCP o dia todo (sete rodadas completas por dia: 1h, 7h, 10h, 13h, 16h, 19h e 22h).',
       situacao: turso.isLoading ? 'neutro' : turso.data?.ultimaColeta ? avaliarData(turso.data.ultimaColeta, 0.25) : 'falha',
     },
     {
@@ -80,7 +80,7 @@ export default function RotinasEBases() {
       id: 'pca', nome: 'Contratações futuras (PCA)', data: pcaEm,
       detalhe: pcaDinamico ? `${(cargaPca!.linhas ?? 0).toLocaleString('pt-BR')} itens na última carga confirmada`
         : est.pca ? `${est.pca.planos} planos e ${est.pca.itens.toLocaleString('pt-BR')} itens na amostra publicada` : 'Arquivo não encontrado no build.',
-      como: 'Automática: cargas às 7h, 10h, 13h, 16h e 19h (Integrações → Base da Análise de mercado); a consulta por órgão busca no PNCP na hora.', situacao: avaliarData(pcaEm, pcaDinamico ? 1 : 35),
+      como: 'Automática: cargas às 7h, 10h, 13h, 16h, 19h, 22h e 1h (Integrações → Base da Análise de mercado); a consulta por órgão busca no PNCP na hora.', situacao: avaliarData(pcaEm, pcaDinamico ? 1 : 35),
     },
     {
       id: 'empresas', nome: 'Participações das empresas (histórico)', data: est.empresas?.ate,

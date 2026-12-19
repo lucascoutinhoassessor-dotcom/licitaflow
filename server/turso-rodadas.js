@@ -1,6 +1,6 @@
-// Cinco janelas auditáveis, alimentadas por consultas bem-sucedidas do coletor automático.
+// Sete janelas auditáveis (de 3 em 3 h, de 1h a 22h; a de 1h é a primeira do dia em Brasília), alimentadas por consultas bem-sucedidas do coletor automático.
 // Não tem agendador próprio: não duplica chamadas e nunca altera os cursores do PNCP.
-export const HORAS_RODADAS = [7, 10, 13, 16, 19]
+export const HORAS_RODADAS = [1, 7, 10, 13, 16, 19, 22]
 export const CHAVE_RODADAS = 'rodadas_programadas_v1'
 const MINUTOS_JANELA = 60
 const fmt = new Intl.DateTimeFormat('en-CA', {
