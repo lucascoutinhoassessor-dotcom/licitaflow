@@ -82,7 +82,7 @@ falam do plano.
 
 Testes: `scripts/test-plano.mjs` (58 verificações), `src/lib/planoHoje.test.ts`, `src/pages/app/Metas.test.tsx`.
 
-## Metas da equipe e rotina pessoal (migração `20261220120000_metas_equipe_rotina_pessoal.sql`)
+## Metas da equipe e rotina pessoal (migração `20261222120000_metas_equipe_rotina_pessoal.sql`)
 
 **Metas da equipe** (`plano_metas`, página **Metas e pontos**):
 

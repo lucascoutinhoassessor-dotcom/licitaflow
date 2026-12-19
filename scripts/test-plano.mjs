@@ -176,7 +176,7 @@ ok((await como('authenticated', B, 'select public.plano_hoje($1) p', [orgB]))[0]
 ok((await q("select licitaflow_plano.disparar('2026-12-16 06:35-03') n"))[0].n === 0, 'desligado: a rotina não monta planos')
 ok((await q("select licitaflow_engajamento.sinais($1,'2026-12-16 12:00-03') s", [orgB]))[0].s.plano_total === 0, 'desligado: as mensagens não falam do plano')
 
-// ---------------------------------------------------------------- metas da equipe (migração 20261220120000)
+// ---------------------------------------------------------------- metas da equipe (migração 20261222120000)
 await como('authenticated', M, 'update public.engajamento_config set plano_ativo = true')
 const D = '44444444-4444-4444-4444-444444444444'
 await q("insert into auth.users(id,email,last_sign_in_at) values($1,'d@t.com','2026-12-13 10:00-03')", [D])

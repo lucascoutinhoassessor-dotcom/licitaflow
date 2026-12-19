@@ -4,7 +4,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 import { formatarMeta, INDICADORES_PLANO, NIVEIS, nivelDe, percentual, PERIODOS_PLANO, PONTOS_META, progressoNivel, textoSequencia } from './planoHoje'
 
 const migracao = readFileSync('supabase/migrations/20261212140000_plano_de_hoje.sql', 'utf8')
-const equipe = readFileSync('supabase/migrations/20261220120000_metas_equipe_rotina_pessoal.sql', 'utf8')
+const equipe = readFileSync('supabase/migrations/20261222120000_metas_equipe_rotina_pessoal.sql', 'utf8')
 
 describe('Plano de hoje (tela)', () => {
   it('níveis iguais aos do banco', () => {

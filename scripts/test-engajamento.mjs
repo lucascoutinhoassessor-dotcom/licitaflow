@@ -157,7 +157,7 @@ await q("insert into public.engajamento_mensagens(org_id, dia, turno, gatilho, t
 await q('select licitaflow_engajamento.disparar()')
 ok((await q("select status from public.engajamento_mensagens where titulo = 'Velha'"))[0].status === 'descartada', 'revisão de dia anterior expira sem sair')
 
-// ---------------------------------------------------------------- rotina pessoal (migração 20261220120000)
+// ---------------------------------------------------------------- rotina pessoal (migração 20261222120000)
 await q("update auth.users set last_sign_in_at = '2026-12-14 08:00-03' where id in ($1, $2)", [A, B])
 const rotinaDe = async (u, dia) => q('select bloco, momento, status, titulo, texto from public.engajamento_rotina where user_id = $1 and dia = $2 order by created_at', [u, dia])
 const sinoDe = async (u) => (await q("select count(*)::int n from public.notificacoes where user_id = $1 and tipo = 'engajamento'", [u]))[0].n

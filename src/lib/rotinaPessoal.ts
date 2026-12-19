@@ -1,4 +1,4 @@
-// Rotina pessoal da IA de engajamento (migração 20261220120000): planejamento, acompanhamento e revisão no fuso de
+// Rotina pessoal da IA de engajamento (migração 20261222120000): planejamento, acompanhamento e revisão no fuso de
 // cada pessoa, planejamento da semana na segunda, resumo na sexta e fechamento no último dia do mês.
 import { supabase } from '@/lib/supabase'
 
