@@ -688,13 +688,21 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     let resta = varreduraParada ? Math.max(0, pncp.restantes() - 2) : Math.floor(maxConsultas / (madrugada ? 3 : 5))
     const reservar = () => (resta > 0 && pncp.restantes() > 1 ? (resta--, true) : false)
     const cursores = {}
+    // As consultas vão primeiro para as modalidades mais atrasadas (cursor mais recente): as que já desceram mais de
+    // 30 dias além da mais atrasada esperam. Sem isso, as 11 modalidades dividiam a rodada e os pregões (~35 páginas
+    // por dia de publicação) ficavam com uma página por vez.
+    const cursorDe = (m) => { const [d] = String(estado[`historico-${m}`] ?? '').split(':'); return /^\d{8}$/.test(d ?? '') ? d : inicio }
+    const atrasado = MODALIDADES_HISTORICO.map(cursorDe).filter((d) => d >= limite).sort().at(-1)
+    const janela = atrasado ? dia(new Date(Date.UTC(+atrasado.slice(0, 4), +atrasado.slice(4, 6) - 1, +atrasado.slice(6, 8)) - 30 * 86400_000)) : null
     const res = await Promise.allSettled(MODALIDADES_HISTORICO.map(async (m) => {
       const chave = `historico-${m}`
       let [d, pg, total] = String(estado[chave] ?? '').split(':')
       if (!/^\d{8}$/.test(d ?? '')) { d = inicio; pg = 1; total = 0 }
       pg = Number(pg) || 1; total = Number(total) || 0
       cursores[m] = d
-      while (d >= limite && daTempo(25_000)) {
+      if (janela && d < janela) return
+      // Cada página espera no máximo o que resta da rodada (espera()): 12 s bastam para começar uma leva.
+      while (d >= limite && daTempo(12_000)) {
         const quantas = total ? Math.min(3, total - pg + 1) : 1
         const pedidas = []
         for (let k = 0; k < Math.max(1, quantas) && reservar(); k++) pedidas.push(pg + k)
