@@ -72,7 +72,7 @@ function LogsPlataforma({ abas }: { abas: ReactNode }) {
         <Campo rotulo="Tipo" htmlFor="log-tipo"><Select id="log-tipo" value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value as LogPlataforma['tipo'] })}>{Object.entries(TIPOS_LOG).map(([k, [r]]) => <option key={k} value={k}>{r}</option>)}</Select></Campo>
         <Campo rotulo="Título" htmlFor="log-titulo"><Input id="log-titulo" required minLength={3} maxLength={160} value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Campo>
         <Campo rotulo="Descrição" htmlFor="log-texto"><Textarea id="log-texto" rows={6} maxLength={10000} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.publico} onChange={(e) => setF({ ...f, publico: e.target.checked })} /><span><span className="font-medium">Mostrar aos clientes</span><span className="block text-xs text-muted-foreground">Aparece em Avisos → Atualizações da plataforma.</span></span></label>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="mt-0.5" checked={f.publico} onChange={(e) => setF({ ...f, publico: e.target.checked })} /><span><span className="font-medium">Mostrar aos clientes</span><span className="block text-xs text-muted-foreground">Aparece em Avisos → Atualizações da plataforma.</span></span></label>
         <Button type="submit" carregando={salvando}>{f.id ? 'Salvar' : 'Criar log'}</Button>
       </form>
     </Modal>

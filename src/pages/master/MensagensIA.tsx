@@ -195,7 +195,7 @@ export default function MensagensIA() {
       {cfg && <Card className="mb-6 space-y-5 p-5">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="min-w-0 flex-1 text-lg font-semibold">Rotina automática</h2>
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={cfg.ativo} onChange={(e) => setCfg({ ...cfg, ativo: e.target.checked })} />Ligada</label>
+          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" checked={cfg.ativo} onChange={(e) => setCfg({ ...cfg, ativo: e.target.checked })} />Ligada</label>
         </div>
         <fieldset><legend className="mb-2 text-sm font-medium">Dias</legend>
           <div className="flex flex-wrap gap-2">{DIAS.map((d, i) => <button key={d} type="button" onClick={() => setCfg({ ...cfg, dias: alternar(cfg.dias, i) })}
@@ -207,7 +207,7 @@ export default function MensagensIA() {
           <p className="mt-2 text-xs text-muted-foreground">Em cada horário, só recebe quem tem novidade. Nada se repete no mesmo dia.</p>
         </fieldset>
         <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">Assuntos</legend>
-          {ASSUNTOS.map((a) => <label key={a.campo} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={!!cfg[a.campo]} onChange={(e) => setCfg({ ...cfg, [a.campo]: e.target.checked })} />
+          {ASSUNTOS.map((a) => <label key={a.campo} className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="mt-0.5" checked={!!cfg[a.campo]} onChange={(e) => setCfg({ ...cfg, [a.campo]: e.target.checked })} />
             <span><span className="font-medium">{a.rotulo}</span><span className="block text-xs text-muted-foreground">{a.texto}</span></span></label>)}
         </fieldset>
         {engajamento === undefined
@@ -219,13 +219,13 @@ export default function MensagensIA() {
                 {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? 'Desligado' : `Até ${n} por dia`}</option>)}
               </Select>
             </div>
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={!!cfg.ia_redige} onChange={(e) => setCfg({ ...cfg, ia_redige: e.target.checked })} />
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="mt-0.5" checked={!!cfg.ia_redige} onChange={(e) => setCfg({ ...cfg, ia_redige: e.target.checked })} />
               <span><span className="font-medium">A IA personaliza cada mensagem para o cliente</span><span className="block text-xs text-muted-foreground">Antes de sair, a IA reescreve a mensagem com o nome da empresa, o momento dela e as suas orientações, sem inventar fatos. Precisa da chave da IA na Vercel; sem ela, sai o texto pronto.</span></span></label>
             <Campo rotulo="Orientação para a IA (vale para todos)" htmlFor="ia-orientacao">
               <Textarea id="ia-orientacao" rows={3} maxLength={1000} placeholder='Ex.: "Tom animado e próximo. Nesta semana, incentive o uso do Cotador e do Histórico de preços."' value={cfg.instrucao ?? ''} onChange={(e) => setCfg({ ...cfg, instrucao: e.target.value })} />
             </Campo>
           </fieldset>}
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={cfg.reserva} onChange={(e) => setCfg({ ...cfg, reserva: e.target.checked })} />
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="mt-0.5" checked={cfg.reserva} onChange={(e) => setCfg({ ...cfg, reserva: e.target.checked })} />
           <span><span className="font-medium">E-mail ou WhatsApp para quem não tem push</span><span className="block text-xs text-muted-foreground">Desligado, quem não ativou as notificações vê as mensagens só no sino. Ligado, recebe pelo canal de reserva de <Link to="/master/notificacoes" className="text-primary hover:underline">Notificações e lembretes</Link> a cada horário.</span></span></label>
         <div className="flex flex-wrap gap-2">
           <Button carregando={salvando} onClick={salvarCfg}>Salvar rotina</Button>
@@ -299,7 +299,7 @@ export default function MensagensIA() {
             return (
               <div key={o.id} className="flex flex-wrap items-center gap-2 p-3">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{o.nome}{x?.fora && <Badge className="ml-2" cor="amarelo">Fora da rotina</Badge>}{!x?.fora && x?.horarios && <Badge className="ml-2" cor="azul">{horasTexto(x.horarios)}</Badge>}</span>
-                <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={!!x?.fora} onChange={(e) => void salvarExcecao(o.id, e.target.checked, x?.horarios ?? null)} />Fora</label>
+                <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" role="switch" checked={!!x?.fora} onChange={(e) => void salvarExcecao(o.id, e.target.checked, x?.horarios ?? null)} />Fora</label>
                 <Input className="w-32" placeholder="Horários" value={texto} disabled={!!x?.fora} onChange={(e) => setHorasEdit({ ...horasEdit, [o.id]: e.target.value })} aria-label={`Horários próprios de ${o.nome}`} />
                 <Button tamanho="sm" variante="contorno" disabled={!!x?.fora || texto === (x?.horarios ? x.horarios.join(', ') : '')} onClick={() => {
                   const h = lerHoras(texto)
@@ -400,7 +400,7 @@ function MensagensPadrao({ somentePrevia }: { somentePrevia: boolean }) {
         {q.data?.map((m) => (
           <div key={m.id} className={`space-y-1 p-3 ${m.ativo ? '' : 'opacity-60'}`}>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={m.ativo} disabled={ocupado} aria-label={`Ativa: ${m.titulo}`}
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium"><input type="checkbox" role="switch" checked={m.ativo} disabled={ocupado} aria-label={`Ativa: ${m.titulo}`}
                 onChange={(e) => void executar(() => supabase.from('mensagens_ia_padrao').update({ ativo: e.target.checked }).eq('id', m.id), e.target.checked ? 'Mensagem de volta ao rodízio.' : 'Mensagem fora do rodízio.')} />
                 <span className="break-words">{m.titulo}</span></label>
               <Badge>{nomeTela(m.link)}</Badge>

@@ -127,7 +127,7 @@ export default function Notificacoes() {
                 {Array.from({ length: 15 }, (_, i) => i + 7).map(h => <option key={h} value={h}>{String(h).padStart(2, '0')}h (Brasília)</option>)}
               </Select>
             </Campo>
-            <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={config.data.ativo} disabled={salvando} onChange={e => void salvarConfig({ ativo: e.target.checked })} />Lembretes automáticos ligados</label>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" role="switch" checked={config.data.ativo} disabled={salvando} onChange={e => void salvarConfig({ ativo: e.target.checked })} />Lembretes automáticos ligados</label>
           </div>
         </>}
       </Card>
@@ -197,7 +197,7 @@ function RegraCard({ regra, aoSalvar }: { regra: Regra; aoSalvar: () => void }) 
   return <Card className={`space-y-3 p-4 ${f.ativo ? '' : 'opacity-70'}`}>
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1"><p className="font-medium">{info.nome}</p><p className="text-xs text-muted-foreground">{info.quando}</p></div>
-      <label className="flex shrink-0 items-center gap-2 text-sm"><input type="checkbox" checked={f.ativo} disabled={ocupado} onChange={e => { setF({ ...f, ativo: e.target.checked }); void salvar({ ativo: e.target.checked }) }} />Ligado</label>
+      <label className="flex shrink-0 items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={f.ativo} disabled={ocupado} onChange={e => { setF({ ...f, ativo: e.target.checked }); void salvar({ ativo: e.target.checked }) }} />Ligado</label>
     </div>
     <Campo rotulo="Título" htmlFor={`r-t-${regra.chave}`}><Input id={`r-t-${regra.chave}`} maxLength={80} value={f.titulo} onChange={e => setF({ ...f, titulo: e.target.value })} /></Campo>
     <Campo rotulo="Mensagem" htmlFor={`r-x-${regra.chave}`}><Textarea id={`r-x-${regra.chave}`} rows={2} maxLength={400} value={f.texto} onChange={e => setF({ ...f, texto: e.target.value })} /></Campo>
@@ -290,7 +290,7 @@ function SentinelaEmail({ smtp, hora }: { smtp: boolean; hora?: number }) {
       {q.data && <Badge cor={q.data.sentinela_email_ativo ? 'verde' : 'neutro'}>{q.data.sentinela_email_ativo ? 'Ligado' : 'Desligado'}</Badge>}</div>
     <p className="text-sm text-muted-foreground">Avisa por e-mail as mudanças nos editais vigiados (errata, esclarecimento, impugnação, nova data, suspensão, resultado). Vai para os membros da organização do processo, só para mudanças importantes e só de processos com monitoramento ligado. Você escolhe o padrão; cada usuário pode trocar para si ou deixar de receber em Configurações → Lembretes e avisos.</p>
     {q.isLoading ? <Carregando /> : q.isError ? <Aviso tipo={ehFaltaNoBanco(q.error) ? 'info' : 'erro'}>{ehFaltaNoBanco(q.error) ? 'Falta aplicar a atualização do banco. Abra Saúde do sistema e use "Corrigir agora".' : mensagemErro(q.error)}</Aviso> : q.data && <>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={q.data.sentinela_email_ativo} disabled={salvando} onChange={e => void salvar({ sentinela_email_ativo: e.target.checked })} />Enviar e-mails da Sentinela</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={q.data.sentinela_email_ativo} disabled={salvando} onChange={e => void salvar({ sentinela_email_ativo: e.target.checked })} />Enviar e-mails da Sentinela</label>
       <fieldset className="grid gap-2 sm:grid-cols-2" disabled={salvando || !q.data.sentinela_email_ativo}>
         <legend className="mb-1 text-sm font-medium">Padrão para quem não escolheu</legend>
         {([['diario', 'Resumo diário', `Um e-mail por dia, às ${h}h (horário dos lembretes), com tudo o que mudou.`], ['na_hora', 'Na hora', 'Um e-mail a cada rodada da Sentinela (até a cada 10 minutos) juntando as mudanças.']] as const).map(([id, rotulo, texto]) =>
@@ -331,7 +331,7 @@ function AvisosVigia() {
       {q.data && <Badge cor={q.data.repetir ? 'verde' : 'neutro'}>{q.data.repetir ? 'Repetindo' : 'Só o primeiro aviso'}</Badge>}</div>
     <p className="text-sm text-muted-foreground">Quando nenhum computador ou celular está lendo o Compras.gov.br (sem sinal, sem login ou com leituras falhando), o cliente recebe o aviso no sino e por push assim que a queda se confirma, e de novo a cada intervalo enquanto durar. A volta gera "Conexão restabelecida". Cada usuário pode desligar a repetição em Configurações → Lembretes e avisos. A entrega no aparelho depende do Android/iPhone e do serviço de push: o intervalo é o do envio, não uma garantia de chegada.</p>
     {q.isLoading ? <Carregando /> : q.isError ? <Aviso tipo={ehFaltaNoBanco(q.error) ? 'info' : 'erro'}>{ehFaltaNoBanco(q.error) ? 'Falta aplicar a atualização do banco (20261220120000).' : mensagemErro(q.error)}</Aviso> : q.data && <>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={q.data.repetir} disabled={salvando} onChange={e => void salvar({ repetir: e.target.checked })} />Repetir o aviso enquanto o vigia estiver desconectado</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={q.data.repetir} disabled={salvando} onChange={e => void salvar({ repetir: e.target.checked })} />Repetir o aviso enquanto o vigia estiver desconectado</label>
       <div className="grid gap-3 sm:grid-cols-3">
         {numero('confirmar_min', 'Confirmar a queda depois de (min)', 1, 30)}
         {numero('intervalo_min', 'Repetir a cada (min)', 1, 60)}

@@ -215,7 +215,7 @@ function NovoCliente({ aoFechar }: { aoFechar: () => void }) {
       </div>
 
       <label className="flex items-start gap-3 rounded-md border p-3">
-        <input type="checkbox" className="mt-1" checked={criarOrg} onChange={(e) => setCriarOrg(e.target.checked)} />
+        <input type="checkbox" role="switch" className="mt-1" checked={criarOrg} onChange={(e) => setCriarOrg(e.target.checked)} />
         <span>
           <span className="block text-sm font-medium">Criar a organização do cliente</span>
           <span className="block text-xs text-muted-foreground">A pessoa vira dona e entra direto, sem configuração inicial nem pagamento. Desmarque para que ela mesma crie no primeiro acesso.</span>

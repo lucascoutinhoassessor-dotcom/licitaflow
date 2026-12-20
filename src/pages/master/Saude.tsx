@@ -195,7 +195,7 @@ function ChaveECorrecao({ config, ocupado, executar }: { config: ConfigSaude; oc
         </div>
       </form>}
     <label className={cn('flex items-start gap-3 rounded-xl border p-3', !config.chave && 'opacity-60')}>
-      <input type="checkbox" className="mt-1 h-4 w-4" disabled={!config.chave || !config.tabela || ocupado === 'saude_autocorrecao'} checked={config.autocorrecao}
+      <input type="checkbox" role="switch" className="mt-1 h-4 w-4" disabled={!config.chave || !config.tabela || ocupado === 'saude_autocorrecao'} checked={config.autocorrecao}
         onChange={(e) => void executar('saude_autocorrecao', { ligar: e.target.checked }, (r) => (r.config?.autocorrecao ? 'Correção automática ligada.' : 'Correção automática desligada.'))} />
       <span className="text-sm">
         <span className="font-medium">Corrigir sozinho</span>

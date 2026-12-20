@@ -2,6 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
+/* O texto pode quebrar em várias linhas sem comprimir o controle. */
+input:is([type=checkbox], [type=radio]) { flex-shrink: 0; }
+input[type=checkbox][role=switch] {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex: 0 0 44px;
+  border: 0;
+  border-radius: 999px;
+  background: hsl(var(--muted-foreground) / .36);
+  transition: background-color .18s;
+  cursor: pointer;
+}
+input[type=checkbox][role=switch]::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px #0003;
+  transition: transform .18s;
+}
+input[type=checkbox][role=switch]:checked { background: #10b981; }
+input[type=checkbox][role=switch]:checked::before { transform: translateX(20px); }
+input[type=checkbox][role=switch]:disabled { opacity: .5; cursor: not-allowed; }
+input[type=checkbox][role=switch]:focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 3px; }
+label:has(> input[role=switch]) { min-height: 44px; cursor: pointer; }
+.console input[type=checkbox]:not([role=switch]), input.selecao-radar {
+  width: 22px;
+  height: 22px;
+  accent-color: #059669;
+  cursor: pointer;
+}
+input.selecao-radar { margin: 11px; }
+@media (forced-colors: active) {
+  input[type=checkbox][role=switch] { appearance: auto; }
+  input[type=checkbox][role=switch]::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  input[type=checkbox][role=switch], input[type=checkbox][role=switch]::before { transition: none; }
+}
+@media (max-width: 767px) {
+  .console .painel-conteudo :is(fieldset, select, input:not([type=checkbox]), textarea) { min-width: 0; max-width: 100%; }
+  .console .painel-conteudo button:not([role=switch]):not([aria-label]) { min-height: 44px; white-space: normal; max-width: 100%; height: auto; }
+  .grupos-master, .grupos-master tbody, .grupos-master td { display: block; }
+  .grupos-master thead { display: none; }
+  .grupos-master tr { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding: 14px 0; }
+  .grupos-master td { padding: 4px 0; }
+  .grupos-master td:nth-child(2) { text-align: right; }
+  .grupos-master td:nth-child(n+3) { grid-column: 1 / -1; }
+  .grupos-master td[data-campo] { display: flex; justify-content: space-between; gap: 8px; }
+  .grupos-master td[data-campo]::before { content: attr(data-campo); color: hsl(var(--muted-foreground)); }
+  .grupos-master td:last-child button { flex: 1 1 auto; }
+}
+
 @layer base {
   :root {
     --radius: 0.625rem;

@@ -157,5 +157,27 @@ await q("insert into public.engajamento_mensagens(org_id, dia, turno, gatilho, t
 await q('select licitaflow_engajamento.disparar()')
 ok((await q("select status from public.engajamento_mensagens where titulo = 'Velha'"))[0].status === 'descartada', 'revisão de dia anterior expira sem sair')
 
+// A consultora precisa do vínculo atual, da chave geral e de uma autorização por grupo.
+const jid = '120363123456789@g.us'
+await q("update public.whatsapp_config set url='https://exemplo.test',chave_cifrada='teste',ativo=true,numero_conectado='5511999990000'")
+await q("insert into public.whatsapp_grupos(org_id,grupo_jid,status) values($1,$2,'criado')",[orgB,jid])
+const acesso = async () => (await como('service_role',M,'select public.consultora_acesso($1) a',[jid]))[0].a
+ok(!(await acesso()),'grupo não autorizado por padrão')
+await q("insert into public.consultora_grupos(org_id,grupo,ativa,limite) values($1,$2,true,2)",[orgB,jid])
+ok((await acesso())?.org_id===orgB,'grupo autorizado resolve uma única empresa')
+const ctx = async org => (await como('service_role',M,'select public.consultora_contexto($1) c',[org]))[0].c
+ok((await ctx(orgB)).documentos.some(d=>d.nome==='CND federal'),'contexto inclui a certidão cadastrada')
+ok(!JSON.stringify(await ctx(orgA)).includes('CND federal'),'nenhuma certidão de outra empresa')
+ok(await falha(()=>como('authenticated',A,'select public.consultora_contexto($1)',[orgB])),'cliente não pode chamar a função de contexto')
+const reservar = async id => (await como('service_role',M,'select public.consultora_reservar($1,$2,$3) ok',[jid,id,'Prazos?']))[0].ok
+ok(await reservar('evento1') && !(await reservar('evento1')),'reentrega não repete resposta')
+ok(await reservar('evento2') && !(await reservar('evento3')),'limite diário por cliente')
+ok(!(await como('authenticated',B,'select * from public.consultora_historico')).length,'histórico restrito ao Master')
+ok((await como('authenticated',M,'select * from public.consultora_historico')).length===2,'Master vê o histórico')
+await q('update public.consultora_grupos set humano=true')
+ok(!(await acesso()),'atendimento humano pausa a IA')
+await q('update public.consultora_grupos set humano=false')
+await q("update public.whatsapp_grupos set status='pausado'")
+ok(!(await acesso()),'pausar o grupo também pausa a consultora')
 console.log(`\n${n} verificações da IA de engajamento passaram`)
 await db.close()

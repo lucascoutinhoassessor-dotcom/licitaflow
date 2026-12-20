@@ -87,7 +87,7 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
 
   return (
     <div className="space-y-4">
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />Radar ligado nesta empresa</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" className="accent-primary" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />Radar ligado nesta empresa</label>
       <Campo rotulo="O que a empresa vende (palavras-chave)" htmlFor="rd-kw" ajuda="Separe por vírgula. Ex.: papel A4, toner, material de escritório. O Radar acha variações (papel → papéis).">
         <Textarea id="rd-kw" rows={3} value={palavras} onChange={(e) => setPalavras(e.target.value)} />
       </Campo>
@@ -96,15 +96,15 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
       </Campo>
       <div>
         <p className="mb-1.5 text-sm font-medium">Estados de interesse <span className="font-normal text-muted-foreground">(nenhum marcado = todo o Brasil)</span></p>
-        <button type="button" className="mb-2 text-xs font-medium text-primary" onClick={() => setUfs([])}>Buscar nacionalmente</button>
+        <button type="button" className="mb-2 min-h-11 text-sm font-medium text-primary" onClick={() => setUfs([])}>Buscar nacionalmente</button>
         <div className="flex flex-wrap gap-1.5">{UFS.map((u) => (
-          <button key={u} type="button" onClick={() => setUfs(alternar(ufs, u))} className={cn('rounded-md border px-2 py-1 text-xs font-medium', ufs.includes(u) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>{u}</button>
+          <button key={u} type="button" aria-pressed={ufs.includes(u)} onClick={() => setUfs(alternar(ufs, u))} className={cn('min-h-11 min-w-11 rounded-xl border px-2 py-1 text-sm font-medium', ufs.includes(u) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>{u}</button>
         ))}</div>
       </div>
       <div>
         <p className="mb-1.5 text-sm font-medium">Modalidades <span className="font-normal text-muted-foreground">(nenhuma marcada = todas)</span></p>
         <div className="flex flex-wrap gap-1.5">{MODALIDADES.map(([id, nome]) => (
-          <button key={id} type="button" onClick={() => setMods(alternar(mods, Number(id)))} className={cn('rounded-md border px-2 py-1 text-xs font-medium', mods.includes(Number(id)) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>{nome}</button>
+          <button key={id} type="button" aria-pressed={mods.includes(Number(id))} onClick={() => setMods(alternar(mods, Number(id)))} className={cn('min-h-11 min-w-11 rounded-xl border px-2 py-1 text-sm font-medium', mods.includes(Number(id)) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>{nome}</button>
         ))}</div>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -112,12 +112,12 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
         <Campo rotulo="Valor máximo (R$)" htmlFor="rd-max"><Input id="rd-max" inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} placeholder="sem máximo" /></Campo>
         <Campo rotulo="Antecedência mínima (horas)" htmlFor="rd-h" ajuda="Ignora editais que encerram antes disso."><Input id="rd-h" type="number" min={0} max={720} value={horas} onChange={(e) => setHoras(e.target.value)} /></Campo>
       </div>
-      <fieldset className="space-y-3 rounded-xl border p-3">
+      <fieldset className="min-w-0 space-y-3 rounded-xl border p-3">
         <legend className="px-1 text-sm font-semibold">Adição ao funil de processos</legend>
         <div className="grid gap-2 sm:grid-cols-3">
           {([['manual', 'Manual', 'O Radar recomenda e você decide.'], ['semiautomatico', 'Semiautomático', 'O Radar separa as compatíveis em "Recomendadas" e você confirma.'], ['automatico', 'Automático', 'O Radar leva ao funil as compatíveis, até o limite do dia.']] as [ModoRadar, string, string][]).map(([id, r, d]) => (
-            <label key={id} className={cn('flex cursor-pointer flex-col gap-1 rounded-lg border p-2.5 text-sm', modo === id && 'border-primary bg-primary/5', id === 'automatico' && !automaticoLiberado && 'cursor-not-allowed opacity-60')}>
-              <span className="flex items-center gap-2 font-medium"><input type="radio" name="rd-modo" checked={modo === id} disabled={id === 'automatico' && !automaticoLiberado} onChange={() => setModo(id)} />{r}</span>
+            <label key={id} className={cn('flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm has-[:focus-visible]:ring-2', modo === id && 'border-primary bg-primary/5', id === 'automatico' && !automaticoLiberado && 'cursor-not-allowed opacity-60')}>
+              <span className="flex items-center gap-2 font-medium"><input type="radio" className="size-5 shrink-0 accent-emerald-600" name="rd-modo" checked={modo === id} disabled={id === 'automatico' && !automaticoLiberado} onChange={() => setModo(id)} />{r}</span>
               <span className="text-xs text-muted-foreground">{d}{id === 'automatico' && !automaticoLiberado ? ' Não liberado para a sua conta.' : ''}</span>
             </label>
           ))}
@@ -135,8 +135,8 @@ function EditarPerfil({ empresa, perfil, aoFechar }: { empresa: EmpresaRadar; pe
           </div>
         )}
         {modo === 'automatico' && (
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={autorizo} onChange={(e) => setAutorizo(e.target.checked)} />
-            <span>Autorizo o Radar a criar processos no funil desta empresa, sozinho, com as oportunidades que atingirem a compatibilidade mínima, até o limite por dia. Ele nunca recria processos que eu arquivar ou excluir, e não mexe no que já está no funil.</span></label>
+          <label className="flex items-start gap-3 rounded-xl border bg-muted/30 p-3 text-sm has-[:checked]:border-emerald-500/60"><input type="checkbox" role="switch" checked={autorizo} onChange={(e) => setAutorizo(e.target.checked)} />
+            <span className="min-w-0"><strong className="block">Autorizo o Radar a criar processos</strong><span className="mt-1 block text-sm text-muted-foreground">Só entram oportunidades que atingirem a compatibilidade mínima, até o limite diário. Processos arquivados, excluídos ou já no funil ficam de fora.</span></span></label>
         )}
         <p className="text-xs text-muted-foreground">Palavras-chave negativas, região, valores e modalidades acima também valem para a adição ao funil.</p>
       </fieldset>
@@ -375,7 +375,7 @@ export default function Radar() {
             const n = contagens.data?.[v.id]
             return (
               <button key={v.id} type="button" role="tab" aria-selected={aba === v.id} onClick={() => { verTodas(); setAba(v.id) }}
-                className={cn('inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors', aba === v.id ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
+                className={cn('inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors', aba === v.id ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
                 {v.id === 'excluida' && <Trash2 className="h-3.5 w-3.5" />}{v.id === 'arquivada' && <Archive className="h-3.5 w-3.5" />}{v.rotulo}
                 {n != null && <span className={cn('rounded-full px-1.5 text-xs', aba === v.id ? 'bg-white/20' : 'bg-muted text-muted-foreground')}>{n}</span>}
               </button>
@@ -391,7 +391,7 @@ export default function Radar() {
       {podeEditar && lista.length > 0 && (
         <div className={cn('sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur', qtdSelecionada === 0 && 'shadow-none')}>
           <label className="flex items-center gap-2">
-            <input type="checkbox" aria-label="Selecionar esta página" checked={todaPagina || todosFiltrados} onChange={(e) => { setTodosFiltrados(false); setSelecao(e.target.checked ? new Set(idsDaPagina) : new Set()) }} />
+            <input type="checkbox" className="selecao-radar" aria-label="Selecionar esta página" checked={todaPagina || todosFiltrados} onChange={(e) => { setTodosFiltrados(false); setSelecao(e.target.checked ? new Set(idsDaPagina) : new Set()) }} />
             {qtdSelecionada ? <strong>{qtdSelecionada} selecionada(s)</strong> : <span className="text-muted-foreground">Selecionar página</span>}
           </label>
           {todaPagina && !todosFiltrados && (sugestoes.data?.total ?? 0) > lista.length && (
@@ -425,7 +425,7 @@ export default function Radar() {
             return (
               <Card key={s.id} className={cn('p-4', marcada && 'ring-2 ring-primary/60')}>
                 <div className="flex items-start gap-3">
-                  {podeEditar && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" aria-label="Selecionar oportunidade" checked={marcada} onChange={() => { if (todosFiltrados) { setTodosFiltrados(false); setSelecao(new Set(idsDaPagina.filter((x) => x !== s.id))) } else alternarItem(s.id) }} />}
+                  {podeEditar && <input type="checkbox" className="selecao-radar" aria-label="Selecionar oportunidade" checked={marcada} onChange={() => { if (todosFiltrados) { setTodosFiltrados(false); setSelecao(new Set(idsDaPagina.filter((x) => x !== s.id))) } else alternarItem(s.id) }} />}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -492,7 +492,7 @@ export default function Radar() {
               {confirmar.acao === 'arquivar' && <>Arquivar <strong>{confirmar.total} oportunidade(s)</strong>? Ficam guardadas em Arquivadas e não voltam como novas. Processos já criados no funil não são afetados.</>}
               {confirmar.acao === 'adicionar' && <>Criar processos no funil para <strong>{confirmar.total} oportunidade(s)</strong>? As que já estão no funil não são duplicadas. Itens e prazos de cada edital podem ser puxados depois, na tela do processo.</>}
             </p>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button variante="contorno" disabled={emMassa} onClick={() => setConfirmar(null)}>Cancelar</Button>
               <Button variante={confirmar.acao === 'excluir' ? 'perigo' : 'primario'} carregando={emMassa} onClick={() => {
                 if (confirmar.ids) { const alvo = lista.find((x) => x.id === confirmar.ids![0]); setConfirmar(null); if (alvo) void agirUm(alvo, 'excluir') } else void executarMassa(confirmar.acao)

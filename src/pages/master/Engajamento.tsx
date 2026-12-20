@@ -130,11 +130,11 @@ export default function Engajamento() {
         <h2 className="text-lg font-semibold">Como a rotina fala com os clientes</h2>
         <fieldset><legend className="mb-2 text-sm font-medium">Dias</legend>
           <div className="flex flex-wrap gap-2">{DIAS.map((d, i) => <button key={d} type="button" onClick={() => setCfg({ ...cfg, dias: alternar(cfg.dias, i).sort() })} aria-pressed={cfg.dias.includes(i)}
-            className={`h-9 min-w-12 rounded-lg border px-3 text-sm font-medium ${cfg.dias.includes(i) ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground'}`}>{d}</button>)}</div>
+            className={`min-h-11 min-w-12 rounded-lg border px-3 text-sm font-medium ${cfg.dias.includes(i) ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground'}`}>{d}</button>)}</div>
         </fieldset>
         <fieldset><legend className="mb-2 text-sm font-medium">Turnos (horário de Brasília, entre 7h e 21h)</legend>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{ORDEM_TURNOS.map((t) => <div key={t} className="flex items-center gap-2 rounded-lg border p-2">
-            <label className="flex flex-1 items-center gap-2 text-sm"><input type="checkbox" checked={!!cfg[t]} onChange={(e) => setCfg({ ...cfg, [t]: e.target.checked ? (cfgQ.data?.[t] ?? PADRAO_TURNO[t]) : null })} />{TURNOS[t]}</label>
+          <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">{ORDEM_TURNOS.map((t) => <div key={t} className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
+            <label className="flex flex-1 items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={!!cfg[t]} onChange={(e) => setCfg({ ...cfg, [t]: e.target.checked ? (cfgQ.data?.[t] ?? PADRAO_TURNO[t]) : null })} />{TURNOS[t]}</label>
             <Input type="time" min="07:00" max="21:00" className="w-28" aria-label={`Horário: ${TURNOS[t]}`} disabled={!cfg[t]} value={hora(cfg[t])} onChange={(e) => setCfg({ ...cfg, [t]: e.target.value || null })} />
           </div>)}</div>
         </fieldset>
@@ -187,7 +187,7 @@ function Numero({ rotulo, valor }: { rotulo: string; valor: string | number }) {
 }
 
 function Opcao({ marcado, aoMudar, titulo, texto }: { marcado: boolean; aoMudar: (v: boolean) => void; titulo: string; texto: React.ReactNode }) {
-  return <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={marcado} onChange={(e) => aoMudar(e.target.checked)} />
+  return <label className="flex items-start gap-2 text-sm"><input type="checkbox" role="switch" className="mt-0.5" checked={marcado} onChange={(e) => aoMudar(e.target.checked)} />
     <span><span className="font-medium">{titulo}</span><span className="block text-xs text-muted-foreground">{texto}</span></span></label>
 }
 
@@ -229,7 +229,7 @@ function Previa({ orgs }: { orgs: Org[] }) {
       <h2 className="text-lg font-semibold">Prévia por cliente</h2>
       <p className="text-sm text-muted-foreground">O que a rotina mandaria hoje, turno a turno, e por quê. Nada é enviado.</p>
       <div className="flex flex-wrap items-end gap-2">
-        <Campo rotulo="Cliente" htmlFor="eng-previa"><Select id="eng-previa" className="w-72" value={org} onChange={(e) => setOrg(e.target.value)}>
+        <Campo rotulo="Cliente" htmlFor="eng-previa"><Select id="eng-previa" className="w-full max-w-72" value={org} onChange={(e) => setOrg(e.target.value)}>
           <option value="">Escolha um cliente</option>{orgs.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}</Select></Campo>
         {org && <Button variante="contorno" carregando={gerando} onClick={verComIA}><Sparkles className="h-4 w-4" />Ver como a IA escreveria</Button>}
       </div>

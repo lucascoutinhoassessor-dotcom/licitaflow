@@ -1,0 +1,27 @@
+# docker-compose.override.yml ao lado do Compose da Evolution do LicitaForce.
+services:
+  consultora:
+    image: evoapicloud/evolution-api:v2.3.8
+    entrypoint: ["node", "/consultora.mjs"]
+    command: []
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - .env.consultora
+    environment:
+      CHAVE: ${CHAVE}
+      NODE_EXTRA_CA_CERTS: /ca-bundle.crt
+    volumes:
+      - ./consultora.mjs:/consultora.mjs:ro
+      - ./ca-bundle.crt:/ca-bundle.crt:ro
+    depends_on:
+      - evolution
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/saude').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 60s

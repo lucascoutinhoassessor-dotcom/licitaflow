@@ -35,6 +35,12 @@ export const mandarParaTodos = (texto: string) => chamar<{ ok: true; grupos: num
 export const operarGrupo = (org: string, operacao: OperacaoGrupo, texto?: string) =>
   chamar<{ ok: true; participantes?: number; adicionados?: number }>({ acao: 'wpp_grupo', org, operacao, ...(texto ? { texto } : {}) })
 
+export type RegraConsultora = {
+  ativa: boolean; humano: boolean; limite: number; radar: boolean; documentos: boolean; processos: boolean; rotina: boolean
+}
+export const configurarConsultora = (org: string, grupo: string, config: RegraConsultora, previa?: string) =>
+  chamar<{ texto?: string; ia?: boolean }>({ acao: 'wpp_consultora', org, grupo, ...config, previa })
+
 export async function lerConfigWhatsapp() {
   const { data, error } = await supabase.from('whatsapp_config')
     .select('ativo,url,instancia,tem_chave,telefone_master,numero_conectado,conectado_em,verificado_em,criar_grupos,incluir_teste,enviar_engajamento,grupos_por_hora,nome_grupo,boas_vindas')

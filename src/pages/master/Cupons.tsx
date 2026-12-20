@@ -94,7 +94,7 @@ export default function Cupons() {
           <Campo rotulo="Limite de usos (opcional)" htmlFor="cp-max"><Input id="cp-max" type="number" min={1} value={f.max_usos} onChange={(e) => setF({ ...f, max_usos: e.target.value })} /></Campo>
         </div>
         <Campo rotulo="Descrição interna (opcional)" htmlFor="cp-desc"><Input id="cp-desc" maxLength={300} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="Ex.: parceria com a associação X" /></Campo>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} />Cupom ativo</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} />Cupom ativo</label>
         <p className="text-xs text-muted-foreground">{f.tipo === 'dias' ? 'Pelo link, o cliente cria a conta e os dias entram sozinhos; quem já tem conta usa em Meu plano → “Tenho um cupom” ou no checkout. Os dias somam ao prazo de acesso, liberam a conta bloqueada e a confirmação vai para o e-mail cadastrado.' : 'Pelo link, o checkout abre com o cupom aplicado; o cliente também pode digitar o código no checkout. O desconto vale para todas as cobranças da assinatura (mínimo de R$ 1,00).'} Cada organização usa um cupom uma vez.</p>
         <Button type="submit" carregando={salvando}>Salvar cupom</Button>
       </form>

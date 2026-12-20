@@ -54,7 +54,7 @@ export default function Mentoria() {
       {editando && <form onSubmit={salvarGrupo} className="space-y-4">
         <Campo rotulo="Nome do grupo" htmlFor="grupo-nome"><Input id="grupo-nome" required minLength={2} maxLength={80} value={editando.nome} placeholder="Turma de dezembro" onChange={(e) => setEditando({ ...editando, nome: e.target.value })} /></Campo>
         <Campo rotulo="Descrição (os mentorados veem)" htmlFor="grupo-desc"><Textarea id="grupo-desc" rows={3} maxLength={1000} value={editando.descricao} placeholder="Foco em pregões de material de escritório no Sudeste" onChange={(e) => setEditando({ ...editando, descricao: e.target.value })} /></Campo>
-        {editando.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editando.ativo} onChange={(e) => setEditando({ ...editando, ativo: e.target.checked })} />Grupo ativo (pausado some para os mentorados e não recebe avisos)</label>}
+        {editando.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={editando.ativo} onChange={(e) => setEditando({ ...editando, ativo: e.target.checked })} />Grupo ativo (pausado some para os mentorados e não recebe avisos)</label>}
         <div className="flex justify-end gap-2"><Button type="button" variante="contorno" onClick={() => setEditando(null)}>Cancelar</Button><Button type="submit" carregando={ocupado}>Salvar</Button></div>
       </form>}
     </Modal>

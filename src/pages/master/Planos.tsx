@@ -62,7 +62,7 @@ export default function Planos(){
       <p className="text-xs text-muted-foreground">Limite em branco significa ilimitado; zero impede novos registros quando a política estiver ativa.</p>
       {(['empresas','usuarios','processos'] as const).map(k=><Campo key={k} rotulo={`Limite de ${k}`} htmlFor={`pl-${k}`}><Input id={`pl-${k}`} type="number" min={0} step={1} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/></Campo>)}
       <fieldset className="space-y-3 rounded-md border p-3"><legend className="px-1 text-sm font-semibold">Agentes de IA incluídos no plano</legend><p className="text-xs text-muted-foreground">Em branco = sem limite; 0 = agente fora do plano. Leituras reaproveitadas não contam. Na ficha de cada cliente dá para abrir exceção.</p>{AGENTES_IA.map(a=><Campo key={a.id} rotulo={`${a.nome} (${a.unidade} ${a.tipo==='simultaneo'?'ao mesmo tempo':'por mês'})`} htmlFor={`pl-ia-${a.id}`}><Input id={`pl-ia-${a.id}`} type="number" min={0} step={1} value={ia[a.id]??''} onChange={e=>setIa({...ia,[a.id]:e.target.value})}/></Campo>)}</fieldset>
-      {!['trial','cancelado'].includes(f.id) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.ativo} onChange={e=>setF({...f,ativo:e.target.checked})}/>Exibir no catálogo público</label>}
+      {!['trial','cancelado'].includes(f.id) && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" checked={f.ativo} onChange={e=>setF({...f,ativo:e.target.checked})}/>Exibir no catálogo público</label>}
       <Button type="submit" carregando={ocupado}>Salvar plano</Button>
     </form></Modal>
   </>

@@ -142,7 +142,7 @@ export function EditarOrg({ org, aoFechar }: { org: OrgAdmin; aoFechar: () => vo
       </div>
 
       <label className="flex items-start gap-3 rounded-md border p-3">
-        <input type="checkbox" className="mt-1" checked={suspensa} onChange={(e) => setSuspensa(e.target.checked)} />
+        <input type="checkbox" role="switch" className="mt-1" checked={suspensa} onChange={(e) => setSuspensa(e.target.checked)} />
         <span>
           <span className="block text-sm font-medium">Suspender acesso</span>
           <span className="block text-xs text-muted-foreground">Os dados ficam preservados; os membros veem um aviso e não acessam nada até a reativação.</span>

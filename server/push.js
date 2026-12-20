@@ -22,6 +22,7 @@ import { publicarRascunhos } from './mentoriaAgente.js'
 import { entregarFilaWhatsapp, enviarTexto, montarZapi, nomeGrupo, statusZapi, zapi } from './zapi.js'
 import { atualizarEnderecoEvolution, executarWhatsappMaster } from './whatsappMaster.js'
 import { processarWhatsapp } from './evolution.js'
+import { eventoConsultora, administrarConsultora } from './consultora.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONTATO = 'https://licitaforce.com.br'
@@ -223,6 +224,10 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
         }
       }
       // Evolution no PC do master: o túnel muda de endereço a cada reinício e o próprio PC avisa o novo (chave da Evolution como prova).
+      if (corpo.acao === 'whatsapp-consultora') {
+        const r = await eventoConsultora(corpo, { chave: req.headers['x-consultora'], chamar, obterChave: iaDosAgentes, fetcher })
+        return res.status(r.status).json(r.json)
+      }
       if (corpo.acao === 'whatsapp-endereco') {
         const r = await atualizarEnderecoEvolution({ url: corpo.url, chave: req.headers.apikey, chamar, fetcher })
         return res.status(r.status).json(r.json)
@@ -503,7 +508,9 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
       if (typeof body.acao === 'string' && body.acao.startsWith('wpp_')) {
         const admin = await chamar('/rest/v1/rpc/is_platform_admin', { method: 'POST', body: '{}' }, false)
         if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
-        const r = await executarWhatsappMaster(body, { chamar, fetcher })
+        const r = body.acao === 'wpp_consultora'
+          ? await administrarConsultora(body, { chamar, obterChave: iaDosAgentes, fetcher })
+          : await executarWhatsappMaster(body, { chamar, fetcher })
         return res.status(r.status).json(r.json)
       }
 

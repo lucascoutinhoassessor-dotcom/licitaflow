@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { ehFaltaNoBanco } from '@/lib/faltaBanco'
+import { Consultora } from './Consultora'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, InputSenha, Modal, Select, Textarea } from '@/components/ui'
 import {
   celularLegivel, conectarWhatsapp, desconectarWhatsapp, lerConfigWhatsapp, lerPainelWhatsapp, mandarParaTodos, operarGrupo, salvarConfigWhatsapp,
@@ -43,6 +44,7 @@ export default function WhatsappGrupos() {
       <Servidor key={c.url} config={c} aoSalvar={recarregar} />
       <Regras config={c} aoSalvar={recarregar} />
     </div>
+    {painel.data && <Consultora empresas={painel.data.empresas} online={c.ativo && !!c.numero_conectado} />}
     <ParaTodos ativo={c.ativo} grupos={painel.data?.empresas.filter(e => e.status === 'criado').length ?? 0} aoEnviar={recarregar} />
     {painel.isError && <div className="mt-4"><Aviso>{mensagemErro(painel.error)}</Aviso></div>}
     {painel.data && <>
@@ -80,7 +82,7 @@ function Servidor({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () =
   const conectado = conexao ? conexao.conectado : !!config.numero_conectado
   const numero = conexao?.numero ?? config.numero_conectado
 
-  return <Card className="space-y-3 p-5">
+  return <Card className="space-y-3 p-4 sm:p-5">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="flex-1 font-semibold">Servidor e número conectado</h2>
       <Badge cor={conectado ? 'verde' : 'vermelho'}>{conectado ? `Conectado${numero ? ` · ${celularLegivel(numero)}` : ''}` : 'Desconectado'}</Badge>
@@ -128,10 +130,10 @@ function Regras({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () => 
   }
   const chave = (k: 'ativo' | 'criar_grupos' | 'incluir_teste' | 'enviar_engajamento', rotulo: string, ajuda: string) =>
     <label className="flex items-start gap-3 rounded-xl border p-3 text-sm">
-      <input type="checkbox" className="mt-1" checked={config[k]} disabled={ocupado} onChange={e => void salvar({ [k]: e.target.checked })} />
+      <input type="checkbox" role="switch" className="mt-1" checked={config[k]} disabled={ocupado} onChange={e => void salvar({ [k]: e.target.checked })} />
       <span><b className="font-medium">{rotulo}</b><br /><span className="text-xs text-muted-foreground">{ajuda}</span></span>
     </label>
-  return <Card className="space-y-3 p-5">
+  return <Card className="space-y-3 p-4 sm:p-5">
     <div className="flex flex-wrap items-center gap-2"><h2 className="flex-1 font-semibold">Controle</h2><Badge cor={config.ativo ? 'verde' : 'neutro'}>{config.ativo ? 'Ligado' : 'Desligado'}</Badge></div>
     {chave('ativo', 'WhatsApp ligado (chave geral)', 'Desligado, nada é criado nem enviado. As mensagens que entrarem na fila esperam.')}
     {chave('criar_grupos', 'Criar grupos automaticamente', 'Toda empresa ativa com pelo menos um celular cadastrado ganha um grupo. Quem entrar depois na empresa é colocado no grupo.')}
@@ -156,7 +158,7 @@ function ParaTodos({ ativo, grupos, aoEnviar }: { ativo: boolean; grupos: number
     try { const r = await mandarParaTodos(texto); toast.success(`Na fila para ${r.grupos} grupo(s).`); setTexto(''); aoEnviar() }
     catch (e) { toast.error(mensagemErro(e)) } finally { setOcupado(false) }
   }
-  return <Card className="mt-4 space-y-3 p-5">
+  return <Card className="mt-4 space-y-3 p-4 sm:p-5">
     <h2 className="font-semibold">Mensagem para todos os grupos</h2>
     <Textarea rows={3} placeholder="Ex.: *Novidade no LicitaForce* — o Radar agora…" value={texto} onChange={e => setTexto(e.target.value)} maxLength={4000} />
     <Button carregando={ocupado} disabled={!ativo || !grupos || !texto.trim()} onClick={() => void enviar()}>Mandar para {grupos} grupo(s)</Button>
@@ -186,18 +188,18 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
   }
 
   const contagem = (f: Filtro) => f === 'todas' ? empresas.length : empresas.filter(e => f === 'sem' ? !e.status : e.status === f).length
-  return <Card className="mt-4 p-5">
+  return <Card className="mt-4 p-4 sm:p-5">
     <div className="mb-3 flex flex-wrap items-end gap-2">
       <h2 className="flex-1 font-semibold">Grupos por empresa</h2>
-      <Input className="w-56" placeholder="Buscar empresa" value={busca} onChange={e => setBusca(e.target.value)} />
-      <Select className="w-48" value={filtro} onChange={e => setFiltro(e.target.value as Filtro)}>
+      <Input className="w-full sm:w-56" placeholder="Buscar empresa" value={busca} onChange={e => setBusca(e.target.value)} />
+      <Select className="w-full sm:w-48" value={filtro} onChange={e => setFiltro(e.target.value as Filtro)}>
         {(['todas', 'sem', 'criado', 'pendente', 'erro', 'pausado', 'removido'] as Filtro[]).map(f =>
           <option key={f} value={f}>{f === 'todas' ? 'Todas' : STATUS[f][0]} ({contagem(f)})</option>)}
       </Select>
     </div>
     {!conectado && <p className="mb-3 text-xs text-amber-500">Conecte o número para criar grupos e enviar mensagens.</p>}
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="grupos-master w-full text-sm">
         <thead className="text-left text-xs text-muted-foreground"><tr>
           <th className="py-2 pr-3">Empresa</th><th className="py-2 pr-3">Situação</th><th className="py-2 pr-3">Celulares</th><th className="py-2 pr-3">No grupo</th><th className="py-2 pr-3">Última mensagem</th><th className="py-2">Ações</th>
         </tr></thead>
@@ -210,10 +212,10 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
             <td className="py-2 pr-3"><p className="font-medium">{e.empresa}</p><p className="text-xs text-muted-foreground">{e.plano}{e.suspensa ? ' · suspensa' : ''}</p>
               {e.convite && <a className="text-xs text-emerald-500 hover:underline" href={e.convite} target="_blank" rel="noreferrer">Link de convite</a>}</td>
             <td className="py-2 pr-3"><Badge cor={cor}>{rot}</Badge>{e.erro && <p className="mt-1 max-w-56 text-xs text-red-400">{e.erro}</p>}</td>
-            <td className="py-2 pr-3">{e.telefones} de {e.pessoas}</td>
-            <td className="py-2 pr-3">{temGrupo ? e.participantes : '—'}</td>
-            <td className="py-2 pr-3 text-xs">{e.ultima_mensagem ? formatarDataHora(e.ultima_mensagem) : '—'}</td>
-            <td className="py-2"><div className="flex flex-wrap gap-1">
+            <td data-campo="Celulares" className="py-2 pr-3">{e.telefones} de {e.pessoas}</td>
+            <td data-campo="No grupo" className="py-2 pr-3">{temGrupo ? e.participantes : '—'}</td>
+            <td data-campo="Última mensagem" className="py-2 pr-3 text-xs">{e.ultima_mensagem ? formatarDataHora(e.ultima_mensagem) : '—'}</td>
+            <td className="py-2"><div className="flex flex-wrap gap-2">
               {!temGrupo && e.status !== 'pausado' && b('criar', 'Criar grupo')}
               {temGrupo && b('enviar', 'Mensagem')}
               {temGrupo && b('testar', 'Testar', 'fantasma')}
@@ -237,7 +239,7 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
 }
 
 function Historico({ envios }: { envios: { id: string; empresa: string; origem: string; status: string; texto: string; erro: string | null; quando: string }[] }) {
-  return <Card className="mt-4 p-5">
+  return <Card className="mt-4 p-4 sm:p-5">
     <h2 className="mb-3 font-semibold">Últimas mensagens</h2>
     {!envios.length && <p className="text-sm text-muted-foreground">Nada enviado ainda.</p>}
     <div className="space-y-2">{envios.map(m => {

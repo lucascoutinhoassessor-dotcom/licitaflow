@@ -66,7 +66,7 @@ export function Cor({ rotulo, valor, mudar }: { rotulo: string; valor: string; m
 export function Marcar({ rotulo, valor, mudar }: { rotulo: string; valor: boolean; mudar: (v: boolean) => void }) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-sm">
-      <input type="checkbox" checked={valor} onChange={(e) => mudar(e.target.checked)} className="h-4 w-4 accent-emerald-500" /> {rotulo}
+      <input type="checkbox" role="switch" checked={valor} onChange={(e) => mudar(e.target.checked)} className="h-4 w-4 accent-emerald-500" /> {rotulo}
     </label>
   )
 }
