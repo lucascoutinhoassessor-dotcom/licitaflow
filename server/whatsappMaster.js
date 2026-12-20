@@ -17,6 +17,7 @@ export function urlEvolution(bruto) {
   try {
     const u = new URL(String(bruto ?? '').trim())
     if (u.protocol !== 'https:' || u.username || u.password || !/^[A-Za-z0-9.-]+$/.test(u.hostname)) return null
+    if (/^(?:docs?\.)?evolution-api\.com\.?$/.test(u.hostname)) return null
     return `https://${u.hostname}${u.port ? `:${u.port}` : ''}`
   } catch { return null }
 }
@@ -26,11 +27,24 @@ export function dadosConfig(body, linha, env = process.env) {
   const d = {}
   if (body.url !== undefined) {
     if (body.url === '' || body.url === null) d.url = null
-    else { const u = urlEvolution(body.url); if (!u) throw new Error('Endereço da Evolution: use https://… (o script da Oracle mostra o endereço)'); d.url = u }
+    else {
+      const u = urlEvolution(body.url)
+      if (!u) throw new Error('Use o endereço HTTPS do servidor da Evolution. No Docker, aguarde o túnel e recarregue a página.')
+      if (u !== linha?.url) {
+        if (linha?.url?.endsWith('.trycloudflare.com') && body.urlAnterior !== linha.url) {
+          throw new Error('O Docker atualizou o endereço. Recarregue a página antes de salvar.')
+        }
+        d.url = u
+      }
+    }
   }
   const chave = String(body.chave ?? '').trim()
   if (chave) { if (!/^[A-Za-z0-9_-]{16,200}$/.test(chave)) throw new Error('Chave da Evolution inválida'); d.chave_cifrada = cifrar(chave, env) }
-  if (body.instancia !== undefined) { const i = String(body.instancia).trim(); if (!/^[A-Za-z0-9_-]{3,60}$/.test(i)) throw new Error('Nome da instância: letras, números, _ ou -'); d.instancia = i }
+  if (body.instancia !== undefined) {
+    const i = String(body.instancia).trim()
+    if (!/^[A-Za-z0-9_-]{3,60}$/.test(i)) throw new Error('Nome da instância: letras, números, _ ou -')
+    if (i !== linha?.instancia) d.instancia = i
+  }
   if (body.telefone_master !== undefined) {
     const t = String(body.telefone_master ?? '').trim()
     if (!t) d.telefone_master = null
@@ -55,7 +69,7 @@ export function dadosConfig(body, linha, env = process.env) {
 export async function atualizarEnderecoEvolution({ url, chave, chamar, fetcher = fetch, env = process.env }) {
   const nova = urlEvolution(url)
   const k = String(chave ?? '').trim()
-  if (!nova || !/^[A-Za-z0-9_-]{16,200}$/.test(k)) return erro('Endereço ou chave inválidos')
+  if (!nova || !/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(nova) || !/^[A-Za-z0-9_-]{16,200}$/.test(k)) return erro('Endereço ou chave inválidos')
   const [linha] = (await chamar('/rest/v1/whatsapp_config?select=url,chave_cifrada&id=eq.true')) ?? []
   if (!linha?.chave_cifrada) return erro('Salve a chave da Evolution no master primeiro', 409)
   let guardada = ''
@@ -63,8 +77,8 @@ export async function atualizarEnderecoEvolution({ url, chave, chamar, fetcher =
   const a = Buffer.from(k), b = Buffer.from(String(guardada))
   if (a.length !== b.length || !timingSafeEqual(a, b)) return erro('Não autorizado', 401)
   if (linha.url === nova) return ok({ ok: true, mudou: false })
-  const r = await fetcher(`${nova}/instance/fetchInstances`, { headers: { apikey: k }, signal: AbortSignal.timeout(20000) }).catch(() => null)
-  if (!r?.ok) return erro('O endereço novo não respondeu com essa chave', 502)
+  const r = await fetcher(`${nova}/instance/fetchInstances`, { headers: { apikey: k }, redirect: 'error', signal: AbortSignal.timeout(20000) }).catch(() => null)
+  if (!r?.ok || !Array.isArray(await r.json().catch(() => null))) return erro('O endereço novo não respondeu com essa chave', 502)
   await chamar('/rest/v1/whatsapp_config?id=eq.true', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ url: nova }) })
   return ok({ ok: true, mudou: true })
 }
@@ -84,6 +98,7 @@ export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, en
     return ok()
   }
 
+  if (linha.url && !urlEvolution(linha.url)) return erro('Endereço da Evolution inválido. Aguarde a atualização do Docker e recarregue a página.')
   let cfg = null
   try { cfg = montarEvolution(linha, env) } catch { cfg = null }
   if (!cfg) return erro('Salve o endereço e a chave da Evolution primeiro')
@@ -140,6 +155,8 @@ async function grupoDaEmpresa(body, { cfg, linha, chamar, fetcher }) {
   switch (body.operacao) {
     case 'criar': {
       if (jid && grupo.status !== 'removido') return erro('Esta empresa já tem grupo')
+      const estado = await estadoEvolution(cfg, fetcher)
+      if (!estado.conectado) return erro('Conecte o WhatsApp pelo QR Code antes de criar o grupo.')
       const r = await montarGrupoEmpresa(cfg, linha, { empresa: empresa.nome, telefones: await telefones() }, fetcher)
       const dados = { org_id: org, status: 'criado', grupo_jid: r.jid, convite: r.convite, nome: r.nome, participantes: r.participantes, erro: null, tentativas: 0, criado_em: new Date().toISOString() }
       await chamar('/rest/v1/whatsapp_grupos?on_conflict=org_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(dados) })

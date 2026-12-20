@@ -23,7 +23,7 @@ type Filtro = 'todas' | 'sem' | StatusGrupo
 /** Master → WhatsApp e grupos: número conectado por QR Code (Evolution na Oracle), um grupo por empresa e envio da IA de engajamento. */
 export default function WhatsappGrupos() {
   const qc = useQueryClient()
-  const config = useQuery({ queryKey: ['master-wpp-config'], queryFn: lerConfigWhatsapp })
+  const config = useQuery({ queryKey: ['master-wpp-config'], queryFn: lerConfigWhatsapp, refetchInterval: 30_000 })
   const painel = useQuery({ queryKey: ['master-wpp-painel'], queryFn: lerPainelWhatsapp, refetchInterval: 30_000 })
   const recarregar = useCallback(() => { void qc.invalidateQueries({ queryKey: ['master-wpp-config'] }); void qc.invalidateQueries({ queryKey: ['master-wpp-painel'] }) }, [qc])
 
@@ -40,7 +40,7 @@ export default function WhatsappGrupos() {
       descricao="Um número de WhatsApp conectado por QR Code cria um grupo para cada empresa cliente, com as pessoas da empresa e você como administrador. A IA de engajamento manda as mensagens também nesses grupos." />
     <Aviso tipo="info">Esta conexão não é a API oficial da Meta. Use um chip só para isso (nunca o seu número pessoal) e mantenha poucos grupos novos por hora: criar muitos grupos de uma vez pode fazer a Meta bloquear o número.</Aviso>
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
-      <Servidor config={c} aoSalvar={recarregar} />
+      <Servidor key={c.url} config={c} aoSalvar={recarregar} />
       <Regras config={c} aoSalvar={recarregar} />
     </div>
     <ParaTodos ativo={c.ativo} grupos={painel.data?.empresas.filter(e => e.status === 'criado').length ?? 0} aoEnviar={recarregar} />
@@ -85,14 +85,22 @@ function Servidor({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () =
       <h2 className="flex-1 font-semibold">Servidor e número conectado</h2>
       <Badge cor={conectado ? 'verde' : 'vermelho'}>{conectado ? `Conectado${numero ? ` · ${celularLegivel(numero)}` : ''}` : 'Desconectado'}</Badge>
     </div>
-    <p className="text-xs text-muted-foreground">Endereço e chave aparecem no fim do script de instalação na Oracle Cloud (docs/whatsapp-grupos.md).</p>
+    <p className="text-xs text-muted-foreground">No Docker, o endereço do túnel é atualizado automaticamente. Com a chave guardada, clique direto em Gerar QR Code.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <Campo rotulo="Endereço da Evolution" htmlFor="wpp-url"><Input id="wpp-url" placeholder="https://150-230-1-2.sslip.io" value={f.url} onChange={e => setF({ ...f, url: e.target.value })} /></Campo>
       <Campo rotulo="Chave (AUTHENTICATION_API_KEY)" htmlFor="wpp-chave"><InputSenha id="wpp-chave" autoComplete="off" placeholder={config.tem_chave ? 'Guardada. Preencha só para trocar' : ''} value={f.chave} onChange={e => setF({ ...f, chave: e.target.value })} /></Campo>
       <Campo rotulo="Nome da instância" htmlFor="wpp-inst"><Input id="wpp-inst" value={f.instancia} onChange={e => setF({ ...f, instancia: e.target.value })} /></Campo>
     </div>
     <div className="flex flex-wrap gap-2">
-      <Button variante="contorno" carregando={ocupado} onClick={() => void fazer(async () => { await salvarConfigWhatsapp({ url: f.url, instancia: f.instancia, ...(f.chave ? { chave: f.chave } : {}) }); setF({ ...f, chave: '' }); setConexao(null) }, 'Servidor salvo.')}>Salvar</Button>
+      <Button variante="contorno" carregando={ocupado} onClick={() => void fazer(async () => {
+        await salvarConfigWhatsapp({
+          ...(f.url !== (config.url ?? '') ? { url: f.url, urlAnterior: config.url } : {}),
+          ...(f.instancia !== config.instancia ? { instancia: f.instancia } : {}),
+          ...(f.chave ? { chave: f.chave } : {}),
+        })
+        setF({ ...f, chave: '' })
+        setConexao(null)
+      }, 'Servidor salvo.')}>Salvar</Button>
       <Button carregando={ocupado} disabled={!config.url || !config.tem_chave} onClick={() => void fazer(async () => setConexao(await conectarWhatsapp()))}>{conectado ? 'Conferir conexão' : 'Gerar QR Code'}</Button>
       <Button variante="contorno" carregando={ocupado} disabled={!config.url || !config.tem_chave} onClick={() => void fazer(async () => setConexao(await statusWhatsapp()))}>Atualizar status</Button>
       {conectado && <Button variante="perigo" carregando={ocupado} onClick={() => { if (confirm('Desconectar o número? O envio para os grupos para até você conectar de novo.')) void fazer(async () => { await desconectarWhatsapp(); setConexao(null) }, 'Número desconectado.') }}>Desconectar</Button>}

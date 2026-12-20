@@ -17,7 +17,7 @@ export function montarEvolution(linha, env, { exigirAtivo = false } = {}) {
 /** Chama uma rota da Evolution. Lança erro com a mensagem dela quando recusa. */
 export async function evo(cfg, rota, { method = 'GET', body, fetcher = fetch, timeoutMs = 25000 } = {}) {
   const r = await fetcher(`${cfg.url}/${rota}`, {
-    method, headers: { 'Content-Type': 'application/json', apikey: cfg.chave }, signal: AbortSignal.timeout(timeoutMs),
+    method, redirect: 'error', headers: { 'Content-Type': 'application/json', apikey: cfg.chave }, signal: AbortSignal.timeout(timeoutMs),
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
   let json = null
@@ -35,7 +35,12 @@ const doGrupo = (jid) => `groupJid=${encodeURIComponent(jid)}`
 
 /** Situação da instância: existe? conectada? número e nome do WhatsApp conectado. Aceita as respostas da v1 e da v2. */
 export async function estadoEvolution(cfg, fetcher = fetch) {
-  const lista = await evo(cfg, `instance/fetchInstances?instanceName=${inst(cfg)}`, { fetcher }).catch((e) => { if (e.status === 404) return []; throw e })
+  // A v2 devolve 404 quando a instância ainda não existe. Confirme na lista antes de criar.
+  const lista = await evo(cfg, `instance/fetchInstances?instanceName=${inst(cfg)}`, { fetcher }).catch((e) => {
+    if (e.status === 404) return evo(cfg, 'instance/fetchInstances', { fetcher })
+    throw e
+  })
+  if (!lista || (!Array.isArray(lista) && !lista.name && !lista.instance)) throw new Error('O endereço configurado não respondeu como um servidor da Evolution.')
   const item = (Array.isArray(lista) ? lista : [lista]).find((i) => (i?.name ?? i?.instance?.instanceName) === cfg.instancia)
   if (!item) return { existe: false, conectado: false, numero: null, nome: null }
   const estado = item.connectionStatus ?? item.instance?.status ?? item.instance?.state
@@ -45,17 +50,27 @@ export async function estadoEvolution(cfg, fetcher = fetch) {
 }
 
 /** QR Code para ler no celular (cria a instância se não existir). Já conectado: { conectado: true }. */
-export async function conectarEvolution(cfg, fetcher = fetch) {
+export async function conectarEvolution(cfg, fetcher = fetch, esperar = pausa) {
   const atual = await estadoEvolution(cfg, fetcher)
   if (atual.conectado) return { conectado: true, numero: atual.numero, qr: null, codigo: null }
+  let c
   if (!atual.existe) {
-    await evo(cfg, 'instance/create', { method: 'POST', body: { instanceName: cfg.instancia, qrcode: true, integration: 'WHATSAPP-BAILEYS', groupsIgnore: true, alwaysOnline: false, readMessages: false }, fetcher })
+    c = await evo(cfg, 'instance/create', { method: 'POST', body: { instanceName: cfg.instancia, qrcode: true, integration: 'WHATSAPP-BAILEYS', groupsIgnore: true, alwaysOnline: false, readMessages: false }, fetcher })
   }
-  const c = await evo(cfg, `instance/connect/${inst(cfg)}`, { fetcher })
-  if (c?.instance?.state === 'open') return { conectado: true, numero: atual.numero, qr: null, codigo: null }
-  const b64 = c?.base64 ?? c?.qrcode?.base64 ?? null
-  const qr = typeof b64 === 'string' && b64.length > 100 ? (b64.startsWith('data:') ? b64 : `data:image/png;base64,${b64}`) : null
-  return { conectado: false, numero: null, qr, codigo: typeof c?.pairingCode === 'string' ? c.pairingCode : null }
+  // Às vezes o Baileys ainda está iniciando e /connect devolve apenas count.
+  for (let tentativa = 0; tentativa <= 4; tentativa++) {
+    if (tentativa > 0) {
+      if (tentativa > 1) await esperar(2000)
+      c = await evo(cfg, `instance/connect/${inst(cfg)}`, { fetcher })
+    }
+    if (c?.instance?.state === 'open') return { conectado: true, numero: atual.numero, qr: null, codigo: null }
+    const b64 = c?.base64 ?? c?.qrcode?.base64
+    if (typeof b64 === 'string' && b64.length > 100) {
+      const qr = b64.startsWith('data:') ? b64 : `data:image/png;base64,${b64}`
+      return { conectado: false, numero: null, qr, codigo: typeof c?.pairingCode === 'string' ? c.pairingCode : null }
+    }
+  }
+  throw new Error('A Evolution ainda não gerou o QR Code. Aguarde alguns segundos e tente novamente.')
 }
 
 export const desconectarEvolution = (cfg, fetcher = fetch) => evo(cfg, `instance/logout/${inst(cfg)}`, { method: 'DELETE', fetcher })
@@ -118,6 +133,10 @@ export async function processarWhatsapp({ token, chamar, env = process.env, fetc
   if (!cfg) { await rpc('lembretes_autorizar', {}); return { grupos: 0, enviadas: 0, falhas: 0, motivo: 'WhatsApp desligado' } }
 
   const inicio = Date.now()
+  // Não reserve grupos ou envios durante a espera pelo QR ou com o túnel fora do ar.
+  await rpc('lembretes_autorizar', {})
+  const estado = await estadoEvolution(cfg, fetcher).catch(() => null)
+  if (!estado?.conectado) return { grupos: 0, enviadas: 0, falhas: 0, motivo: estado ? 'WhatsApp desconectado' : 'Evolution indisponível' }
   const resultado = { grupos: 0, erros_grupo: 0, adicionados: 0, enviadas: 0, falhas: 0 }
   // Uma rodada de trabalho por vez: o banco reserva, aqui se executa devagar (o WhatsApp bloqueia rajadas).
   while (Date.now() - inicio < limiteMs) {

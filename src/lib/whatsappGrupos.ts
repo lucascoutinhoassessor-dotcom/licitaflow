@@ -26,7 +26,7 @@ async function chamar<T>(corpo: object): Promise<T> {
   return json as T
 }
 
-export const salvarConfigWhatsapp = (dados: Partial<Omit<ConfigWhatsapp, 'tem_chave'>> & { chave?: string }) => chamar<{ ok: true }>({ acao: 'wpp_salvar', ...dados })
+export const salvarConfigWhatsapp = (dados: Partial<Omit<ConfigWhatsapp, 'tem_chave'>> & { chave?: string; urlAnterior?: string | null }) => chamar<{ ok: true }>({ acao: 'wpp_salvar', ...dados })
 export const statusWhatsapp = () => chamar<Conexao>({ acao: 'wpp_status' })
 export const conectarWhatsapp = () => chamar<Conexao>({ acao: 'wpp_conectar' })
 export const desconectarWhatsapp = () => chamar<{ ok: true }>({ acao: 'wpp_desconectar' })
