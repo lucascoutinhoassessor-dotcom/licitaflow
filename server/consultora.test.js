@@ -1,5 +1,6 @@
 import { describe,it,expect,vi } from 'vitest'
 import { createHash } from 'node:crypto'
+import { conversarIA } from './iaCliente.js'
 import { atender, extrair, identificar } from '../scripts/consultora-docker.mjs'
 import { eventoConsultora, contextoPermitido, administrarConsultora, responderConsultora } from './consultora.js'
 
@@ -24,6 +25,19 @@ function deps() {
 }
 
 describe('Consultora do LicitaForce',()=>{
+  it('limita o raciocínio só na consultora com Gemini 3.6 Flash', async()=>{
+    const configs=[]
+    const fetcher=async (_url, op)=>{
+      configs.push(JSON.parse(op.body).generationConfig)
+      return Response.json({candidates:[{content:{parts:[{text:'Conferir prazos'}]}}]})
+    }
+    const ia={provedor:'google',modelo:'gemini-3.6-flash',chave:'teste'}
+    const params={pergunta:'Rotina?',contexto:{},historico:[],fetcher}
+    expect(await responderConsultora({...params,ia})).toEqual({texto:'Conferir prazos',ia:true})
+    await conversarIA({...ia,fetcher,sistema:'Teste',mensagens:[{papel:'usuario',texto:'Olá'}]})
+    await responderConsultora({...params,ia:{...ia,modelo:'gemini-flash-latest'}})
+    expect(configs.map(c=>c.thinkingConfig)).toEqual([{thinkingLevel:'MINIMAL'},undefined,undefined])
+  })
   it('somente chamadas intencionais e recentes de grupos passam pelo Docker',()=>{
     expect(entrada.pergunta).toBe('quais são os prazos?')
     for(const texto of ['Bom dia','🤖 *LicitaForce*\nIA, teste','A IA, teste','Iara, oi']) expect(extrair({...evento,data:{...evento.data,message:{conversation:texto}}})).toBeNull()

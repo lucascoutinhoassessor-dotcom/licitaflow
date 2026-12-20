@@ -49,8 +49,9 @@ export function resumoSeguro(c, pergunta) {
 export async function responderConsultora({ pergunta, contexto, historico, ia, fetcher = fetch, conversar = conversarIA }) {
   if (ia) {
     try {
-      const limite = AbortSignal.timeout(30000)
-      const r = await conversar({ ...ia, sistema: instrucoes, maxTokens: 1600, pausa: 400,
+      // A ponte espera até 60 s. Reservamos 15 s para acesso, contexto e registro.
+      const limite = AbortSignal.timeout(45000)
+      const r = await conversar({ ...ia, sistema: instrucoes, maxTokens: 1600, pausa: 400, respostaRapida: true,
         fetcher: (url, op = {}) => fetcher(url, { ...op, signal: op.signal ? AbortSignal.any([limite,op.signal]) : limite }),
         mensagens: [{ papel: 'usuario', texto: JSON.stringify({ dados: contexto, historico, pergunta }) }] })
       const texto = r?.texto?.trim()

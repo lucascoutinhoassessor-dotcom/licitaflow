@@ -593,12 +593,12 @@ export function partesGemini(texto, anexos) {
  * Conversa (texto livre) com a IA do cliente, para o chat "Minha IA".
  * mensagens: [{ papel: 'usuario' | 'ia', texto }]. Devolve { texto, modelo, entrada, saida }.
  */
-export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, pausa, modelosPermitidos }) {
+export async function conversarIA({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, pausa, modelosPermitidos, respostaRapida = false }) {
   if (provedor === 'fila') {
     const fila = lerFila(chave)
     const lista = alternar(mensagens)
     const r = await naFila(fila, async (e) => {
-      if (e.servico === 'google') return conversarUmaVez({ provedor: 'google', chave: e.chave, modelo: e.modelo, sistema, mensagens: lista, anexos, fetcher, maxTokens })
+      if (e.servico === 'google') return conversarUmaVez({ provedor: 'google', chave: e.chave, modelo: e.modelo, sistema, mensagens: lista, anexos, fetcher, maxTokens, respostaRapida })
       if (anexos.some((a) => !a.tipo.startsWith('text/'))) throw pular('não lê PDF nem imagem')
       const ultima = lista.length - 1
       const c = await chatCompat(e, { sistema, maxTokens, fetcher, mensagens: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? [...anexos.map(textoDoAnexo), x.texto].join('\n\n') : x.texto })) })
@@ -608,11 +608,11 @@ export async function conversarIA({ provedor, chave, modelo, sistema, mensagens,
     return { ...r, trocouModelo: null }
   }
   const m0 = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
-  const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa, modelosPermitidos }, (mm) => conversarUmaVez({ provedor, chave, modelo: mm, sistema, mensagens: alternar(mensagens), anexos, fetcher, maxTokens }))
+  const r = await comAlternativa({ provedor, chave, modelo: m0, fetcher, pausa, modelosPermitidos }, (mm) => conversarUmaVez({ provedor, chave, modelo: mm, sistema, mensagens: alternar(mensagens), anexos, fetcher, maxTokens, respostaRapida }))
   return { ...r, modelo: r.modelo ?? r.modeloUsado, trocouModelo: r.modeloUsado !== m0 ? r.modeloUsado : null }
 }
 
-async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000 }) {
+async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, anexos = [], fetcher = fetch, maxTokens = 4000, respostaRapida }) {
   // Os anexos vão junto da última mensagem do usuário.
   const ultima = mensagens.length - 1
   const m = MODELO_VALIDO.test(modelo ?? '') ? modelo : PROVEDORES[provedor]?.modeloPadrao
@@ -636,7 +636,10 @@ async function conversarUmaVez({ provedor, chave, modelo, sistema, mensagens, an
     const j = await geminiGerar(fetcher, chave, m, {
       systemInstruction: { parts: [{ text: sistema }] },
       contents: lista.map((x, i) => ({ role: x.papel === 'ia' ? 'model' : 'user', parts: i === ultima && anexos.length ? partesGemini(x.texto, anexos) : [{ text: x.texto }] })),
-      generationConfig: { maxOutputTokens: maxTokens },
+      generationConfig: {
+        maxOutputTokens: maxTokens,
+        ...(respostaRapida && m === 'gemini-3.6-flash' ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {}),
+      },
     }, { tempoMs: maxTokens <= 64 ? 20_000 : undefined })
     const c = j?.candidates?.[0]
     return { texto: (c?.content?.parts ?? []).map((p) => p.text ?? '').join('').trim(), modelo: j?.modelVersion ?? m, entrada: j?.usageMetadata?.promptTokenCount ?? 0, saida: j?.usageMetadata?.candidatesTokenCount ?? 0 }
