@@ -1,23 +1,21 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, FileSearch } from 'lucide-react'
+import { ArrowRight, FileSearch } from 'lucide-react'
 import { Button, Card, Carregando, Input, Vazio } from '@/components/ui'
 import { useLista } from '@/hooks/useDados'
 import { useRecursos } from '@/hooks/useModulos'
 import { controleDe, rotaLeitor } from '@/lib/leitor'
 import type { Processo } from '@/types/db'
+import { VoltarAssistente } from '@/components/VoltarAssistente'
 
 const LOTE = 12
-const voltar = <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-  <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Central de assistentes
-</Link>
 
 export function GuardaLeitor({ children }: { children: ReactNode }) {
   const recursos = useRecursos()
-  if (recursos.estados === null) return <Carregando />
+  if (recursos.estados === null) return <><VoltarAssistente /><Carregando /></>
   const estado = recursos.estado('recurso-agente-leitor')
   if (estado === 'liberado') return children
-  return <>{voltar}<Vazio icone={FileSearch}
+  return <><VoltarAssistente /><Vazio icone={FileSearch}
     titulo={estado === 'em_breve' ? 'Leitor de editais em breve' : 'Assistente indisponível'}
     texto={estado === 'em_breve' ? 'O Leitor de editais ainda não está liberado para esta organização.' : 'Este assistente não está disponível para esta organização.'} /></>
 }
@@ -50,7 +48,7 @@ export default function LeitorInicio() {
     navigate(rotaLeitor(controle))
   }
   return <>
-    {voltar}
+    <VoltarAssistente />
     <Card className="mb-5 space-y-4 p-4 sm:p-6">
       <header>
         <h1 className="flex items-center gap-2 text-xl font-semibold"><FileSearch aria-hidden="true" className="h-6 w-6 shrink-0 text-primary" />Leitor de editais</h1>
