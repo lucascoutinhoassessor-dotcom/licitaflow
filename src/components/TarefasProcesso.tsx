@@ -215,13 +215,13 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
             tamanho="sm" variante="contorno" onClick={planejarComIA} carregando={planejando} disabled={!ia}
             title={ia ? 'Sua IA lê o processo e o edital e sugere complementos para você aprovar' : 'Ligue a sua IA (Claude, Gemini ou ChatGPT) no robô para usar'}
           >
-            <Sparkles className="h-4 w-4" /> {planejando ? 'Gerando sugestões…' : 'Complementar com IA'}
+            <Sparkles className="h-4 w-4" /> {planejando ? 'Planejando…' : 'Planejar com IA'}
           </Button>
           <Button tamanho="sm" onClick={() => setNova(true)}><Plus className="h-4 w-4" /> Nova tarefa</Button>
         </div>
       )}
       {podeEditar && !ia && tarefasVazias && (
-        <p className="mb-3 text-right text-xs text-muted-foreground">Para complementar com IA, ligue a sua IA no robô do canto da tela.</p>
+        <p className="mb-3 text-right text-xs text-muted-foreground">Para usar “Planejar com IA”, ligue a sua IA no robô do canto da tela.</p>
       )}
       {ordenadas.length === 0 ? (
         tarefasVazias ? (

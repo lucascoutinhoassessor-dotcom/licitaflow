@@ -488,7 +488,7 @@ export default function ProcessoDetalhe() {
               <li>1. Cadastre os <button className="text-primary hover:underline" onClick={() => setAba('itens')}>itens com custo e margem</button> para saber seu preço-limite.</li>
               <li>2. Lance os <button className="text-primary hover:underline" onClick={() => setAba('prazos')}>prazos</button> (sessão, impugnação, recurso).</li>
               <li>3. Anexe o <button className="text-primary hover:underline" onClick={() => setAba('documentos')}>edital e documentos</button>.</li>
-              <li>4. Acompanhe as <button className="text-primary hover:underline" onClick={() => setAba('tarefas')}>tarefas do processo</button>, adicione outras ou peça sugestões em Complementar com IA.</li>
+              <li>4. Acompanhe as <button className="text-primary hover:underline" onClick={() => setAba('tarefas')}>tarefas do processo</button>, adicione outras ou peça sugestões em “Planejar com IA”.</li>
               <li>5. Mova a etapa conforme a disputa avança.</li>
             </ul>
             {podeEditar && (
