@@ -102,11 +102,27 @@ describe('etiquetas configuradas pelo Master nos cartões', () => {
     expect(html.match(/>Beta</g)).toHaveLength(1)
   })
 
+  it('mostra a etiqueta do módulo somente no título e a individual somente no cartão', () => {
+    recursos.valores = { agentes:'liberado', 'recurso-agente-sentinela':'liberado' }
+    etiquetas.dados = { agentes:'beta' }
+    expect(tela().match(/<h1[^>]*>(.*?)<\/h1>/)?.[1]).toContain('>Beta<')
+    expect(tela().match(/>Beta</g)).toHaveLength(1)
+    expect(selo(tela(),'Sentinela')).not.toContain('>Beta<')
+    etiquetas.dados['recurso-agente-sentinela']='beta'
+    expect(tela().match(/>Beta</g)).toHaveLength(2)
+    expect(selo(tela(),'Sentinela')).toContain('>Beta<')
+    expect(selo(tela(),'Radar de oportunidades')).not.toContain('>Beta<')
+    recursos.valores.agentes='em_breve'
+    expect(tela().match(/<h1[^>]*>(.*?)<\/h1>/)?.[1]).not.toContain('>Beta<')
+    expect(selo(tela(),'Sentinela')).toContain('>Beta<')
+  })
+
   it('prioriza o atalho Jurídico, aceita a etiqueta de seu módulo e não herda o selo da grade ou da Impugnação', () => {
     recursos.valores = { juridico:'liberado', agentes:'liberado', 'recurso-juridico-impugnacao':'liberado', 'recurso-agente-juridico':'liberado' }
     etiquetas.dados = { juridico:'beta', agentes:'novo', 'recurso-juridico-impugnacao':'novo' }
     expect(selo(tela(),'Jurídico')).toContain('>Beta<')
-    expect(tela()).not.toContain('>Novo<')
+    expect(tela().match(/>Novo</g)).toHaveLength(1)
+    expect(selo(tela(),'Jurídico')).not.toContain('>Novo<')
     etiquetas.dados['recurso-agente-juridico']='novo'
     expect(selo(tela(),'Jurídico')).toContain('>Novo<')
     expect(tela()).not.toContain('>Beta<')

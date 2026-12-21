@@ -29,6 +29,7 @@ export default function Agentes(){
  const animacoesPausadas=lerPausaAssistentes()
  const recursos=useRecursos(),estados=useEstadosAgentes()
  const etiqueta=useEtiquetasFuncionalidades()
+ const seloModulo=etiqueta('agentes')
  // Oculto não renderiza, em breve mostra o cartão sem ação.
  const visiveis=AGENTES.map(a=>({...a,liberacao:recursos.estado(a.recurso)})).filter(a=>a.liberacao!=='oculto')
  const leitorLiberado=recursos.estado('recurso-agente-leitor')==='liberado'
@@ -37,7 +38,7 @@ export default function Agentes(){
  const alertaFalhas=<Badge cor="amarelo">{falhas} acompanhamento(s) precisam de atenção</Badge>
  if(hash==='#leitor'&&leitorLiberado)return <Navigate to="/app/agentes/leitor" replace/>
  return <>
-  <CabecalhoPagina titulo="Central de assistentes" descricao="Acompanhamento dos processos, pesquisa e análise em um só lugar."/>
+  <CabecalhoPagina titulo="Central de assistentes" selo={seloModulo&&<EtiquetaFuncionalidade tipo={seloModulo} className="shrink-0"/>} descricao="Acompanhamento dos processos, pesquisa e análise em um só lugar."/>
   {centralConsultasInternasAtivas()&&<AcessoCentral/>}
   {estados.isError?<Card className="mb-4 p-3 text-sm">Não foi possível atualizar o estado dos agentes. <button className="underline" onClick={()=>estados.refetch()}>Tentar novamente</button></Card>:falhas>0||fila>0?<div className="mb-4 flex flex-wrap gap-2 text-sm">{falhas>0&&(sentinelaLiberada?<Link to="/app/agentes/sentinela">{alertaFalhas}</Link>:alertaFalhas)}{fila>0&&<Badge cor="azul">{fila} na fila</Badge>}</div>:null}
   <div className="lf-assistentes mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-animacoes={animacoesPausadas ? 'pausadas' : 'ativas'}>
