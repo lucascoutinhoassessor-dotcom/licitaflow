@@ -29,7 +29,7 @@ telefone verificável, falhar fechado. Não usar o próprio dispositivo conectad
 
 ## Ensaios
 
-`node --test scripts/central-relay-handler.test.mjs` e
+`node --test scripts/central-relay-handler-checks.mjs` e
 `node scripts/central-whatsapp-individual-fixture.mjs`, em cópia isolada com PGlite,
 sem serviços reais. A fixture cruza o seletor do webhook, a ponte, a rota `/api/push` e
 os grants/cotas/recibos SQL, sem acesso por cliente ou pelo navegador real.

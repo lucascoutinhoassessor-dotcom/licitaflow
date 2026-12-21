@@ -24,7 +24,7 @@ jobs:
           python3 scripts/test-coletor-homologadas-independente.py
       - name: Validar relay da Central isolado
         run: |
-          node --test scripts/central-relay-handler.test.mjs
+          node --test scripts/central-relay-handler-checks.mjs
           node scripts/central-whatsapp-individual-fixture.mjs
       - run: npm test
       - run: npm run build
