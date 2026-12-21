@@ -5,8 +5,9 @@ import { Link } from 'react-router-dom'
 import ResumoEditaisHoje from '@/components/ResumoEditaisHoje'
 import AgendaSemana from '@/components/AgendaSemana'
 import { termosPerfil } from '@/lib/resumoEditais'
-import { useFiltrosLiberados } from '@/hooks/useModulos'
-import { modalidadesLiberadas } from '@/lib/filtrosLiberacao'
+import { useModulos } from '@/hooks/useModulos'
+import { estadoFiltro, modalidadesLiberadas } from '@/lib/filtrosLiberacao'
+import { portaisLiberados } from '@/lib/portaisVisibilidade'
 import { ArrowRight, ArrowUpRight, Briefcase, CalendarClock, CheckCircle2, Circle, FileCheck2, Gavel, Radar, Search } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
@@ -29,8 +30,16 @@ function saudacao() {
 export default function Painel() {
   const { user } = useAuth()
   const { org, empresas, empresa } = useOrg()
-  // As mesmas modalidades que a busca usa: o número do quadro bate com a lista ao clicar.
-  const { estados } = useFiltrosLiberados()
+  // O quadro e a lista partem das mesmas permissões. Vazio autorizado não equivale a todos.
+  const { estados, falha: erroRecorte } = useModulos()
+  const modalidades=estados==null?null:modalidadesLiberadas(estados)
+  const portais=estados==null?null:portaisLiberados(estados)
+  const links={
+    publicacao:estadoFiltro(estados,'filtro-publicacao')==='liberado',
+    uf:estadoFiltro(estados,'filtro-uf')==='liberado',
+    tipo:estadoFiltro(estados,'filtro-tipo-item')==='liberado',
+    valor:estadoFiltro(estados,'filtro-valor-total')==='liberado',
+  }
   const processos = useLista<Processo>('processos')
   const prazos = useLista<Prazo>('prazos', { filtro: (q) => q.eq('concluido', false), chave: ['abertos'], ordem: ['data_hora', true] })
   const docs = useLista<Documento>('documentos', { filtro: (q) => q.not('validade', 'is', null), chave: ['com-validade'], ordem: ['validade', true] })
@@ -96,7 +105,7 @@ export default function Painel() {
 
       {/* Panorama do dia (só para quem está logado) e agenda da equipe lado a lado. */}
       <div className="mb-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <ResumoEditaisHoje termos={termosPerfil(empresa?.palavras_chave)} modalidades={estados === null ? null : modalidadesLiberadas(estados)} />
+        <ResumoEditaisHoje termos={termosPerfil(empresa?.palavras_chave)} modalidades={modalidades?.length===0?['-1']:modalidades} portais={portais?.length===0?['-1']:portais} links={links} erroRecorte={erroRecorte} />
         <AgendaSemana prazos={prazos.data ?? []} processos={ativos} carregando={prazos.isPending || processos.isPending} />
       </div>
 
@@ -189,3 +198,4 @@ export default function Painel() {
     </>
   )
 }
+

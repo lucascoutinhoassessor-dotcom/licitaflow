@@ -3,14 +3,18 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { diaBrasilia, type ResumoEditais } from '@/lib/resumoEditais'
+import { chaveResumo, incorporarResumo } from '@/lib/resumoEditaisResiliente'
 import ResumoEditaisHoje from './ResumoEditaisHoje'
 const auth = vi.hoisted(() => ({ user: { id: 'cliente' } as { id: string } | null }))
+const acesso = vi.hoisted(() => ({org:{id:'org-a',suspensa:false},empresa:{id:'emp-a'}}))
 vi.mock('@/providers/AuthProvider', () => ({ useAuth: () => auth }))
-afterEach(() => { auth.user = { id: 'cliente' } })
-const resumo: ResumoEditais = { data: diaBrasilia(), editais: 304, itens: 1206, editaisComItens: 93, servicos: 143, materiais: 125, ate50mil: 96, ate250mil: 50, acima250mil: 126, atualizadoEm: new Date().toISOString(), cargaCompleta: true, pausadoAte: null }
-function render(dados?: ResumoEditais, termos = '') {
+vi.mock('@/providers/OrgProvider', () => ({ useOrg: () => acesso }))
+vi.mock('@/lib/supabase', () => ({ supabase: {} }))
+afterEach(() => { auth.user = { id: 'cliente' }; acesso.org.id='org-a'; acesso.empresa.id='emp-a' })
+const resumo: ResumoEditais = { data: diaBrasilia(), editais: 304, itens: 1206, editaisComItens: 93, servicos: 143, materiais: 125, ate50mil: 96, ate250mil: 50, acima250mil: 126, atualizadoEm: new Date().toISOString(), cargaCompleta: true, pausadoAte: null, valorTotal: 0, abremHoje: 0, naoDivulgado: 0, ufs: [] }
+function render(dados?: ResumoEditais, termos = '', {org='org-a',empresa='emp-a',usuario='cliente'}={}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  if (dados) qc.setQueryData(['resumo-editais-hoje', auth.user?.id, diaBrasilia(), termos, ''], dados)
+  if (dados) qc.setQueryData(chaveResumo(usuario,org,empresa,diaBrasilia(),termos,''), incorporarResumo(dados,dados.data,!!termos,undefined))
   const html = renderToStaticMarkup(<StaticRouter location="/app"><QueryClientProvider client={qc}><ResumoEditaisHoje termos={termos} /></QueryClientProvider></StaticRouter>)
   qc.clear(); return html
 }
@@ -26,7 +30,7 @@ describe('panorama exclusivo do painel', () => {
     expect(html).toContain('aria-valuenow="31"')
     expect(html).toContain('publicadas=hoje&amp;tipo=servicos')
     expect(html).toContain('publicadas=hoje&amp;faixa=ate250mil')
-    expect(html).toContain('em coleta')
+    expect(html).toContain('Em coleta')
     expect(html).toContain('Cadastre as palavras-chave')
   })
   it('mostra estados, sessões do dia e as compatíveis com a empresa', () => {
@@ -41,9 +45,17 @@ describe('panorama exclusivo do painel', () => {
     expect(html).toContain('Nenhuma licitação publicada hoje')
     expect(html).not.toContain('role="progressbar"')
   })
+  it('não reutiliza dados de outra organização, empresa ou pessoa no mesmo dia',()=>{
+    for(const chave of [{org:'org-b'},{empresa:'emp-b'},{usuario:'outro'}]) {
+      const html=render(resumo,'',chave)
+      expect(html).not.toContain('>304<')
+      expect(html).not.toContain('>1.206<')
+    }
+  })
   it('não apresenta números de outro dia como se fossem de hoje', () => {
     const html = render({ ...resumo, data: '2000-01-01', editais: 987654 })
     expect(html).not.toContain('987.654')
     expect(html).not.toContain('Ao vivo</span>')
   })
 })
+
