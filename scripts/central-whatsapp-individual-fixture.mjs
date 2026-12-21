@@ -8,7 +8,8 @@ const {criarRelayCentral,selecionarEventoConsultora}=await import('./consultora-
 
 const grupo='12036300012121@g.us', alheio='12036300012122@g.us', instancia='licitaforce', numero='5511999002222'
 const numeroServico='5511999004444'
-const a=await prepararBanco(grupo,numeroServico,numero), outro=await prepararBanco(alheio,numeroServico,'5511999000333')
+const bancoLegado={consultoraLegada:true}
+const a=await prepararBanco(grupo,numeroServico,numero,false,bancoLegado), outro=await prepararBanco(alheio,numeroServico,'5511999000333',false,bancoLegado)
 const q=a.q
 const chave='d'.repeat(64), servico='fixture-sem-segredo-real'
 const env={VERCEL_ENV:'production',LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO:'1',

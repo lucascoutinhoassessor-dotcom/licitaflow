@@ -17,7 +17,7 @@ grant usage on schema public, auth, storage to authenticated, anon, service_role
 for (const f of readdirSync('supabase/migrations').filter((x) => x.endsWith('.sql')).sort()) await db.exec(readFileSync('supabase/migrations/' + f, 'utf8'))
 
 
-export async function prepararBanco(grupo,dono,usuario,exemplos=false){
+export async function prepararBanco(grupo,dono,usuario,exemplos=false,{consultoraLegada=false}={}){
  const org=randomUUID(),uid=randomUUID(),empresa=randomUUID(),chave=createHash('sha256').update(randomUUID()).digest('hex')
  const q=async(sql,params=[])=> (await db.query(sql,params)).rows
  await q("insert into auth.users(id,email) values($1,$2)",[uid,uid+"@example.invalid"])
@@ -29,7 +29,9 @@ export async function prepararBanco(grupo,dono,usuario,exemplos=false){
  await q("update public.whatsapp_config set ativo=true,url='https://example.invalid',chave_cifrada='local',instancia='licitaforce',numero_conectado=$1",[dono])
  await q("insert into public.whatsapp_grupos(org_id,grupo_jid,status) values($1,$2,'criado')",[org,grupo])
  await q("insert into public.consultora_ponte(assinatura) values($1) on conflict(id) do update set assinatura=excluded.assinatura",[createHash('sha256').update(chave).digest('hex')])
- await q("insert into public.consultora_grupos(org_id,grupo,ativa,modo,nome,mercado,internos,executar,financeiro,limite) values($1,$2,true,'inteligente','Lia',true,$3,$3,$3,60)",[org,grupo,exemplos])
+ // O piloto individual usa o esquema legado publicado. Não carrega nem emula migrações experimentais.
+ if(consultoraLegada) await q("insert into public.consultora_grupos(org_id,grupo,ativa,limite) values($1,$2,true,60)",[org,grupo])
+ else await q("insert into public.consultora_grupos(org_id,grupo,ativa,modo,nome,mercado,internos,executar,financeiro,limite) values($1,$2,true,'inteligente','Lia',true,$3,$3,$3,60)",[org,grupo,exemplos])
  const chamar=async(path,op={})=>{
    const url=new URL(path,'https://example.invalid')
    const nome=url.pathname.split('/').at(-1)
