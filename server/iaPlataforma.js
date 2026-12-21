@@ -1,5 +1,7 @@
 import { cifrar, conversarIA, decifrar, encontrarModelo, lerFila, modelosDaFila, MODELO_VALIDO, PROVEDORES, PROVEDORES_CLIENTE, SERVICOS_FILA, testarChave } from './iaCliente.js'
 
+import { estadoSondaGemini, sondarGeminiDeveloper } from './iaSondaModelos.js'
+
 const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status })
 const json = async (r) => {
   const j = await r.json().catch(() => null)
@@ -9,7 +11,7 @@ const json = async (r) => {
 const publico = (c) => ({ provedor: c.provedor, modelo: c.modelo, modelos: c.modelos, disponiveis: c.disponiveis, final: c.final, ativa: c.ativa, limite_mensal: c.limite_mensal, updated_at: c.updated_at })
 
 /** A autorização master é conferida com o JWT do chamador, antes de acessar qualquer chave. */
-export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segredo, fetcher = fetch, usuario, excedeuLimite }) {
+export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segredo, fetcher = fetch, usuario, excedeuLimite, sondaAtiva = process.env.IA_SONDA_MODELOS_MASTER === '1' }) {
   if ((await json(await comoUsuario('rpc/is_platform_admin', { metodo: 'POST', corpo: {} }))) !== true) return res.status(403).json({ error: 'Acesso restrito ao master.' })
   const destino = req.query?.destino === 'agentes' ? 'agentes' : 'assistente'
   const tabela = destino === 'agentes' ? 'ia_chaves_agentes' : 'ia_chaves_plataforma'
@@ -20,6 +22,19 @@ export async function atenderIAPlataforma({ req, res, banco, comoUsuario, segred
   if (excedeuLimite?.('ia-plataforma', usuario, 20, 10 * 60_000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos.' })
   const c = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
   const provedor = String(c.provedor ?? '')
+  if (c.acao === 'sondar-disponibilidade') {
+    if (!sondaAtiva || req.method !== 'POST') return res.status(404).json({ error:'Sonda indisponível.' })
+    if (provedor !== 'google' || !['agentes','assistente'].includes(req.query?.destino) ||
+      Object.keys(c).some(k => k !== 'acao' && k !== 'provedor'))
+      return res.status(400).json({ error:'Selecione uma conexão Gemini existente. Não informe chave ou endereço.' })
+    res.setHeader?.('Cache-Control','no-store')
+    const [config] = await json(await banco(`${tabela}?provedor=eq.google&ativa=is.true&select=modelo,cifrada&limit=1`))
+    if (!config) return res.status(200).json(estadoSondaGemini('sem_conexao_ativa'))
+    let chave
+    try { chave = decifrar(config.cifrada, segredo) }
+    catch { return res.status(200).json(estadoSondaGemini('credencial_indisponivel')) }
+    return res.status(200).json(await sondarGeminiDeveloper({ chave, modelo:config.modelo, fetcher }))
+  }
   if (provedor === 'fila' && destino === 'agentes') return atenderFila({ c, res, banco, segredo, fetcher })
   if (!PROVEDORES_CLIENTE.includes(provedor)) throw erro(400, 'Escolha Gemini, ChatGPT ou Claude.')
   const [salva] = await json(await banco(`${tabela}?provedor=eq.${provedor}&select=*`))
