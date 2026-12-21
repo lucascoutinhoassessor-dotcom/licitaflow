@@ -1,3 +1,4 @@
+import { medirExecucaoPerfil } from './resumo-hoje-perfil-medida.js'
 // Base de editais no Turso (libSQL/SQLite, banco "licitaforce" em São Paulo).
 // O coletor grava aqui, direto do PNCP, os editais com proposta aberta e os itens dos que abrem em até 30 dias,
 // sem pesar no Postgres do Supabase (plano Nano, 500 MB). O Supabase cuida do login/permissões e dispara a
@@ -190,7 +191,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
   }
   /** Erro de uma resposta: vira BloqueioTurso se o Turso disse que o banco está bloqueado. */
   const falha = (erro) => ehBloqueio(erro) ? marcarBloqueio(erro) : Object.assign(new Error(`Turso: ${erro?.message ?? 'erro'}`), { status: 502 })
-  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false) {
+  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false, medirHttp) {
     const bloq = BLOQUEIO.get(base)
     if (bloq && bloq > Date.now()) throw new BloqueioTurso('Turso bloqueou o banco (cota do mês)', new Date(bloq).toISOString())
     const somar = []
@@ -215,6 +216,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
       const motivo = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : ''
       throw Object.assign(new Error(`Turso respondeu ${r.status}${motivo ? `: ${motivo.slice(0, 160)}` : ''}`), { status: 502 })
     }
+    if (medirHttp) medirHttp(r.status)
     BLOQUEIO.delete(base)
     if (somar.length && !j.results?.slice(requests.length, requests.length + somar.length).every((x) => x?.type === 'ok')) devolver()
     const c = consumoDaResposta(j)
@@ -244,14 +246,17 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     return j.results.slice(0, comandos.length)
   }
   /** Leitura de painel: uma resposta de erro não invalida os SELECTs vizinhos e não descarrega contadores. */
-  async function loteLeituraParcial(comandos, ms) {
+  async function loteLeituraParcial(comandos, ms, { medir = false } = {}) {
     if (comandos.some(([sql]) => !/^select\b/i.test(sql.trim()))) throw new TypeError('O lote do painel aceita apenas SELECT')
-    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true)
+    let http
+    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true, medir ? status => { http=status } : undefined)
     return comandos.map((_, i) => {
       const r = j.results?.[i]
       if (r?.type === 'error') return { erro: ehBloqueio(r.error) ? 'cota' : 'consulta' }
       if (r?.type !== 'ok' || !Array.isArray(r.response?.result?.cols) || !Array.isArray(r.response?.result?.rows)) return { erro: 'formato' }
-      try { return { linhas: linhas(r) } } catch { return { erro: 'formato' } }
+      try {
+        return { linhas: linhas(r), ...(medir ? { http, linhasLidas:r.response.result.rows_read } : {}) }
+      } catch { return { erro: 'formato' } }
     })
   }
   return {
@@ -1273,7 +1278,10 @@ export async function perfilHoje(turso, termos, agora = new Date(), mods = [], {
   const data = diaSP(agora.toISOString())
   const { onde, args } = montarFiltros({ busca: termos, situacao: 'publicacoes', inicio: data, fim: data, ...escopoResumo(mods,portais,excluirOrgaoCaixa) }, agora.toISOString())
   const sql = `select count(*) as n from (select 1 from editais e where ${onde.join(' and ')} limit ${LIMITE_CONTAGEM + 1})`
-  const [resultado] = ms ? await comPrazoResumo(() => turso.loteLeituraParcial([[sql, args]], ms), ms) : []
+  const resultado = ms ? await medirExecucaoPerfil(async()=>{
+    const [parcial] = await turso.loteLeituraParcial([[sql, args]], ms, { medir:true })
+    return parcial
+  },comPrazoResumo,ms) : undefined
   if (ms && resultado?.erro) throw Object.assign(new Error('Perfil do painel indisponível'), { motivo:resultado.erro })
   const [r] = ms ? resultado?.linhas ?? [] : await turso.consultar(sql, args)
   if (ms && !contagemResumo(r?.n)) throw Object.assign(new Error('Perfil do painel inválido'), { motivo:'formato' })
