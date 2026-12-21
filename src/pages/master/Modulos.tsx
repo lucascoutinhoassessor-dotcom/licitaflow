@@ -20,7 +20,7 @@ const ITENS_FIXOS: ModuloCatalogo[] = [
   ...CATALOGO_RECURSOS.map((r) => ({ id: r.id, rotulo: r.rotulo, descricao: r.descricao, grupo: `Funções · ${r.tela}`, icone: MousePointerClick })),
   ...CATALOGO_FILTROS.map((f) => ({ id: f.id, rotulo: f.rotulo, descricao: f.descricao, grupo: 'Filtros de Oportunidades', icone: SlidersHorizontal })),
   ...CATALOGO_PORTAIS.map(p => ({ id: p.id, rotulo: p.rotulo, grupo: 'Oportunidades · Portais de compras', icone: Globe, descricao: 'Controla a opção de filtro, o atalho e a presença na busca. Não apaga editais nem interrompe a coleta.' })),
-  ...CATALOGO_MODALIDADES.map((m) => ({ id: m.id, rotulo: m.rotulo, descricao: 'Editais desta modalidade em Oportunidades. "Plano/cliente" libera só para os planos e clientes escolhidos (pacotes).', grupo: 'Modalidades de licitação', icone: Gavel })),
+  ...CATALOGO_MODALIDADES.map((m) => ({ id: m.id, rotulo: m.rotulo, descricao: 'Em Oportunidades, uma modalidade oculta não aparece no seletor; em breve aparece desativada. Em "Plano/cliente", confira a prévia antes de salvar.', grupo: 'Modalidades de licitação', icone: Gavel })),
 ]
 
 const normalizarBusca = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
@@ -166,7 +166,7 @@ function PorCliente({ itens, grupos, filtros, semResultados, registros, orgs, ca
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge cor="azul">Plano: {nomePlano(org.plano)}</Badge>
         <Badge cor="verde">{abertas} de {itens.length} liberadas</Badge>
-        <span className="text-xs text-muted-foreground">Ligar aqui libera só para este cliente; desligar bloqueia só ele (os demais continuam como estão).</span>
+        <span className="text-xs text-muted-foreground">Ligar pode liberar avulso para este cliente. Antes de desligar uma modalidade herdada de um plano ou da liberação geral, confira o efeito sobre acessos futuros.</span>
       </div>
       {semResultados}
       {grupos.map(([grupo, mods]) => <section key={grupo}>
