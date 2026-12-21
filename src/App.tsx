@@ -1,4 +1,4 @@
-import { centralPainelAtivo } from '@/lib/centralGate'
+import { centralConsultasInternasAtivas, centralWhatsAppAtivo } from '@/lib/centralGate'
 const MercadosLayout = lazy(() => import('@/pages/mercados/MercadosLayout'))
 const MercadosInicio = lazy(() => import('@/pages/mercados/Inicio'))
 const MercadoPagina = lazy(() => import('@/pages/mercados/Mercado'))
@@ -256,8 +256,8 @@ export default function App() {
             <Route path="agentes/leitor" element={<GuardaLeitor><LeitorInicio /></GuardaLeitor>} />
             <Route path="agentes/leitor/:cnpj/:ano/:seq" element={<GuardaLeitor><LeitorEdital /></GuardaLeitor>} />
             <Route path="agentes/sentinela" element={<Sentinela />} />
-            {centralPainelAtivo() && <Route path="agentes/whatsapp" element={<AssistenteGrupo />} />}
-            {centralPainelAtivo() && <Route path="agentes/central" element={<AssistenteGrupo />} />}
+            {centralWhatsAppAtivo() && <Route path="agentes/whatsapp" element={<AssistenteGrupo />} />}
+            {centralConsultasInternasAtivas() && <Route path="agentes/central" element={<AssistenteGrupo />} />}
             <Route path="agentes/radar" element={<RadarAgente />} />
             <Route path="agentes/cotador" element={<CotadorInicio />} />
             <Route path="agentes/cotador/:processoId" element={<Cotador />} />
