@@ -1,2 +1,3 @@
 # Scripts de shell rodam no Linux (ex.: scripts/oracle-evolution/instalar.sh na Oracle): sempre LF.
 *.sh text eol=lf
+supabase/migrations/20261223*_central_*.sql text eol=lf

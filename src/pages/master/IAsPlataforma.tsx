@@ -1,3 +1,6 @@
+import { CentralAssistentesWhatsapp } from './CentralAssistentesWhatsapp'
+import { centralPainelAtivo } from '@/lib/centralGate'
+import {CotaGratuitaCentral} from './CotaGratuitaCentral'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import CentralInteligenciaDesativada from './CentralInteligenciaDesativada'
@@ -65,7 +68,7 @@ export default function IAsPlataforma() {
       <NavLink to="/master/ias-agentes" className={({ isActive }) => `rounded-full border px-4 py-2 ${isActive ? 'bg-primary text-primary-foreground' : 'text-primary'}`}>Agentes da plataforma</NavLink>
       <NavLink to="/master/ias" end className={({ isActive }) => `rounded-full border px-4 py-2 ${isActive ? 'bg-primary text-primary-foreground' : 'text-primary'}`}>Assistente dos clientes</NavLink>
     </nav>
-    {agentes && <CentralInteligenciaDesativada />}
+    {agentes && (centralPainelAtivo() ? <><CotaGratuitaCentral /><CentralAssistentesWhatsapp /></> : <CentralInteligenciaDesativada />)}
     <GuiaIA agentes={agentes} conexao={q.data?.find((c) => c.ativa)} />
     {agentes && q.isSuccess && <div className="mt-5"><FilaIAs key={q.data.find((x) => x.provedor === 'fila')?.updated_at ?? 'nova'} salva={q.data.find((x) => x.provedor === 'fila')} aoSalvar={async () => { await qc.invalidateQueries({ queryKey: ['master-ias-plataforma'] }) }} /></div>}
     {q.isLoading ? <Carregando /> : q.error ? <Aviso>{q.error.message}</Aviso> : <div className="mt-5 grid items-start gap-5 xl:grid-cols-3">

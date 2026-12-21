@@ -1,0 +1,60 @@
+const iso = d => d.toISOString().slice(0, 10)
+const soma = (d, dias) => { const n = new Date(d); n.setUTCDate(n.getUTCDate() + dias); return n }
+const brasilia = 'America/Sao_Paulo'
+const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+const informatica = /^(?:(?:produtos|equipamentos|suprimentos|materiais) de )?informatica$/
+export function filtrosCatalogo(f, agora = new Date()) {
+  // A tela usa as fronteiras dos dias de Brasília para abertura / fim de propostas.
+  const hoje = new Date(agora.toLocaleDateString('sv-SE', { timeZone: brasilia }) + 'T12:00:00Z')
+  const dow = hoje.getUTCDay() || 7
+  const segunda = soma(hoje, 8 - dow)
+  const primeiro = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() + 1, 1, 12))
+  const intervalos = [[hoje,hoje],[soma(hoje,1),soma(hoje,1)],[segunda,soma(segunda,6)],
+    [primeiro,new Date(Date.UTC(hoje.getUTCFullYear(),hoje.getUTCMonth()+2,0,12))],[hoje,soma(hoje,7-dow)]]
+  const [de,ate] = intervalos[f.dia] || []
+  return {
+    situacao:'abertas', busca:informatica.test(f.termo || '') ? 'informatica; computador; notebook; monitor; mouse; teclado; periferico; impressora' : f.termo || '',
+    uf:f.uf || '', ufs:f.uf ? [f.uf] : [], modalidades:f.modalidade ? [String(f.modalidade)] : [], portais:[],
+    minimo:f.min == null ? '' : String(f.min), aberturaDe:de ? iso(de) : '', aberturaAte:ate ? iso(ate) : '',
+  }
+}
+const utcBrasilia = valor => {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(valor)) return null
+  const n = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(valor) ? valor : valor + '-03:00')
+  return Number.isFinite(n) ? new Date(n).toISOString() : null
+}
+function item(c) {
+  return {controle:c.numeroControlePNCP, objeto:c.objetoCompra, orgao:c.orgaoEntidade?.razaoSocial,
+    uf:c.unidadeOrgao?.ufSigla, municipio:c.unidadeOrgao?.municipioNome, esfera:c.orgaoEntidade?.esferaId,
+    abertura:utcBrasilia(c.dataAberturaProposta), encerramento:utcBrasilia(c.dataEncerramentoProposta),
+    numero:c.numeroCompra, modalidade:c.modalidadeNome, valor:c.valorTotalEstimado}
+}
+const maxPaginas = 3
+const valido = x => x && Array.isArray(x.data) && Number.isSafeInteger(x.totalPaginas) && Number.isSafeInteger(x.totalRegistros)
+export async function consultarOportunidadesWhatsApp(f, lerPagina, agora = new Date()) {
+  const filtros = filtrosCatalogo(f, agora)
+  const extra = f.esfera || f.municipio
+  const lista = []
+  const vistos = new Set()
+  let resultado, parcial = false, paginas = 0
+  for (let pg = 1; pg <= (extra ? maxPaginas : 1); pg++) {
+    const r = await lerPagina(filtros, pg)
+    if (!valido(r)) throw Error('catalogo_resposta_invalida')
+    resultado ??= r
+    paginas = pg
+    for (const c of r.data) {
+      const x = item(c)
+      if (!x.controle || vistos.has(x.controle)) continue
+      vistos.add(x.controle)
+      if ((f.municipio && !x.municipio) || (f.esfera && !x.esfera)) parcial = true
+      if ((!f.municipio || norm(x.municipio) === norm(f.municipio)) && (!f.esfera || x.esfera === f.esfera)) lista.push(x)
+    }
+    if (pg >= r.totalPaginas || lista.length >= 3) break
+  }
+  const limitada = !!resultado.totalLimitado || resultado.catalogo?.carga_inicial_concluida === false
+  parcial ||= limitada || !!(extra && paginas < resultado.totalPaginas)
+  return {lista, total:extra ? lista.length : resultado.totalRegistros, parcial, totalLimitado:!!resultado.totalLimitado,
+    hoje:agora.toLocaleDateString('sv-SE',{timeZone:brasilia}), data_alvo:filtros.aberturaDe || null,
+    data_fim:filtros.aberturaAte !== filtros.aberturaDe ? filtros.aberturaAte || null : null, catalogo:true,
+    referencia:resultado.catalogo?.ultima_coleta_em ?? null}
+}

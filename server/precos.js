@@ -129,13 +129,15 @@ export function urlCompras(tipo, codigo, filtros = {}, pagina = 1) {
   return `${BASE}/${caminho}?${p}`
 }
 
-export async function buscarCompras(tipo, codigo, filtros, consultar = fetch) {
+export async function buscarCompras(tipo, codigo, filtros, opcoes = fetch) {
+  const { fetcher: consultar = fetch, signal } = typeof opcoes === 'function' ? { fetcher: opcoes } : opcoes
   const vistas = new Set()
   let repetidas = 0, esperado = null
   const todas = []
   let paginas = 1
   for (let pagina = 1; pagina <= Math.min(paginas, MAX_PAGINAS); pagina++) {
-    const r = await consultar(urlCompras(tipo, codigo, filtros, pagina), { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-precos' }, signal: AbortSignal.timeout(25000) })
+    const prazo = AbortSignal.timeout(25000)
+    const r = await consultar(urlCompras(tipo, codigo, filtros, pagina), { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-precos' }, signal: signal ? AbortSignal.any([signal, prazo]) : prazo })
     // A fonte responde 404 quando o item não tem compras no período: é resultado vazio, não falha.
     if (r.status === 404 && pagina === 1) return { todas: [], incompleto: false }
     if (!r.ok) throw Object.assign(new Error('A consulta de preços não respondeu. Tente novamente em instantes.'), { status: 502 })

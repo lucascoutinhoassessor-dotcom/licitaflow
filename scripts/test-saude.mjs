@@ -2,11 +2,13 @@
 // as migrações que ficaram sem aplicar. Roda a mesma consulta que o servidor manda ao banco de produção.
 // Uso: node scripts/test-saude.mjs
 import { PGlite } from '@electric-sql/pglite'
+import { authJwtFixture } from './auth-jwt-fixture.mjs'
 import { analisarMigracoes, avaliarMigracoes, lerMigracoes, planoDeCorrecao, sqlEmTransacao, sqlObjetosPresentes } from '../server/migracoes.js'
 
 const STUBS = `
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create schema storage;
+${authJwtFixture}
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
