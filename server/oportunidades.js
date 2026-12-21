@@ -16,7 +16,23 @@ import { consultarLogs, registrarLogs } from './logs-uso.js'
 import { novoReparo } from './auditoria-coleta.js'
 import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coletarRodada, CotaTurso, fetchPncp, FiltroInvalido, iminenciaPCPTurso, itensTurso, nivelConhecido, orgaosTurso, situacaoTurso } from './turso.js'
 import { peloMenos } from './turso-cota.js'
-import { modalidadesResumo, perfilHoje, resumoHoje } from './turso.js'
+import { MODALIDADES, comPrazoResumo, motivoResumo, perfilHoje, recorteResumoHoje, resumoHojeParcial } from './turso.js'
+import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
+
+const cacheResumoHoje = criarCacheResumoHoje()
+
+function recorteResumoAutorizado(q, estados = {}) {
+  const { mods, portais } = recorteResumoHoje(q?.mods, q?.portais)
+  const filtros = filtrarPortaisDaBusca({portais}, estados)
+  const temConfiguracao = Object.keys(estados).some(k=>k.startsWith('modalidade-'))
+  const autorizadas = MODALIDADES.filter(m=>!temConfiguracao || estados['modalidade-'+m]==='liberado')
+  const modalidades = (mods.length?mods:autorizadas).filter(m=>autorizadas.includes(m)).sort((a,b)=>a-b)
+  return {
+    mods:modalidades.length && filtros.portais.length ? modalidades : [-1],
+    portais:[...filtros.portais].sort(),
+    excluirOrgaoCaixa:filtros.excluirOrgaoCaixa,
+  }
+}
 
 async function rpcServico(fetcher, base, chave, nome, corpo) {
   const r = await fetcher(`${base}/rest/v1/rpc/${nome}`, { method: 'POST', headers: { apikey: chave, Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(10000) })
@@ -101,26 +117,44 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       // a resposta HTTP continua no-store e só é entregue depois de validar a sessão.
       if (acao === 'turso-resumo-hoje') {
         if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
+        const vence = Date.now()+13_000
         const usuario = await sessao()
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         if (!turso) return res.status(503).json({ error: 'Base de editais indisponível.' })
-        const dia = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
-        // Modalidades liberadas no plano do cliente: poucos conjuntos diferentes, então o cache por conjunto segue barato.
-        const mods = modalidadesResumo(req.query?.mods)
-        const r = await emCache('turso-resumo-hoje', `${env.TURSO_DATABASE_URL}:${dia}:${mods.join(',')}`, 5 * 60_000, () => resumoHoje(turso, new Date(), mods), 20)
-        // Palavras-chave da empresa ativa (separadas por ";"): conta as do dia que combinam. Opcional, com cache por termos.
-        const termos = String(req.query?.termos ?? '').trim().slice(0, 300)
-        let perfil = null, perfilIndisponivel = false
-        if (termos && !excedeuLimite('turso-resumo-perfil', usuario, 20)) {
+        const agora = new Date()
+        const dia = agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+        let estados
+        if (req.query?.org != null) {
           try {
-            perfil = await emCache('turso-resumo-perfil', `${env.TURSO_DATABASE_URL}:${dia}:${mods.join(',')}:${termos.toLowerCase()}`, 10 * 60_000, () => perfilHoje(turso, termos, new Date(), mods), 200)
-          } catch (e) {
-            // O total público já foi confirmado; uma falha no recorte opcional
-            // não o torna inválido. A tela distingue indisponível de zero.
-            perfilIndisponivel = !(e instanceof FiltroInvalido)
+            estados = await comPrazoResumo(
+              () => portaisDaOrganizacao({base,anon,token,org:req.query.org,fetcher}),
+              Math.max(1,Math.min(3500,vence-Date.now()-1000)),
+            )
+          } catch(e) {
+            console.warn('[turso-resumo-hoje]', { etapas:[{etapa:'escopo',motivo:e?.status===403?'acesso':motivoResumo(e)}] })
+            return res.status(e?.status===403 || e?.status===400?403:503).json({error:'Não foi possível confirmar o acesso ao resumo.'})
           }
         }
-        return res.status(200).json(perfil ? { ...r, perfil } : perfilIndisponivel ? { ...r, perfilIndisponivel } : r)
+        // O recorte legado (sem org) só consulta agregados públicos e não carrega cache de outra organização.
+        const recorte = recorteResumoAutorizado(req.query, estados)
+        const { mods, portais, excluirOrgaoCaixa } = recorte
+        const disponivel = Math.max(1, vence - Date.now())
+        const opcoes = {portais, excluirOrgaoCaixa}
+        const principal = cacheResumoHoje(env.TURSO_DATABASE_URL, dia, recorte, () => resumoHojeParcial(turso, agora, mods, {
+          ...opcoes,msPrincipal:Math.min(disponivel,3300),msComplementos:Math.min(disponivel,2300),
+        }))
+        const termos = String(req.query?.termos ?? '').trim().slice(0, 300)
+        const perfil = !termos || excedeuLimite('turso-resumo-perfil', usuario, 20) ? Promise.resolve(null) :
+          emCache('turso-resumo-perfil-privado', JSON.stringify([env.TURSO_DATABASE_URL, usuario, req.query?.org??null, dia, recorte, termos]), 10*60_000,
+            () => perfilHoje(turso, termos, agora, mods, { ...opcoes, ms:Math.min(disponivel,1400) }), 200).catch(e => {
+              const motivo = ['consulta','formato','cota'].includes(e?.motivo) ? e.motivo : motivoResumo(e)
+              console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'perfil', motivo }], indisponiveis:1 })
+              return null
+            })
+        const [dados, recortePerfil] = await Promise.all([principal, perfil])
+        return res.status(200).json(recortePerfil ? { ...dados, perfil:recortePerfil } : termos ? {
+          ...dados, perfilIndisponivel:true, indisponiveis:[...(dados.indisponiveis??[]),'perfil'],
+        } : dados)
       }
 
       const ehMaster = async () => {
@@ -289,6 +323,10 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       }
       return res.status(400).json({ error: 'Ação inválida' })
     } catch (e) {
+      if (acao === 'turso-resumo-hoje') {
+        console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'rota', motivo:motivoResumo(e) }] })
+        return res.status(503).json({ error:'Resumo de editais temporariamente indisponível.' })
+      }
       if (e instanceof FiltroInvalido) return res.status(400).json({ error: e.message })
       // Banco bloqueado pelo Turso (cota estourada): cada endereço responde de um jeito que o app já sabe tratar.
       if (e instanceof BloqueioTurso) {

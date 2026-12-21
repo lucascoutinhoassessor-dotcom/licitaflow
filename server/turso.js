@@ -190,12 +190,12 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
   }
   /** Erro de uma resposta: vira BloqueioTurso se o Turso disse que o banco está bloqueado. */
   const falha = (erro) => ehBloqueio(erro) ? marcarBloqueio(erro) : Object.assign(new Error(`Turso: ${erro?.message ?? 'erro'}`), { status: 502 })
-  async function enviar(requests, ms = 25000, descarregar = false) {
+  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false) {
     const bloq = BLOQUEIO.get(base)
     if (bloq && bloq > Date.now()) throw new BloqueioTurso('Turso bloqueou o banco (cota do mês)', new Date(bloq).toISOString())
     const somar = []
     const lidas = pend.lidas, escritas = pend.escritas
-    if ((lidas || escritas) && (descarregar || lidas >= 100_000 || escritas >= 2_000 || Date.now() - pend.em >= 60_000)) {
+    if (!somenteLeitura && (lidas || escritas) && (descarregar || lidas >= 100_000 || escritas >= 2_000 || Date.now() - pend.em >= 60_000)) {
       const k = chavesConsumo(cicloAtual(new Date(), cota.diaCiclo).chave)
       for (const [chave, n] of [[k.lidas, lidas], [k.escritas, escritas]]) if (n) { const [sql, args] = comandoSomar(chave, n); somar.push({ type: 'execute', stmt: { sql, args: args.map(valor) } }) }
       // Reserva já: dois pedidos ao mesmo tempo não somam o mesmo consumo duas vezes. Se falhar, devolve.
@@ -243,8 +243,19 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     if (erro) throw falha(erro.error)
     return j.results.slice(0, comandos.length)
   }
+  /** Leitura de painel: uma resposta de erro não invalida os SELECTs vizinhos e não descarrega contadores. */
+  async function loteLeituraParcial(comandos, ms) {
+    if (comandos.some(([sql]) => !/^select\b/i.test(sql.trim()))) throw new TypeError('O lote do painel aceita apenas SELECT')
+    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true)
+    return comandos.map((_, i) => {
+      const r = j.results?.[i]
+      if (r?.type === 'error') return { erro: ehBloqueio(r.error) ? 'cota' : 'consulta' }
+      if (r?.type !== 'ok' || !Array.isArray(r.response?.result?.cols) || !Array.isArray(r.response?.result?.rows)) return { erro: 'formato' }
+      try { return { linhas: linhas(r) } } catch { return { erro: 'formato' } }
+    })
+  }
   return {
-    pipeline, transacao, cota,
+    pipeline, transacao, cota, loteLeituraParcial,
     /** O que esta instância já leu/escreveu e ainda não somou no banco. */
     pendente: () => ({ lidas: pend.lidas, escritas: pend.escritas }),
     consultar: async (sql, args) => linhas((await pipeline([[sql, args]]))[0]),
@@ -1133,42 +1144,139 @@ export function modalidadesResumo(valor) {
   return lista.length === TODAS_MODALIDADES.length ? [] : lista
 }
 
+export function recorteResumoHoje(valorMods, valorPortais) {
+  const normalizar = (v) => String(v ?? '').split(',').map(p=>p.trim()).filter(Boolean)
+  const origemMods = normalizar(valorMods), origemPortais = normalizar(valorPortais)
+  const escolhidos = origemMods.includes('-1') ? [-1] : modalidadesResumo(origemMods.join(','))
+  const mods = origemMods.length && !escolhidos.length && !origemMods.some(x=>TODAS_MODALIDADES.includes(Number(x))) ? [-1] : escolhidos
+  const portais = [...new Set(origemPortais.filter(p=>IDS_PORTAIS.includes(p)))].sort()
+  // -1 explícito (ou seleção totalmente inválida) jamais amplia o recorte.
+  if (mods.includes(-1) || origemPortais.includes('-1') || (origemPortais.length && !portais.length)) return { mods:[-1], portais:[] }
+  return { mods, portais }
+}
+const escopoResumo = (mods, portais, excluirOrgaoCaixa) => ({ ...(mods.length?{modalidades:mods}:{}), ...(portais.length?{portais}: {}), ...(excluirOrgaoCaixa?{excluirOrgaoCaixa:true}:{}) })
+
 /**
  * Só agrega o dia atual pelo índice de publicação; não lê os documentos/itens individuais.
  * `mods` = modalidades liberadas no plano do cliente (a busca esconde as outras): os números batem com a lista.
  */
-export async function resumoHoje(turso, agora = new Date(), mods = []) {
+function consultasResumoHoje(agora, mods, portais, excluirOrgaoCaixa) {
   const data = diaSP(agora.toISOString())
   const de = inicioDiaSP(data), ate = fimDiaSP(data)
   // Tipo e faixas usam as mesmas regras da busca (montarFiltros): o número do cartão bate com a lista ao clicar.
   // Valor 0 ou ausente = não divulgado (fica fora das faixas, como no filtro de valor).
   const tipo = "coalesce(nullif(tipo_itens, ''), tipo_objeto, '')"
   const porMod = mods.length ? ` and modalidade in (${mods.map(() => '?').join(',')})` : ''
-  const [[r], ufs, [abertura], estado] = await turso.lote([
+  const escopo = Array.isArray(portais) ? escopoResumo(mods,portais,excluirOrgaoCaixa) : null
+  const publicados = escopo ? montarFiltros({ ...escopo, situacao:'publicacoes', inicio:data, fim:data }, agora.toISOString()) :
+    { onde:["e.publicacao >= ?", "e.publicacao < ?"], args:[de,ate,...mods] }
+  const sessoes = escopo ? montarFiltros({ ...escopo, aberturaDe:data, aberturaAte:data }, agora.toISOString()) :
+    { onde:["e.encerramento >= ?", "e.encerramento < ?", "coalesce(e.situacao,1) = 1"], args:[agora.toISOString(),ate,...mods] }
+  const sufixo = escopo ? '' : porMod
+  return { data, comandos: [
     [`select count(*) as editais, coalesce(sum(quantidade_itens),0) as itens,
       coalesce(sum(itens_completos <> 0),0) as editaisComItens,
       coalesce(sum(instr(${tipo}, 'S') > 0),0) as servicos,
       coalesce(sum(instr(${tipo}, 'M') > 0),0) as materiais,
       coalesce(sum(valor > 0 and valor <= 50000),0) as ate50mil,
-      coalesce(sum(valor > 50000 and valor <= 250000),0) as ate250mil,
-      coalesce(sum(valor > 250000),0) as acima250mil,
+      coalesce(sum(valor ${escopo?'>= 50000.01':'> 50000'} and valor <= 250000),0) as ate250mil,
+      coalesce(sum(valor ${escopo?'>= 250000.01':'> 250000'}),0) as acima250mil,
       coalesce(sum(coalesce(valor, 0) = 0),0) as naoDivulgado,
       coalesce(sum(case when valor > 0 then valor else 0 end),0) as valorTotal
-      from editais where publicacao >= ? and publicacao < ?${porMod}`, [de, ate, ...mods]],
-    [`select uf, count(*) as n from editais where publicacao >= ? and publicacao < ?${porMod} and uf is not null and uf <> '' group by uf order by n desc, uf asc`, [de, ate, ...mods]],
+      from editais e where ${publicados.onde.join(' and ')}${sufixo}`, publicados.args],
+    [`select uf, count(*) as n from editais e where ${publicados.onde.join(' and ')}${sufixo} and e.uf is not null and e.uf <> '' group by uf order by n desc, uf asc`, publicados.args],
     // Sessões que ainda abrem hoje (índice de encerramento, só o resto do dia).
-    [`select count(*) as n from editais where encerramento >= ? and encerramento < ? and coalesce(situacao, 1) = 1${porMod}`, [agora.toISOString(), ate, ...mods]],
+    [`select count(*) as n from editais e where ${sessoes.onde.join(' and ')}${sufixo}`, sessoes.args],
     ["select chave, valor from coleta_estado where chave in ('ultima_coleta_em','carga_completa_em','pausado_ate')"],
-  ])
+  ] }
+}
+
+export async function resumoHoje(turso, agora = new Date(), mods = []) {
+  const { data, comandos } = consultasResumoHoje(agora, mods)
+  const [[r], ufs, [abertura], estado] = await turso.lote(comandos)
   const e = Object.fromEntries(estado.map(l => [l.chave, l.valor]))
   return { ...r, ufs: 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ').map(uf => ({ uf, n: Number(ufs.find(u => u.uf === uf)?.n ?? 0) })).sort((a, b) => b.n - a.n || a.uf.localeCompare(b.uf)), abremHoje: abertura?.n ?? 0, data, atualizadoEm: e.ultima_coleta_em ?? null, cargaCompleta: !!e.carga_completa_em, pausadoAte: e.pausado_ate ?? null }
 }
 
+const CAMPOS_RESUMO = ['editais','itens','editaisComItens','servicos','materiais','ate50mil','ate250mil','acima250mil','naoDivulgado','valorTotal','abremHoje','ufs']
+export { CAMPOS_RESUMO }
+const ESTADOS_RESUMO = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ')
+/** Timeout local também cobre adapters que não respeitam AbortSignal ou atrasam ao ler o corpo. */
+export async function comPrazoResumo(ler, ms) {
+  let timer
+  try {
+    return await Promise.race([
+      Promise.resolve().then(ler),
+      new Promise((_, rejeitar) => { timer = setTimeout(() => rejeitar(Object.assign(new Error('Tempo do painel'), { name:'TimeoutError' })), ms) }),
+    ])
+  } finally { clearTimeout(timer) }
+}
+export const motivoResumo = (e) => e instanceof BloqueioTurso ? 'cota' : e instanceof FiltroInvalido ? 'filtro' :
+  e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'tempo' : 'transporte'
+const contagemResumo = (n) => Number.isSafeInteger(n) && n >= 0
+const moedaResumo = (v) => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?(e[-+]?\d+)?$/i.test(v) ? Number(v) : NaN
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+const inst = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) && Number.isFinite(Date.parse(v)) ? v : null
+
+/** Só o painel usa este caminho; agregados por faixa do índice, sem HTTP de portais nem escrita. */
+export async function resumoHojeParcial(turso, agora = new Date(), mods = [], { msPrincipal = 3300, msComplementos = 2300, portais = [], excluirOrgaoCaixa = false } = {}) {
+  const { data, comandos } = consultasResumoHoje(agora, mods, portais, excluirOrgaoCaixa)
+  const ler = (passos, ms) => comPrazoResumo(() => turso.loteLeituraParcial(passos, ms), ms)
+    .catch(e => passos.map(() => ({ erro: motivoResumo(e) })))
+  // A consulta principal não vai no mesmo lote das regiões, sessões ou estado da coleta.
+  // Uma consulta complementar lenta não pode cancelar um total já retornado.
+  const [principal, complementos] = await Promise.all([ler(comandos.slice(0, 1), msPrincipal), ler(comandos.slice(1), msComplementos)])
+  const [numeros] = principal ?? []
+  const [ufs, abertura, estado] = complementos ?? []
+  const dados = { data }
+  const falhas = []
+  const lerGrupo = (etapa, resposta, preencher) => {
+    if (resposta?.erro) { falhas.push({etapa, motivo:resposta.erro}); return }
+    if (!Array.isArray(resposta?.linhas) || !preencher(resposta.linhas)) falhas.push({etapa, motivo:'formato'})
+  }
+  lerGrupo('totais', numeros, (linhas) => {
+    const r = linhas[0]
+    if (linhas.length !== 1 || !r) return false
+    for (const nome of CAMPOS_RESUMO.slice(0, 9)) if (contagemResumo(r[nome])) dados[nome] = r[nome]
+    const valor = moedaResumo(r.valorTotal)
+    if (valor !== null) dados.valorTotal = valor
+    return CAMPOS_RESUMO.slice(0,10).every(nome => Object.hasOwn(dados,nome))
+  })
+  lerGrupo('ufs', ufs, (linhas) => {
+    const n = new Map()
+    for (const l of linhas) {
+      if (typeof l?.uf !== 'string' || !contagemResumo(l.n) || n.has(l.uf)) return false
+      n.set(l.uf,l.n)
+    }
+    dados.ufs = ESTADOS_RESUMO.map(uf=>({uf,n:n.get(uf)??0})).sort((a,b)=>b.n-a.n||a.uf.localeCompare(b.uf))
+    return true
+  })
+  lerGrupo('sessoes', abertura, (linhas) => {
+    if (linhas.length!==1 || !contagemResumo(linhas[0]?.n)) return false
+    dados.abremHoje = linhas[0].n
+    return true
+  })
+  lerGrupo('estado', estado, (linhas) => {
+    const valores = Object.fromEntries(linhas.filter(l=>typeof l?.chave==='string').map(l=>[l.chave,l.valor]))
+    dados.atualizadoEm = inst(valores.ultima_coleta_em)
+    dados.cargaCompleta = inst(valores.carga_completa_em) !== null
+    dados.pausadoAte = inst(valores.pausado_ate)
+    return true
+  })
+  return { dados, falhas }
+}
+
 /** Quantas licitações publicadas hoje citam as palavras-chave da empresa (mesma busca da tela; para em 1.000). */
-export async function perfilHoje(turso, termos, agora = new Date(), mods = []) {
+export async function perfilHoje(turso, termos, agora = new Date(), mods = [], { ms, portais = [], excluirOrgaoCaixa = false } = {}) {
   const data = diaSP(agora.toISOString())
-  const { onde, args } = montarFiltros({ busca: termos, situacao: 'publicacoes', inicio: data, fim: data, ...(mods.length ? { modalidades: mods } : {}) })
-  const [r] = await turso.consultar(`select count(*) as n from (select 1 from editais e where ${onde.join(' and ')} limit ${LIMITE_CONTAGEM + 1})`, args)
+  const { onde, args } = montarFiltros({ busca: termos, situacao: 'publicacoes', inicio: data, fim: data, ...escopoResumo(mods,portais,excluirOrgaoCaixa) }, agora.toISOString())
+  const sql = `select count(*) as n from (select 1 from editais e where ${onde.join(' and ')} limit ${LIMITE_CONTAGEM + 1})`
+  const [resultado] = ms ? await comPrazoResumo(() => turso.loteLeituraParcial([[sql, args]], ms), ms) : []
+  if (ms && resultado?.erro) throw Object.assign(new Error('Perfil do painel indisponível'), { motivo:resultado.erro })
+  const [r] = ms ? resultado?.linhas ?? [] : await turso.consultar(sql, args)
+  if (ms && !contagemResumo(r?.n)) throw Object.assign(new Error('Perfil do painel inválido'), { motivo:'formato' })
   const n = r?.n ?? 0
   return { data, compativeis: Math.min(n, LIMITE_CONTAGEM), limitado: n > LIMITE_CONTAGEM }
 }
