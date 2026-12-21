@@ -10,7 +10,10 @@ vi.mock('@/components/PlanoDeHoje', () => ({ default: () => null }))
 vi.mock('@/components/RecomendadasRadar', () => ({ default: () => null }))
 vi.mock('@/components/ResumoEditaisHoje', () => ({ default: () => null }))
 vi.mock('@/components/AgendaSemana', () => ({ default: () => null }))
-vi.mock('@/hooks/useModulos', () => ({ useFiltrosLiberados: () => ({ estados: null }) }))
+vi.mock('@/hooks/useModulos', () => ({
+  useFiltrosLiberados: () => ({ estados: null }),
+  useModulos: () => ({ estados: null, falha: false }),
+}))
 vi.mock('@/hooks/useDados', () => ({ useLista: () => ({ data: [] }) }))
 vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: 1 }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
