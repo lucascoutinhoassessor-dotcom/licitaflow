@@ -150,19 +150,21 @@ $$;
 
 create or replace function public.central_reservar_interacao(p_token text,p_evento text,p_ator text,p_ferramenta text)
 returns uuid language plpgsql security definer set search_path='' as $$
-declare c licitaflow_central.conectores; a licitaflow_central.assistentes; k uuid; dia date;
+declare c licitaflow_central.conectores; a licitaflow_central.assistentes; k uuid; v_dia date;
 begin
  select * into c from licitaflow_central.conector(p_token);
  if c.id is null or p_evento is null or p_evento !~ '^[A-Za-z0-9_-]{4,128}$'
   or p_ator is null or p_ator !~ '^[a-f0-9]{64}$' then return null; end if;
  -- Serializa reservas/limite e faz a pausa aprovada no Master prevalecer.
+ -- Mantém a cota compartilhada com a leitura privada do painel (inclusive para o piloto).
  select * into a from licitaflow_central.assistentes where id=c.assistente_id for update;
  if not found or (select id from licitaflow_central.conector(p_token)) is distinct from c.id
   or not licitaflow_central.pode(c,p_ator,p_ferramenta) then return null; end if;
- dia:=(now() at time zone 'America/Sao_Paulo')::date;
- if (select count(*) from licitaflow_central.interacoes i where i.assistente_id=a.id and i.dia_brasilia=dia)>=(case when c.piloto_whatsapp_revisao is null then a.limite_diario else least(a.limite_diario,3) end) then return null; end if;
+ v_dia:=(now() at time zone 'America/Sao_Paulo')::date;
+ if (select count(*) from licitaflow_central.interacoes i where i.assistente_id=a.id and i.dia_brasilia=v_dia)
+   +(select count(*) from licitaflow_central.leituras_privadas_uso cp where cp.assistente_id=a.id and cp.dia=v_dia)>=(case when c.piloto_whatsapp_revisao is null then a.limite_diario else least(a.limite_diario,3) end) then return null; end if;
  insert into licitaflow_central.interacoes(assistente_id,org_id,empresa_id,conector_id,evento_entrada,ator_hash,ferramenta,dia_brasilia)
- values(a.id,c.org_id,c.empresa_id,c.id,p_evento,p_ator,p_ferramenta,dia)
+ values(a.id,c.org_id,c.empresa_id,c.id,p_evento,p_ator,p_ferramenta,v_dia)
  on conflict(conector_id,evento_entrada) do nothing returning id into k;
  return k;
 end $$;
