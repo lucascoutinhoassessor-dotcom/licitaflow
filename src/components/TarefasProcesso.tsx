@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, ListChecks, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
+import { Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { BadgePrazo } from '@/components/Situacoes'
 import { TextoIA } from '@/components/TextoIA'
 import { ProgressoTarefas } from '@/components/ProgressoTarefas'
@@ -57,9 +57,10 @@ function EscolherSugestoes({ processo, inicial, nota, aoTerminar }: { processo: 
     setCriando(true)
     try {
       let aprovadas = marcadas
-      if (marcadas.some(s => s.origem === 'ia')) {
+      if (marcadas.length) {
         // A revisão pode ficar aberta enquanto outra aba grava tarefas ou prazos.
-        // Releia pelo login atual antes de criar complementos; falhe sem gravar se não puder conferir.
+        // Releia pelo login atual e não grave se não for possível conferir os dados.
+        const recuperacao = marcadas.some(s => s.origem === 'modelo')
         const [tarefasAtuais, prazosAtuais] = await Promise.all([
           supabase.from('tarefas').select('titulo', { count: 'exact' }).eq('org_id', org.id).eq('processo_id', processo.id),
           supabase.from('prazos').select('titulo', { count: 'exact' }).eq('org_id', org.id).eq('processo_id', processo.id),
@@ -68,6 +69,12 @@ function EscolherSugestoes({ processo, inicial, nota, aoTerminar }: { processo: 
           if (resultado.error || !resultado.data || resultado.count !== resultado.data.length) {
             throw new Error('Não foi possível conferir as tarefas e os prazos atuais. Nenhuma sugestão foi criada. Tente novamente.')
           }
+        }
+        if (recuperacao && tarefasAtuais.data?.length) {
+          await qc.invalidateQueries({ queryKey: ['tarefas'] })
+          toast.info('O processo já tem tarefas. O checklist não foi recriado.')
+          aoTerminar()
+          return
         }
         const existentes = new Set([...(tarefasAtuais.data ?? []), ...(prazosAtuais.data ?? [])].map(x => chaveTituloTarefa(x.titulo)))
         aprovadas = marcadas.filter(s => {
@@ -162,8 +169,12 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
 
   const existentes = () => [...(q.data ?? []).map((t) => t.titulo), ...(prazos.data ?? []).map((p) => p.titulo)]
 
+  const tarefasVazias = q.isSuccess && !q.isFetching && q.data.length === 0
+  const podeRecuperar = podeEditar && tarefasVazias && prazos.isSuccess && !prazos.isFetching
+
   function abrirChecklist() {
-    setRevisao({ titulo: 'Checklist pronta', lista: sugestoesPadrao(processo.data_abertura, existentes(), new Date(), processo.modalidade) })
+    if (!podeRecuperar) return
+    setRevisao({ titulo: 'Revisar checklist padrão', lista: sugestoesPadrao(processo.data_abertura, existentes(), new Date(), processo.modalidade) })
   }
 
   async function planejarComIA() {
@@ -190,6 +201,7 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
   }
 
   if (q.isLoading) return <Carregando />
+  if (q.isError && !q.data?.length) return <Aviso>Não foi possível carregar as tarefas. Atualize a página para tentar novamente.</Aviso>
   const abertas = (q.data ?? []).filter((t) => t.status !== 'concluida')
   const feitas = (q.data ?? []).filter((t) => t.status === 'concluida')
   const ordenadas = [...abertas.sort((a, b) => (a.vencimento ?? '9').localeCompare(b.vencimento ?? '9')), ...feitas]
@@ -199,21 +211,23 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
       <ProgressoTarefas tarefas={q.data ?? []} />
       {podeEditar && (
         <div className="mb-3 flex flex-wrap justify-end gap-2">
-          <Button tamanho="sm" variante="contorno" onClick={abrirChecklist}><ListChecks className="h-4 w-4" /> Checklist pronta</Button>
           <Button
             tamanho="sm" variante="contorno" onClick={planejarComIA} carregando={planejando} disabled={!ia}
-            title={ia ? 'A sua IA lê o processo e o edital e monta tarefas, prazos e uma anotação' : 'Ligue a sua IA (Claude, Gemini ou ChatGPT) no robô para usar'}
+            title={ia ? 'Sua IA lê o processo e o edital e sugere complementos para você aprovar' : 'Ligue a sua IA (Claude, Gemini ou ChatGPT) no robô para usar'}
           >
-            <Sparkles className="h-4 w-4" /> {planejando ? 'Planejando…' : 'Planejar com IA'}
+            <Sparkles className="h-4 w-4" /> {planejando ? 'Gerando sugestões…' : 'Complementar com IA'}
           </Button>
           <Button tamanho="sm" onClick={() => setNova(true)}><Plus className="h-4 w-4" /> Nova tarefa</Button>
         </div>
       )}
-      {podeEditar && !ia && (q.data?.length ?? 0) === 0 && (
-        <p className="mb-3 text-right text-xs text-muted-foreground">Para o "Planejar com IA", ligue a sua IA no robô do canto da tela.</p>
+      {podeEditar && !ia && tarefasVazias && (
+        <p className="mb-3 text-right text-xs text-muted-foreground">Para complementar com IA, ligue a sua IA no robô do canto da tela.</p>
       )}
       {ordenadas.length === 0 ? (
-        <Vazio icone={ListChecks} titulo="Nenhuma tarefa" texto="Use a checklist pronta (ler edital, certidões, cotação, proposta, sessão…) ou peça para a sua IA montar o plano a partir do edital." />
+        tarefasVazias ? (
+          <Vazio icone={ListChecks} titulo="Nenhuma tarefa" texto={podeRecuperar ? 'Se este processo ficou sem tarefas, revise o checklist padrão e confirme o que quer incluir.' : 'Este processo ainda não tem tarefas cadastradas.'}
+            acao={podeRecuperar && <Button tamanho="sm" variante="contorno" onClick={abrirChecklist}><ListChecks className="h-4 w-4" /> Revisar checklist padrão</Button>} />
+        ) : <Carregando />
       ) : (
         <Card className="divide-y divide-border overflow-hidden border-primary/30">
           {ordenadas.map((t) => {
