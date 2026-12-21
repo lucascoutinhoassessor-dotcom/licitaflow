@@ -190,7 +190,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
   }
   /** Erro de uma resposta: vira BloqueioTurso se o Turso disse que o banco está bloqueado. */
   const falha = (erro) => ehBloqueio(erro) ? marcarBloqueio(erro) : Object.assign(new Error(`Turso: ${erro?.message ?? 'erro'}`), { status: 502 })
-  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false) {
+  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false, sinalExterno) {
     const bloq = BLOQUEIO.get(base)
     if (bloq && bloq > Date.now()) throw new BloqueioTurso('Turso bloqueou o banco (cota do mês)', new Date(bloq).toISOString())
     const somar = []
@@ -204,7 +204,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     const devolver = () => { if (somar.length) { pend.lidas += lidas; pend.escritas += escritas } }
     let r, j
     try {
-      r = await fetcher(`${base}/v2/pipeline`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [...requests, ...somar, { type: 'close' }] }), signal: AbortSignal.timeout(ms) })
+      r = await fetcher(`${base}/v2/pipeline`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [...requests, ...somar, { type: 'close' }] }), signal: sinalExterno ? AbortSignal.any([sinalExterno, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms) })
       j = await r.json().catch(() => null)
     } catch (e) { devolver(); throw e }
     if (!r.ok || !j) {
@@ -244,9 +244,9 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     return j.results.slice(0, comandos.length)
   }
   /** Leitura de painel: uma resposta de erro não invalida os SELECTs vizinhos e não descarrega contadores. */
-  async function loteLeituraParcial(comandos, ms) {
+  async function loteLeituraParcial(comandos, ms, signal) {
     if (comandos.some(([sql]) => !/^select\b/i.test(sql.trim()))) throw new TypeError('O lote do painel aceita apenas SELECT')
-    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true)
+    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true, signal)
     return comandos.map((_, i) => {
       const r = j.results?.[i]
       if (r?.type === 'error') return { erro: ehBloqueio(r.error) ? 'cota' : 'consulta' }
@@ -1274,11 +1274,11 @@ export async function resumoHojeParcial(turso, agora = new Date(), mods = [], { 
 }
 
 /** Quantas licitações publicadas hoje citam as palavras-chave da empresa (mesma busca da tela; para em 1.000). */
-export async function perfilHoje(turso, termos, agora = new Date(), mods = [], { ms, portais = [], excluirOrgaoCaixa = false } = {}) {
+export async function perfilHoje(turso, termos, agora = new Date(), mods = [], { ms, signal, portais = [], excluirOrgaoCaixa = false } = {}) {
   const data = diaSP(agora.toISOString())
   const { onde, args } = montarFiltros({ busca: termos, situacao: 'publicacoes', inicio: data, fim: data, ...escopoResumo(mods,portais,excluirOrgaoCaixa) }, agora.toISOString())
   const sql = `select count(*) as n from (select 1 from editais e where ${onde.join(' and ')} limit ${LIMITE_CONTAGEM + 1})`
-  const [resultado] = ms ? await comPrazoResumo(() => turso.loteLeituraParcial([[sql, args]], ms), ms) : []
+  const [resultado] = ms ? await comPrazoResumo(() => turso.loteLeituraParcial([[sql, args]], ms, signal), ms) : []
   if (ms && resultado?.erro) throw Object.assign(new Error('Perfil do painel indisponível'), { motivo:resultado.erro })
   const [r] = ms ? resultado?.linhas ?? [] : await turso.consultar(sql, args)
   if (ms && !contagemResumo(r?.n)) throw Object.assign(new Error('Perfil do painel inválido'), { motivo:'formato' })
