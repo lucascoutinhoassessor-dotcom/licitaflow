@@ -19,27 +19,24 @@ describe('cache privado do perfil de hoje', () => {
     expect(ler).toHaveBeenCalledTimes(1)
   })
 
-  it('limita repetição de falha por 30s e se recupera sem alterar o limite da consulta', async () => {
-    let agora = 0
-    const cache = criarCachePerfilHoje({ agoraMs:() => agora })
+  it('compartilha apenas a falha concorrente e tenta de novo imediatamente', async () => {
+    const cache = criarCachePerfilHoje()
     const ler = vi.fn<() => Promise<typeof zero | null>>().mockResolvedValueOnce(null).mockResolvedValue(zero)
     expect(await Promise.all([cache(chave, ler), cache(chave, ler)])).toEqual([null,null])
-    agora = 29_999
-    expect(await cache(chave, ler)).toBeNull()
     expect(ler).toHaveBeenCalledTimes(1)
-    agora = 30_000
     expect(await cache(chave, ler)).toEqual(zero)
     expect(ler).toHaveBeenCalledTimes(2)
   })
 
-  it('não compartilha contagem nem cooldown entre dia, sessão de usuário, empresa, escopo, termos ou base', async () => {
+  it('não compartilha contagem nem falha concorrente entre dia, sessão de usuário, empresa, escopo, termos ou base', async () => {
     const cache = criarCachePerfilHoje()
     const outraChave = [
       {dia:'2026-12-22'}, {usuario:'B'}, {org:'Y'}, {org:null}, {termos:'caneta'}, {base:'segunda'},
       {recorte:{...chave.recorte,mods:[-1]}}, {recorte:{...chave.recorte,portais:['outros']}},
       {recorte:{...chave.recorte,excluirOrgaoCaixa:false}},
     ]
-    expect(await cache(chave, async () => null)).toBeNull()
+    let falhar: (valor:null) => void = () => {}
+    const original = cache(chave, () => new Promise<null>(resolve => { falhar = resolve }))
     for (const mudanca of outraChave) {
       const k = {...chave,...mudanca}
       const resultado = {...zero,data:k.dia,compativeis:2}
@@ -47,6 +44,8 @@ describe('cache privado do perfil de hoje', () => {
       expect(await cache(k, ler)).toEqual(resultado)
       expect(ler).toHaveBeenCalledTimes(1)
     }
-    expect(await cache(chave, async () => zero)).toBeNull()
+    falhar(null)
+    expect(await original).toBeNull()
+    expect(await cache(chave, async () => zero)).toEqual(zero)
   })
 })

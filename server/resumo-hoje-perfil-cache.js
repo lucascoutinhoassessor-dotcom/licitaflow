@@ -8,8 +8,10 @@ export function criarCachePerfilHoje({ capacidade = 200, agoraMs = Date.now } = 
     if (atual?.expira > agoraMs()) return atual.valor
     if (emAndamento.has(chave)) return emAndamento.get(chave)
     const trabalho = Promise.resolve().then(ler).then(valor => {
+      // Não memorize falhas: um clique manual pode recuperar assim que o Turso voltar.
+      if (valor === null) return null
       respostas.delete(chave)
-      respostas.set(chave, { valor, expira: agoraMs() + (valor === null ? 30_000 : 10 * 60_000) })
+      respostas.set(chave, { valor, expira: agoraMs() + 10 * 60_000 })
       if (respostas.size > capacidade) respostas.delete(respostas.keys().next().value)
       return valor
     })
