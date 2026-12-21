@@ -92,7 +92,6 @@ export const GRUPOS_NAV: GrupoNav[] = [
         icone: Gavel,
         descricao: 'Funil e kanban dos processos: captação, análise, proposta, disputa, habilitação, recurso e resultado, com itens, preços-limite e linha do tempo.',
       },
-      { rota: '/app/tarefas', rotulo: 'Tarefas', icone: ListChecks, descricao: 'Abra, edite e conclua as tarefas da equipe e as criadas pela IA.' },
       {
         rota: '/app/prazos',
         rotulo: 'Agenda e prazos',
@@ -200,8 +199,11 @@ export const NAV_CONTA: ItemNav[] = [
   { rota: '/app/configuracoes', rotulo: 'Configurações', icone: Settings },
 ]
 
+// Metadados do link legado: ainda é usado pelo assistente para tarefas sem processo.
+const TAREFAS_LEGADO: ItemNav = { rota: '/app/tarefas', rotulo: 'Tarefas', icone: ListChecks, descricao: 'Abra, edite e conclua as tarefas da equipe e as criadas pela IA.' }
+
 /** Lista plana de todos os módulos (usada pela página "em breve"). */
-export const NAV_PRINCIPAL: ItemNav[] = [PAINEL, ...GRUPOS_NAV.flatMap((g) => g.itens), IA, ...NAV_CONTA]
+export const NAV_PRINCIPAL: ItemNav[] = [PAINEL, ...GRUPOS_NAV.flatMap((g) => g.itens), IA, ...NAV_CONTA, TAREFAS_LEGADO]
 
 const ICONES_ABAS = { abertas: Radar, desertas: ListX, iminencia: FileX2, localizar: FileSearch }
 
