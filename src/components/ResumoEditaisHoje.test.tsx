@@ -33,12 +33,17 @@ describe('panorama exclusivo do painel', () => {
     expect(html).toContain('Em coleta')
     expect(html).toContain('Cadastre as palavras-chave')
   })
-  it('mostra estados, sessões do dia e as compatíveis com a empresa', () => {
+  it('mostra estados, prazos de propostas e as compatíveis com a empresa', () => {
     const html = render({ ...resumo, abremHoje: 37, ufs: [{ uf: 'MG', n: 40 }, { uf: 'SP', n: 22 }], perfil: { data: diaBrasilia(), compativeis: 12, limitado: false } }, 'limpeza;pneus')
-    expect(html).toContain('37 sessões ainda hoje')
+    expect(html).toContain('37 prazos de propostas terminam hoje')
     expect(html).toContain('publicadas=hoje&amp;uf=SP')
     expect(html).toContain('>12<')
     expect(html).toContain('busca=limpeza%3Bpneus')
+  })
+  it.each([[0, '0 prazos de propostas terminam hoje'], [1, '1 prazo de propostas termina hoje']] as const)('apresenta a contagem %s dos prazos sem confundir com sessões', (abremHoje, rotulo) => {
+    const html = render({ ...resumo, abremHoje })
+    expect(html).toContain(rotulo)
+    expect(html).not.toContain('sessões ainda hoje')
   })
   it('mostra vazio sem uma falsa cobertura de 100%', () => {
     const html = render({ ...resumo, editais: 0, editaisComItens: 0, itens: 0 })

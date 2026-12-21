@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ArrowUpRight, Clock3, Gavel, Info, Layers, MapPin, Package, RefreshCw, Sparkles, Target, Wrench } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Clock3, Info, Layers, MapPin, Package, RefreshCw, Sparkles, Target, Wrench } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/providers/AuthProvider'
 import { useOrg } from '@/providers/OrgProvider'
@@ -13,6 +13,9 @@ import { lerPaginaItensPublicadosHoje } from '@/lib/itensPublicadosHoje'
 
 const destino=(filtro='')=>'/app/oportunidades?publicadas=hoje'+(filtro?'&'+filtro:'')
 const numero=(n:number|undefined)=>n===undefined?'—':n.toLocaleString('pt-BR')
+// A métrica legada abremHoje usa o encerramento do recebimento de propostas, não a sessão.
+const rotuloPrazosHoje=(n:number|undefined)=>n===undefined?'— Prazos de propostas que terminam hoje':
+  n===1?'1 prazo de propostas termina hoje':`${numero(n)} prazos de propostas terminam hoje`
 const compacto=(v:number)=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1})
 const foco='focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
 
@@ -129,7 +132,7 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
         </Cartao>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300">
           <div>Valor estimado: {ind?.valorTotal?compacto(ind.valorTotal.valor):'—'}{msg('valorTotal','text-xs text-slate-300')}</div>
-          <div><span className="inline-flex items-center gap-1"><Gavel className="h-3.5 w-3.5"/>{numero(ind?.abremHoje?.valor)} sessões ainda hoje</span>{msg('abremHoje','text-xs text-slate-300')}</div>
+          <div><span className="inline-flex items-center gap-1"><Clock3 aria-hidden="true" className="h-3.5 w-3.5"/>{rotuloPrazosHoje(ind?.abremHoje?.valor)}</span>{msg('abremHoje','text-xs text-slate-300')}</div>
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-4">
