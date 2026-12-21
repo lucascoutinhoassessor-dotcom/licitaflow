@@ -22,6 +22,10 @@ jobs:
         run: |
           node --test scripts/test-coletar-candidata-pca.mjs scripts/test-coletar-pca-csv.mjs scripts/test-validar-snapshot-mercado.mjs scripts/test-integracao-carga-mercado.mjs
           python3 scripts/test-coletor-homologadas-independente.py
+      - name: Validar relay da Central isolado
+        run: |
+          node --test scripts/central-relay-handler.test.mjs
+          node scripts/central-whatsapp-individual-fixture.mjs
       - run: npm test
       - run: npm run build
         env:

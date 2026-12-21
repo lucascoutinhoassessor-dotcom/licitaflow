@@ -23,7 +23,8 @@ export function mesmoEscopoWhatsAppIndividual(v, s){
 
 export async function eventoWhatsAppIndividual(b,{env,chave,chamar,rotear,agora=Date.now}){
   const s=escopoWhatsAppIndividual(env)
-  if(!s||b?.instancia!==s.instancia||typeof rotear!=='function')return negar()
+  const servico=telefone(env.LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO)
+  if(!s||!servico||b?.instancia!==s.instancia||b.audiencia_protocolo!=='completa-v1'||typeof rotear!=='function')return negar()
   try {
     return await eventoGrupoPiloto(b,{chave,grupoPiloto:s.grupo,orgPiloto:s.org,
       tokenHash:env.LF_CENTRAL_PILOT_TOKEN_SHA256,chamar,central:async (evento,a)=>{
@@ -36,15 +37,17 @@ export async function eventoWhatsAppIndividual(b,{env,chave,chamar,rotear,agora=
         if(!mesmoEscopoWhatsAppIndividual(grant,s)||grant.ativo!==true||grant.ferramenta!=='oportunidades'
           ||!UUID.test(grant.revisao??'')||!Number.isFinite(expira)||expira<=agora()||!autorizado
           ||!a.numeros.some(n=>telefone(n)===autorizado))return negar()
-        if (evento.tipo==='resultado') {
-          // Callback antigo pode não trazer autor: o banco ainda deve confirmar a revisão
-          // e o destinatário do evento previamente reservado. Não aceite destino do corpo.
-          if (evento.autor!=null&&telefone(evento.autor)!==autorizado) return negar()
-        } else if(evento.tipo!=='acesso'&&telefone(evento.autor)!==autorizado)return negar()
-        if(['pergunta','validar_envio'].includes(evento.tipo)
-          &&(!Array.isArray(evento.presentes)||evento.presentes.length!==1||telefone(evento.presentes[0])!==autorizado))return negar()
+        const audiencia=Array.isArray(evento.audiencia_grupo)?evento.audiencia_grupo.map(telefone):[]
+        if(servico===autorizado||telefone(a.dono)!==servico||telefone(evento.numero_servico)!==servico||
+          audiencia.length!==2||new Set(audiencia).size!==2||!audiencia.includes(autorizado)||!audiencia.includes(servico)||
+          telefone(evento.autor)!==autorizado||!Array.isArray(evento.presentes)||evento.presentes.length!==1||
+          telefone(evento.presentes[0])!==autorizado)return negar()
+        if(evento.tipo==='recibo'&&(env.LF_CENTRAL_WHATSAPP_RECIBO_INDIVIDUAL!=='1'||
+          evento.confirmacao_recibo!=='destinatario-confirmado-v1'||telefone(evento.destinatario)!==autorizado))return negar()
         const resposta=await rotear(evento,{...a,numeros:[grant.telefone],dono:grant.telefone},grant.revisao)
-        return resposta&&!resposta.json?.ignorar?resposta:negar()
+        if(!resposta||resposta.json?.ignorar)return negar()
+        return evento.tipo==='acesso'&&resposta.json?.central===true?
+          {...resposta,json:{...resposta.json,audiencia_protocolo:'completa-v1'}}:resposta
       }})
   } catch {
     return negar() // erro de RPC, permissão ou conector não aciona Consultora nem IA alternativa.

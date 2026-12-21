@@ -3,14 +3,18 @@ import {readFileSync} from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
 import {db,prepararBanco} from './consultora-banco-teste.mjs'
 import {criarHandler} from '../server/push.js'
+process.env.CONSULTORA_TOKEN='a'.repeat(64)
+const {criarRelayCentral,selecionarEventoConsultora}=await import('./consultora-docker.mjs')
 
 const grupo='12036300012121@g.us', alheio='12036300012122@g.us', instancia='licitaforce', numero='5511999002222'
-const a=await prepararBanco(grupo,numero,numero), outro=await prepararBanco(alheio,numero,'5511999000333')
+const numeroServico='5511999004444'
+const a=await prepararBanco(grupo,numeroServico,numero), outro=await prepararBanco(alheio,numeroServico,'5511999000333')
 const q=a.q
 const chave='d'.repeat(64), servico='fixture-sem-segredo-real'
 const env={VERCEL_ENV:'production',LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO:'1',
  LF_CENTRAL_FREE_PILOT_ORG:a.org,LF_CENTRAL_WHATSAPP_PILOTO_EMPRESA:a.empresa,LF_CENTRAL_WHATSAPP_PILOTO_USUARIO:a.uid,
  LF_CENTRAL_GRUPO_PILOTO:grupo,LF_CENTRAL_WHATSAPP_PILOTO_INSTANCIA:instancia,
+ LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:numeroServico,
  LF_CENTRAL_PILOT_TOKEN_SHA256:createHash('sha256').update(chave).digest('hex')}
 const base={grupo,instancia,org:a.org,empresa:a.empresa,usuario:a.uid}
 const cred={auth:true,role:'authenticated'}
@@ -49,7 +53,8 @@ async function req(acao,b,alterados={}){
  }
 }
 const master=(operacao,x={})=>req('wpp_central_piloto_individual',{...base,operacao,...x})
-const wa=(tipo,x={},e={})=>req('whatsapp-central-piloto',{tipo,grupo,instancia,protocolo_grupo:'central-piloto-v1',...x},e)
+const audiencia={autor:numero,numero_servico:numeroServico,presentes:[numero],audiencia_grupo:[numero,numeroServico],audiencia_protocolo:'completa-v1'}
+const wa=(tipo,x={},e={})=>req('whatsapp-central-piloto',{tipo,grupo,instancia,protocolo_grupo:'central-piloto-v1',...audiencia,...x},e)
 const expira=new Date(Date.now()+45*60_000).toISOString()
 const evento=()=>randomUUID()
 try{
@@ -83,6 +88,11 @@ try{
  assert.equal((await tela('retomar')).j.estado,'vinculado')
  const acesso=await wa('acesso')
  assert.equal(acesso.j.central,true)
+ assert.equal(acesso.j.audiencia_protocolo,'completa-v1')
+ assert.equal((await wa('acesso',{audiencia_grupo:[numero]})).c,404)
+ assert.equal((await wa('acesso',{numero_servico:numero})).c,404)
+ assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:numero})).c,404)
+ assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:''})).c,404)
  const id=evento(),pergunta='buscar oportunidades de papel em RJ amanhã'
  for(const x of [{grupo:alheio},{autor:'5511999000333'},{presentes:[numero,'5511999000333']},{protocolo_grupo:'legado'}]){
    const r=await wa('pergunta',{evento:id,autor:numero,pergunta,presentes:[numero],...x})
@@ -99,19 +109,38 @@ try{
  assert.equal(catalogo,0)
  // Limpeza apenas da leitura sintética, para exercitar entrega e cota do fluxo normal abaixo.
  await q('delete from licitaflow_central.leituras_privadas_uso where evento=$1',[eventoPrivado])
- const r=await wa('pergunta',{evento:id,autor:numero,pergunta,presentes:[numero]})
- assert.match(r.j.texto??'',/papel/i)
- assert.equal(catalogo,1)
- const valida=()=>wa('validar_envio',{evento:id,autor:numero,presentes:[numero]})
- assert.equal((await valida()).j.ok,true)
- const idProvedor=evento()
- const eventoRecibo=evento()
- const enviarRecibo=(autor)=>wa('recibo',{evento:eventoRecibo,id:idProvedor,autor,estado:'entrega',em:new Date().toISOString()})
- assert.ok((await enviarRecibo('5511999000333')).c===404)
- const envio=await wa('resultado',{evento:id,enviada:true,id:idProvedor})
- assert.equal(envio.j.ok,true)
+ const idProvedor=evento(), jid=n=>n+'@s.whatsapp.net'
+ let envios=0
+ const relay=criarRelayCentral({grupo,servico:numeroServico,token:chave,identidade:async()=>jid(numeroServico),
+  consultar:async()=>({id:grupo,size:2,participants:[{id:jid(numero)},{id:jid(numeroServico)}]}),
+  chamar:async (envelope,token)=>{
+   assert.equal(token,chave)
+   const {acao,...dados}=envelope
+   return (await req(acao,dados)).j
+  },
+  enviar:async (rota,corpo)=>{
+   envios++;assert.equal(rota,'message/sendText/'+instancia);assert.equal(corpo.number,grupo)
+   assert.match(corpo.text,/papel/i)
+   return {key:{id:idProvedor,remoteJid:grupo,fromMe:true},status:'PENDING'}
+  },
+ })
+ const upsert={instance:instancia,event:'messages.upsert',data:{messageTimestamp:Date.now()/1000,
+  key:{remoteJid:grupo,id,fromMe:false,participant:jid(numero)},message:{conversation:'Central: '+pergunta}}}
+ assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),'aceito')
+ assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),false)
+ assert.equal(envios,1);assert.equal(catalogo,1)
  assert.equal((await tela('status')).j.entregaEm,null)
- assert.equal((await enviarRecibo(numero)).j.ok,true)
+ const valida=()=>wa('validar_envio',{evento:id})
+ const enviarRecibo=(autor,extra={},e={})=>wa('recibo',{evento:id,id:idProvedor,autor,estado:'entrega',
+   em:new Date().toISOString(),...extra},e)
+ const prova={confirmacao_recibo:'destinatario-confirmado-v1',destinatario:numero}
+ const recibos={LF_CENTRAL_WHATSAPP_RECIBO_INDIVIDUAL:'1'}
+ assert.equal((await enviarRecibo(numero,prova)).c,404) // Evolution 2.3.8 sem recibo individual no runtime.
+ assert.equal((await enviarRecibo(numero,{},recibos)).c,404)
+ assert.equal((await enviarRecibo('5511999000333',prova,recibos)).c,404)
+ assert.equal((await enviarRecibo(numero,{...prova,destinatario:numeroServico},recibos)).c,404)
+ assert.equal((await tela('status')).j.entregaEm,null)
+ assert.equal((await enviarRecibo(numero,prova,recibos)).j.ok,true) // prova sintética de transporte futuro.
  assert.ok(Date.parse((await tela('status')).j.entregaEm)>0)
  const segundo=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
  assert.ok(segundo.c===404||segundo.j.ignorar);assert.equal(catalogo,1)
