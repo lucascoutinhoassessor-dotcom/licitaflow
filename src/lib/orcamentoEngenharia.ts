@@ -1,4 +1,11 @@
 import { calcularMemoriaBdi, type ComponentesBdi } from './memoriaBdi'
+import { itemAdotavel, type ItemReferenciaArquivo, type ReferenciaEngenhariaArquivo } from './referenciasEngenhariaArquivo'
+
+export type ProcedenciaOrcamento = {
+  fonte:'PRÓPRIA'; uf:string; competencia:string; regime:string; arquivo:string;
+  codigo:string; descricao:string; unidade:string; categoria:string; custoDecimal:string
+}
+export const LIMITE_ITENS_ORCAMENTO=60
 
 export type LinhaOrcamento = {
   id: number
@@ -11,6 +18,7 @@ export type LinhaOrcamento = {
   equipamentos: string
   outros: string
   mes: string
+  procedencia?: ProcedenciaOrcamento
 }
 
 const custos = ['materiais', 'maoObra', 'equipamentos', 'outros'] as const
@@ -35,6 +43,19 @@ export function decimalCusto(valor: string) {
 export function novaLinha(id: number): LinhaOrcamento {
   return {id, codigo: '', descricao: '', unidade: '', quantidade: '', materiais: '', maoObra: '', equipamentos: '', outros: '', mes: '1'}
 }
+
+export function incluirComposicaoPropria(linhas: LinhaOrcamento[], id:number, item:ItemReferenciaArquivo, lote:Omit<ReferenciaEngenhariaArquivo,'itens'>) {
+  if (linhas.length>=LIMITE_ITENS_ORCAMENTO || lote.fonte!=='PRÓPRIA' || !itemAdotavel(lote,item) || item.custoDecimal===null) return linhas
+  const base=novaLinha(id)
+  // Só descarta o placeholder vazio e inalterado; nenhuma linha preenchida é substituída.
+  const pristine=linhas.length===1 && JSON.stringify(linhas[0])===JSON.stringify(novaLinha(linhas[0].id))
+  const {codigo,descricao,unidade,categoria,custoDecimal}=item
+  const procedencia:ProcedenciaOrcamento={fonte:lote.fonte,uf:lote.uf,competencia:lote.competencia,regime:lote.regime,arquivo:lote.revisao,codigo,descricao,unidade,categoria,custoDecimal}
+  return [...(pristine?[]:linhas),{...base,codigo,descricao,unidade,outros:custoDecimal,procedencia}]
+}
+export const nomeRegimeReferencia=(r:string)=>r==='com_desoneracao'?'Com desoneração':r==='sem_desoneracao'?'Sem desoneração':'Não identificado'
+export const situacaoCustoReferencia=(l:Pick<LinhaOrcamento,'procedencia'> & {materiais:number;maoObra:number;equipamentos:number;outros:number})=>
+  l.procedencia && (l.materiais!==0||l.maoObra!==0||l.equipamentos!==0||l.outros!==Number(l.procedencia.custoDecimal))?'Personalizado pelo usuário':'Sem alteração no custo importado'
 
 export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string | ComponentesBdi) {
   const erros: string[] = []

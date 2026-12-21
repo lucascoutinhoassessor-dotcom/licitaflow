@@ -1,6 +1,6 @@
 import {strToU8, zipSync} from 'fflate'
 import {PDFDocument, StandardFonts, rgb, type PDFPage} from 'pdf-lib'
-import {formatarMoeda, formatarPercentual, type OrcamentoCalculado} from './orcamentoEngenharia'
+import {formatarMoeda, formatarPercentual, nomeRegimeReferencia, situacaoCustoReferencia, type OrcamentoCalculado} from './orcamentoEngenharia'
 
 import { CAMPOS_BDI, FORMULA_BDI, REFERENCIA_BDI, formatarTaxaBdi } from './memoriaBdi'
 
@@ -71,6 +71,8 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
   if (modelo.erros.length) throw new Error('Orçamento incompleto')
   const f:Record<string,Uint8Array> = {}
   const memoria = modelo.memoriaBdi
+  const comReferencia=modelo.linhas.some(x=>x.procedencia)
+  const origemCustos=comReferencia?'Arquivo próprio e/ou custos informados manualmente':'Custos informados manualmente'
   const nomes = ['Orçamento','Curva ABC','Cronograma', ...(memoria ? [NOME_MEMORIA] : []), 'Resumo','Composição de custos','Referências utilizadas']
   const abaResumo = nomes.indexOf('Resumo')+1
   const abaCustos = nomes.indexOf('Composição de custos')+1
@@ -83,7 +85,7 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
   })
   const prefixo = [[identificacao.titulo], [identificacao.empresa], ['CNPJ',identificacao.cnpj]]
   const total = a.length+6, linhaTotal=total+1
-  const notas = 'Edite as células azuis. Custos informados manualmente.'
+  const notas = 'Edite as células azuis. '+origemCustos+'.'
   const orcamento:Celula[][] = [...prefixo,['BDI',memoria ? fx("'"+NOME_MEMORIA+"'!B11",modelo.bdi) : modelo.bdi], [notas],cabecalhos[0],...a,
     ['TOTAL','','','','','','','','',fx('SUM(J7:J'+total+')',modelo.direto),fx('SUM(K7:K'+total+')',modelo.total)]]
   const grupos = new Map<string,number[]>()
@@ -123,7 +125,7 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
     ['Processo',identificacao.processo||'Não informado'],['Valor sem BDI',fx(lx('J'+linhaTotal),modelo.direto)],
     ['Acréscimo do BDI',fx('ROUND(B7-B5,2)',modelo.acrescimo)],['Valor final',fx(lx('K'+linhaTotal),modelo.total)],
     ['Taxa adotada',fx(lx('B4'),modelo.bdi)],['Método',memoria?'BDI calculado pelos componentes':textoFormula('IF(B8=0,"Sem acréscimo de BDI","Taxa de BDI informada")',modelo.bdi?'Taxa de BDI informada':'Sem acréscimo de BDI')],
-    ['Fonte dos custos','Custos informados manualmente'],['Para editar','Use a aba Orçamento. As células azuis são editáveis.']]
+    ['Fonte dos custos',origemCustos],['Para editar','Use a aba Orçamento. As células azuis são editáveis.']]
   const composicao:Celula[][] = [[identificacao.titulo],['Composição unitária pelos custos informados. Não representa uma composição analítica de catálogo.'],
     ['Código','Serviço','Unidade','Materiais','Mão de obra','Equipamentos','Outros','Total unitário'],
     ...modelo.linhas.map((x,i)=>{
@@ -131,9 +133,20 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
       return [textoFormula('IF('+lx('A'+n)+'="","",'+lx('A'+n)+')',x.codigo),textoFormula(lx('B'+n),x.descricao),textoFormula(lx('C'+n),x.unidade),
         fx(lx('E'+n),x.materiais),fx(lx('F'+n),x.maoObra),fx(lx('G'+n),x.equipamentos),fx(lx('H'+n),x.outros),fx(lx('I'+n),x.unitario)]
     })]
-  const referencias = [[identificacao.titulo],['Campo','Registro'],
-    ['Origem dos custos','Informação manual do usuário; nenhuma base oficial vinculada a este orçamento.'],
-    ['Competência e regime','Não informados. Sem BDI não equivale a sem desoneração.'],
+  const referencias:Celula[][] = [[identificacao.titulo],['Campo','Registro'],
+    ['Origem dos custos',comReferencia?'Arquivo próprio ou informação manual. Sem base oficial vinculada.':'Informação manual do usuário; nenhuma base oficial vinculada a este orçamento.'],
+    ['Competência e regime',comReferencia?'Veja os dados declarados no arquivo de cada linha abaixo. Sem BDI não equivale a sem desoneração.':'Não informados. Sem BDI não equivale a sem desoneração.'],
+    ...(comReferencia?[['Registro da exportação','O status de custo abaixo corresponde à geração. Alterações feitas diretamente no Excel não alteram esta trilha.']]:[]),
+    ...modelo.linhas.flatMap((x,i)=>{
+      const p=x.procedencia
+      return p?[
+        ['Linha '+(i+1)+' – arquivo próprio',p.arquivo], ['Código e serviço de origem',p.codigo+' · '+p.descricao],
+        ['Unidade e categoria de origem',p.unidade+(p.categoria?' · '+p.categoria:'')],
+        ['UF · competência · regime',p.uf+' · '+p.competencia+' · '+nomeRegimeReferencia(p.regime)],
+        ['Custo unitário original (R$)',Number(p.custoDecimal)],
+        ['Custo unitário adotado (R$)',x.unitario], ['Status de custo na geração',situacaoCustoReferencia(x)],
+      ]:[]
+    }),
     ...(memoria?[['Metodologia do BDI','CAIXA, FT 02.03 – Atendimento de Suspensivas de Engenharia. '+REFERENCIA_BDI]]:[])]
   const logo = identificacao.logo
   const tipo = logo?.tipo
@@ -157,7 +170,7 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
     [30,53,14,14,14,14,14,14,14,14],{titulo:'A1:J1',desenho:true}),f)
   arquivo('xl/worksheets/sheet'+abaCustos+'.xml',planilha(composicao,(i,j)=>i===0?6:i===2?1:i>=3&&j>=3?12:0,
     [16,50,12,16,16,16,16,17],{cabecalho:3,titulo:'A1:H1',mesclas:['A2:H2'],filtro:'A3:H'+(3+a.length)}),f)
-  arquivo('xl/worksheets/sheet'+abaRefs+'.xml',planilha(referencias,(i)=>i===0?6:i===1?1:0,[29,100],{titulo:'A1:B1'}),f)
+  arquivo('xl/worksheets/sheet'+abaRefs+'.xml',planilha(referencias,(i,j)=>i===0?6:i===1?1:j===1&&typeof referencias[i][j]==='number'?12:0,[32,100],{titulo:'A1:B1'}),f)
   desenharResumo(f,abaResumo,modelo)
   if (logo) {
     const relDraw = `<Relationships xmlns="${baseRel}"><Relationship Id="rId1" Type="${rel}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
@@ -280,7 +293,18 @@ export async function exportarOrcamentoPdf(modelo:OrcamentoCalculado, id:Identid
     resumo('Referência da fórmula: CAIXA, FT 02.03 – Atendimento de Suspensivas de Engenharia.')
     resumo('Taxas informadas pelo usuário. Confira o edital e o regime aplicável.')
   }
+  const refs=modelo.linhas.flatMap((x,i)=>x.procedencia?[{linha:i+1,valor:x,p:x.procedencia}]:[])
+  if(refs.length){
+    secao('Referências do orçamento')
+    resumo('Arquivo próprio, sem catálogo oficial vinculado. Regime de custos e BDI são independentes.')
+    tabela('Referências do orçamento',['Linha e origem','Referência declarada','Custo unitário e status'],[194,160,171],
+      refs.map(({linha,valor,p})=>[
+        'Linha '+linha+' · '+p.codigo+' · '+p.descricao+' · '+p.unidade+(p.categoria?' · '+p.categoria:'')+' · '+p.arquivo,
+        p.uf+' · '+p.competencia+' · '+nomeRegimeReferencia(p.regime),
+        'Original: '+p.custoDecimal+' BRL · Adotado: '+valor.unitario.toLocaleString('pt-BR',{maximumFractionDigits:4})+' BRL · '+situacaoCustoReferencia(valor),
+      ]))
+  }
   const pgs=pdf.getPages()
-  pgs.forEach((p,i)=>p.drawText(`LicitaForce · orçamento preliminar · custos informados manualmente   |   ${i+1} / ${pgs.length}`,{x:34,y:31,size:8,font:normal,color:cinza}))
+  pgs.forEach((p,i)=>p.drawText(`LicitaForce · orçamento preliminar · ${refs.length?'arquivo próprio e/ou custos manuais':'custos informados manualmente'}   |   ${i+1} / ${pgs.length}`,{x:34,y:31,size:8,font:normal,color:cinza}))
   return pdf.save()
 }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileSpreadsheet, Plus, Trash2 } from 'lucide-react'
-import { calcularOrcamento, formatarMoeda, formatarPercentual, novaLinha, type LinhaOrcamento } from '@/lib/orcamentoEngenharia'
+import { calcularOrcamento, decimalCusto, formatarMoeda, formatarPercentual, incluirComposicaoPropria, LIMITE_ITENS_ORCAMENTO, novaLinha, nomeRegimeReferencia, situacaoCustoReferencia, type LinhaOrcamento } from '@/lib/orcamentoEngenharia'
 import { CAMPOS_BDI, FORMULA_BDI, REFERENCIA_BDI, calcularMemoriaBdi, componentesBdiVazios, formatarTaxaBdi } from '@/lib/memoriaBdi'
 import { type IdentidadeOrcamento } from '@/lib/orcamentoEngenhariaExport'
 import { useOrg } from '@/providers/OrgProvider'
 import { Card } from '@/components/ui'
 import { toast } from 'sonner'
+import ReferenciasEngenhariaArquivo from './ReferenciasEngenhariaArquivo'
 import { solicitarDownloadLocal, revogarUrlLocalDepois } from '@/lib/baixarArquivoLocal'
 
 const input = 'mt-1 block min-w-0 w-full rounded-md border border-border bg-background p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
@@ -58,7 +59,7 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
   const porComponentes = habilitarBDI && modoBdi === 'componentes'
   const calculoBdi = porComponentes ? calcularMemoriaBdi(componentes) : null
   const r=calcularOrcamento(itens,habilitarBDI?(porComponentes?componentes:bdi):'0')
-  const editar=(id:number,key:keyof Omit<LinhaOrcamento,'id'>,valor:string)=>setItens((antigo)=>antigo.map(x=>x.id===id?{...x,[key]:valor}:x))
+  const editar=(id:number,key:typeof campos[number][0],valor:string)=>setItens((antigo)=>antigo.map(x=>x.id===id?{...x,[key]:valor}:x))
   const trocarLogo=async(f:File|undefined)=>{
     const seq=++versaoLogo.current
     setLogo(undefined);setLogoNome('')
@@ -122,7 +123,7 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
     <details>
       <summary className="cursor-pointer text-lg font-semibold">Planilhas de serviços e engenharia</summary>
       <p className="mt-2 text-sm text-muted-foreground">Composição de custos, orçamento com ou sem BDI, Curva ABC e etapas de execução. Nenhum dado é salvo na plataforma. Baixe antes de sair ou trocar de empresa.</p>
-      <p className="mt-2 text-sm text-muted-foreground">Nesta etapa, informe custos manualmente. A base de referências ainda não é importada: consulte <a className="underline" target="_blank" rel="noreferrer" href="https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx">SINAPI (Caixa)</a> e <a className="underline" target="_blank" rel="noreferrer" href="https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais/sistemas-de-custos/sicro/relatorios/relatorios-sicro">SICRO (DNIT)</a> para UF, competência e regime pertinentes.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Não há catálogo oficial instalado nesta aba. Consulte os portais oficiais <a className="underline" target="_blank" rel="noreferrer" href="https://www.rj.gov.br/emop/catalogos-emop">EMOP-RJ</a>, <a className="underline" target="_blank" rel="noreferrer" href="https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx">SINAPI (Caixa)</a> e <a className="underline" target="_blank" rel="noreferrer" href="https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais/sistemas-de-custos/sicro/relatorios/relatorios-sicro">SICRO (DNIT)</a>.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Título do orçamento <input className={input} value={titulo} maxLength={140} onChange={e=>setTitulo(e.target.value)} placeholder="Ex.: Manutenção predial" /></label>
         <label className="text-sm">Identificação do processo (opcional) <input className={input} value={processo} maxLength={100} onChange={e=>setProcesso(e.target.value)} placeholder="Ex.: Pregão 000/2026" /></label>
@@ -148,9 +149,19 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
         <p className="mt-2 text-sm" aria-live="polite">{calculoBdi?.memoria ? <>BDI calculado: <strong>{formatarTaxaBdi(calculoBdi.memoria.bdi)}</strong></> : 'O resultado aparece após o preenchimento dos componentes.'}</p>
       </fieldset>}
       <p className="mt-4 text-sm text-muted-foreground">Custos vazios não são considerados. Preencha pelo menos um custo por serviço; use 0 apenas para um valor realmente zero. Para dividir um serviço entre meses, distribua as quantidades em linhas separadas. O cronograma é de execução prevista, não de recebimento.</p>
+      <ReferenciasEngenhariaArquivo aoAdicionar={itens.length>=LIMITE_ITENS_ORCAMENTO?undefined:(item,lote)=>{
+        const id=proxima.current++
+        setItens(antigo=>incluirComposicaoPropria(antigo,id,item,lote))
+      }}/>
       <div className="mt-3 space-y-3">
         {itens.map((item,i)=><fieldset key={item.id} className="min-w-0 rounded-lg border border-border p-3">
           <legend className="px-1.5 text-sm font-medium">Item {i+1}</legend>
+          {item.procedencia&&<p className="mb-2 break-words text-sm text-muted-foreground">
+            Arquivo próprio · {item.procedencia.uf} · {item.procedencia.competencia} · {nomeRegimeReferencia(item.procedencia.regime)} · {
+              [item.materiais,item.maoObra,item.equipamentos,item.outros].some(v=>v.trim() && decimalCusto(v)===null) || !item.outros.trim() ? 'Revise o custo' :
+                situacaoCustoReferencia({...item,materiais:decimalCusto(item.materiais)??0,maoObra:decimalCusto(item.maoObra)??0,equipamentos:decimalCusto(item.equipamentos)??0,outros:decimalCusto(item.outros)??0})
+            }
+          </p>}
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {campos.map(([key,label])=><label key={key} className={key==='descricao'?'text-sm lg:col-span-2':'text-sm'}>{label}
               <input className={input} value={item[key]} inputMode={key==='mes'?'numeric':key==='descricao'||key==='unidade'||key==='codigo'?'text':'decimal'} maxLength={key==='descricao'?220:key==='unidade'||key==='codigo'?25:14} onChange={e=>editar(item.id,key,e.target.value)}/>
@@ -158,8 +169,8 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
           </div>
           <button className={btn+' mt-3'} aria-label={`Remover item ${i+1}`} disabled={itens.length===1} onClick={()=>setItens(itens.filter(x=>x.id!==item.id))}><Trash2 size={15}/> Remover</button>
         </fieldset>)}
-        <button className={btn} disabled={itens.length>=60} onClick={()=>{const id=proxima.current++;setItens(anteriores=>[...anteriores,novaLinha(id)])}}><Plus size={15}/> Adicionar item</button>
-        {itens.length>=60&&<p className="text-sm text-muted-foreground">Limite de 60 itens por orçamento nesta versão.</p>}
+        <button className={btn} disabled={itens.length>=LIMITE_ITENS_ORCAMENTO} onClick={()=>{const id=proxima.current++;setItens(anteriores=>anteriores.length>=LIMITE_ITENS_ORCAMENTO?anteriores:[...anteriores,novaLinha(id)])}}><Plus size={15}/> Adicionar item</button>
+        {itens.length>=LIMITE_ITENS_ORCAMENTO&&<p className="text-sm text-muted-foreground">Limite de 60 itens por orçamento nesta versão.</p>}
       </div>
       {tentar&&r.erros.length>0&&<ul role="alert" className="mt-4 list-inside list-disc text-sm text-red-500">{r.erros.map(x=><li key={x}>{x}</li>)}</ul>}
       {!r.erros.length&&<div className="mt-5 space-y-3 rounded-lg border border-border p-3 text-sm">
