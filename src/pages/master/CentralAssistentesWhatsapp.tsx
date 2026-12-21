@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { dimensoesHistorico, dimensoesMonitoramento, janelaMonitoramento, motivoMonitoramento, sinalMonitoramento, versaoMonitoramento, type MonitoramentoCentral } from '@/lib/centralMonitoramento'
 import { formatarDataHora } from '@/lib/format'
+import { criarRascunhoAssistenteCentral, restaurarPerfilTextualCentral } from '@/lib/centralConfiguracaoPadrao'
 import { Aviso, Badge, Button, Campo, Card, Input, Select, Textarea } from '@/components/ui'
 import {
   disponibilidadeFerramenta, erroCentral, ferramentasCentral, listarAssistentesCentral, listarEmpresasCentral, listarOperacaoAssistente, salvarAssistenteCentral,
@@ -42,7 +43,7 @@ export function CentralAssistentesWhatsapp() {
       ? <><Aviso>{erroCentral(assistentes.error, 'leitura')}</Aviso><Button variante="contorno" onClick={() => void assistentes.refetch()}>Tentar novamente</Button></>
       : assistentes.isPending ? <p role="status">Carregando a configuração da empresa…</p>
       : <>
-        <EditorAssistente key={empresa.id} empresa={empresa} assistente={assistente} onSalvando={setSalvando} recarregar={() => void assistentes.refetch()} />
+        <EditorAssistente key={empresa.org_id+':'+empresa.id} empresa={empresa} assistente={assistente} onSalvando={setSalvando} recarregar={() => void assistentes.refetch()} />
         <MatrizFerramentas assistente={assistente} />
         {assistente&&<CanalCentral key={'canal'+empresa.id+assistente.versao} empresa={empresa} assistente={assistente}/>}
         <MonitoramentoAssistente key={'monitor'+empresa.id} monitoramento={assistente?.monitoramento} />
@@ -59,10 +60,7 @@ function EditorAssistente({ empresa, assistente, onSalvando, recarregar }: {
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const [salva, setSalva] = useState(false)
-  const config = rascunho ?? assistente ?? {
-    nome: 'LicitaForce', status: 'desativado', personalidade: '', instrucoes: '',
-    limite_diario: 15, ferramentas: [], proativas: false, versao: 0,
-  }
+  const config = rascunho ?? assistente ?? criarRascunhoAssistenteCentral()
   const versaoMudou = !!rascunho && rascunho.versao !== (assistente?.versao ?? 0)
   const alterar = (dados: Partial<ConfigAssistente>) => {
     setRascunho({ ...config, ...dados })
@@ -90,6 +88,10 @@ function EditorAssistente({ empresa, assistente, onSalvando, recarregar }: {
       {assistente && <span className="text-sm text-muted-foreground">Revisão salva: {assistente.versao}</span>}
     </div>
     <fieldset disabled={salvando || versaoMudou} className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variante="contorno" onClick={() => alterar(restaurarPerfilTextualCentral(config))}>Restaurar padrão de texto</Button>
+        <span className="text-xs text-muted-foreground">Restaura nome, personalidade e instruções somente no rascunho. Não altera estado, ferramentas, plano, cota nem grupo.</span>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo rotulo="Nome do assistente" htmlFor="central-nome"><Input id="central-nome" value={config.nome} required maxLength={80} onChange={e => alterar({ nome: e.target.value })} /></Campo>
         <Campo rotulo="Estado configurado" htmlFor="central-status"><Select id="central-status" value={config.status} onChange={e => alterar({ status: e.target.value as EstadoAssistente })}>
@@ -136,7 +138,7 @@ export function MatrizFerramentas({ assistente }: { assistente?: AssistenteCentr
     <summary className="cursor-pointer py-3 font-medium">Disponibilidade das ferramentas</summary>
     <div className="space-y-3 pb-3">
       <p className="text-muted-foreground">Autorizar uma ferramenta acima não confirma que ela funciona. Leitura consulta dados. Sugestão orienta sem gravar. Execução altera dados ou envia mensagens.</p>
-      <p className="text-muted-foreground">Uma confirmação do backend não substitui as permissões do participante e da empresa nem comprova uma resposta no WhatsApp.</p>
+      <p className="text-muted-foreground">Este quadro usa evidências da integração para confirmar ferramentas; não verifica as consultas privadas no painel. Configuração, aceite de envio e entrega no WhatsApp são verificações distintas.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs" aria-label="Disponibilidade por ferramenta e operação">
           <thead><tr>
@@ -214,7 +216,7 @@ export function MonitoramentoAssistente({ monitoramento }: { monitoramento?: Mon
   return <details className="rounded-xl border px-3 text-sm">
     <summary className="cursor-pointer py-3 font-medium">Monitoramento da integração</summary>
     <div className="space-y-3 pb-3">
-      <p className="text-muted-foreground">Mostra somente sinais recentes verificados pelo backend para esta empresa. Um sinal não confirma os demais. Falta de informação não significa falha nem funcionamento.</p>
+      <p className="text-muted-foreground">Mostra somente sinais recentes da integração WhatsApp verificados para esta empresa. Consultas internas do painel não comprovam esses sinais. Falta de informação não significa falha nem funcionamento.</p>
       <h3 className="font-medium">Estado verificado da integração</h3>
       <SinaisMonitoramento monitoramento={monitoramento} agora={instante} />
       <h3 className="font-medium">Registros das últimas 24 horas</h3>
@@ -259,3 +261,4 @@ function SinaisMonitoramento({ monitoramento, agora, historico = false }: {
     })}
   </dl>
 }
+
