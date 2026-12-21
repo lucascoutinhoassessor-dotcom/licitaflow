@@ -89,6 +89,16 @@ try{
    assert.ok(r.c===404||r.j.ignorar)
  }
  assert.equal(catalogo,0)
+ // Uma leitura privada do painel já consumiu a cota de 1: WhatsApp não chama o catálogo.
+ const eventoPrivado=evento()
+ await q(`insert into licitaflow_central.leituras_privadas_uso(assistente_id,participante,evento,dia)
+  select id,$3,$4,(now() at time zone 'America/Sao_Paulo')::date from licitaflow_central.assistentes
+  where org_id=$1 and empresa_id=$2`,[a.org,a.empresa,a.uid,eventoPrivado])
+ const comCotaConsumida=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
+ assert.ok(comCotaConsumida.c===404||comCotaConsumida.j.ignorar)
+ assert.equal(catalogo,0)
+ // Limpeza apenas da leitura sintética, para exercitar entrega e cota do fluxo normal abaixo.
+ await q('delete from licitaflow_central.leituras_privadas_uso where evento=$1',[eventoPrivado])
  const r=await wa('pergunta',{evento:id,autor:numero,pergunta,presentes:[numero]})
  assert.match(r.j.texto??'',/papel/i)
  assert.equal(catalogo,1)
