@@ -18,6 +18,7 @@ import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coleta
 import { peloMenos } from './turso-cota.js'
 import { MODALIDADES, comPrazoResumo, motivoResumo, perfilHoje, recorteResumoHoje, resumoHojeParcial } from './turso.js'
 import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
+import { consultarPerfilComPrazo, consultarPerfilNaEspera } from './resumo-hoje-perfil-prazo.js'
 import { criarCachePerfilHoje } from './resumo-hoje-perfil-cache.js'
 import { listarItensPublicadosHoje } from './itens-publicados-hoje.js'
 
@@ -60,6 +61,19 @@ export function resultadoDaColetaManual(feitos) {
   return { p_estado: motivo ? 'parcial' : 'concluida', p_motivo: motivo, p_gravados: gravados }
 }
 
+function prepararJanelaEncerramento(filtros, estados) {
+  if (filtros.situacao === 'publicacoes' || filtros.incluirEncerradosNoIntervalo !== true) return {}
+  if (Object.keys(estados).some(k => k.startsWith('filtro-')) && estados['filtro-publicacao'] !== 'liberado')
+    throw Object.assign(new Error('A consulta de intervalo não está liberada para esta organização.'), { status: 403 })
+  if (Object.keys(estados).some(k => k.startsWith('modalidade-'))) {
+    const liberadas = Object.keys(estados).filter(k => /^modalidade-\d+$/.test(k) && estados[k] === 'liberado').map(k => k.slice(11))
+    const pedidas = Array.isArray(filtros.modalidades) && filtros.modalidades.length ? filtros.modalidades.map(String) : liberadas
+    const efetivas = pedidas.filter(m => liberadas.includes(m))
+    filtros.modalidades = efetivas.length ? efetivas : ['-1']
+  }
+  return { criterioPrazo: 'janela_encerramento' }
+}
+
 export function criarHandler({ fetcher = fetch, env = process.env, validarSessao = usuarioLogado, rodarColeta = coletarRodada, rodarMercados = coletarMercados, sessaoCompleta = (b, a, t) => dadosDaSessao(b, a, t, fetcher) } = {}) {
   const cachePerfilHoje = criarCachePerfilHoje()
   return async function handler(req, res) {
@@ -92,7 +106,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         try {
           if (!soEditais || trabalho.pedido) {
             // Espera as duas atividades existentes antes de liberar a próxima rodada, mesmo se uma falhar.
-            const [mercado, editais] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais })])
+            const [mercado, editais] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais, ...(env.TURSO_PUBLICACOES_REGIONAIS_UFS ? { ufsRegionais:env.TURSO_PUBLICACOES_REGIONAIS_UFS } : {}) })])
             if (editais.status === 'rejected') throw editais.reason
             fim = resultadoDaColetaManual(editais.value)
             resposta = { mercados: mercado.status === 'fulfilled' ? mercado.value : { erro: true }, feitos: editais.value }
@@ -119,7 +133,8 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       // Indicadores exclusivos do painel. O cache agregado no servidor evita recontagens;
       // a resposta HTTP continua no-store e só é entregue depois de validar a sessão.
       const detalhesHoje = acao === 'turso-itens-publicados-hoje'
-      if (acao === 'turso-resumo-hoje' || detalhesHoje) {
+      const soPerfilHoje = acao === 'turso-resumo-perfil-hoje'
+      if (acao === 'turso-resumo-hoje' || detalhesHoje || soPerfilHoje) {
         if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
         const vence = Date.now()+13_000
         const usuario = await sessao()
@@ -127,6 +142,9 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!turso) return res.status(503).json({ error: 'Base de editais indisponível.' })
         const agora = new Date()
         const dia = agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+        if (soPerfilHoje && (typeof req.query?.org !== 'string' || !req.query.org)) return res.status(403).json({error:'Organização necessária para ver o perfil.'})
+        if (soPerfilHoje && req.query?.data !== dia) return res.status(409).json({error:'O dia mudou. Atualize o painel.'})
+        if (soPerfilHoje && (typeof req.query?.termos !== 'string' || !req.query.termos.trim())) return res.status(400).json({error:'Palavras-chave necessárias para ver o perfil.'})
         if (detalhesHoje && typeof req.query?.org !== 'string') return res.status(403).json({error:'Organização necessária para ver os itens.'})
         let estados
         if (req.query?.org != null) {
@@ -160,22 +178,38 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         }
         const disponivel = Math.max(1, vence - Date.now())
         const opcoes = {portais, excluirOrgaoCaixa}
-        const principal = cacheResumoHoje(env.TURSO_DATABASE_URL, dia, recorte, () => resumoHojeParcial(turso, agora, mods, {
+        // O painel novo pede o perfil sozinho; consumidores antigos com termos mantêm a resposta combinada.
+        const principal = soPerfilHoje ? null : cacheResumoHoje(env.TURSO_DATABASE_URL, dia, recorte, () => resumoHojeParcial(turso, agora, mods, {
           ...opcoes,msPrincipal:Math.min(disponivel,3300),msComplementos:Math.min(disponivel,2300),
         }))
         const termos = String(req.query?.termos ?? '').trim().slice(0, 300)
-        const perfil = !termos || excedeuLimite('turso-resumo-perfil', usuario, 20) ? Promise.resolve(null) : cachePerfilHoje({
+        const limitado = !!termos && excedeuLimite('turso-resumo-perfil', usuario, 20)
+        if (soPerfilHoje && limitado) {
+          res.setHeader('Retry-After','60')
+          return res.status(429).json({error:'Muitas consultas. Aguarde um minuto.'})
+        }
+        const perfil = !termos || limitado ? Promise.resolve(null) : cachePerfilHoje({
           base:env.TURSO_DATABASE_URL, usuario, org:req.query?.org??null, dia, recorte, termos,
         }, async () => {
           try {
-            const medidas = await perfilHoje(turso, termos, agora, mods, { ...opcoes, ms:Math.min(disponivel,1400) })
+            const ler = (ms, signal) => perfilHoje(turso, termos, agora, mods, { ...opcoes, ms, signal })
+            const medidas = soPerfilHoje
+              ? await consultarPerfilComPrazo(Math.min(disponivel,6500), ler)
+              : await consultarPerfilNaEspera(principal, disponivel, ler)
             return { ...medidas, consultadoEm:new Date().toISOString() }
           } catch(e) {
             const motivo = ['consulta','formato','cota'].includes(e?.motivo) ? e.motivo : motivoResumo(e)
-            console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'perfil', motivo }], indisponiveis:1 })
+            console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'perfil', motivo }], indisponiveis:1, independente:soPerfilHoje })
             return null
           }
         })
+        if (soPerfilHoje) {
+          const dados = await perfil
+          if (!dados) return res.status(503).json({error:'Perfil temporariamente indisponível.'})
+          if (new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}) !== dia)
+            return res.status(409).json({error:'O dia mudou. Atualize o painel.'})
+          return res.status(200).json({data:dia,perfil:dados})
+        }
         const [dados, recortePerfil] = await Promise.all([principal, perfil])
         return res.status(200).json(recortePerfil ? { ...dados, perfil:recortePerfil } : termos ? {
           ...dados, perfilIndisponivel:true, indisponiveis:[...(dados.indisponiveis??[]),'perfil'],
@@ -293,7 +327,8 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
         const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
-        if (!filtros.portais.length) return res.status(200).json({data:[],totalRegistros:0,totalPaginas:0,orgaos:[],catalogo:{carga_inicial_concluida:true},detalhesPendentes:0})
+        const janela = prepararJanelaEncerramento(filtros, estadosPortais)
+        if (!filtros.portais.length) return res.status(200).json({data:[],totalRegistros:0,totalPaginas:0,orgaos:[],catalogo:{carga_inicial_concluida:true},detalhesPendentes:0,...janela})
         const pagina = Number(corpo.pagina) || 1
         // A chave incorpora o filtro efetivo, depois de confirmar a liberação.
         const chave = JSON.stringify([filtros, pagina])
@@ -306,7 +341,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!r.catalogo.carga_inicial_concluida) avisos.push('A carga inicial está em andamento; os resultados ainda são parciais.')
         // Encerrados (data passada ou busca por publicação) só existem no Turso: o Postgres não teria como responder.
         // Os itens dos encerrados não são guardados, então a cobertura de itens não vale aqui.
-        if (r.historico) { const { coberturaItens, comTermo, ...resposta } = r; return res.status(200).json({ ...resposta, catalogo: { ...resposta.catalogo, aviso: avisos.join(' ') || null } }) }
+        if (r.historico) { const { coberturaItens, comTermo, ...resposta } = r; return res.status(200).json({ ...resposta, ...janela, catalogo: { ...resposta.catalogo, aviso: avisos.join(' ') || null } }) }
         if (r.detalhesPendentes > Math.max(20, r.totalRegistros * 0.1)) avisos.push('Há itens em coleta; os filtros por item podem retornar resultados parciais.')
         // Palavra-chave também procura nos itens: comunica quando essa parte da cobertura ainda é parcial.
         if (r.comTermo && r.coberturaItens < 0.9) avisos.push('A busca já consulta os objetos dos editais; a pesquisa nos itens será ampliada conforme a coleta avança.')
@@ -327,11 +362,12 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
         const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
-        if (!filtros.portais.length) return res.status(200).json({orgaos: []})
+        const janela = prepararJanelaEncerramento(filtros, estadosPortais)
+        if (!filtros.portais.length) return res.status(200).json({orgaos: [], ...janela})
         const consulta = emCache('turso-orgaos', JSON.stringify(filtros), 5 * 60_000, () => orgaosTurso(turso, filtros), 300)
         consulta.catch(() => undefined)
         if (excedeuLimite('turso-orgaos', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto.' })
-        return res.status(200).json({ orgaos: await consulta })
+        return res.status(200).json({ orgaos: await consulta, ...janela })
       }
       if (acao === 'turso-itens') {
         const controle = String(req.query?.controle ?? '')
@@ -348,7 +384,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       }
       return res.status(400).json({ error: 'Ação inválida' })
     } catch (e) {
-      if (acao === 'turso-resumo-hoje') {
+      if (acao === 'turso-resumo-hoje' || acao === 'turso-resumo-perfil-hoje') {
         console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'rota', motivo:motivoResumo(e) }] })
         return res.status(503).json({ error:'Resumo de editais temporariamente indisponível.' })
       }

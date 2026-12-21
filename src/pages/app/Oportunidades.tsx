@@ -96,7 +96,7 @@ export default function Oportunidades() {
     if(a.tipo==='iminencia'){setAba('iminencia');return}
     if(a.tipo==='proximas'){
       // Editais que ainda vão abrir: troca período e portal e já pesquisa. Num dia só (hoje/amanhã) mostra também fim de semana e feriado.
-      const novo:Filtros={...f,situacao:'abertas',...periodoEntre(a.de,a.ate),portais:a.portal?[a.portal]:filtrosExtras.portais,diasUteis:a.de===a.ate?false:f.diasUteis,inverter:false}
+      const novo:Filtros={...f,situacao:'abertas',incluirEncerradosNoIntervalo:false,...periodoEntre(a.de,a.ate),portais:a.portal?[a.portal]:filtrosExtras.portais,diasUteis:a.de===a.ate?false:f.diasUteis,inverter:false}
       setAba('abertas');setAtalho(undefined);setF(novo);setPagina(1);setConsulta(novo);return
     }
     setAba('desertas');setAtalho(x=>({portal:a.portal,vez:(x?.vez??0)+1}))
@@ -141,7 +141,7 @@ export default function Oportunidades() {
   }
   /** Período rápido: troca as datas do modo atual (próximos N dias na abertura, últimos N na publicação) e já pesquisa. */
   function escolherPeriodo(dias:number|null) {
-    const novo:Filtros=fv.situacao==='publicacoes'?{...f,...periodoPublicacao(dias)}:{...f,situacao:'abertas',...periodoAbertura(dias)}
+    const novo:Filtros=fv.situacao==='publicacoes'?{...f,...periodoPublicacao(dias)}:{...f,situacao:'abertas',incluirEncerradosNoIntervalo:fv.incluirEncerradosNoIntervalo,...periodoAbertura(dias)}
     setF(novo);setPagina(1);setConsulta(novo)
   }
   /** Tira um filtro aplicado e refaz a busca mantendo os demais. */
@@ -152,7 +152,7 @@ export default function Oportunidades() {
   }
   /** Encerrados nos últimos 30 dias (até ontem), os mais recentes primeiro. */
   function escolherEncerrados() {
-    const novo={...f,situacao:'abertas' as const,...periodoEntre(-30,-1),inverter:true}
+    const novo={...f,situacao:'abertas' as const,incluirEncerradosNoIntervalo:false,...periodoEntre(-30,-1),inverter:true}
     setF(novo);setPagina(1);setConsulta(novo)
   }
   const encerradosAtual=(()=>{const p=periodoEntre(-30,-1);return p.aberturaDe===f.aberturaDe&&p.aberturaAte===f.aberturaAte})()
@@ -174,21 +174,22 @@ export default function Oportunidades() {
       <form onSubmit={pesquisar} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row"><div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input className="pl-9" aria-label="Pesquisar oportunidades" placeholder="O que sua empresa vende? Ex.: notebook; computador" value={f.busca} onChange={set('busca')} maxLength={300} /></div><Button type="submit" carregando={q.isFetching}>Buscar oportunidades</Button></div>
         <p className="text-xs text-muted-foreground">Busque pelo produto ou serviço. Use palavras juntas para combinar os termos ou separe por “;” para buscar alternativas. Os resultados respeitam os filtros selecionados.</p>
-        <div className="flex flex-col gap-2 sm:flex-row"><FiltroLiberado id="filtro-publicacao" className="min-w-0 flex-1"><Select aria-label="Situação dos editais" value={fv.situacao} onChange={set('situacao')}><option value="abertas">Por prazo de propostas</option><option value="publicacoes">Por data de publicação</option></Select></FiltroLiberado><FiltroLiberado id="filtro-uf" className="min-w-0 flex-1"><SeletorEstados className="min-w-0" valor={ufsDe(fv)} aoMudar={ufs=>setF(x=>({...x,...comUfs(ufs)}))} aoAplicar={()=>pesquisar()} carregando={q.isFetching} /></FiltroLiberado><MenuFiltros ativos={extras} colunas={2} aoLimpar={()=>setF(x=>({...x,...filtrosExtras,busca:x.busca,aberturaDe:x.aberturaDe,aberturaAte:x.aberturaAte,diasUteis:x.diasUteis,inverter:x.inverter}))}
+        <div className="flex flex-col gap-2 sm:flex-row"><FiltroLiberado id="filtro-publicacao" className="min-w-0 flex-1"><Select aria-label="Situação dos editais" value={fv.situacao==='publicacoes'?'publicacoes':fv.incluirEncerradosNoIntervalo?'janela':'abertas'} onChange={e=>{const modo=e.target.value;setF(x=>({...x,situacao:modo==='publicacoes'?'publicacoes':'abertas',incluirEncerradosNoIntervalo:modo==='janela',...((modo==='janela'&&(!x.aberturaDe||!x.aberturaAte))||(modo==='abertas'&&x.incluirEncerradosNoIntervalo)?periodoAbertura(15):{})}))}}><option value="abertas">Por prazo de propostas</option><option value="janela">Por encerramento no intervalo (inclui vencidos)</option><option value="publicacoes">Por data de publicação</option></Select></FiltroLiberado><FiltroLiberado id="filtro-uf" className="min-w-0 flex-1"><SeletorEstados className="min-w-0" valor={ufsDe(fv)} aoMudar={ufs=>setF(x=>({...x,...comUfs(ufs)}))} aoAplicar={()=>pesquisar()} carregando={q.isFetching} /></FiltroLiberado><MenuFiltros ativos={extras} colunas={2} aoLimpar={()=>setF(x=>({...x,...filtrosExtras,busca:x.busca,aberturaDe:x.aberturaDe,aberturaAte:x.aberturaAte,diasUteis:x.diasUteis,inverter:x.inverter}))}
           rodape={fechar=><Button type="button" carregando={q.isFetching} onClick={()=>{fechar();pesquisar()}}>Aplicar e buscar</Button>}>
+          {efetiva?.incluirEncerradosNoIntervalo&&orgaosQ.isError&&<p role="alert" className="mb-2 text-sm text-destructive">{orgaosQ.error.message}</p>}
           <FiltrosOportunidades f={fv} mudar={setF} compras={[]} orgaos={q.data?.orgaosSobDemanda?orgaosQ.data??[]:q.data?.orgaos??[]} aoAbrirOrgaos={()=>setOrgaosDe(efetiva)} carregandoOrgaos={orgaosQ.isFetching} />
         </MenuFiltros></div>
         {fv.situacao==='abertas'&&<>
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Período do prazo">
-            {PERIODOS_ABERTURA.map(([d,rotulo])=><button key={rotulo} type="button" onClick={()=>escolherPeriodo(d)} aria-pressed={periodoAtual===d}
+            {PERIODOS_ABERTURA.filter(([d])=>!fv.incluirEncerradosNoIntervalo||d!==null).map(([d,rotulo])=><button key={rotulo} type="button" onClick={()=>escolherPeriodo(d)} aria-pressed={periodoAtual===d}
               className={`h-9 rounded-full border px-4 text-sm font-semibold transition-colors ${periodoAtual===d?'border-primary bg-primary text-primary-foreground':'bg-card text-muted-foreground hover:text-foreground'}`}>{rotulo}</button>)}
             <button type="button" onClick={escolherEncerrados} aria-pressed={encerradosAtual} title="Editais com prazo encerrado nos últimos 30 dias"
               className={`h-9 rounded-full border px-4 text-sm font-semibold transition-colors ${encerradosAtual?'border-primary bg-primary text-primary-foreground':'bg-card text-muted-foreground hover:text-foreground'}`}>Já encerrados</button>
             <FiltroLiberado id="filtro-dias-uteis"><button type="button" onClick={()=>{const novo={...f,diasUteis:!f.diasUteis};setF(novo);setPagina(1);setConsulta(novo)}} aria-pressed={f.diasUteis}
               className={`h-9 rounded-full border px-4 text-sm font-semibold transition-colors ${f.diasUteis?'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300':'bg-card text-muted-foreground hover:text-foreground'}`}>Só dias úteis</button></FiltroLiberado>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2"><Campo rotulo="Prazo a partir de" htmlFor="busca-abertura-de"><Input id="busca-abertura-de" type="date" value={f.aberturaDe} max={f.aberturaAte||undefined} onChange={set('aberturaDe')} /></Campo><Campo rotulo="Prazo até" htmlFor="busca-abertura-ate"><Input id="busca-abertura-ate" type="date" min={f.aberturaDe||undefined} value={f.aberturaAte} onChange={set('aberturaAte')} /></Campo></div>
-          <p className="text-xs text-muted-foreground">Para ver editais já encerrados, escolha uma data passada. O histórico cobre os últimos 3 anos, sem dispensa e inexigibilidade.</p>
+          <div className="grid gap-3 sm:grid-cols-2"><Campo rotulo={fv.incluirEncerradosNoIntervalo?"Encerramento a partir de":"Prazo a partir de"} htmlFor="busca-abertura-de"><Input id="busca-abertura-de" type="date" value={f.aberturaDe} max={f.aberturaAte||undefined} onChange={set('aberturaDe')} /></Campo><Campo rotulo={fv.incluirEncerradosNoIntervalo?"Encerramento até":"Prazo até"} htmlFor="busca-abertura-ate"><Input id="busca-abertura-ate" type="date" min={f.aberturaDe||undefined} value={f.aberturaAte} onChange={set('aberturaAte')} /></Campo></div>
+          <p className="text-xs text-muted-foreground">{fv.incluirEncerradosNoIntervalo?'Inclui editais divulgados com encerramento no intervalo, inclusive os já vencidos hoje. Não inclui suspensos, revogados ou anulados. Datas de Brasília.':'Para ver editais já encerrados, escolha uma data passada ou use o modo por encerramento no intervalo.'}</p>
         </>}
         {fv.situacao==='publicacoes'&&<div className="flex flex-wrap items-center gap-2" role="group" aria-label="Período de publicação">
           <span className="text-sm text-muted-foreground">Publicados nos últimos</span>
@@ -214,7 +215,7 @@ export default function Oportunidades() {
         {catalogo?.ultima_coleta_em&&<p className="text-xs text-muted-foreground">Última leitura confirmada em {new Date(catalogo.ultima_coleta_em).toLocaleString('pt-BR')}.</p>}
         {catalogo&&!catalogo.carga_inicial_concluida&&<p className="text-sm text-muted-foreground">A base está recebendo a carga inicial. {catalogo.editais_indexados.toLocaleString('pt-BR')} editais já estão disponíveis; a cobertura ainda é parcial.</p>}
         {q.data?.totalLimitado&&<p className="text-xs text-muted-foreground">Contagem limitada. Avance pelas páginas ou refine a busca por período, palavra-chave, UF ou órgão.</p>}
-        {(q.data?.historico||(consulta&&buscaHistorica(consulta)))&&catalogo?.fonte==='turso'&&<p className="text-xs text-muted-foreground">Inclui editais encerrados (últimos 3 anos, sem dispensa e inexigibilidade; os itens só aparecem na página do edital).{catalogo.historico_ate==='pendente'?' O histórico começa a ser carregado hoje; por enquanto há só os encerrados dos últimos dias.':catalogo.historico_ate?` O histórico ainda está sendo carregado e vai, por enquanto, até editais publicados em ${new Date(`${catalogo.historico_ate}T12:00:00`).toLocaleDateString('pt-BR')}.`:''}</p>}
+        {(q.data?.historico||(consulta&&buscaHistorica(consulta)))&&catalogo?.fonte==='turso'&&<p className="text-xs text-muted-foreground">Inclui encerrados disponíveis no acervo. O histórico vai até 3 anos; dispensas e inexigibilidades ficam apenas na janela recente de até 2 dias, e os itens históricos podem estar disponíveis somente no detalhe do edital.{catalogo.historico_ate==='pendente'?' O histórico começa a ser carregado hoje; por enquanto há só os encerrados dos últimos dias.':catalogo.historico_ate?` O histórico ainda está sendo carregado e vai, por enquanto, até editais publicados em ${new Date(`${catalogo.historico_ate}T12:00:00`).toLocaleDateString('pt-BR')}.`:''}</p>}
         {catalogo?.aviso&&<p className="text-xs text-muted-foreground">{catalogo.aviso}</p>}
         {(q.data?.detalhesPendentes??0)>0&&<p className="text-sm text-muted-foreground">Os filtros por item consideram os detalhes já coletados. Há {q.data?.detalhesPendentes} editais com detalhes em atualização.</p>}
       </div>

@@ -714,6 +714,78 @@ describe('coleta constante (todas as oportunidades, sem esperar o dia seguinte)'
 
 describe('endereço /api/oportunidades', () => {
   const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
+  it('consulta janela de encerramento no handler real mantendo filtros, órgãos e paginação', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+    const t = tursoLocal()
+    try {
+      await t.prepararEsquema()
+      const { gravarEditais } = await import('./turso.js')
+      const d = (seq: number, prazo: string, extra: Record<string, unknown> = {}) => edital(seq, {
+        dataPublicacaoPncp: '2026-12-20T09:00:00', dataEncerramentoProposta: prazo, dataAtualizacaoGlobal: '2026-12-21T09:00:00', ...extra,
+      })
+      await gravarEditais(t as never, [
+        d(8700, '2026-12-20T23:59:59'), d(8701, '2026-12-21T00:00:00'),
+        d(8702, '2026-12-21T09:00:00', { modalidadeId: 8 }),
+        d(8703, '2026-12-21T09:01:00', { situacaoCompraId: 4 }),
+        d(8704, '2026-12-21T09:02:00', { situacaoCompraId: 3 }),
+        d(8705, '2026-12-21T09:03:00', { situacaoCompraId: 2 }),
+        d(8706, '2026-12-22T00:00:00', { dataPublicacaoPncp: '2026-12-21T08:00:00' }),
+        d(8707, '2026-12-21T09:30:00', { orgaoEntidade: { cnpj: '42000000000199', razaoSocial: 'OUTRO ORGAO' }, linkSistemaOrigem: 'https://www.bll.org.br/processos/teste' }),
+        ...Array.from({ length: 20 }, (_, i) => d(8710 + i, '2026-12-21T23:59:59')),
+      ])
+      let orgSolicitada: string | null = null
+      const fetcher = vi.fn(async (url: string, op: {body:string;headers:Record<string,string>}) => {
+        if (url.startsWith('https://s-fixture.invalid/')) {
+          orgSolicitada = JSON.parse(op.body).p_org
+          return Response.json(op.headers.Authorization === 'Bearer janela-negada' ? { 'filtro-publicacao': 'oculto' } : {
+            'filtro-publicacao': 'liberado', 'modalidade-6': 'liberado', 'modalidade-8': 'liberado', 'portal-oportunidades-bll': 'oculto',
+          })
+        }
+        expect(url).toBe('https://janela-fixture.turso.io/v2/pipeline')
+        const reqs = JSON.parse(op.body).requests as {type:string;stmt:{sql:string;args:{type:string;value:string}[]}}[]
+        const comandos = reqs.filter(r => r.type === 'execute').map(({stmt}) => [stmt.sql, stmt.args.map(a => a.type === 'null' ? null : a.type === 'integer' ? Number(a.value) : a.value)] as [string,unknown[]])
+        return Response.json({results: await t.pipeline(comandos)})
+      })
+      const h = criarHandler({env:{SUPABASE_URL:'https://s-fixture.invalid',SUPABASE_ANON_KEY:'anon',TURSO_DATABASE_URL:'libsql://janela-fixture.turso.io',TURSO_AUTH_TOKEN:'sintetico',TURSO_LIMITE_LEITURAS:'1000'},fetcher:fetcher as never,validarSessao:async()=> 'janela-fixture'})
+      const org='6524f875-ddf4-4e04-ab39-1c829baf789b'
+      const datas={aberturaDe:'2026-12-21',aberturaAte:'2026-12-21'}
+      const chamar = async (acao:string, ex:Record<string,unknown>={}, pagina=1, token='janela-fixture')=>{
+        const r=resposta()
+        await h({method:'POST',headers:{authorization:'Bearer '+token},query:{acao},body:{org,filtros:{...datas,...ex},pagina}},r)
+        return r
+      }
+      const janela={incluirEncerradosNoIntervalo:true}
+      const fechado = await chamar('turso-buscar', janela)
+      expect(fechado.status).toHaveBeenCalledWith(200)
+      expect(orgSolicitada).toBe(org)
+      const pg1 = fechado.json.mock.calls[0][0]
+      expect(pg1).toMatchObject({criterioPrazo:'janela_encerramento',historico:true,totalRegistros:22,totalPaginas:2})
+      expect(pg1.data.slice(0,2).map((c:{sequencialCompra:number})=>c.sequencialCompra)).toEqual([8701,8702])
+      expect((await chamar('turso-buscar', janela, 2)).json.mock.calls[0][0].data).toHaveLength(2)
+      const aberta=(await chamar('turso-buscar')).json.mock.calls[0][0]
+      expect(aberta).toMatchObject({totalRegistros:20,historico:false})
+      expect(aberta.criterioPrazo).toBeUndefined()
+      const pub=(await chamar('turso-buscar',{...janela,situacao:'publicacoes',inicio:'2026-12-21',fim:'2026-12-21'})).json.mock.calls[0][0]
+      expect(pub.criterioPrazo).toBeUndefined()
+      expect(pub.data.map((c:{sequencialCompra:number})=>c.sequencialCompra)).toEqual([8706])
+      expect((await chamar('turso-orgaos',janela)).json.mock.calls[0][0]).toEqual({
+        criterioPrazo:'janela_encerramento', orgaos:[{cnpj:'12345678000199',razaoSocial:'PREFEITURA DE VARGINHA'}],
+      })
+      expect((await chamar('turso-buscar',{...janela,aberturaDe:'2026-02-31'})).status).toHaveBeenCalledWith(400)
+      expect((await chamar('turso-buscar',janela,1,'janela-negada')).status).toHaveBeenCalledWith(403)
+      const comDomingo={...janela,aberturaDe:'2026-12-20'}
+      expect((await chamar('turso-buscar',comDomingo)).json.mock.calls[0][0].totalRegistros).toBe(23)
+      expect((await chamar('turso-buscar',{...comDomingo,diasUteis:true})).json.mock.calls[0][0].totalRegistros).toBe(22)
+      const { chavesConsumo, cicloAtual } = await import('./turso-cota.js')
+      const chaveCota=chavesConsumo(cicloAtual(new Date(),1).chave).lidas
+      t.db.prepare('insert into coleta_estado(chave,valor,atualizado_em) values(?,?,?)').run(chaveCota,'800','2026-12-21')
+      t.db.exec(`with recursive n(i) as (select 9000 union all select i+1 from n where i<10050)
+        insert into editais(controle,cnpj,ano,sequencial,modalidade,portal,uf,situacao,orgao_cnpj,orgao_nome,encerramento,coletado_em,compra)
+        select '12345678000199-1-'||i||'/2026','12345678000199',2026,i,6,'pcp','PR',1,'12345678000199','X','2026-12-21T20:00:00.000Z','x','{"sequencialCompra":'||i||'}' from n`)
+      const teto=(await chamar('turso-buscar',{...janela,uf:'PR'})).json.mock.calls[0][0]
+      expect(teto).toMatchObject({totalRegistros:LIMITE_CONTAGEM,totalLimitado:true,criterioPrazo:'janela_encerramento'})
+    } finally { t.db.close(); vi.useRealTimers() }
+  })
   it('entrega a base parcial sem exigir a conclusão da carga ou dos itens',async()=>{
     const fetcher=vi.fn(async(_url:string,op:{body:string})=>{
       if (_url.endsWith('/rpc/modulos_da_org')) return Response.json({})
@@ -1088,5 +1160,142 @@ describe('auditoria de cobertura', () => {
     await t.pipeline([["insert into coleta_estado values('reparo',?,?)",[JSON.stringify({...pg2,estado:'pausado'}),em]]])
     await t.pipeline([comandoReparo(JSON.stringify(pg2),pg3) as [string, unknown[]]])
     expect(String((await t.consultar("select valor from coleta_estado where chave='reparo'"))[0].valor)).toContain('pausado')
+  })
+})
+
+describe('piloto regional de publicações com o coletor real', () => {
+  const agora = new Date()
+  const hora = new Date(agora)
+  hora.setUTCMinutes(0,0,0)
+  const ufEdital = (seq:number, uf:string, modalidade:number, extra: Record<string, unknown> = {}) => edital(seq, {
+    unidadeOrgao:{ufSigla:uf,municipioNome:'Unidade sintética'}, modalidadeId:modalidade, modalidadeNome:'Modalidade sintética',
+    dataPublicacaoPncp:pncpData(agora),dataAtualizacaoGlobal:pncpData(agora), ...extra,
+  })
+  const paginaPncp = (itens: unknown[], numeroPagina=1, totalPaginas=1) =>
+    Response.json({ data:itens, totalRegistros:itens.length, numeroPagina, totalPaginas })
+  const rodar = (t: ReturnType<typeof tursoLocal>, fetcher: (u:string)=>Promise<Response>, op: Record<string, unknown>={}) =>
+    coletarRodada(t as never, { fetcher:fetcher as never, intervaloMs:0, somenteIncremental:true, maxConsultas:40,
+      prazo:Date.now()+50_000, hoje:hora, ...op })
+  const vazio=()=>new Response(null,{status:204})
+  const rotaRegional=(u:string)=>u.includes('/contratacoes/publicacao')&&new URL(u).searchParams.has('uf')
+  it('default off: não toca URL regional, cursor ou configuração', async ()=>{
+    const t=tursoLocal(), urls:string[]=[]
+    await rodar(t,async u=>{urls.push(u);return vazio()})
+    expect(urls.filter(rotaRegional)).toEqual([])
+    expect(t.db.prepare("select chave from coleta_estado where chave like 'publicacoes-regionais-%'").all()).toEqual([])
+  })
+  it('recupera RO quando o país não tem a linha, sem consulta nacional adicional, FTS e dedup canônico', async ()=>{
+    const t=tursoLocal(), urls:string[]=[]
+    // A regra vigente usa situação e prazo final, não abertura de propostas.
+    const presente=ufEdital(701,'RO',8,{linkSistemaOrigem:'https://compras.gov.br/fixture',dataAberturaProposta:pncpData(dias(2))})
+    const vencido=ufEdital(702,'RO',8,{dataEncerramentoProposta:'2025-12-21T13:00:00'})
+    const cancelado=ufEdital(703,'RO',8,{situacaoCompraId:4})
+    const f=async(u:string)=>{urls.push(u);return rotaRegional(u)?paginaPncp([presente,presente,vencido,cancelado]):vazio()}
+    const feitos=await rodar(t,f,{ufsRegionais:'RO'})
+    expect(urls.filter(rotaRegional)).toHaveLength(1)
+    expect(urls.filter(u=>u.includes('/contratacoes/publicacao'))).toHaveLength(1)
+    expect(feitos.find(x=>x.etapa==='publicacoes-regionais')).toMatchObject({uf:'RO',modalidade:8,editais:4,vigentes:2,gravados:1,duplicados:1})
+    expect(t.db.prepare('select controle,portal from editais').all()).toEqual([{controle:presente.numeroControlePNCP,portal:'comprasnet'}])
+    expect(t.db.prepare('select count(*) n from editais_fts').get()).toEqual({n:1})
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes_recentes_vez'").get()).toBeUndefined()
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+60_000)})
+    expect(urls.filter(rotaRegional)).toHaveLength(1)
+    expect(urls.filter(u=>u.includes('/contratacoes/publicacao'))).toHaveLength(2)
+    // A mesma oportunidade entra depois no nacional: não duplica nem recria o FTS.
+    await rodar(t,async u=>u.includes('/contratacoes/atualizacao')&&u.includes('codigoModalidadeContratacao=8')?paginaPncp([presente]):vazio(),
+      {ufsRegionais:'RO',hoje:new Date(+hora+120_000)})
+    expect(t.db.prepare('select count(*) n from editais').get()).toEqual({n:1})
+    expect(t.db.prepare('select count(*) n from editais_fts').get()).toEqual({n:1})
+  })
+  it('gira duas UFs e duas modalidades, sem confundir Comprasnet e PCP',async ()=>{
+    const t=tursoLocal(), pares:string[]=[]
+    const f=async(u:string)=>{
+      if(!rotaRegional(u)) return vazio()
+      const p=new URL(u).searchParams,uf=p.get('uf')!, m=Number(p.get('codigoModalidadeContratacao'))
+      pares.push(uf+':'+m)
+      return paginaPncp([ufEdital(710+pares.length,uf,m,{linkSistemaOrigem:uf==='RO'?'https://compras.gov.br/x':'https://www.portaldecompraspublicas.com.br/x'})])
+    }
+    for (let k=0;k<4;k++) {
+      await rodar(t,f,{ufsRegionais:'RO,PA',hoje:new Date(+hora+k*4*60_000)})
+      await rodar(t,f,{ufsRegionais:'RO,PA',hoje:new Date(+hora+(k*4+1)*60_000)})
+    }
+    expect(pares).toEqual(['RO:8','RO:6','PA:8','PA:6'])
+    expect(t.db.prepare('select uf,portal,count(*) n from editais group by uf,portal order by uf').all()).toEqual([
+      {uf:'PA',portal:'pcp',n:2},{uf:'RO',portal:'comprasnet',n:2},
+    ])
+  })
+  it('páginas regionais avançam separadas, nacional recebe vez e cauda menor rebobina sem apagar',async ()=>{
+    const t=tursoLocal(), lidas:string[]=[]
+    let encurtou=false
+    const f=async(u:string)=>{
+      if(!rotaRegional(u)) return vazio()
+      const p=new URL(u).searchParams, m=Number(p.get('codigoModalidadeContratacao')),pg=Number(p.get('pagina'))
+      lidas.push(m+':'+pg)
+      if(m===8 && pg===2 && encurtou) return Response.json({data:[],totalRegistros:1,numeroPagina:2,totalPaginas:1})
+      return paginaPncp([ufEdital(760+m,'RO',m)],pg,m===8?2:1)
+    }
+    await rodar(t,f,{ufsRegionais:'RO',hoje:hora})
+    // Mesmo após o intervalo, o piloto cede uma publicação nacional inteira.
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+4*60_000)})
+    expect(lidas).toEqual(['8:1'])
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+5*60_000)})
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+6*60_000)})
+    encurtou=true
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+9*60_000)})
+    expect(lidas).toEqual(['8:1','6:1','8:2'])
+    expect(String((t.db.prepare("select valor from coleta_estado where chave='publicacoes-regionais-RO-8'").get() as {valor:string}).valor).endsWith(':1:0')).toBe(true)
+    expect(t.db.prepare('select count(*) n from editais').get()).toEqual({n:2})
+  })
+  it('resposta fora da UF não grava nem avança o cursor; 429 aplica a pausa da rota existente',async ()=>{
+    const t=tursoLocal()
+    const primeira=await rodar(t,async u=>rotaRegional(u)?paginaPncp([ufEdital(741,'PA',8)]):vazio(),{ufsRegionais:'RO'})
+    expect(primeira.some(x=>x.etapa==='publicacoes-recentes'&&x.erro?.includes('fora do escopo'))).toBe(true)
+    expect(t.db.prepare('select count(*) n from editais').get()).toEqual({n:0})
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes-regionais-RO-8'").get()).toBeUndefined()
+    let tentativas=0
+    const f=async(u:string)=>{if(!rotaRegional(u))return vazio();tentativas++;return new Response(null,{status:429,headers:{'Retry-After':'999'}})}
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+5*60_000)})
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+6*60_000)})
+    await rodar(t,f,{ufsRegionais:'RO',hoje:new Date(+hora+12*60_000)})
+    expect(tentativas).toBe(1)
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes-recentes_pausado_ate'").get()).toBeDefined()
+    expect(t.db.prepare('select count(*) n from editais').get()).toEqual({n:0})
+  })
+
+  it('HTTP 204 regional não muda cursor nacional nem indica cauda/cobertura',async ()=>{
+    const t=tursoLocal()
+    await t.prepararEsquema()
+    const antes='20261221:53::dia'
+    t.db.prepare("insert into coleta_estado(chave,valor,atualizado_em) values(?,?,?)").run('publicacoes-recentes-8',antes,agora.toISOString())
+    const feitos=await rodar(t,async()=>vazio(),{ufsRegionais:'RO'})
+    expect(feitos.find(x=>x.etapa==='publicacoes-regionais')).toMatchObject({cauda:false,editais:0,gravados:0})
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes-recentes-8'").get()).toEqual({valor:antes})
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes_recentes_vez'").get()).toBeUndefined()
+  })
+
+  it('endpoint autenticado usa o mesmo lease, rodarColeta real e confirma depois do reparo',async ()=>{
+    const t=tursoLocal(), ordem:string[]=[]
+    const presente=ufEdital(799,'RO',8)
+    const f=async(u:string)=>{
+      if(u.endsWith('/rpc/turso_conferir_token')){ordem.push('autenticou');return Response.json(true)}
+      if(u.endsWith('/rpc/turso_coleta_adquirir')){ordem.push('reservou');return Response.json({lease:'12345678-1234-1234-1234-123456789abc'})}
+      if(u.endsWith('/rpc/turso_coleta_concluir')) {
+        expect(t.db.prepare('select count(*) n from editais').get()).toEqual({n:1})
+        ordem.push('confirmou');return Response.json(true)
+      }
+      if(rotaRegional(u)){ordem.push('regional');return paginaPncp([presente])}
+      return vazio()
+    }
+    const h=criarHandler({
+      env:{SUPABASE_URL:'https://fixture.invalid',SUPABASE_ANON_KEY:'fixture',SUPABASE_SERVICE_ROLE_KEY:'fixture',
+        TURSO_DATABASE_URL:'libsql://fixture.turso.io',TURSO_AUTH_TOKEN:'fixture',TURSO_PUBLICACOES_REGIONAIS_UFS:'RO'},
+      fetcher:f as never,
+      rodarColeta:async (_t,op)=>rodar(t,op.fetcher as never,op),
+      rodarMercados:async()=>({}),
+    })
+    const res={setHeader:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn().mockReturnThis()}
+    await h({method:'POST',query:{acao:'turso-coletar'},headers:{'x-coleta':'a'.repeat(64)}},res)
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(ordem).toEqual(['autenticou','reservou','regional','confirmou'])
   })
 })

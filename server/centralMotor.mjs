@@ -21,7 +21,8 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
   return async ({entrada,canal,chamar,signal})=>{
     const {ator,evento,grupo,instancia,pergunta}=entrada
     const planoPiloto=pilotoOportunidades?planoOportunidadePiloto(pergunta):null
-    if(pilotoOportunidades&&!planoPiloto)return null
+    const posicaoLink=String(pergunta??'').trim().match(/^repita o link oficial da (primeira|segunda|terceira) op[cç][aã]o[.!?]?$/iu)?.[1]?.toLowerCase()
+    if(pilotoOportunidades&&!planoPiloto&&!posicaoLink)return null
     const turno=await chamar('central_abrir_turno',{p_evento:evento,p_ator:ator,p_grupo:grupo,p_instancia:instancia})
     if(!turno||!Array.isArray(turno.ferramentas))return null
     const ferramentas=ferramentasConhecidas.filter(k=>turno.ferramentas.includes(k))
@@ -47,7 +48,6 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const anterior=estado?{...estado,escopo}:null
     // Atalho apenas para repetir uma referência pública já obtida nesta conversa.
     // Não faz busca nova, não interpreta pedidos compostos e passa pelo mesmo orquestrador e permissões.
-    const posicaoLink=String(pergunta??'').trim().match(/^repita o link oficial da (primeira|segunda|terceira) op[cç][aã]o[.!?]?$/iu)?.[1]?.toLowerCase()
     const planoReferencia=posicaoLink&&ferramentas.includes('edital')?{modo:'continuar',
       passos:[{tool:'edital',args:{posicao:{primeira:1,segunda:2,terceira:3}[posicaoLink]}}]}:null
     if(posicaoLink&&!planoReferencia)return null

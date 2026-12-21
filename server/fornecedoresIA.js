@@ -290,7 +290,7 @@ async function buscarGoverno({ itens, uf, titulo, pedido, fetcher, cliente, mode
     .filter((c) => !c.receita?.situacao || /^ativa$/i.test(c.receita.situacao))
   if (falhas) avisos.push(`${falhas} item(ns) não puderam ser consultados agora.`)
   if (itens.length > consultados.length) avisos.push(`Foram considerados os ${MAX_CONSULTAS} primeiros itens.`)
-  const semCompras = consultados.filter((_, k) => !porItem[k].length).map((i) => i.descricao)
+  const semCompras = consultados.filter((_, k) => compras[k]?.length === 0).map((i) => i.descricao)
   if (semCompras.length) avisos.push(`Sem vendas ao governo nos últimos 24 meses: ${semCompras.slice(0, 4).join('; ')}${semCompras.length > 4 ? '…' : ''}.`)
   let ia = null
   if (candidatos.length && temIA) {
@@ -306,7 +306,7 @@ async function buscarGoverno({ itens, uf, titulo, pedido, fetcher, cliente, mode
 }
 
 const mediana2 = (v) => { const s = v.filter((x) => Number.isFinite(x)).sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null }
-const chaveCache = (modo, uf, consulta, pedido, itens) => JSON.stringify([modo, uf, limpar(consulta, 1000).toLowerCase(), limpar(pedido, 1000).toLowerCase(), itens.map((i) => `${i.tipo}${i.codigo}${i.exato ? 'x' : ''}`).sort()])
+const chaveCache = (modo, uf, consulta, pedido, itens) => JSON.stringify(['web-evidencia-v1', modo, uf, limpar(consulta, 1000).toLowerCase(), limpar(pedido, 1000).toLowerCase(), itens.map((i) => `${i.tipo}${i.codigo}${i.exato ? 'x' : ''}`).sort()])
 
 /**
  * Enriquece e classifica os fornecedores achados fora do governo: confere CNPJ na Receita, cruza com o histórico
@@ -470,7 +470,7 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
       fornecedores: gov?.fornecedores ?? [],
       externos, links, fontes, interpretacao,
       resumo: resumoIA || [nGov ? `${nGov} empresa(s) já venderam estes itens ao governo nos últimos 24 meses.` : gov ? 'Nenhuma empresa vendeu estes itens ao governo nos últimos 24 meses pelo código do catálogo.' : '',
-        nExt ? `${nExt} fornecedor(es) encontrados fora do histórico do governo, com fonte e conferência de cada informação.` : '',
+        nExt ? `${nExt} fornecedor(es) encontrados fora do histórico do governo.` : web ? 'A consulta à internet não encontrou fornecedores com os critérios informados.' : '',
         links.length ? `${links.length} plataforma(s) sem integração ficam como atalho de pesquisa.` : ''].filter(Boolean).join(' '),
       marcas_sugeridas: (gov?.ia?.saida?.marcas_sugeridas ?? []).slice(0, 6).map((m) => ({ marca: limpar(m.marca, 80), motivo: limpar(m.motivo, 240) })).filter((m) => m.marca),
       estrategia: (gov?.ia?.saida?.estrategia ?? []).slice(0, 5).map((x) => limpar(x, 300)).filter(Boolean),
@@ -482,8 +482,10 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
       org_id: org, processo_id: processoId, controle, titulo, pedido: limpar([consulta, pedido].filter(Boolean).join(' · '), 1000), uf, itens: (gov?.consultados ?? itens).slice(0, 15), resultado, created_by: usuario, modo,
     } }).then((r) => r.json()).catch(() => [])
     const tokensEntrada = (gov?.ia?.tokens_entrada ?? 0) + (web?.uso?.tokens_entrada ?? 0), tokensSaida = (gov?.ia?.tokens_saida ?? 0) + (web?.uso?.tokens_saida ?? 0)
-    if (idUso && (tokensEntrada || tokensSaida)) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'PATCH', prefer: 'return=minimal', corpo: { tokens_entrada: tokensEntrada, tokens_saida: tokensSaida, custo_usd: propria ? 0 : (gov?.ia?.custo_usd ?? 0) } }).catch(() => null)
-    return res.status(200).json({ busca: buscaFornecedoresPublica(gravada?.[0] ?? { titulo, pedido, uf, itens: resultado.itens, resultado, created_at: hoje.toISOString(), modo }), uso: master ? null : { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 }, guardada: !!gravada?.[0] })
+    const soAtalhos = !nGov && !nExt && links.length > 0
+    const reservaEstornada = soAtalhos && !!idUso && await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'DELETE', prefer: 'return=minimal' }).then((r) => r.ok).catch(() => false)
+    if (idUso && !reservaEstornada && (tokensEntrada || tokensSaida)) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'PATCH', prefer: 'return=minimal', corpo: { tokens_entrada: tokensEntrada, tokens_saida: tokensSaida, custo_usd: propria ? 0 : (gov?.ia?.custo_usd ?? 0) } }).catch(() => null)
+    return res.status(200).json({ busca: buscaFornecedoresPublica(gravada?.[0] ?? { titulo, pedido, uf, itens: resultado.itens, resultado, created_at: hoje.toISOString(), modo }), uso: master ? null : { ...uso, usadas: Number(uso?.usadas ?? 0) + (idUso && !reservaEstornada ? 1 : 0) }, guardada: !!gravada?.[0] })
   } catch (e) {
     if (idUso) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'DELETE', prefer: 'return=minimal' }).catch(() => null)
     const status = [400, 403, 404, 429, 502, 503, 504].includes(e?.status) ? e.status : 502

@@ -110,8 +110,10 @@ try{
  assert.equal(catalogo,0)
  // Limpeza apenas da leitura sintética, para exercitar entrega e cota do fluxo normal abaixo.
  await q('delete from licitaflow_central.leituras_privadas_uso where evento=$1',[eventoPrivado])
+ await q('update licitaflow_central.assistentes set limite_diario=2 where empresa_id=$1',[a.empresa])
  const idProvedor=evento(), jid=n=>n+'@s.whatsapp.net'
  let envios=0
+ const textos=[]
  const relay=criarRelayCentral({grupo,servico:numeroServico,token:chave,identidade:async()=>jid(numeroServico),
   consultar:async()=>({id:grupo,size:2,participants:[{id:jid(numero)},{id:jid(numeroServico)}]}),
   chamar:async (envelope,token)=>{
@@ -121,8 +123,8 @@ try{
   },
   enviar:async (rota,corpo)=>{
    envios++;assert.equal(rota,'message/sendText/'+instancia);assert.equal(corpo.number,grupo)
-   assert.match(corpo.text,/papel/i)
-   return {key:{id:idProvedor,remoteJid:grupo,fromMe:true},status:'PENDING'}
+   textos.push(corpo.text)
+   return {key:{id:envios===1?idProvedor:evento(),remoteJid:grupo,fromMe:true},status:'PENDING'}
   },
  })
  const upsert={instance:instancia,event:'messages.upsert',data:{messageTimestamp:Date.now()/1000,
@@ -130,6 +132,7 @@ try{
  assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),'aceito')
  assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),false)
  assert.equal(envios,1);assert.equal(catalogo,1)
+ assert.match(textos[0],/papel/i)
  assert.equal((await tela('status')).j.entregaEm,null)
  const valida=()=>wa('validar_envio',{evento:id})
  const enviarRecibo=(autor,extra={},e={})=>wa('recibo',{evento:id,id:idProvedor,autor,estado:'entrega',
@@ -143,8 +146,13 @@ try{
  assert.equal((await tela('status')).j.entregaEm,null)
  assert.equal((await enviarRecibo(numero,prova,recibos)).j.ok,true) // prova sintética de transporte futuro.
  assert.ok(Date.parse((await tela('status')).j.entregaEm)>0)
- const segundo=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
- assert.ok(segundo.c===404||segundo.j.ignorar);assert.equal(catalogo,1)
+ const seguimento={...upsert,data:{...upsert.data,key:{...upsert.data.key,id:evento()},
+  message:{conversation:'Central: repita o link oficial da primeira opção'}}}
+ assert.equal(await selecionarEventoConsultora(seguimento,relay).executar(),'aceito')
+ assert.equal(envios,2);assert.equal(catalogo,1)
+ assert.match(textos[1],/https:\/\/pncp\.gov\.br\/app\/editais\/12345678000190\/2026\/1/)
+ const limite=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
+ assert.ok(limite.c===404||limite.j.ignorar);assert.equal(catalogo,1)
  const linhas=async tabela=>(await q('select count(*)::int n from licitaflow_central.'+tabela))[0].n
  const [{id:assistenteOutro}]=await q("insert into licitaflow_central.assistentes(org_id,empresa_id,nome) values($1,$2,'Outros') returning id",[outro.org,outro.empresa])
  const [{id:conectorOutro}]=await q("insert into licitaflow_central.conectores(assistente_id,org_id,empresa_id,instancia,grupo,segredo_sha256,expira_em) values($1,$2,$3,$4,$5,sha256(convert_to('sintetico','UTF8')),now()+interval '1 hour') returning id",[assistenteOutro,outro.org,outro.empresa,instancia,alheio])
@@ -162,6 +170,6 @@ try{
  const revisaoNova=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
  assert.ok(revisaoNova.c===404||revisaoNova.j.ignorar)
  assert.equal(catalogo,1)
- console.log('PASS /api/push: Master → grant → vínculo → pausa/retomada isolada → pergunta/catálogo mock → revalidação → confirmação/recibo mock → cota de 1 → revogação do piloto sem apagar memória de terceiros')
+ console.log('PASS /api/push: autorização, vínculo, pausa e retomada, consulta e confirmação simuladas, referência na segunda resposta, cota compartilhada e revogação com preservação da memória de terceiros')
 } finally {await db.close()}
 

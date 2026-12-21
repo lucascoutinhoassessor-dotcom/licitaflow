@@ -9,7 +9,10 @@ const { modulos, useLista } = vi.hoisted(() => ({
   modulos: { estados: {} as Record<string, string> | null, leitor: 'liberado' },
   useLista: vi.fn(),
 }))
-vi.mock('@/hooks/useModulos', () => ({ useRecursos: () => ({ estados: modulos.estados, estado: (id: string) => id === 'recurso-agente-leitor' ? modulos.leitor : 'liberado' }) }))
+vi.mock('@/hooks/useModulos', () => ({
+  useRecursos: () => ({ estados: modulos.estados, estado: (id: string) => id === 'recurso-agente-leitor' ? modulos.leitor : 'liberado' }),
+  useEtiquetasFuncionalidades: () => () => undefined,
+}))
 vi.mock('@/hooks/useDados', () => ({ useLista }))
 vi.mock('@/hooks/useEstadosAgentes', () => ({ useEstadosAgentes: () => ({}) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
@@ -45,6 +48,8 @@ describe('entrada própria do Leitor de editais', () => {
   })
   it('oferece formulário PNCP e lista somente processos com destino resolvível', () => {
     const html = tela('/app/agentes/leitor')
+    expect(html).toContain('Voltar à Central de assistentes')
+    expect(html).toContain('href="/app/agentes"')
     expect(html).toContain('Link do edital ou número de controle PNCP')
     expect(html).toContain('href="/app/agentes/leitor/12345678000190/2026/95"')
     expect(html).toContain('href="/app/agentes/leitor/12345678000190/2026/96"')
