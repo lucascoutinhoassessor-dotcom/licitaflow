@@ -2,9 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
 import { GRUPOS_NAV, IA, NAV_CONTA, comAtalhosOportunidades } from '@/lib/navegacao'
-import { estadoDe, filtrarGrupos, filtrarItens } from '@/lib/modulos'
+import { estadoDe, filtrarGrupos, filtrarItens, idModulo } from '@/lib/modulos'
 import { estadoFiltro } from '@/lib/filtrosLiberacao'
 import { estadoRecurso } from '@/lib/recursos'
+import { recursoDaRota } from '@/lib/recursosIndividuais'
+import { ABAS_OPORTUNIDADES, ROTA_OPORTUNIDADES } from '@/lib/abasOportunidades'
+import { etiquetaLiberada } from '@/lib/etiquetasFuncionalidades'
+import type { ItemNav } from '@/lib/navegacao'
 
 /** Estados de liberação dos módulos para a organização ativa (definidos pelo master). */
 export function useModulos() {
@@ -27,6 +31,23 @@ export function useModulos() {
   const carregando = q.data === undefined && !q.isError && q.isLoading
   const estados = q.data ?? (carregando ? null : undefined)
   return { estados, carregando, falha: q.isError, estado: (rota: string) => estadoDe(estados, rota) }
+}
+
+export function useEtiquetasFuncionalidades() {
+  const { org } = useOrg()
+  const { estados } = useModulos()
+  const q = useQuery({
+    queryKey: ['etiquetas-org', org?.id],
+    enabled: !!org && estados != null,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({signal}) => {
+      const { data, error } = await supabase.rpc('etiquetas_funcionalidades_da_org', { p_org: org!.id }).abortSignal(AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
+      if (error) throw error
+      return data
+    },
+  })
+  return (id: string | null | undefined) => etiquetaLiberada(q.isError ? undefined : q.data, estados, id)
 }
 
 /** Estado de cada filtro (liberado, em breve ou oculto) para a organização ativa. */
@@ -60,7 +81,17 @@ export function useParticipaMentoria() {
 export function useNavegacao() {
   const { estados } = useModulos()
   const mentoria = useParticipaMentoria()
-  const [ia] = filtrarItens([IA], estados)
-  const conta = filtrarItens(NAV_CONTA, estados).filter((i) => i.rota !== '/app/mentoria' || mentoria.data === true)
-  return { grupos: filtrarGrupos(GRUPOS_NAV, estados).map(grupo => comAtalhosOportunidades(grupo, estados)), ia: ia ?? null, conta }
+  const etiqueta = useEtiquetasFuncionalidades()
+  const identificar = (item: ItemNav): ItemNav => {
+    const [rota, query] = item.rota.split('?')
+    const aba = rota === ROTA_OPORTUNIDADES ? new URLSearchParams(query).get('aba') : null
+    const recurso = ABAS_OPORTUNIDADES.find(([id]) => id === aba)?.[2] ?? recursoDaRota(rota)
+    return { ...item, etiqueta: item.fase ? undefined : etiqueta(recurso ?? idModulo(rota)) }
+  }
+  const [ia] = filtrarItens([IA], estados).map(identificar)
+  const conta = filtrarItens(NAV_CONTA, estados).filter((i) => i.rota !== '/app/mentoria' || mentoria.data === true).map(identificar)
+  return { grupos: filtrarGrupos(GRUPOS_NAV, estados).map(grupo => {
+    const dosAtalhos = comAtalhosOportunidades(grupo, estados)
+    return { ...dosAtalhos, itens: dosAtalhos.itens.map(identificar) }
+  }), ia: ia ?? null, conta }
 }

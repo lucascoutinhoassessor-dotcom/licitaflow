@@ -1,6 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Gavel, Globe, LayoutGrid, MapPinned, MousePointerClick, Search, SlidersHorizontal } from 'lucide-react'
+import { toast } from 'sonner'
+import { consultarComLimite } from '@/lib/conexao'
+import { EtiquetaFuncionalidade } from '@/components/EtiquetaFuncionalidade'
+import { etiquetaValida, type EtiquetaFuncionalidade as TipoEtiqueta } from '@/lib/etiquetasFuncionalidades'
 import { supabase, mensagemErro } from '@/lib/supabase'
 import { AREA_MERCADOS, CATALOGO_MODULOS, type ModuloCatalogo } from '@/lib/modulos'
 import { CATALOGO_FILTROS, CATALOGO_MODALIDADES } from '@/lib/filtrosLiberacao'
@@ -51,6 +55,19 @@ export default function Modulos() {
   const ITENS = useMemo<ModuloCatalogo[]>(() => [...ITENS_FIXOS, AREA_MERCADOS, ...(mercados.data?.modulos ?? []).map((m) => ({ id: `mercado-${m.id}`, rotulo: m.nome,
     descricao: `${m.descricao ? m.descricao + ' ' : ''}Em "Plano/cliente", os demais clientes veem na vitrine e podem contratar.`, grupo: 'Mercados especializados', icone: MapPinned }))], [mercados.data])
   const lib = useLiberacao(q.data)
+  const qc = useQueryClient()
+  const salvarEtiqueta = useMutation({
+    mutationFn: async ({ id, etiqueta }: { id: string; etiqueta: TipoEtiqueta | null }) => {
+      const { error } = await consultarComLimite(signal =>
+        supabase.rpc('admin_salvar_etiqueta_funcionalidade', { p_id: id, p_etiqueta: etiqueta }).abortSignal(signal))
+      if (error) throw error
+    },
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ['admin-modulos'] }), qc.invalidateQueries({ queryKey: ['etiquetas-org'] })])
+      toast.success('Etiqueta atualizada. As permissões não foram alteradas.')
+    },
+    onError: erro => toast.error(mensagemErro(erro)),
+  })
   const [visao, setVisao] = useState<'funcionalidades' | 'cliente'>('funcionalidades')
   const [filtro, setFiltro] = useState('')
   const [categoria, setCategoria] = useState('')
@@ -96,20 +113,30 @@ export default function Modulos() {
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{grupo}</h2>
         <Card className="divide-y">{mods.map((mod) => {
           const atual = lib.estado(mod.id)
+          const registro = q.data[mod.id]
+          const etiquetaDisponivel = registro && Object.prototype.hasOwnProperty.call(registro, 'etiqueta')
+            && (atual === 'liberado' || atual === 'teste')
           return <div key={mod.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
             <div className="flex min-w-0 flex-1 gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted"><mod.icone className="h-4 w-4" /></div>
               <div className="min-w-0">
-                <p className="font-medium">{mod.rotulo}{!q.data?.[mod.id] && <Badge cor="azul" className="ml-2">Novo</Badge>}</p>
+                <p className="font-medium">{mod.rotulo}{etiquetaDisponivel && <EtiquetaFuncionalidade tipo={registro.etiqueta ?? undefined} className="ml-2" />}{!registro && <Badge className="ml-2">Sem configuração</Badge>}</p>
                 {mod.descricao && <p className="line-clamp-2 text-sm text-muted-foreground">{mod.descricao}</p>}
                 {atual === 'teste' && <button className="mt-1 text-left text-xs text-sky-600 hover:underline dark:text-sky-300" onClick={() => lib.abrirTeste(mod)}>{lib.resumo(mod.id)} · alterar</button>}
               </div>
             </div>
+            {etiquetaDisponivel && <label className="space-y-1 text-xs font-medium">
+              <span>Etiqueta para clientes</span>
+              <Select aria-label={`Etiqueta de ${mod.rotulo}`} value={registro.etiqueta ?? ''} disabled={salvarEtiqueta.isPending || !!lib.ocupado}
+                onChange={e => salvarEtiqueta.mutate({ id: mod.id, etiqueta: etiquetaValida(e.target.value) ? e.target.value : null })}>
+                <option value="">Sem etiqueta</option><option value="beta">Beta</option><option value="novo">Novo</option>
+              </Select>
+            </label>}
             <SeletorEstado item={mod} atual={atual} disabled={lib.ocupado === mod.id} aoEscolher={(e) => lib.salvar(mod, e)} />
           </div>
         })}</Card>
       </section>)}</div>
-      <p className="mt-6 text-xs text-muted-foreground">"Plano/cliente" (beta): libera para os planos marcados (o que o cliente paga) e para clientes escolhidos um a um (ex.: pagou à parte). Use a aba "Por cliente" para ajustar as regras que já foram configuradas. Se uma função ainda estiver liberada por padrão, configure os planos ou clientes na aba "Por funcionalidade". Ocultar atalhos não apaga dados nem cancela rotinas agendadas. Módulos novos chegam ocultos: só aparecem para os clientes quando você liberar aqui. Painel, empresas, equipe, plano, cobranças, avisos, suporte e configurações ficam sempre disponíveis. Ocultar um módulo esconde o menu e bloqueia a abertura pelo endereço; os dados do cliente não são apagados. Botão oculto some da tela (em breve aparece desativado). Filtro oculto some da busca e não é aplicado; em breve aparece desativado. Modalidade oculta some da escolha e os editais dela não aparecem para o cliente. A área Mercados especializados controla a entrada do menu do usuário e a abertura da área inteira. Mercado liberado abre para todos sem pagar à parte; em "Plano/cliente" abre para os escolhidos e os demais podem contratar na vitrine; em breve aparece na vitrine sem abrir.</p>
+      <p className="mt-6 text-xs text-muted-foreground">"Plano/cliente": libera para os planos marcados (o que o cliente paga) e para clientes escolhidos um a um (ex.: pagou à parte). Use a aba "Por cliente" para ajustar as regras que já foram configuradas. Se uma função ainda estiver liberada por padrão, configure os planos ou clientes na aba "Por funcionalidade". Ocultar atalhos não apaga dados nem cancela rotinas agendadas. Módulos novos chegam ocultos: só aparecem para os clientes quando você liberar aqui. Painel, empresas, equipe, plano, cobranças, avisos, suporte e configurações ficam sempre disponíveis. Ocultar um módulo esconde o menu e bloqueia a abertura pelo endereço; os dados do cliente não são apagados. Botão oculto some da tela (em breve aparece desativado). Filtro oculto some da busca e não é aplicado; em breve aparece desativado. Modalidade oculta some da escolha e os editais dela não aparecem para o cliente. A área Mercados especializados controla a entrada do menu do usuário e a abertura da área inteira. Mercado liberado abre para todos sem pagar à parte; em "Plano/cliente" abre para os escolhidos e os demais podem contratar na vitrine; em breve aparece na vitrine sem abrir.</p>
     </>}
     </>}
     {lib.modal}

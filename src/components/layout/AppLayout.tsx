@@ -1,3 +1,4 @@
+import { EtiquetaFuncionalidade } from '@/components/EtiquetaFuncionalidade'
 import ArquivoConta from '@/components/ArquivoConta'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
@@ -53,7 +54,7 @@ function ItemDoMenu({ item, ativo }: { item: ItemNav; ativo?: boolean }) {
       <Link to={item.rota} aria-current={ativo ? 'page' : undefined} className={cn(itemMenu, 'lf-menu-item', ativo && 'bg-white/10 font-medium text-white')}>
         <span className="lf-menu-icone lf-menu-icone-p"><Icone className="h-4 w-4" /></span>
         <span className="truncate">{item.rotulo}</span>
-        {item.fase && <EmBreve />}
+        {item.fase ? <EmBreve /> : <EtiquetaFuncionalidade tipo={item.etiqueta} className="ml-auto shrink-0" />}
       </Link>
     </Menu.Item>
   )
@@ -178,7 +179,7 @@ function Gaveta({ titulo, aberto, aoMudar, itens }: { titulo: string; aberto: bo
                   className={cn('lf-menu-item flex min-h-12 items-center gap-3 rounded-xl px-3 text-[15px]', ativo ? 'bg-white/10 font-medium text-white' : 'text-sidebar-foreground/90 active:bg-white/10')}>
                   <span className={cn('lf-menu-icone', ativo && 'lf-menu-icone-ativo')}><Icone className="h-[18px] w-[18px]" /></span>
                   <span className="truncate">{i.rotulo}</span>
-                  {i.fase && <EmBreve />}
+                  {i.fase ? <EmBreve /> : <EtiquetaFuncionalidade tipo={i.etiqueta} className="ml-auto shrink-0" />}
                 </Link>
               )
             })}
@@ -210,9 +211,10 @@ function BarraInferior() {
         {nav.grupos.map((g) => {
           const ativo = g.itens.some((i) => rotaAtiva(i.rota, pathname))
           const Icone = g.icone
-          const conteudo = <><span className={marca(ativo)}><Icone className={icone} aria-hidden /></span><span className="max-w-full">{g.curto ?? g.rotulo}</span></>
+          const etiquetaDoAtalho = g.itens.length === 1 ? g.itens[0].etiqueta : undefined
+          const conteudo = <><span className={marca(ativo)}><Icone className={icone} aria-hidden /></span><span className="max-w-full">{g.curto ?? g.rotulo}</span><EtiquetaFuncionalidade tipo={etiquetaDoAtalho} className="pointer-events-none absolute inset-x-0 top-0 mx-auto w-max !px-1 !py-0 !text-[8px] !leading-none" /></>
           return g.itens.length === 1
-            ? <Link key={g.id} to={g.itens[0].rota} className={botao(ativo)} aria-current={ativo ? 'page' : undefined}>{conteudo}</Link>
+            ? <Link key={g.id} to={g.itens[0].rota} className={cn(botao(ativo), "relative")} aria-current={ativo ? 'page' : undefined}>{conteudo}</Link>
             : <button key={g.id} type="button" className={botao(ativo)} onClick={() => setAberta(g.id)} aria-haspopup="dialog">{conteudo}</button>
         })}
         {mostrarMais && <button type="button" className={botao(maisAtivo)} onClick={() => setAberta('mais')} aria-haspopup="dialog" aria-expanded={aberta === 'mais'}>
@@ -250,6 +252,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <span className="rounded-[1px] bg-sky-400" /><span className="rounded-[1px] bg-emerald-400" /><span className="rounded-[1px] bg-amber-400" /><span className="rounded-[1px] bg-rose-400" />
             </span>
             <span className="lf-ia-texto">IA</span>
+            <EtiquetaFuncionalidade tipo={nav.ia.etiqueta} className="shrink-0" />
           </Link>}
           {nav.grupos.map((g) => <GrupoSuspenso key={g.id} grupo={g} />)}
         </nav>

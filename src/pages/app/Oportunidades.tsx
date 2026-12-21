@@ -30,7 +30,8 @@ import { abaOportunidadesDaUrl, abasOportunidadesLiberadas, CHAVE_ABA, parametro
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { FiltroLiberado } from '@/components/FiltroLiberado'
-import { useFiltrosLiberados, useRecursos } from '@/hooks/useModulos'
+import { EtiquetaFuncionalidade } from '@/components/EtiquetaFuncionalidade'
+import { useEtiquetasFuncionalidades, useFiltrosLiberados, useRecursos } from '@/hooks/useModulos'
 import { aplicarLiberacao, filtrosParaConsulta, modalidadesLiberadas } from '@/lib/filtrosLiberacao'
 import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
@@ -82,6 +83,7 @@ export default function Oportunidades() {
   const [pagina,setPagina]=useState(inicial.pagina)
   const [atalho,setAtalho]=useState<{portal:string;vez:number;tipo?:'4';busca?:string;uf?:string}>()
   const recursos=useRecursos()
+  const etiqueta = useEtiquetasFuncionalidades()
   const abas=abasOportunidadesLiberadas(recursos.estados)
   // Aba que o master deixou de liberar volta para os editais abertos.
   const abaEscolhida=abaOportunidadesDaUrl(parametros)
@@ -163,8 +165,8 @@ export default function Oportunidades() {
   return <>
     <CabecalhoPagina titulo="Oportunidades" descricao="Encontre editais e consulte seus itens." acoes={<AtalhosOportunidades aoEscolher={usarAtalho} />} />
     {abas.length>1&&<div role="tablist" aria-label="Tipo de oportunidade" className="mb-4 flex w-full rounded-full border bg-card p-1 sm:inline-flex sm:w-auto">
-      {abas.map(([id,rotulo])=><button key={id} type="button" role="tab" aria-selected={aba===id} onClick={()=>{setAba(id);setAtalho(undefined)}}
-        className={`min-h-9 min-w-0 flex-1 rounded-full px-2 py-1 text-xs font-semibold leading-tight transition-colors sm:flex-none sm:px-4 sm:text-sm ${aba===id?'bg-primary text-primary-foreground':'text-muted-foreground hover:text-foreground'}`}>{rotulo}</button>)}
+      {abas.map(([id,rotulo,recurso])=><button key={id} type="button" role="tab" aria-selected={aba===id} onClick={()=>{setAba(id);setAtalho(undefined)}}
+        className={`min-h-9 min-w-0 flex-1 rounded-full px-2 py-1 text-xs font-semibold leading-tight transition-colors sm:flex-none sm:px-4 sm:text-sm ${aba===id?'bg-primary text-primary-foreground':'text-muted-foreground hover:text-foreground'}`}>{rotulo}<EtiquetaFuncionalidade tipo={etiqueta(recurso ?? 'oportunidades')} className="ml-1 !px-1 !py-0 !text-[9px]" /></button>)}
     </div>}
     {aba==='desertas'?<OportunidadesDesertas atalho={atalho} />:aba==='iminencia'?<IminenciaDeserto aoVerDesertas={recursos.estado('recurso-sem-vencedor')==='liberado'?({busca,uf})=>{setAtalho(x=>({portal:'',vez:(x?.vez??0)+1,tipo:'4',busca,uf}));setAba('desertas')}:undefined} />:aba==='localizar'?<LocalizarEdital />:<>
     {org && estados === undefined && <p role="alert" className="mb-3 text-sm text-destructive">Não foi possível verificar os portais liberados. <button className="underline" onClick={()=>window.location.reload()}>Recarregar</button></p>}

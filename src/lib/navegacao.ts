@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { abaOportunidadesDaUrl, abasOportunidadesLiberadas, ROTA_OPORTUNIDADES } from './abasOportunidades'
 import type { Estados } from './modulos'
+import type { EtiquetaFuncionalidade } from './etiquetasFuncionalidades'
 
 export interface ItemNav {
   rota: string
@@ -41,6 +42,7 @@ export interface ItemNav {
   icone: LucideIcon
   /** fase do plano em que o módulo é entregue; ausente = disponível */
   fase?: string
+  etiqueta?: EtiquetaFuncionalidade
   descricao?: string
 }
 

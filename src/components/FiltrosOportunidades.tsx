@@ -7,7 +7,8 @@ import IconePortal from '@/components/IconePortal'
 import type { CompraPNCP } from '@/lib/pncp'
 import { FiltroLiberado as F, useAlgumFiltroVisivel } from '@/components/FiltroLiberado'
 import { AcaoSecao, ChipFiltro, SecaoFiltro } from '@/components/MenuFiltros'
-import { useFiltrosLiberados } from '@/hooks/useModulos'
+import { EtiquetaFuncionalidade } from '@/components/EtiquetaFuncionalidade'
+import { useEtiquetasFuncionalidades, useFiltrosLiberados } from '@/hooks/useModulos'
 import { estadoModalidade } from '@/lib/filtrosLiberacao'
 
 /** Filtros adicionais de Oportunidades, em seções do menu Filtros. Cada um aparece conforme o master liberou em Funcionalidades. */
@@ -19,6 +20,7 @@ export default function FiltrosOportunidades({ f, mudar, compras, orgaos: opcoes
   const alternar = (k: 'naoDivulgado' | 'exclusivo' | 'excluirSrp', texto: string) => <ChipFiltro ativo={f[k]} onClick={()=>set(k,!f[k])} className="w-full justify-start rounded-md px-3 text-left">{texto}</ChipFiltro>
   const visivel = useAlgumFiltroVisivel()
   const { estados } = useFiltrosLiberados()
+  const etiqueta = useEtiquetasFuncionalidades()
   // Só as modalidades que o master liberou para este cliente; em breve aparece desativada.
   const modalidades = MODALIDADES.map(([id,nome])=>({id,nome,estado:estadoModalidade(estados,id)})).filter(m=>m.estado!=='oculto')
   return <>
@@ -27,19 +29,19 @@ export default function FiltrosOportunidades({ f, mudar, compras, orgaos: opcoes
       <F id="filtro-excluir-palavras" className="mt-2"><Campo rotulo="Excluir editais com estas palavras" htmlFor="oportunidade-excluir" ajuda='Separe por ";" (ex.: locação; manutenção).'><Input id="oportunidade-excluir" maxLength={300} value={f.excluir} onChange={e=>set('excluir',e.target.value)} placeholder="locação; manutenção" /></Campo></F>
     </SecaoFiltro>}
     <F id="filtro-modo-disputa"><SecaoFiltro icone={Gavel} cor="violeta" titulo="Modo de disputa" descricao="Nenhum marcado = todos">
-      <div className="grid grid-cols-2 gap-1.5">{MODOS_DISPUTA.map(([id,nome])=><ChipFiltro key={id} ativo={f.modosDisputa.includes(id)} onClick={()=>marcar('modosDisputa',id)} className="rounded-md">{nome}</ChipFiltro>)}</div>
+      <div className="grid grid-cols-2 gap-1.5">{MODOS_DISPUTA.map(([id,nome])=><ChipFiltro key={id} ativo={f.modosDisputa.includes(id)} onClick={()=>marcar('modosDisputa',id)} className="flex-wrap rounded-md">{nome}<EtiquetaFuncionalidade tipo={etiqueta(`modalidade-${id}`)} className="!px-1 !py-0" /></ChipFiltro>)}</div>
     </SecaoFiltro></F>
     <F id="filtro-portais"><SecaoFiltro icone={Globe} cor="verde" titulo="Portais de compras" descricao={f.portais.length ? `${f.portais.length} selecionado(s). Só esses portais serão pesquisados.` : 'Nenhum selecionado = todos os portais'}
       acao={f.portais.length ? <AcaoSecao onClick={()=>set('portais',[])}>Todos os portais</AcaoSecao> : undefined}>
       <div className="grid grid-cols-2 gap-1.5">{PORTAIS.filter(([id])=>estadoPortal(estados,id)!=='oculto').map(([id,nome])=>estadoPortal(estados,id)==='em_breve' ? <span key={id} aria-disabled="true" className="rounded-md border border-dashed px-2 py-2 text-xs text-muted-foreground">{nome} · Em breve</span> : <ChipFiltro key={id} title={nome} ativo={f.portais.includes(id)} onClick={()=>marcar('portais',id)} className="justify-start rounded-md text-left">
-        <IconePortal id={id} nome={nome} /><span className="line-clamp-2 min-w-0 leading-tight">{nome}</span></ChipFiltro>)}</div>
+        <IconePortal id={id} nome={nome} /><span className="min-w-0 leading-tight"><span className="line-clamp-2">{nome}</span><EtiquetaFuncionalidade tipo={etiqueta(`portal-oportunidades-${id}`)} className="!px-1 !py-0" /></span></ChipFiltro>)}</div>
       <p className="px-1 pt-2 text-[11px] text-muted-foreground">Pela identificação do portal de origem nas fontes oficiais; não é conexão com suas contas.</p>
     </SecaoFiltro></F>
     <F id="filtro-modalidades"><SecaoFiltro icone={Landmark} cor="ambar" titulo="Modalidades" descricao={f.modalidades.length ? 'Somente as modalidades selecionadas, junto da palavra-chave.' : 'Nenhuma selecionada = todas as modalidades liberadas para sua conta'}
       acao={f.modalidades.length ? <AcaoSecao onClick={()=>set('modalidades',[])}>Todas as modalidades</AcaoSecao> : undefined}>
       <div className="grid grid-cols-2 gap-1.5">{modalidades.map(({id,nome,estado})=>estado==='em_breve'
         ?<span key={id} title="Em breve" className="flex min-h-10 cursor-not-allowed items-center justify-center gap-1.5 rounded-md border border-dashed px-2.5 text-xs font-semibold text-muted-foreground opacity-60 sm:min-h-8">{nome}<span className="text-[10px] uppercase">em breve</span></span>
-        :<ChipFiltro key={id} ativo={f.modalidades.includes(id)} onClick={()=>marcar('modalidades',id)} className="rounded-md">{nome}</ChipFiltro>)}</div>
+        :<ChipFiltro key={id} ativo={f.modalidades.includes(id)} onClick={()=>marcar('modalidades',id)} className="flex-wrap rounded-md">{nome}<EtiquetaFuncionalidade tipo={etiqueta(`modalidade-${id}`)} className="!px-1 !py-0" /></ChipFiltro>)}</div>
     </SecaoFiltro></F>
     {visivel('filtro-orgao','filtro-max-itens','filtro-valor-total','filtro-valor-item','filtro-nao-divulgado')&&<SecaoFiltro icone={Banknote} cor="neutro" titulo="Órgãos e valores" descricao="Só valores positivos divulgados; filtros de item podem demorar mais">
       <div className="grid gap-2 px-1 sm:grid-cols-2">
