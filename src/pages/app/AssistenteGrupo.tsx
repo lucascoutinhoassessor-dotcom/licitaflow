@@ -1,14 +1,13 @@
 import { VinculoDmAssistente } from './VinculoDmAssistente'
 import { ConsultasCentral } from './ConsultasCentral'
-import { useAuth } from '@/providers/AuthProvider'
-import { useOrg } from '@/providers/OrgProvider'
+import { useAcessoCentral } from '@/hooks/useAcessoCentral'
 import { CabecalhoPagina } from '@/components/ui'
 import { centralWhatsAppAtivo } from '@/lib/centralGate'
 
 export default function AssistenteGrupo() {
-  const { org, empresa } = useOrg()
-  const { user } = useAuth()
-  if (!org || !empresa || !user) return <p>Selecione uma empresa para consultar seus dados.</p>
+  const { org, empresa, user, verificando, permitido } = useAcessoCentral(true)
+  if (verificando) return <p role="status">Verificando acesso à Central…</p>
+  if (!permitido || !org || !empresa || !user) return <p role="status">A Central não está disponível para sua conta nesta empresa.</p>
   const escopo = user.id + org.id + empresa.id
   return <div className="mx-auto max-w-3xl space-y-4">
     <CabecalhoPagina titulo="Central de Inteligência" descricao="Consultas privadas para a empresa selecionada." />
