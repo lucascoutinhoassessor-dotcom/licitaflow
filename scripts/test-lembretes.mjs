@@ -1,6 +1,7 @@
 // Rastreio de aparelho, lembretes de pendências e canal de reserva (e-mail/WhatsApp).
 // Uso: node scripts/test-lembretes.mjs
 import { PGlite } from '@electric-sql/pglite'
+import { authJwtFixture } from './auth-jwt-fixture.mjs'
 import { readFileSync, readdirSync } from 'node:fs'
 
 const db = new PGlite()
@@ -8,6 +9,7 @@ await db.exec(`
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create schema storage;
 create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}', created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);
+${authJwtFixture}
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.sub', true), '')::uuid $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
