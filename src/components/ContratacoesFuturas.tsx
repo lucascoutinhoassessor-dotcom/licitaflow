@@ -7,7 +7,7 @@ import { ESFERAS_PCA, UFS_PCA, pesquisarPca, pesquisarPcaProduto, codigoPcaProdu
 import { useOrg } from '@/providers/OrgProvider'
 import ResumoPcaOrgao from './ResumoPcaOrgao'
 import PaginacaoOrgaosPca from './PaginacaoOrgaosPca'
-import { ESTADOS_MAPA, MAPA_ALTURA, MAPA_LARGURA } from '@/lib/mapaBrasil'
+import MapaPcaUfs from './MapaPcaUfs'
 
 const num = (x: number) => x.toLocaleString('pt-BR')
 const data = (iso: string) => iso.split('-').reverse().join('/')
@@ -120,8 +120,13 @@ export default function ContratacoesFuturas() {
     setFiltroProduto({ ...f, [campo]:proximo, pagina:'1' })
   }
   const facetas = produto?.facetas
-  const itensPorUf = new Map(produto?.panorama?.porUf.map(x=>[x.id,x.itens]))
-  const maiorUf = Math.max(1,...itensPorUf.values())
+  const panorama = produto?.panorama
+  const ufMapa = modo === 'produto' ? filtroProduto?.uf ?? '' : ''
+  const anoMapa = produto?.ano ?? Number(filtroProduto?.ano)
+  function filtrarUfNoMapa(uf: string) {
+    setForm(current => ({ ...current, uf }))
+    setFiltroProduto(current => current && { ...current, uf, pagina:'1' })
+  }
   function abrirPagina(n: number) { setFiltroProduto(f => f && { ...f, pagina:String(n) }) }
   return <div className="space-y-4">
     <Card className="space-y-2 p-4">
@@ -196,27 +201,15 @@ export default function ContratacoesFuturas() {
     </Card>
     {ativa.isFetching && <Carregando />}
     {ativa.isError && <Card className="border-destructive/40 p-4 text-sm" role="alert">{ativa.error.message}</Card>}
-    {produto?.panorama && produto.panorama.itens > 0 && <Card className="space-y-4 p-4" aria-label="Panorama do PCA">
+    {((panorama && panorama.itens > 0) || ufMapa) && <Card className="space-y-4 p-4" aria-label="Panorama do PCA">
       <div>
-        <h3 className="font-semibold">Panorama do PCA {produto.ano}</h3>
-        <p className="text-sm text-muted-foreground">{num(produto.panorama.orgaos)} órgãos · {num(produto.panorama.itens)} itens no recorte · cobertura parcial</p>
-        {produto.ano <= ano && <p className="text-sm text-muted-foreground">Inclui datas desejadas que já passaram. Planos não comprovam contratação.</p>}
+        <h3 className="font-semibold">Panorama do PCA {anoMapa}</h3>
+        {panorama && panorama.itens > 0 && <p className="text-sm text-muted-foreground">{num(panorama.orgaos)} órgãos · {num(panorama.itens)} itens no recorte · cobertura parcial</p>}
+        {anoMapa <= ano && <p className="text-sm text-muted-foreground">Inclui datas desejadas que já passaram. Planos não comprovam contratação.</p>}
       </div>
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
-        <div className="min-w-0 space-y-2">
-          <h4 className="text-sm font-semibold">Itens por estado da unidade</h4>
-          <svg viewBox={`0 0 ${MAPA_LARGURA} ${MAPA_ALTURA}`} className="mx-auto w-full max-w-sm" role="img" aria-label="Mapa de itens planejados no recorte por estado">
-            {ESTADOS_MAPA.map(({uf,d}) => {
-              const total=itensPorUf.get(uf)
-              return <path key={uf} d={d} fill={total ? `hsl(155 62% ${68 - 38*Math.sqrt(total/maiorUf)}%)` : 'hsl(var(--muted))'} stroke="hsl(var(--background))" strokeWidth="1">
-                <title>{uf}: {total ? num(total)+' itens' : 'sem registro no recorte'}</title>
-              </path>
-            })}
-          </svg>
-          {produto.panorama.semUf>0 && <p className="text-xs text-muted-foreground">{num(produto.panorama.semUf)} itens sem UF informada não entram no mapa.</p>}
-          <p className="text-xs text-muted-foreground">Estados sem registro no recorte não foram contados como zero.</p>
-        </div>
-        <ResumoPcaOrgao nome={`PCA ${produto.ano}`} resumo={produto.panorama} encontrados={produto.panorama.itens} />
+        <MapaPcaUfs porUf={panorama?.porUf} semUf={panorama?.semUf} uf={ufMapa} consultando={ativa.isFetching} aoFiltrar={filtrarUfNoMapa} />
+        {panorama && panorama.itens > 0 && <ResumoPcaOrgao nome={`PCA ${anoMapa}`} resumo={panorama} encontrados={panorama.itens} />}
       </div>
     </Card>}
     {facetas && <Card className="space-y-3 p-4" aria-label="Explorar planos disponíveis">
