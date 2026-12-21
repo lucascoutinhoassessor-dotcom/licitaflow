@@ -13,6 +13,7 @@ export interface SugestaoTarefa {
   /** Marcada para criar. */
   marcada: boolean
   origem: 'modelo' | 'ia'
+  fonte?: { documento: string; pagina: number | null; texto: string }
 }
 
 interface Modelo {

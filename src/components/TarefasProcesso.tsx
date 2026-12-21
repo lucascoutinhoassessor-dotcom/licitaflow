@@ -45,7 +45,7 @@ function EscolherSugestoes({ processo, inicial, nota, aoTerminar }: { processo: 
   const { org } = useOrg()
   const qc = useQueryClient()
   const [lista, setLista] = useState(inicial)
-  const [salvarNota, setSalvarNota] = useState(!!nota)
+  const [salvarNota, setSalvarNota] = useState(false)
   const [criando, setCriando] = useState(false)
   const marcadas = lista.filter((s) => s.marcada && s.titulo.trim())
   const mudar = (i: number, m: Partial<SugestaoTarefa>) => setLista((l) => l.map((s, j) => (j === i ? { ...s, ...m } : s)))
@@ -88,7 +88,7 @@ function EscolherSugestoes({ processo, inicial, nota, aoTerminar }: { processo: 
         </div>
       )}
       {lista.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Tudo da checklist já está cadastrado neste processo.</p>
+        <p className="text-sm text-muted-foreground">Nenhuma tarefa adicional sugerida.</p>
       ) : (
         <div className="divide-y rounded-lg border">
           {lista.map((s, i) => (
@@ -97,6 +97,7 @@ function EscolherSugestoes({ processo, inicial, nota, aoTerminar }: { processo: 
               <div className="min-w-0 flex-1 space-y-2">
                 <Input value={s.titulo} onChange={(e) => mudar(i, { titulo: e.target.value })} className="h-9" aria-label="Título" />
                 {s.descricao && <p className="text-xs text-muted-foreground">{s.descricao}</p>}
+                {s.fonte ? <blockquote className="border-l-2 pl-2 text-xs text-muted-foreground"><strong>Fonte no edital{s.fonte.documento ? ' – ' + s.fonte.documento : ''}{s.fonte.pagina ? ', p. ' + s.fonte.pagina : ''}</strong><p>“{s.fonte.texto}”</p></blockquote> : s.origem === 'ia' && <p className="text-xs text-muted-foreground">Sem trecho conferido. Confirme a exigência no edital antes de criar.</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge cor={s.tipo === 'prazo' ? 'amarelo' : 'azul'}>{s.tipo === 'prazo' ? `Prazo · ${TIPOS_PRAZO[s.tipoPrazo ?? 'outro']}` : 'Tarefa'}</Badge>
                   <Input type="datetime-local" value={paraCampoData(s.quando)} onChange={(e) => mudar(i, { quando: doCampoData(e.target.value) })} className="h-8 w-auto text-xs" aria-label="Data" />
@@ -153,12 +154,11 @@ export function TarefasProcesso({ processo, podeEditar }: { processo: Processo; 
       })
       const corpo = await r.json().catch(() => null)
       if (!r.ok) throw new Error(corpo?.error ?? 'A IA não respondeu agora. Tente de novo.')
-      const agora = Date.now()
       const lista: SugestaoTarefa[] = (corpo.tarefas ?? []).map((t: Omit<SugestaoTarefa, 'chave' | 'marcada' | 'origem'>, i: number) => ({
-        ...t, chave: `ia-${i}`, origem: 'ia' as const, marcada: !t.quando || new Date(t.quando).getTime() > agora,
+        ...t, chave: `ia-${i}`, origem: 'ia' as const, marcada: false,
       }))
       if (!corpo.leu_edital) toast.info('O edital ainda não foi lido pelo Leitor de editais; a IA usou o objeto e os itens.')
-      setRevisao({ titulo: 'Plano da sua IA', lista, nota: corpo.nota || undefined })
+      setRevisao({ titulo: 'Revisar complementos sugeridos pela IA', lista, nota: corpo.nota || undefined })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'A IA não respondeu agora.')
     } finally { setPlanejando(false) }
