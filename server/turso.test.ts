@@ -1186,7 +1186,8 @@ describe('piloto regional de publicações com o coletor real', () => {
   })
   it('recupera RO quando o país não tem a linha, sem consulta nacional adicional, FTS e dedup canônico', async ()=>{
     const t=tursoLocal(), urls:string[]=[]
-    const presente=ufEdital(701,'RO',8,{linkSistemaOrigem:'https://compras.gov.br/fixture'})
+    // A regra vigente usa situação e prazo final, não abertura de propostas.
+    const presente=ufEdital(701,'RO',8,{linkSistemaOrigem:'https://compras.gov.br/fixture',dataAberturaProposta:pncpData(dias(2))})
     const vencido=ufEdital(702,'RO',8,{dataEncerramentoProposta:'2025-12-21T13:00:00'})
     const cancelado=ufEdital(703,'RO',8,{situacaoCompraId:4})
     const f=async(u:string)=>{urls.push(u);return rotaRegional(u)?paginaPncp([presente,presente,vencido,cancelado]):vazio()}
@@ -1259,6 +1260,17 @@ describe('piloto regional de publicações com o coletor real', () => {
     expect(tentativas).toBe(1)
     expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes-recentes_pausado_ate'").get()).toBeDefined()
     expect(t.db.prepare('select count(*) n from editais').get()).toEqual({n:0})
+  })
+
+  it('HTTP 204 regional não muda cursor nacional nem indica cauda/cobertura',async ()=>{
+    const t=tursoLocal()
+    await t.prepararEsquema()
+    const antes='20261221:53::dia'
+    t.db.prepare("insert into coleta_estado(chave,valor,atualizado_em) values(?,?,?)").run('publicacoes-recentes-8',antes,agora.toISOString())
+    const feitos=await rodar(t,async()=>vazio(),{ufsRegionais:'RO'})
+    expect(feitos.find(x=>x.etapa==='publicacoes-regionais')).toMatchObject({cauda:false,editais:0,gravados:0})
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes-recentes-8'").get()).toEqual({valor:antes})
+    expect(t.db.prepare("select valor from coleta_estado where chave='publicacoes_recentes_vez'").get()).toBeUndefined()
   })
 
   it('endpoint autenticado usa o mesmo lease, rodarColeta real e confirma depois do reparo',async ()=>{
