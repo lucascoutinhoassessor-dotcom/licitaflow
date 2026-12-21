@@ -1,3 +1,4 @@
+import type { EtiquetaFuncionalidade } from '@/lib/etiquetasFuncionalidades'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -11,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { Button, Carregando, Input, Modal } from '@/components/ui'
 
 /** Liberação de uma funcionalidade (ou de um mercado: id "mercado-<id>"), igual em todo o master. */
-export interface Registro { estado: EstadoModulo; orgs_teste: string[]; planos?: string[]; updated_at?: string }
+export interface Registro { estado: EstadoModulo; orgs_teste: string[]; planos?: string[]; updated_at?: string; etiqueta?: EtiquetaFuncionalidade | null }
 export interface OrgLiberacao { id: string; nome: string; dono_email: string | null; plano: string }
 export interface PlanoLiberacao { id: string; nome: string; ativo: boolean }
 export interface ItemLiberacao { id: string; rotulo: string }
@@ -29,7 +30,7 @@ export function liberadoPara(reg: Registro | undefined, org: Pick<OrgLiberacao, 
 
 export const ESTADOS: { id: EstadoModulo; rotulo: string; ajuda: string; icone: typeof Eye; cor: string }[] = [
   { id: 'liberado', rotulo: 'Liberado', ajuda: 'Todos os clientes veem e usam', icone: Eye, cor: 'border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' },
-  { id: 'teste', rotulo: 'Plano/cliente', ajuda: 'Beta: só os planos e clientes escolhidos (o que cada um paga)', icone: FlaskConical, cor: 'border-sky-500/60 bg-sky-500/10 text-sky-600 dark:text-sky-300' },
+  { id: 'teste', rotulo: 'Plano/cliente', ajuda: 'Só os planos e clientes escolhidos (o que cada um paga)', icone: FlaskConical, cor: 'border-sky-500/60 bg-sky-500/10 text-sky-600 dark:text-sky-300' },
   { id: 'em_breve', rotulo: 'Em breve', ajuda: 'Aparece, sem abrir', icone: Hourglass, cor: 'border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-300' },
   { id: 'oculto', rotulo: 'Oculto', ajuda: 'Ninguém vê', icone: EyeOff, cor: 'border-zinc-500/60 bg-zinc-500/10 text-zinc-600 dark:text-zinc-300' },
 ]
@@ -63,7 +64,7 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   const [busca, setBusca] = useState('')
 
   const estado = (id: string): EstadoModulo => registros?.[id]?.estado ?? estadoPadraoDoItem(id)
-  const atualizar = () => { for (const k of [['admin-modulos'], ['modulos-org'], ['admin-mercados'], ['mercados-catalogo'], ...invalidar]) void qc.invalidateQueries({ queryKey: k }) }
+  const atualizar = () => { for (const k of [['admin-modulos'], ['modulos-org'], ['etiquetas-org'], ['admin-mercados'], ['mercados-catalogo'], ...invalidar]) void qc.invalidateQueries({ queryKey: k }) }
   const abrirTeste = (item: ItemLiberacao) => setTeste({ item, orgs: registros?.[item.id]?.orgs_teste ?? [], planos: registros?.[item.id]?.planos ?? [] })
 
   async function salvar(item: ItemLiberacao, novo: EstadoModulo, orgsTeste?: string[], planosEscolhidos?: string[]) {

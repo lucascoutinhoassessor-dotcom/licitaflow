@@ -30,6 +30,7 @@ const { recursos, perfil, dados } = vi.hoisted(() => ({
 
 vi.mock('@/hooks/useModulos', () => ({
   useRecursos: () => ({ estados: recursos.estados, estado: (id: string) => recursos.estados[id] ?? 'liberado' }),
+  useEtiquetasFuncionalidades: () => () => undefined,
 }))
 vi.mock('@/providers/OrgProvider', () => ({
   useOrg: () => ({ org: dados.org, empresa: dados.empresa, empresas: [dados.empresa], podeEditar: perfil.podeEditar }),

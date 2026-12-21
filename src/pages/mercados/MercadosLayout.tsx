@@ -3,7 +3,8 @@ import { Link, NavLink, Navigate, Outlet } from 'react-router-dom'
 import { Gavel, Hourglass, LogOut, Store } from 'lucide-react'
 import { useAuth } from '@/providers/AuthProvider'
 import { useOrg } from '@/providers/OrgProvider'
-import { useModulos } from '@/hooks/useModulos'
+import { EtiquetaFuncionalidade } from '@/components/EtiquetaFuncionalidade'
+import { useEtiquetasFuncionalidades, useModulos } from '@/hooks/useModulos'
 import { rotaMercado, useCatalogoMercados } from '@/lib/mercados'
 import { Badge, Button, Card, Carregando, Logo, Select } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -19,6 +20,7 @@ export default function MercadosLayout() {
   // O master decide se a área aparece (Funcionalidades → "Área Mercados especializados"); o servidor também bloqueia os dados.
   const { estado, carregando: carregandoModulos } = useModulos()
   const area = estado('/mercados')
+  const etiqueta = useEtiquetasFuncionalidades()
   useEffect(() => {
     const antes = document.title
     document.title = 'LicitaForce Mercados'
@@ -67,7 +69,7 @@ export default function MercadosLayout() {
         </div>
         <nav aria-label="Mercados" className="mx-auto flex w-full max-w-6xl gap-1 overflow-x-auto px-4 pb-2 lg:px-8">
           <NavLink to="/mercados" end className={link}><Store className="mr-1.5 h-4 w-4" />Todos os mercados</NavLink>
-          {contratados.map((m) => <NavLink key={m.id} to={rotaMercado(m.id)} className={link}>{m.nome}</NavLink>)}
+          {contratados.map((m) => <NavLink key={m.id} to={rotaMercado(m.id)} className={link}>{m.nome}<EtiquetaFuncionalidade tipo={etiqueta(`mercado-${m.id}`)} className="ml-1.5" /></NavLink>)}
         </nav>
       </header>
       <main id="conteudo-principal" className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-6 lg:px-8">
