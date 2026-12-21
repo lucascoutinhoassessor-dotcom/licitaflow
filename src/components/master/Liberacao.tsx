@@ -1,3 +1,5 @@
+import { PreviaModalidade } from './LiberacaoModalidade'
+import { avisoDesligarModalidade } from './liberacaoModalidadeRegras'
 import type { EtiquetaFuncionalidade } from '@/lib/etiquetasFuncionalidades'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -71,6 +73,11 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
     const atual = estado(item.id)
     if (novo === 'teste' && !orgsTeste) { abrirTeste(item); return }
     if (novo === 'liberado' && atual !== 'liberado' && !confirm(`Liberar "${item.rotulo}" para todos os clientes agora?`)) return
+    if (item.id.startsWith('modalidade-')) {
+      if (novo === 'teste' && atual === 'liberado' && !window.confirm('A liberação geral será substituída pelos planos e clientes selecionados. Os demais, inclusive futuros, deixarão de ter acesso. Salvar?')) return
+      if ((novo === 'em_breve' || (novo === 'oculto' && atual !== 'liberado')) && (atual === 'teste' || atual === 'liberado')
+        && !window.confirm('A modalidade ficará indisponível para pesquisa pelos clientes que podem usá-la hoje. Confirmar?')) return
+    }
     if (novo === 'oculto' && atual === 'liberado' && !confirm(`Ocultar "${item.rotulo}"? Os clientes deixam de ver e de abrir (os dados continuam guardados).`)) return
     setOcupado(item.id)
     try {
@@ -86,6 +93,7 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   async function porCliente(item: ItemLiberacao, org: OrgLiberacao, liberar: boolean) {
     // O RPC antigo inicializa recursos sem registro como ocultos. Não envie por aqui um padrão liberado.
     if (!registros?.[item.id] && estadoPadraoDoItem(item.id) === 'liberado') return
+    if (item.id.startsWith('modalidade-') && !liberar && !window.confirm(`Desligar "${item.rotulo}" para ${org.nome}? ${avisoDesligarModalidade(registros?.[item.id],org)}`)) return
     setOcupado(item.id)
     try {
       const { error } = await consultarComLimite(signal => supabase.rpc('admin_modulo_cliente', { p_id: item.id, p_org: org.id, p_liberar: liberar }).abortSignal(signal))
@@ -104,6 +112,8 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
   }
   const orgsFiltradas = (orgs.data ?? []).filter((o) => !busca.trim() || `${o.nome} ${o.dono_email ?? ''}`.toLowerCase().includes(busca.trim().toLowerCase()))
 
+  const modalidade = !!teste?.item.id.startsWith('modalidade-')
+  const previaIncompleta = modalidade && (!orgs.isSuccess || !planos.isSuccess)
   const modal = <Modal aberto={!!teste} aoFechar={() => { if (!ocupado) setTeste(null) }} titulo={`Quem pode usar "${teste?.item.rotulo ?? ''}"?`}>
     {teste && <div className="space-y-4">
       <div>
@@ -124,7 +134,10 @@ export function useLiberacao(registros: Record<string, Registro> | undefined, in
         </label>)}
         {!orgs.isLoading && !orgsFiltradas.length && <p className="p-2 text-sm text-muted-foreground">Nenhuma organização encontrada.</p>}
       </div>
-      <Button carregando={ocupado === teste.item.id} onClick={() => salvar(teste.item, 'teste', teste.orgs, teste.planos)}>Salvar: {teste.planos.length} plano(s) e {teste.orgs.length} cliente(s)</Button>
+      {modalidade&&<PreviaModalidade key={teste.item.id} clientes={orgs.data ?? []} atual={registros?.[teste.item.id]}
+        proposta={{estado:'teste',orgs_teste:teste.orgs,planos:teste.planos}}
+        semCadastro={Object.keys(registros ?? {}).some(id=>id.startsWith('modalidade-'))?'oculto':'liberado'} indisponivel={previaIncompleta} />}
+      <Button disabled={previaIncompleta} carregando={ocupado === teste.item.id} onClick={() => salvar(teste.item, 'teste', teste.orgs, teste.planos)}>Salvar: {teste.planos.length} plano(s) e {teste.orgs.length} cliente(s)</Button>
     </div>}
   </Modal>
 
