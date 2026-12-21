@@ -86,12 +86,13 @@ export function lerPlano(texto, { existentes = [], fontes = [] } = {}) {
   if (ini < 0 || fim <= ini) throw Object.assign(new Error('A IA não devolveu o plano no formato esperado. Tente de novo.'), { status: 502 })
   let j
   try { j = JSON.parse(s.slice(ini, fim + 1)) } catch { throw Object.assign(new Error('A IA não devolveu o plano no formato esperado. Tente de novo.'), { status: 502 }) }
+  if (!Array.isArray(j?.tarefas)) throw Object.assign(new Error('A IA não devolveu o plano no formato esperado. Tente de novo.'), { status: 502 })
   const tarefas = []
   let validas = 0
   const usados = new Set(existentes.map(tituloUnico))
   const porId = new Map(fontes.map((fonte) => [fonte.id, fonte]))
   for (const t of Array.isArray(j?.tarefas) ? j.tarefas : []) {
-    const titulo = limpar(t?.titulo, 200)
+    const titulo = typeof t?.titulo === 'string' ? limpar(t.titulo, 200) : ''
     const chave = tituloUnico(titulo)
     if (!chave) continue
     validas++
@@ -109,7 +110,7 @@ export function lerPlano(texto, { existentes = [], fontes = [] } = {}) {
     if (tarefas.length >= 15) break
   }
   const nota = String(j?.nota ?? '').trim().slice(0, 6000)
-  if ((!Array.isArray(j?.tarefas) || (j.tarefas.length > 0 && validas === 0)) && !nota) throw Object.assign(new Error('A IA não sugeriu nada para este processo. Tente de novo.'), { status: 502 })
+  if (j.tarefas.length > 0 && validas === 0) throw Object.assign(new Error('A IA não devolveu tarefas reconhecíveis. Tente de novo.'), { status: 502 })
   return { nota, tarefas }
 }
 

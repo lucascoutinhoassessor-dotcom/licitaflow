@@ -35,3 +35,10 @@ describe('complementos de IA para tarefas do processo', () => {
     expect(lerPlano('{"tarefas": []}', { existentes }).tarefas).toEqual([])
   })
 })
+
+it('rejeita listas malformadas mesmo que o provedor devolva uma anotação', () => {
+  for (const tarefas of [undefined, {}, [{ titulo: null }], [{ titulo: { campo: 'inválido' } }]]) {
+    expect(() => lerPlano(JSON.stringify({ nota: 'Anotação parcial', tarefas }))).toThrow(/formato|reconhecíveis/)
+  }
+  expect(lerPlano('{"nota":"ok","tarefas":[]}')).toEqual({ nota: 'ok', tarefas: [] })
+})

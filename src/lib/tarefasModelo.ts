@@ -98,6 +98,8 @@ export function sugestoesPadrao(dataAbertura: string | null, existentes: string[
   return lista
 }
 
+export const chaveTituloTarefa = (titulo: string) => titulo.slice(0, 300).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
 export const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 
 /** Valor para <input type="datetime-local"> a partir de ISO (horário local). */
