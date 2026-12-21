@@ -21,6 +21,9 @@ import {
   Briefcase,
   LineChart,
   SearchCheck,
+  ListX,
+  FileX2,
+  FileSearch,
   Tag,
   MapPinned,
   Scale,
@@ -29,6 +32,8 @@ import {
   Trophy,
   type LucideIcon,
 } from 'lucide-react'
+import { abaOportunidadesDaUrl, abasOportunidadesLiberadas, ROTA_OPORTUNIDADES } from './abasOportunidades'
+import type { Estados } from './modulos'
 
 export interface ItemNav {
   rota: string
@@ -69,7 +74,7 @@ export const GRUPOS_NAV: GrupoNav[] = [
     icone: Radar,
     itens: [
       {
-        rota: '/app/oportunidades',
+        rota: ROTA_OPORTUNIDADES,
         rotulo: 'Encontrar oportunidades',
         icone: Radar,
         descricao: 'Busca de oportunidades nos portais de compras com filtros e importação para Processos.',
@@ -198,6 +203,28 @@ export const NAV_CONTA: ItemNav[] = [
 /** Lista plana de todos os módulos (usada pela página "em breve"). */
 export const NAV_PRINCIPAL: ItemNav[] = [PAINEL, ...GRUPOS_NAV.flatMap((g) => g.itens), IA, ...NAV_CONTA]
 
+const ICONES_ABAS = { abertas: Radar, desertas: ListX, iminencia: FileX2, localizar: FileSearch }
+
+/** Atalhos do módulo existente, só depois de passar pelo controle de acesso do menu. */
+export function comAtalhosOportunidades(grupo: GrupoNav, estados: Estados): GrupoNav {
+  const [item] = grupo.itens
+  if (grupo.id !== 'oportunidades' || item?.rota !== ROTA_OPORTUNIDADES || item.fase) return grupo
+  return { ...grupo, itens: abasOportunidadesLiberadas(estados).map(([id, rotulo]) => ({
+    ...item, rota: ROTA_OPORTUNIDADES + '?aba=' + id,
+    rotulo: id === 'abertas' ? item.rotulo : rotulo, icone: ICONES_ABAS[id],
+  })) }
+}
+
+export function itemNavAtivo(item: ItemNav, pathname: string, search: string, itens: ItemNav[]) {
+  const [rota, query] = item.rota.split('?')
+  if (rota !== ROTA_OPORTUNIDADES || !query) return rotaAtiva(rota, pathname)
+  if (pathname.replace(/\/$/, '') !== rota) return false
+  const aba = abaOportunidadesDaUrl(new URLSearchParams(search))
+  const rotaDaAba = rota + '?aba=' + aba
+  return item.rota === (itens.some(i => i.rota === rotaDaAba) ? rotaDaAba : rota + '?aba=abertas')
+}
+
 export function rotaAtiva(rota: string, pathname: string) {
+  rota = rota.split('?')[0]
   return rota === '/app' ? pathname === '/app' || pathname === '/app/' : pathname === rota || pathname.startsWith(rota + '/')
 }

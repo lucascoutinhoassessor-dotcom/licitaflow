@@ -6,7 +6,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { versaoAppNativo } from '@/lib/pwa'
 import { Building, Check, ChevronDown, ChevronsUpDown, CircleHelp, Download, LayoutDashboard, MonitorDown, LogOut, Menu as IconeMais, Moon, Sun, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { IA, rotaAtiva, type GrupoNav, type ItemNav } from '@/lib/navegacao'
+import { IA, itemNavAtivo, rotaAtiva, type GrupoNav, type ItemNav } from '@/lib/navegacao'
 import { useModulos, useNavegacao } from '@/hooks/useModulos'
 import { Logo } from '@/components/ui'
 import { useAuth } from '@/providers/AuthProvider'
@@ -45,11 +45,11 @@ function EmBreve() {
   return <span className="ml-auto rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-sidebar-muted">em breve</span>
 }
 
-function ItemDoMenu({ item }: { item: ItemNav }) {
+function ItemDoMenu({ item, ativo }: { item: ItemNav; ativo?: boolean }) {
   const Icone = item.icone
   return (
     <Menu.Item asChild>
-      <Link to={item.rota} className={cn(itemMenu, 'lf-menu-item')}>
+      <Link to={item.rota} aria-current={ativo ? 'page' : undefined} className={cn(itemMenu, 'lf-menu-item', ativo && 'bg-white/10 font-medium text-white')}>
         <span className="lf-menu-icone lf-menu-icone-p"><Icone className="h-4 w-4" /></span>
         <span className="truncate">{item.rotulo}</span>
         {item.fase && <EmBreve />}
@@ -60,7 +60,7 @@ function ItemDoMenu({ item }: { item: ItemNav }) {
 
 /** Menu suspenso de um grupo na barra superior (computador). */
 function GrupoSuspenso({ grupo }: { grupo: GrupoNav }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const ativo = grupo.itens.some((i) => rotaAtiva(i.rota, pathname))
   return (
     <Menu.Root modal={false}>
@@ -76,7 +76,7 @@ function GrupoSuspenso({ grupo }: { grupo: GrupoNav }) {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="center" sideOffset={10} className={cartaoMenu}>
-          {grupo.itens.map((i) => <ItemDoMenu key={i.rota} item={i} />)}
+          {grupo.itens.map((i) => <ItemDoMenu key={i.rota} item={i} ativo={itemNavAtivo(i, pathname, search, grupo.itens)} />)}
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
@@ -145,7 +145,7 @@ const botaoIcone = 'inline-flex h-10 w-10 items-center justify-center rounded-lg
 
 /** Gaveta de baixo para cima com os itens de um grupo (celular). */
 function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: string; descricao?: string; aberto: boolean; aoMudar: (v: boolean) => void; itens: ItemNav[]; extra?: ReactNode }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   return (
     <Dialog.Root open={aberto} onOpenChange={aoMudar}>
       <Dialog.Portal>
@@ -162,7 +162,7 @@ function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: 
           <nav aria-label={titulo} className="lf-gaveta space-y-1">
             {itens.map((i) => {
               const Icone = i.icone
-              const ativo = rotaAtiva(i.rota, pathname)
+              const ativo = itemNavAtivo(i, pathname, search, itens)
               return (
                 <Link key={i.rota} to={i.rota} onClick={() => aoMudar(false)} aria-current={ativo ? 'page' : undefined}
                   className={cn('lf-menu-item flex min-h-12 items-center gap-3 rounded-xl px-3 text-[15px]', ativo ? 'bg-white/10 font-medium text-white' : 'text-sidebar-foreground/90 active:bg-white/10')}>
