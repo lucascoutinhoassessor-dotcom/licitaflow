@@ -71,6 +71,28 @@ describe('fontes de fornecedores', () => {
     expect(fetcher.mock.calls.filter(([u]) => !String(u).includes('/models?'))).toHaveLength(1)
   })
 
+  it('rejeita Gemini HTTP 200 sem evidência de execução da pesquisa', async () => {
+    const fetcher = vi.fn(async () => respostaGemini([FABRICANTE], { groundingMetadata: undefined }))
+    await expect(pesquisarWeb({ ia: { provedor: 'google', chave: 'sem-grounding', modelo: 'gemini-2.5-flash' }, interpretacao: interpretarSemIA('ventilador'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '', fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toMatchObject({ status: 502 })
+    expect(fetcher.mock.calls).toHaveLength(2) // lista de modelos e uma geração; sem nova chamada paga
+  })
+
+  it('ignora fornecedor não fundamentado e aplica o escopo nacional', async () => {
+    const fetcher = vi.fn(async () => respostaGemini([FABRICANTE, CHINES, { nome: 'Sem página', pais: 'Brasil', site: 'https://nao-citada.test' }]))
+    const r = await pesquisarWeb({ ia: { provedor: 'google', chave: 'escopo', modelo: 'gemini-2.5-flash' }, interpretacao: interpretarSemIA('ventilador nacional'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '', fetcher: fetcher as unknown as typeof fetch })
+    expect(r.fornecedores.map((f) => f.nome)).toEqual(['Ventisol'])
+  })
+
+  it('Claude HTTP 200 distingue recusa interna de consulta bem-sucedida sem resultado', async () => {
+    const resposta = (content: unknown) => ({ content: [{ type: 'web_search_tool_result', content }, { type: 'text', text: '{"fornecedores":[]}' }] })
+    const criar = (content: unknown) => ({ messages: { create: vi.fn(async () => resposta(content)) } })
+    const args = { ia: { provedor: 'anthropic', chave: 'fixture', modelo: 'fixture' }, interpretacao: interpretarSemIA('item sem resultado'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '' }
+    await expect(pesquisarWeb({ ...args, sdk: criar({ type: 'web_search_tool_result_error', error_code: 'too_many_requests' }) as never }))
+      .rejects.toMatchObject({ status: 429 })
+    await expect(pesquisarWeb({ ...args, sdk: criar([]) as never })).resolves.toMatchObject({ fornecedores: [], fontes: [] })
+  })
+
   it('IA sem pesquisa na internet (ChatGPT) vira limitação informada', async () => {
     await expect(pesquisarWeb({ ia: { provedor: 'openai', chave: 'k', modelo: 'gpt-5' }, interpretacao: interpretarSemIA('papel'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '', fetcher: vi.fn() as unknown as typeof fetch, sdk: false as never }))
       .rejects.toMatchObject({ status: 501 })
@@ -193,6 +215,22 @@ describe('rota: pesquisa multifonte', () => {
     expect(res2.externos).toEqual([])
     expect(res2.links.map((l: { fonte: string }) => l.fonte)).toEqual(['mercadolivre', 'google_br'])
     expect(amb.fetcher.mock.calls.some(([u]) => String(u).includes('generativelanguage'))).toBe(false)
+  })
+
+  it('mostra fonte sem evidência como indisponível e não debita só atalhos', async () => {
+    const w = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const amb = ambiente()
+      amb.fetcher.mockImplementation(async () => respostaGemini([FABRICANTE], { groundingMetadata: undefined }))
+      const r = await chamar(amb, { modo: 'nacionais', consulta: 'produto com pesquisa não confirmada' })
+      expect(r.status).toHaveBeenCalledWith(200)
+      const resposta = r.json.mock.calls[0][0]
+      expect(resposta.uso.usadas).toBe(2)
+      expect(resposta.busca.resultado.externos).toEqual([])
+      expect(resposta.busca.resultado.links.length).toBeGreaterThan(0)
+      expect(resposta.busca.resultado.fontes).toContainEqual(expect.objectContaining({ id: 'web', status: 'falhou' }))
+      expect(amb.gravados.some(g => g.metodo === 'DELETE' && g.url === 'ia_uso?id=eq.9')).toBe(true)
+    } finally { w.mockRestore() }
   })
 
   it('internacional bloqueado no master é recusado no servidor', async () => {
