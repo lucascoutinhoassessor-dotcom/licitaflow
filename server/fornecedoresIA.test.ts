@@ -124,6 +124,27 @@ describe('rota de fornecedores com IA', () => {
     expect(gravados.some((g) => g.metodo === 'POST' && g.url.includes('ia_fornecedores_buscas'))).toBe(true)
   })
 
+  it('histórico passa pelo RLS da sessão e devolve somente a projeção de cliente', async () => {
+    ambiente()
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/v1/user')) return json({ id: USER })
+      if (url.endsWith('/rpc/modulos_da_org')) return json({ agentes: 'liberado' })
+      if (url.includes(`/ia_fornecedores_buscas?org_id=eq.${ORG}`)) {
+        expect(init?.headers).toMatchObject({ apikey: 'anon', Authorization: 'Bearer token' })
+        return json([{ id: 'b1', modelo: 'gemini-secreto-fixture', titulo: 'Papelaria',
+          resultado: { fontes: [{ id: 'web', status: 'falhou', nome: 'Gemini', detalhe: 'API key PRIVATE_TEST_VALUE https://generativelanguage.googleapis.com' }] } }])
+      }
+      throw new Error('Consulta não esperada')
+    })
+    const r = resposta()
+    await criarHandler({ fetcher: fetcher as unknown as typeof fetch })({ ...req(null), method: 'GET', query: { ...req(null).query, acao: 'historico' } }, r)
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(r.json.mock.calls[0][0]).toMatchObject({ buscas: [{ id: 'b1', titulo: 'Papelaria',
+      resultado: { fontes: [{ id: 'web', status: 'falhou', nome: 'Pesquisa na internet' }] } }] })
+    expect(JSON.stringify(r.json.mock.calls[0][0])).not.toMatch(/gemini|PRIVATE_TEST_VALUE|googleapis/i)
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
   it('respeita a liberação do master: oculto ou em breve recusa sem consultar nada; sem cadastro segue liberado', async () => {
     ambiente()
     for (const estado of ['oculto', 'em_breve']) {

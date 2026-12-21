@@ -8,7 +8,7 @@ import { atualizarCapag } from './termometro.js'
 import { atenderJuridico } from './juridicoIA.js'
 import { atenderChave, chaveAtiva, criarClienteIA } from './iaCliente.js'
 import { atenderChat } from './chatIA.js'
-import { atenderFornecedores, dadosMasterFornecedores } from './fornecedoresIA.js'
+import { atenderFornecedores, dadosMasterFornecedores, mensagemFalhaFornecedores } from './fornecedoresIA.js'
 import { atenderCotadorIA } from './cotadorIA.js'
 import { atenderIAPlataforma, chaveDaPlataforma, chaveDosAgentes, comCotaPlataforma } from './iaPlataforma.js'
 import { atualizarFederal } from './termometroFederal.js'
@@ -306,8 +306,8 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
     const anon = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY
     const servico = env.SUPABASE_SERVICE_ROLE_KEY
     const token = req.headers.authorization
-    if (!base || !anon || !servico) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
     const q = req.query ?? {}
+    if (!base || !anon || !servico) return res.status(503).json({ error: q.agente === 'fornecedores' ? mensagemFalhaFornecedores : 'Configuração Supabase ausente no servidor' })
 
     // Chamadas do pg_cron (sem login; o token x-coleta é conferido pelo banco):
     // Sentinela (rodada de verificação) e Radar (push das sugestões novas).
@@ -464,11 +464,15 @@ export function criarHandler({ fetcher = fetch, cliente, webpush } = {}) {
       return resposta.status(200).json({ leitura: publica(salva), uso: custeadaPeloCliente ? uso : { ...uso, usadas: uso.usadas + 1 }, ia: propria ? propria.provedor : 'licitaforce' })
       })
     } catch (e) {
+      if (q.agente === 'fornecedores') {
+        const status = [400, 401, 403, 404, 409, 429, 502, 503, 504].includes(e?.status) ? e.status : 502
+        return res.status(status).json({ error: mensagemFalhaFornecedores })
+      }
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'A IA está com muita demanda agora. Tente de novo em alguns minutos.' })
       if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'A chave da IA no servidor é inválida.' })
       if (e instanceof Anthropic.APIConnectionTimeoutError) return res.status(504).json({ error: q.agente === 'juridico' ? 'A redação demorou demais. Tente de novo.' : 'A leitura demorou demais. Tente de novo.' })
       if (e instanceof Anthropic.APIError) return res.status(502).json({ error: 'A IA não respondeu agora. Tente de novo em instantes.' })
-      const generico = q.agente === 'juridico' ? 'Não foi possível redigir a peça agora.' : q.agente === 'fornecedores' ? 'Não foi possível buscar fornecedores agora.' : 'Não foi possível ler o edital agora.'
+      const generico = q.agente === 'juridico' ? 'Não foi possível redigir a peça agora.' : 'Não foi possível ler o edital agora.'
       return res.status(e.status ?? 500).json({ error: e.status ? e.message : generico, ...(e.documentos ? { documentos: e.documentos.map(({ texto: _t, ...d }) => d) } : {}) })
     }
   }

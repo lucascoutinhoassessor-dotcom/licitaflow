@@ -1,3 +1,4 @@
+import { resultadoFornecedoresPublico } from '@/lib/fornecedoresPublico.js'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -87,7 +88,7 @@ function ordenar(lista: FornecedorExterno[], ordem: Ordem, uf: string | null) {
 
 /** Resultado de uma busca de fornecedores (cliente e master). linkAnalise = false esconde o atalho para a Análise da empresa. */
 export function Resultado({ busca, linkAnalise = true, podeImportar = true, podeExportar = true, precoVenda = null, prazoEditalDias = null }: { busca: BuscaFornecedores; linkAnalise?: boolean; podeImportar?: boolean; podeExportar?: boolean; precoVenda?: number | null; prazoEditalDias?: number | null }) {
-  const r = busca.resultado
+  const r: typeof busca.resultado = useMemo(() => resultadoFornecedoresPublico(busca.resultado), [busca.resultado])
   const externos = useMemo(() => r.externos ?? [], [r.externos])
   const [copiado, setCopiado] = useState(false)
   const [ordem, setOrdem] = useState<Ordem>('relevancia')

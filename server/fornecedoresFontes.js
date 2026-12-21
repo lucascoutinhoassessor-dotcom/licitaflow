@@ -1,3 +1,4 @@
+import { urlFornecedoresPublica } from '../src/lib/fornecedoresPublico.js'
 // Fontes da IA de Fornecedores, além das vendas ao governo (fornecedoresIA.js).
 // Cada fonte declara se está INTEGRADA (o servidor consulta e traz dados) ou se é só LINK (o servidor monta a
 // pesquisa no site, sem trazer dados: não há API pública ou autorizada). Nada aqui simula resultado.
@@ -160,7 +161,7 @@ export function extrairJson(texto) {
   try { return JSON.parse(bloco.slice(ini, fim + 1)) } catch { return null }
 }
 
-const URL_OK = (u) => { try { const x = new URL(String(u ?? '')); return /^https?:$/.test(x.protocol) && !/^(localhost|127\.|10\.|192\.168\.|0\.)/.test(x.hostname) ? x.toString().slice(0, 500) : null } catch { return null } }
+const URL_OK = (u) => { try { const x = new URL(urlFornecedoresPublica(u) ?? ''); return /^https?:$/.test(x.protocol) && !/^(localhost|127\.|10\.|192\.168\.|0\.)/.test(x.hostname) ? x.toString().slice(0, 500) : null } catch { return null } }
 const num = (v) => { const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/[^\d.,-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null }
 export const dominio = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase() } catch { return null } }
 

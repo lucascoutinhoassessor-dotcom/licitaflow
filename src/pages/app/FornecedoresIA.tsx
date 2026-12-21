@@ -84,9 +84,14 @@ function BuscaDeFornecedores() {
     const { data, error } = await supabase.rpc('ia_uso_resumo', { p_org: org!.id }); if (error) throw error; return data as Record<string, LimiteIA>
   } })
   const historico = useQuery({ queryKey: ['ia-fornecedores-buscas', org?.id], enabled: !!org, queryFn: async () => {
-    const { data, error } = await supabase.from('ia_fornecedores_buscas').select('id,titulo,pedido,uf,processo_id,controle,itens,resultado,created_at').eq('org_id', org!.id).order('created_at', { ascending: false }).limit(20)
-    if (error) return [] as BuscaFornecedores[]
-    return (data ?? []) as BuscaFornecedores[]
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) return [] as BuscaFornecedores[]
+    const r = await fetch(`/api/agentes?agente=fornecedores&org=${org!.id}&acao=historico`, {
+      headers: { Authorization: `Bearer ${data.session.access_token}` },
+    })
+    if (!r.ok) return [] as BuscaFornecedores[]
+    const { buscas } = await r.json()
+    return (Array.isArray(buscas) ? buscas : []) as BuscaFornecedores[]
   } })
   const u = uso.data?.['fornecedores-ia']
   const esgotado = !!u && u.limite != null && (u.usadas ?? 0) >= u.limite
