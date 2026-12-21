@@ -18,6 +18,7 @@ import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coleta
 import { peloMenos } from './turso-cota.js'
 import { MODALIDADES, comPrazoResumo, motivoResumo, perfilHoje, recorteResumoHoje, resumoHojeParcial } from './turso.js'
 import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
+import { listarItensPublicadosHoje } from './itens-publicados-hoje.js'
 
 const cacheResumoHoje = criarCacheResumoHoje()
 
@@ -115,7 +116,8 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
 
       // Indicadores exclusivos do painel. O cache agregado no servidor evita recontagens;
       // a resposta HTTP continua no-store e só é entregue depois de validar a sessão.
-      if (acao === 'turso-resumo-hoje') {
+      const detalhesHoje = acao === 'turso-itens-publicados-hoje'
+      if (acao === 'turso-resumo-hoje' || detalhesHoje) {
         if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
         const vence = Date.now()+13_000
         const usuario = await sessao()
@@ -123,6 +125,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!turso) return res.status(503).json({ error: 'Base de editais indisponível.' })
         const agora = new Date()
         const dia = agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+        if (detalhesHoje && typeof req.query?.org !== 'string') return res.status(403).json({error:'Organização necessária para ver os itens.'})
         let estados
         if (req.query?.org != null) {
           try {
@@ -138,6 +141,21 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         // O recorte legado (sem org) só consulta agregados públicos e não carrega cache de outra organização.
         const recorte = recorteResumoAutorizado(req.query, estados)
         const { mods, portais, excluirOrgaoCaixa } = recorte
+        if (detalhesHoje) {
+          if (Object.keys(estados).some(k=>k.startsWith('filtro-')) && estados['filtro-publicacao']!=='liberado') {
+            return res.status(403).json({error:'A consulta por data de publicação não está liberada.'})
+          }
+          if (req.query?.data !== dia) return res.status(409).json({error:'O dia mudou. Atualize o painel.'})
+          if (excedeuLimite('turso-itens-publicados-hoje', usuario, 30)) {
+            res.setHeader('Retry-After','60')
+            return res.status(429).json({error:'Muitas consultas. Aguarde um minuto.'})
+          }
+          const contexto = JSON.stringify([usuario,req.query.org])
+          const dados = await comPrazoResumo(() => listarItensPublicadosHoje(turso, {
+            agora,mods,portais,excluirOrgaoCaixa,contexto,cursor:req.query?.cursor,
+          }), Math.max(1,Math.min(4000,vence-Date.now())))
+          return res.status(200).json(dados)
+        }
         const disponivel = Math.max(1, vence - Date.now())
         const opcoes = {portais, excluirOrgaoCaixa}
         const principal = cacheResumoHoje(env.TURSO_DATABASE_URL, dia, recorte, () => resumoHojeParcial(turso, agora, mods, {
@@ -328,6 +346,10 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         return res.status(503).json({ error:'Resumo de editais temporariamente indisponível.' })
       }
       if (e instanceof FiltroInvalido) return res.status(400).json({ error: e.message })
+      if (acao === 'turso-itens-publicados-hoje') {
+        console.warn('[turso-itens-publicados-hoje]', {motivo:motivoResumo(e)})
+        return res.status(503).json({error:'Itens publicados temporariamente indisponíveis.'})
+      }
       // Banco bloqueado pelo Turso (cota estourada): cada endereço responde de um jeito que o app já sabe tratar.
       if (e instanceof BloqueioTurso) {
         if (acao === 'turso-coletar') return res.status(200).json({ bloqueado: true, ate: e.ate })
