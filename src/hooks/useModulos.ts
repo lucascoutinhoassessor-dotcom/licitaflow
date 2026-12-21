@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useOrg } from '@/providers/OrgProvider'
-import { GRUPOS_NAV, IA, NAV_CONTA } from '@/lib/navegacao'
+import { GRUPOS_NAV, IA, NAV_CONTA, comAtalhosOportunidades } from '@/lib/navegacao'
 import { estadoDe, filtrarGrupos, filtrarItens } from '@/lib/modulos'
 import { estadoFiltro } from '@/lib/filtrosLiberacao'
 import { estadoRecurso } from '@/lib/recursos'
@@ -62,5 +62,5 @@ export function useNavegacao() {
   const mentoria = useParticipaMentoria()
   const [ia] = filtrarItens([IA], estados)
   const conta = filtrarItens(NAV_CONTA, estados).filter((i) => i.rota !== '/app/mentoria' || mentoria.data === true)
-  return { grupos: filtrarGrupos(GRUPOS_NAV, estados), ia: ia ?? null, conta }
+  return { grupos: filtrarGrupos(GRUPOS_NAV, estados).map(grupo => comAtalhosOportunidades(grupo, estados)), ia: ia ?? null, conta }
 }

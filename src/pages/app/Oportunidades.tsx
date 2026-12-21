@@ -25,7 +25,8 @@ import LocalizarEdital from '@/components/LocalizarEdital'
 import AtalhosOportunidades, { type AcaoAtalho } from '@/components/AtalhosOportunidades'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
 import { codigoComprasnet, portalCompra, URL_LICITACOES_CAIXA } from '@/lib/portais'
-import { compraEmPortalLiberado, estadoPortal, portaisLiberados } from '@/lib/portaisVisibilidade'
+import { compraEmPortalLiberado, portaisLiberados } from '@/lib/portaisVisibilidade'
+import { abaOportunidadesDaUrl, abasOportunidadesLiberadas, CHAVE_ABA, parametrosDaAba, type AbaOportunidades } from '@/lib/abasOportunidades'
 import IconePortal from '@/components/IconePortal'
 import CodigoComprasnet from '@/components/CodigoComprasnet'
 import { FiltroLiberado } from '@/components/FiltroLiberado'
@@ -35,11 +36,7 @@ import { formatarMoeda } from '@/lib/format'
 import type { Processo } from '@/types/db'
 import ContagemDisputa from '@/components/ContagemDisputa'
 
-const CHAVE_BUSCA='lf-oportunidades-busca',CHAVE_ABA='lf-oportunidades-aba'
-type Aba='abertas'|'desertas'|'iminencia'|'localizar'
-function lerAba():Aba{try{const a=sessionStorage.getItem(CHAVE_ABA);return a==='desertas'||a==='iminencia'||a==='localizar'?a:'abertas'}catch{return 'abertas'}}
-/** Abas da tela e o recurso (liberado pelo master) que cada uma exige. */
-const ABAS:[Aba,string,`recurso-${string}`|null][]=[['abertas','Editais',null],['desertas','Itens sem vencedor','recurso-sem-vencedor'],['iminencia','Sem propostas','recurso-sem-propostas'],['localizar','Localizar edital','recurso-localizar-edital']]
+const CHAVE_BUSCA='lf-oportunidades-busca'
 /** Período rápido escolhido (7, 15, 30 ou todo o período) é guardado junto: ao reabrir em outro dia, as datas andam com ele. */
 type Rapido=number|null|undefined
 const lerRapido=(v:unknown):Rapido=>v===null?null:typeof v==='number'&&Number.isInteger(v)?v:undefined
@@ -60,7 +57,7 @@ function lerResultadoSalvo(chave:string):{em:number;data:ResultadoIndice}|undefi
   }catch{return undefined}
 }
 export default function Oportunidades() {
-  const [parametros]=useSearchParams()
+  const [parametros,setParametros]=useSearchParams()
   const { podeEditar, org }=useOrg(),padrao=useEmpresaPadrao()
   const [empresaId,setEmpresaId]=useState(padrao)
   useEffect(()=>setEmpresaId(padrao),[padrao])
@@ -83,11 +80,15 @@ export default function Oportunidades() {
   const [f,setF]=useState<Filtros>(inicial.f)
   const [consulta,setConsulta]=useState<Filtros|null>(inicial.consulta)
   const [pagina,setPagina]=useState(inicial.pagina)
-  const [abaEscolhida,setAba]=useState<Aba>(()=>parametros.get('publicadas')==='hoje'?'abertas':lerAba()),[atalho,setAtalho]=useState<{portal:string;vez:number;tipo?:'4';busca?:string;uf?:string}>()
+  const [atalho,setAtalho]=useState<{portal:string;vez:number;tipo?:'4';busca?:string;uf?:string}>()
   const recursos=useRecursos()
-  const abas=ABAS.filter(([id,,r])=>(!r||recursos.estado(r)==='liberado')&&(id!=='iminencia'||estadoPortal(recursos.estados,'pcp')==='liberado'))
+  const abas=abasOportunidadesLiberadas(recursos.estados)
   // Aba que o master deixou de liberar volta para os editais abertos.
-  const aba:Aba=abas.some(([id])=>id===abaEscolhida)?abaEscolhida:'abertas'
+  const abaEscolhida=abaOportunidadesDaUrl(parametros)
+  const aba:AbaOportunidades=abas.some(([id])=>id===abaEscolhida)?abaEscolhida:'abertas'
+  function setAba(id:AbaOportunidades){
+    if(parametros.get('aba')!==id) setParametros(p=>parametrosDaAba(p,id),{preventScrollReset:true})
+  }
   function usarAtalho(a:AcaoAtalho){
     if(a.tipo==='localizar'){setAba('localizar');return}
     if(a.tipo==='iminencia'){setAba('iminencia');return}
