@@ -62,6 +62,13 @@ export function incorporarResumo(raw:unknown,dia:string,temPerfil:boolean,anteri
   return {dia,indicadores,indisponiveis,consultadoEm:hora,atualizadoEm:iso(m.atualizadoEm,agora+60_000)??mesmo?.atualizadoEm??null,
     cargaCompleta:typeof m.cargaCompleta==='boolean'?m.cargaCompleta:null,pausadoAte:iso(m.pausadoAte),cacheAtrasado:m.cacheAtrasado===true}
 }
+export function lerPerfilResumo(raw:unknown,dia:string,agora=Date.now()):Medicao['perfil']{
+  const m=objeto(raw), x=objeto(m?.perfil)
+  const hora=iso(x?.consultadoEm,agora+60_000)
+  if(m?.data!==dia||m.perfilIndisponivel||x?.data!==dia||!inteiro(x.compativeis)||typeof x.limitado!=='boolean'||!hora)
+    throw new ErroResumo('resposta')
+  return {valor:{data:dia,compativeis:x.compativeis,limitado:x.limitado},hora}
+}
 function depois(h:string|null){
   if(!h)return 0
   const ms=/^\d+$/.test(h)?Number(h)*1_000:Date.parse(h)-Date.now()
@@ -71,7 +78,7 @@ export const podeRetentarResumo=(n:number,e:Error)=>n<2&&e instanceof ErroResumo
 export const atrasoResumo=(n:number,e:Error)=>Math.max(Math.min(2400,600*2**n),e instanceof ErroResumo?e.tentarDepois:0)
 export const respeitaPausaResumo=({state}:{state:{error:Error|null;errorUpdatedAt:number}})=>!(state.error instanceof ErroResumo&&state.error.tentarDepois>0&&Date.now()<state.errorUpdatedAt+state.error.tentarDepois)
 type SessaoResumo={id:string;token:string}|null
-export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,signal,sessao,fetcher=fetch,limite=15_000,paginacaoItens}:{usuario:string;org:string;dia:string;termos:string;mods:string;portais:string;signal:AbortSignal;sessao:()=>Promise<SessaoResumo>;fetcher?:typeof fetch;limite?:number;paginacaoItens?:{cursor:string|null}}){
+export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,signal,sessao,fetcher=fetch,limite=15_000,paginacaoItens,soPerfil=false}:{usuario:string;org:string;dia:string;termos:string;mods:string;portais:string;signal:AbortSignal;sessao:()=>Promise<SessaoResumo>;fetcher?:typeof fetch;limite?:number;paginacaoItens?:{cursor:string|null};soPerfil?:boolean}){
   const controlador=new AbortController()
   const cancelado=()=>controlador.abort(signal.reason)
   if(signal.aborted)cancelado()
@@ -85,9 +92,9 @@ export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,si
       const credencial=await sessao()
       if(interno.aborted)throw interno.reason
       if(!credencial||credencial.id!==usuario)throw new ErroResumo('sessao')
-      const p=new URLSearchParams({acao:paginacaoItens?'turso-itens-publicados-hoje':'turso-resumo-hoje',org})
+      const p=new URLSearchParams({acao:paginacaoItens?'turso-itens-publicados-hoje':soPerfil?'turso-resumo-perfil-hoje':'turso-resumo-hoje',org})
+      if(paginacaoItens||soPerfil)p.set('data',dia)
       if(paginacaoItens){
-        p.set('data',dia)
         if(paginacaoItens.cursor)p.set('cursor',paginacaoItens.cursor)
       }
       if(termos)p.set('termos',termos)
@@ -96,7 +103,7 @@ export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,si
       const r=await fetcher('/api/oportunidades?'+p,{signal:interno,headers:{Authorization:'Bearer '+credencial.token},cache:'no-store'})
       if(r.status===401||r.status===403)throw new ErroResumo('sessao')
       if(r.status===429)throw new ErroResumo('limite',depois(r.headers.get('Retry-After')))
-      if(!r.ok)throw new ErroResumo(r.status>=500?'temporario':'sessao')
+      if(!r.ok)throw new ErroResumo(r.status>=500?'temporario':soPerfil&&r.status===409?'resposta':'sessao')
       const json:unknown=await r.json()
       if(interno.aborted)throw interno.reason
       if(objeto(json)?.data!==dia||diaBrasilia()!==dia)throw new ErroResumo('resposta')

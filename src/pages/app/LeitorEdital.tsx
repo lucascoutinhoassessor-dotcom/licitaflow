@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ClipboardCopy, ExternalLink, FileSearch, FileText, Gavel, Lightbulb, ListChecks, ShieldAlert, Users,
+  AlertTriangle, CalendarClock, CheckCircle2, ClipboardCopy, ExternalLink, FileSearch, FileText, Gavel, Lightbulb, ListChecks, ShieldAlert, Users,
 } from 'lucide-react'
 import { Aviso, Badge, Button, Card, Carregando, Vazio } from '@/components/ui'
+import { VoltarAssistente } from '@/components/VoltarAssistente'
+import { destinoVoltarAssistente, origemVoltarAssistente } from '@/lib/voltarAssistente'
 import { useOrg } from '@/providers/OrgProvider'
 import { useConferenciaHabilitacao } from '@/hooks/useConferenciaHabilitacao'
 import { useMinhaIA } from '@/hooks/useMinhaIA'
@@ -102,6 +104,7 @@ function Dado({ rotulo, valor }: { rotulo: string; valor?: ReactNode }) {
 /** Cabeçalho do relatório: dados oficiais do PNCP + características lidas no edital. */
 function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: string; leitura?: LeituraEdital | null }) {
   const juridico = useRecursos().estado('recurso-agente-juridico')
+  const { pathname, state } = useLocation()
   const c = leitura?.resultado.caracteristicas
   const prazo = prazoImpugnacao(f?.encerramento)
   const vencido = prazo ? prazo.getTime() < new Date(new Date().toDateString()).getTime() : false
@@ -133,7 +136,7 @@ function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: stri
             <span><span className="font-medium">Esclarecimentos e impugnações {vencido ? 'eram aceitos' : 'até'} {prazo.toLocaleDateString('pt-BR')}</span>
               <span className="block text-xs text-muted-foreground">3 dias úteis antes da abertura (Lei 14.133, art. 164), contando feriados nacionais. Confira o horário no edital.</span></span>
           </p>
-          {!vencido && juridico === 'liberado' && <Link to="/app/juridico/impugnacao" className="shrink-0"><Button tamanho="sm" variante="contorno"><Gavel className="h-4 w-4" />Preparar minuta</Button></Link>}
+          {!vencido && juridico === 'liberado' && <Link to="/app/juridico/impugnacao" state={{ voltarAssistente: pathname, origemDaAnalise: origemVoltarAssistente(state) }} className="shrink-0"><Button tamanho="sm" variante="contorno"><Gavel className="h-4 w-4" />Preparar minuta</Button></Link>}
           {!vencido && juridico === 'em_breve' && <Button tamanho="sm" variante="contorno" disabled><Gavel className="h-4 w-4" />Preparar minuta · Em breve</Button>}
         </div>
       )}
@@ -285,6 +288,7 @@ function Resultado({ leitura, chaveConferidos }: { leitura: LeituraEdital; chave
 
 export default function LeitorEdital() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
+  const { state } = useLocation()
   const { org } = useOrg()
   const termometro = useRecursos().estado('recurso-agente-termometro')
   const propria = useMinhaIA()
@@ -301,9 +305,9 @@ export default function LeitorEdital() {
 
   const cobertura = useMutation({ mutationFn: () => conferirCoberturaGuardada(org!.id, controle), onSuccess: r => qc.setQueryData<RespostaLeitor>(chave, r) })
 
-  const voltar = <Link to="/app/agentes/leitor" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Leitor de editais</Link>
-  if (!valido) return <Vazio titulo="Edital não encontrado" texto="O endereço deste edital está incompleto." acao={<Link to="/app/agentes/leitor"><Button variante="contorno">Voltar</Button></Link>} />
-  if (q.isLoading) return <Carregando />
+  const voltar = <VoltarAssistente {...destinoVoltarAssistente('leitor', valido ? origemVoltarAssistente(state) : undefined)} />
+  if (!valido) return <>{voltar}<Vazio titulo="Edital não encontrado" texto="O endereço deste edital está incompleto." /></>
+  if (q.isLoading) return <>{voltar}<Carregando /></>
   if (q.isError) return <>{voltar}<Vazio titulo="Leitor indisponível" texto={(q.error as Error).message} acao={<Button variante="contorno" onClick={() => q.refetch()}>Tentar novamente</Button>} /></>
 
   const leitura = q.data?.leitura

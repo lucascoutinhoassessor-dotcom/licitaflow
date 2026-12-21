@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { StaticRouter } from 'react-router-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { diaBrasilia, type ResumoEditais } from '@/lib/resumoEditais'
-import { chaveResumo, incorporarResumo } from '@/lib/resumoEditaisResiliente'
+import { chaveResumo, incorporarResumo, lerPerfilResumo } from '@/lib/resumoEditaisResiliente'
 import ResumoEditaisHoje from './ResumoEditaisHoje'
 const auth = vi.hoisted(() => ({ user: { id: 'cliente' } as { id: string } | null }))
 const acesso = vi.hoisted(() => ({org:{id:'org-a',suspensa:false},empresa:{id:'emp-a'}}))
@@ -12,9 +12,11 @@ vi.mock('@/providers/OrgProvider', () => ({ useOrg: () => acesso }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 afterEach(() => { auth.user = { id: 'cliente' }; acesso.org.id='org-a'; acesso.empresa.id='emp-a' })
 const resumo: ResumoEditais = { data: diaBrasilia(), editais: 304, itens: 1206, editaisComItens: 93, servicos: 143, materiais: 125, ate50mil: 96, ate250mil: 50, acima250mil: 126, atualizadoEm: new Date().toISOString(), cargaCompleta: true, pausadoAte: null, valorTotal: 0, abremHoje: 0, naoDivulgado: 0, ufs: [] }
-function render(dados?: ResumoEditais, termos = '', {org='org-a',empresa='emp-a',usuario='cliente'}={}) {
+function render(dados?: ResumoEditais, termos = '', {org='org-a',empresa='emp-a',usuario='cliente',termosCache=termos,diaCache=diaBrasilia()}={}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  if (dados) qc.setQueryData(chaveResumo(usuario,org,empresa,diaBrasilia(),termos,''), incorporarResumo(dados,dados.data,!!termos,undefined))
+  if (dados) qc.setQueryData(chaveResumo(usuario,org,empresa,diaBrasilia(),'',''), incorporarResumo(dados,dados.data,false,undefined))
+  if(dados?.perfil)qc.setQueryData(['perfil',...chaveResumo(usuario,org,empresa,diaCache,termosCache,'')],
+    lerPerfilResumo({...dados,perfil:{...dados.perfil,consultadoEm:new Date().toISOString()}},dados.data))
   const html = renderToStaticMarkup(<StaticRouter location="/app"><QueryClientProvider client={qc}><ResumoEditaisHoje termos={termos} /></QueryClientProvider></StaticRouter>)
   qc.clear(); return html
 }
@@ -33,12 +35,17 @@ describe('panorama exclusivo do painel', () => {
     expect(html).toContain('Em coleta')
     expect(html).toContain('Cadastre as palavras-chave')
   })
-  it('mostra estados, sessões do dia e as compatíveis com a empresa', () => {
+  it('mostra estados, prazos de propostas e as compatíveis com a empresa', () => {
     const html = render({ ...resumo, abremHoje: 37, ufs: [{ uf: 'MG', n: 40 }, { uf: 'SP', n: 22 }], perfil: { data: diaBrasilia(), compativeis: 12, limitado: false } }, 'limpeza;pneus')
-    expect(html).toContain('37 sessões ainda hoje')
+    expect(html).toContain('37 prazos de propostas terminam hoje')
     expect(html).toContain('publicadas=hoje&amp;uf=SP')
     expect(html).toContain('>12<')
     expect(html).toContain('busca=limpeza%3Bpneus')
+  })
+  it.each([[0, '0 prazos de propostas terminam hoje'], [1, '1 prazo de propostas termina hoje']] as const)('apresenta a contagem %s dos prazos sem confundir com sessões', (abremHoje, rotulo) => {
+    const html = render({ ...resumo, abremHoje })
+    expect(html).toContain(rotulo)
+    expect(html).not.toContain('sessões ainda hoje')
   })
   it('mostra vazio sem uma falsa cobertura de 100%', () => {
     const html = render({ ...resumo, editais: 0, editaisComItens: 0, itens: 0 })
@@ -50,6 +57,14 @@ describe('panorama exclusivo do painel', () => {
       const html=render(resumo,'',chave)
       expect(html).not.toContain('>304<')
       expect(html).not.toContain('>1.206<')
+    }
+  })
+  it('não reutiliza perfil de outra empresa, outros termos ou outro dia',()=>{
+    const resultado={...resumo,perfil:{data:resumo.data,compativeis:271828,limitado:false}}
+    for(const chave of [{empresa:'emp-b'},{termosCache:'outros'},{diaCache:'2020-01-01'}]) {
+      const html=render(resultado,'papel',chave)
+      expect(html).not.toContain('271.828')
+      expect(html).not.toContain('busca=papel')
     }
   })
   it('não apresenta números de outro dia como se fossem de hoje', () => {

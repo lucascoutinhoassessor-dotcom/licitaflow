@@ -17,9 +17,10 @@ const result = (regs:Record<string,string|number|null>[], cols=Object.keys(regs[
 const erro={type:'error',error:{code:'SQLITE_ERROR',message:'SQL select token privado nunca no log'}}
 const nunca=()=>new Promise<Response>(()=>{})
 type Stmt = {sql:string;args:{type:string;value:string}[]}
-function preparar(acao:string, opt:{grupoFalha?:'ufs'|'principal';travar?:'suplemento'|'perfil'|'todos'; perfil?:number; negarOrg?:boolean; lido?:Record<string,string|number>}={}) {
+function preparar(acao:string, opt:{grupoFalha?:'ufs'|'principal';travar?:'suplemento'|'perfil'|'todos'; perfil?:number; negarOrg?:boolean; lido?:Record<string,string|number>; tempos?:Partial<Record<'principal'|'suplemento'|'perfil',number>>; ignorarAbortPerfil?:boolean; instânciaÚnica?:boolean}={}) {
   const lotes:Stmt[][]=[]
-  const fetcher=vi.fn(async(url:string, init:{body:string})=>{
+  const cancelamentosPerfil:number[]=[]
+  const fetcher=vi.fn(async(url:string, init:{body:string;signal?:AbortSignal})=>{
     if(url.includes('/modulos_da_org'))return opt.negarOrg?new Response('',{status:403}):Response.json({
       'modalidade-6':'liberado','modalidade-8':'oculto','portal-oportunidades-pcp':'oculto',
     })
@@ -28,7 +29,12 @@ function preparar(acao:string, opt:{grupoFalha?:'ufs'|'principal';travar?:'suple
     lotes.push(comandos)
     expect(comandos.every(x=>/^select\b/.test(x.sql))).toBe(true)
     const tipo=comandos[0]?.sql.includes('as editais')?'principal':comandos[0]?.sql.includes('group by')?'suplemento':'perfil'
+    if(tipo==='perfil')init.signal?.addEventListener('abort',()=>cancelamentosPerfil.push(Date.now()),{once:true})
     if(opt.travar==='todos'||opt.travar===tipo)return nunca()
+    if(opt.tempos?.[tipo])await new Promise<void>((resolve,reject)=>{
+      const t=setTimeout(resolve,opt.tempos![tipo])
+      if(tipo!=='perfil'||!opt.ignorarAbortPerfil)init.signal?.addEventListener('abort',()=>{clearTimeout(t);reject(init.signal?.reason)},{once:true})
+    })
     const respostas=comandos.map(({sql})=>sql.includes('as editais') ? opt.grupoFalha==='principal'?erro:result([{...rDoc,...opt.lido}]) :
       sql.includes('group by') ? opt.grupoFalha==='ufs'?erro:result([{uf:'SP',n:200}]) :
       sql.includes('coleta_estado') ? result([{chave:'ultima_coleta_em',valor:'2026-12-21T11:30:00.000Z'}]) :
@@ -37,12 +43,13 @@ function preparar(acao:string, opt:{grupoFalha?:'ufs'|'principal';travar?:'suple
   })
   const env={...env0,TURSO_DATABASE_URL:'https://'+acao+'.test'}
   const validar=vi.fn(async()=> 'cliente-'+acao)
+  const compartilhado=criarHandler({env,fetcher,validarSessao:validar})
   const executar=(query={}, headers:Record<string,string>={authorization:'Bearer '+acao})=>{
     const res={setHeader:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn()}
-    const retorno=criarHandler({env,fetcher,validarSessao:validar})({method:'GET',headers,query:{acao:'turso-resumo-hoje',...query}},res)
+    const retorno=(opt.instânciaÚnica?compartilhado:criarHandler({env,fetcher,validarSessao:validar}))({method:'GET',headers,query:{acao:'turso-resumo-hoje',...query}},res)
     return {res,retorno}
   }
-  return {fetcher,lotes,validar,executar}
+  return {fetcher,lotes,validar,executar,cancelamentosPerfil}
 }
 const saida = (res:ReturnType<ReturnType<typeof preparar>['executar']>['res']) => res.json.mock.calls[0]?.[0]
 afterEach(()=>{vi.useRealTimers(); vi.restoreAllMocks()})
@@ -206,4 +213,105 @@ it('contrato ponta a ponta entre fetch autenticado do painel, recorte, Turso e c
   expect(f.lotes).toHaveLength(n)
   await expect(buscarResumoSeguro({...params,sessao:async()=>({id:'outra',token:'outro'})})).rejects.toMatchObject({tipo:'sessao'})
   expect(f.lotes).toHaveLength(n)
+})
+
+describe('orçamento adaptativo da consulta do perfil de hoje',()=>{
+ it('aproveita a espera pública: 1.750 ms no perfil não atrasa a resposta pública de 2.100 ms',async()=>{
+   vi.useFakeTimers()
+   vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+   const inicio=Date.now()
+   const f=preparar('perfil-espera-compartilhada',{tempos:{principal:2100,perfil:1750},perfil:51})
+   const x=f.executar({termos:'papel'})
+   const quando=x.retorno.then(()=>Date.now()-inicio)
+   await vi.advanceTimersByTimeAsync(2100)
+   await expect(quando).resolves.toBe(2100)
+   expect(saida(x.res)).toMatchObject({editais:304,perfil:{compativeis:51,limitado:false}})
+   expect(f.lotes.filter(l=>l[0]?.sql.includes('count(*) as n from (select'))).toHaveLength(1)
+ })
+ it.each([[0,1400],[2100,2100],[3000,2300]])('cancela o perfil preso em %s/%s ms, sem estender a espera pelo painel',async(publico,prazo)=>{
+   vi.useFakeTimers()
+   vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+   vi.spyOn(console,'warn').mockImplementation(()=>{})
+   const inicio=Date.now()
+   const f=preparar('prazo-perfil-'+publico,{tempos:{principal:publico,perfil:4000}})
+   if(!publico)await f.executar().retorno // prova também o caminho em que os indicadores vêm do cache
+   const x=f.executar({termos:'papel'})
+   const quando=x.retorno.then(()=>Date.now()-inicio)
+   await vi.advanceTimersByTimeAsync(Math.max(publico,prazo))
+   await expect(quando).resolves.toBe(Math.max(publico,prazo))
+   expect(f.cancelamentosPerfil).toEqual([inicio+prazo])
+   expect(saida(x.res)).toMatchObject({editais:304,perfilIndisponivel:true,indisponiveis:['perfil']})
+   expect(f.lotes.filter(l=>l[0]?.sql.includes('count(*) as n from (select'))).toHaveLength(1)
+ })
+ it('não guarda retorno atrasado se o transporte não respeitar abort; o mesmo filtro pode recuperar zero',async()=>{
+   vi.useFakeTimers()
+   vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+   vi.spyOn(console,'warn').mockImplementation(()=>{})
+   const opt={tempos:{perfil:1700},perfil:51,ignorarAbortPerfil:true}
+   const f=preparar('perfil-retorno-tardio',opt)
+   const x=f.executar({termos:'papel'})
+   await vi.advanceTimersByTimeAsync(1400);await x.retorno
+   expect(saida(x.res)).toMatchObject({editais:304,perfilIndisponivel:true})
+   await vi.advanceTimersByTimeAsync(300)
+   opt.tempos.perfil=0;opt.perfil=0
+   const nova=f.executar({termos:'papel'});await nova.retorno
+   expect(saida(nova.res)).toMatchObject({perfil:{compativeis:0,limitado:false}})
+   expect(f.lotes.filter(l=>l[0]?.sql.includes('count(*) as n from (select'))).toHaveLength(2)
+ })
+})
+
+describe('perfil independente no mesmo endpoint e com recorte autorizado',()=>{
+ const dia='2026-12-21'
+ const req={acao:'turso-resumo-perfil-hoje',data:dia,termos:'papel',org,mods:'6,8',portais:'comprasnet,pcp,caixa'}
+ const sqlPerfil=(l:Stmt[])=>l[0]?.sql.includes('count(*) as n from (select')
+ it('devolve o painel antes de um perfil de 5,4 s, sem duplicar a consulta e com paridade do recorte',async()=>{
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+  const f=preparar('perfil-separado-ok',{tempos:{principal:300,perfil:5400},perfil:51,instânciaÚnica:true})
+  const a=f.executar({org,mods:req.mods,portais:req.portais})
+  const b=f.executar(req), c=f.executar(req)
+  await vi.advanceTimersByTimeAsync(300); await a.retorno
+  expect(saida(a.res)).toMatchObject({editais:304,itens:1206})
+  expect(saida(a.res)).not.toHaveProperty('perfil')
+  expect(b.res.json).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(5100); await Promise.all([b.retorno,c.retorno])
+  expect(saida(b.res)).toEqual({data:dia,perfil:{data:dia,compativeis:51,limitado:false,consultadoEm:'2026-12-21T14:00:05.400Z'}})
+  expect(saida(c.res)).toEqual(saida(b.res))
+  expect(f.lotes.filter(sqlPerfil)).toHaveLength(1)
+  const esperado=montarFiltros({busca:'papel',situacao:'publicacoes',inicio:dia,fim:dia,modalidades:[6],portais:['comprasnet'],excluirOrgaoCaixa:true},'2026-12-21T14:00:00.000Z')
+  expect(f.lotes.find(sqlPerfil)?.[0].sql).toContain(esperado.onde.join(' and '))
+  expect(f.lotes.find(sqlPerfil)?.[0].args.map(a=>a.value)).toEqual(esperado.args.map(String))
+  const hit=f.executar(req);await hit.retorno
+  expect(saida(hit.res)).toEqual(saida(b.res))
+  expect(f.lotes.filter(sqlPerfil)).toHaveLength(1)
+ })
+ it('cancela no teto e não armazena resposta tardia; manual pode confirmar zero',async()=>{
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+  vi.spyOn(console,'warn').mockImplementation(()=>{})
+  const opt={tempos:{perfil:7000},perfil:51,ignorarAbortPerfil:true,instânciaÚnica:true}
+  const f=preparar('perfil-separado-tempo',opt)
+  const x=f.executar(req)
+  await vi.advanceTimersByTimeAsync(6500);await x.retorno
+  expect(x.res.status).toHaveBeenCalledWith(503)
+  expect(f.cancelamentosPerfil).toEqual([Date.parse('2026-12-21T14:00:06.500Z')])
+  await vi.advanceTimersByTimeAsync(500)
+  opt.tempos.perfil=0;opt.perfil=0
+  const y=f.executar(req);await y.retorno
+  expect(saida(y.res)).toMatchObject({perfil:{compativeis:0}})
+  expect(f.lotes.filter(sqlPerfil)).toHaveLength(2)
+ })
+ it('não consulta o perfil sem sessão, organização, competência, termos ou autorização válidos',async()=>{
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+  vi.spyOn(console,'warn').mockImplementation(()=>{})
+  const f=preparar('perfil-separado-protecao',{negarOrg:true})
+  for(const [q,status,h] of [
+    [req,401,{}],[{...req,org:undefined},403],[{...req,data:'2026-12-20'},409],[{...req,termos:' '},400],[req,403],
+  ] as const){
+    const x=f.executar(q,h);await x.retorno
+    expect(x.res.status).toHaveBeenCalledWith(status)
+  }
+  expect(f.lotes).toHaveLength(0)
+ })
 })

@@ -13,6 +13,7 @@ import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, porta
 import { chavesConsumo, cicloAtual, comandoSomar, configCota, nivelCota, peloMenos } from './turso-cota.js'
 import { CHAVE_RODADAS, registrarRodadaProgramada, situacaoRodadasProgramadas } from './turso-rodadas.js'
 import { comHostAlternativoPncp } from './pncpHost.js'
+import { alvoRegional, cursorRegionalSeguinte, REGIONAL_INTERVALO } from './turso-regional.js'
 
 const PNCP = 'https://pncp.gov.br/api/consulta/v1'
 const PNCP_ITENS = 'https://pncp.gov.br/api/pncp/v1/orgaos'
@@ -190,7 +191,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
   }
   /** Erro de uma resposta: vira BloqueioTurso se o Turso disse que o banco está bloqueado. */
   const falha = (erro) => ehBloqueio(erro) ? marcarBloqueio(erro) : Object.assign(new Error(`Turso: ${erro?.message ?? 'erro'}`), { status: 502 })
-  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false) {
+  async function enviar(requests, ms = 25000, descarregar = false, somenteLeitura = false, sinalExterno) {
     const bloq = BLOQUEIO.get(base)
     if (bloq && bloq > Date.now()) throw new BloqueioTurso('Turso bloqueou o banco (cota do mês)', new Date(bloq).toISOString())
     const somar = []
@@ -204,7 +205,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     const devolver = () => { if (somar.length) { pend.lidas += lidas; pend.escritas += escritas } }
     let r, j
     try {
-      r = await fetcher(`${base}/v2/pipeline`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [...requests, ...somar, { type: 'close' }] }), signal: AbortSignal.timeout(ms) })
+      r = await fetcher(`${base}/v2/pipeline`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: [...requests, ...somar, { type: 'close' }] }), signal: sinalExterno ? AbortSignal.any([sinalExterno, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms) })
       j = await r.json().catch(() => null)
     } catch (e) { devolver(); throw e }
     if (!r.ok || !j) {
@@ -244,9 +245,9 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     return j.results.slice(0, comandos.length)
   }
   /** Leitura de painel: uma resposta de erro não invalida os SELECTs vizinhos e não descarrega contadores. */
-  async function loteLeituraParcial(comandos, ms) {
+  async function loteLeituraParcial(comandos, ms, signal) {
     if (comandos.some(([sql]) => !/^select\b/i.test(sql.trim()))) throw new TypeError('O lote do painel aceita apenas SELECT')
-    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true)
+    const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), ms, false, true, signal)
     return comandos.map((_, i) => {
       const r = j.results?.[i]
       if (r?.type === 'error') return { erro: ehBloqueio(r.error) ? 'cota' : 'consulta' }
@@ -393,12 +394,12 @@ export async function gravarEditais(turso, lista, agora = agoraIso(), metricas =
 // páginas caíam em série, a carga do dia não terminava e editais novos ficavam de fora.
 // A conexão com o PNCP também cai no meio ("fetch failed", sem resposta): uma nova tentativa logo em seguida, se
 // ainda houver tempo, costuma passar (em 04/12/2026 a maioria das rodadas perdia alguma página assim).
-async function lerPagina(fetcher, url, ms = 45_000) {
+async function lerPagina(fetcher, url, ms = 45_000, opcoes) {
   const fim = Date.now() + ms
-  try { return await lerPaginaUmaVez(fetcher, url, ms) } catch (e) {
+  try { return await lerPaginaUmaVez(fetcher, url, ms, opcoes) } catch (e) {
     const restante = fim - Date.now() - 1_000
     if (!caiuAConexao(e) || restante < 15_000) throw e
-    return lerPaginaUmaVez(fetcher, url, restante)
+    return lerPaginaUmaVez(fetcher, url, restante, opcoes)
   }
 }
 
@@ -407,7 +408,7 @@ export function caiuAConexao(e) {
   return e instanceof TypeError && !e.status && !e.fim && !e.pausa
 }
 
-async function lerPaginaUmaVez(fetcher, url, ms) {
+async function lerPaginaUmaVez(fetcher, url, ms, { rebobinarAposCauda = false } = {}) {
   const r = await fetcher(url, { headers: UA, signal: AbortSignal.timeout(Math.max(5_000, ms)) })
   if (r.status === 204) return { lista: [], paginas: 0, respostaValida: true }
   if (r.status === 429) {
@@ -424,8 +425,11 @@ async function lerPaginaUmaVez(fetcher, url, ms) {
     throw new Error('PNCP retornou paginação inválida')
   }
   const p = Number(new URL(url).searchParams.get('pagina'))
+  // Apenas o piloto regional pode rebobinar uma cauda que encolheu. Isso
+  // não confirma cobertura, nem altera a interpretação das rotas nacionais.
+  const encolheu = rebobinarAposCauda && j.totalPaginas < p && !j.data.length
   if ((j.numeroPagina != null && j.numeroPagina !== p) ||
-      (!j.data.length && (j.totalPaginas >= p || j.totalRegistros > 0)) ||
+      (!encolheu && !j.data.length && (j.totalPaginas >= p || j.totalRegistros > 0)) ||
       (j.totalRegistros != null && (!Number.isSafeInteger(j.totalRegistros) || j.totalRegistros < j.data.length))) {
     throw new Error('PNCP retornou paginação inconsistente')
   }
@@ -518,7 +522,7 @@ export const fetchPncp = comHostAlternativoPncp((url, opcoes = {}) => fetchUndic
 
 export const INTERVALO_VARREDURA_MS = 60 * 60_000
 export const MODALIDADES_SEMPRE = [6, 8]
-export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetcher = fetchPncp, hoje = new Date(), maxConsultas = 45, intervaloMs = 300, somenteIncremental = false } = {}) {
+export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetcher = fetchPncp, hoje = new Date(), maxConsultas = 45, intervaloMs = 300, somenteIncremental = false, ufsRegionais = '' } = {}) {
   let estadoLinhas
   try { estadoLinhas = await turso.consultar('select chave, valor from coleta_estado') } catch { estadoLinhas = [] }
   let estado = Object.fromEntries(estadoLinhas.map((l) => [l.chave, l.valor]))
@@ -641,6 +645,52 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     const fimData = new Date(Date.UTC(+fim.slice(0, 4), +fim.slice(4, 6) - 1, +fim.slice(6, 8), 12))
     const inicio = janela==='dia'?fim:dia(new Date(fimData.getTime() - 7 * 86400000))
     const pg = Math.max(1, Number(pagina) || 1)
+    // Usa este mesmo slot de publicações; não acrescenta uma segunda requisição
+    // nacional, não aguarda o cursor nacional e respeita a pausa desta rota.
+    const regional = alvoRegional(ufsRegionais, estado, data, hoje, vez)
+    if (regional && daTempo(10_000) && pncp.restantes() > 0) {
+      // Uma publicação nacional tem de voltar a rodar/avançar entre duas
+      // visitas regionais, inclusive se o cron for irregular.
+      const intervalo = guardar('publicacoes-regionais-meta', JSON.stringify({
+        proxima:new Date(hoje.getTime()+REGIONAL_INTERVALO).toISOString(), vez:regional.vezSeguinte, vezNacional:vez,
+      }))
+      try {
+        const url = PNCP+'/contratacoes/publicacao?'+new URLSearchParams({
+          dataInicial:data, dataFinal:data, codigoModalidadeContratacao:String(regional.modalidade),
+          uf:regional.uf, pagina:String(regional.pagina), tamanhoPagina:'50',
+        })
+        const { lista, paginas } = await lerPagina(pncp, url, espera(), { rebobinarAposCauda:true })
+        if (lista.length > 50) throw new Error('PNCP excedeu o limite da página regional')
+        const cursor = cursorRegionalSeguinte(regional, data, paginas, lista.length)
+        const instante = agoraIso()
+        const ativos = lista.filter(compra=>{
+          const n = linhaEdital(compra)
+          if (!n || n.uf !== regional.uf || n.modalidade !== regional.modalidade ||
+              !n.publicacao || !n.atualizado_pncp || n.publicacao > instante || n.atualizado_pncp < n.publicacao ||
+              !Number.isSafeInteger(n.sequencial) || n.sequencial < 1 ||
+              !n.controle.startsWith(n.cnpj+'-1-') || Number(n.controle.split('-')[2].split('/')[0]) !== n.sequencial ||
+              !n.controle.endsWith('/'+n.ano) || diaSP(n.publicacao).replaceAll('-', '') !== data)
+            throw new Error('PNCP retornou edital fora do escopo regional')
+          // A etapa é somente reparo positivo dos vigentes. Não reabre vencidos
+          // nem usa ausências/status distintos para invalidar linhas existentes.
+          return n.situacao === 1 && n.encerramento > instante
+        })
+        const { gravados, metricas } = await salvar(ativos)
+        await turso.pipeline([intervalo, guardar(regional.chave, cursor.valor)])
+        feitos.push({ etapa:'publicacoes-regionais', uf:regional.uf, modalidade:regional.modalidade,
+          pagina:regional.pagina, de:paginas, cauda:cursor.cauda, editais:lista.length, vigentes:ativos.length, ...metricas, gravados })
+      } catch (e) {
+        // Sem confirmar cursor após erro. Se a origem encurtou a última página,
+        // uma resposta de página inválida apenas faz a próxima visita voltar à 1.
+        // 429 é tratado pelo backoff da rota já existente, nunca por retry local.
+        if (!e?.pausa && !e?.fim && !e?.bloqueado) {
+          const reiniciar = regional.pagina > 1 && [400,404,422].includes(e.status)
+          await turso.pipeline([intervalo, ...(reiniciar ? [guardar(regional.chave, data+':1:0')] : [])])
+        }
+        throw e
+      }
+      return
+    }
     const { lista, paginas } = await lerPagina(pncp, `${PNCP}/contratacoes/publicacao?dataInicial=${inicio}&dataFinal=${fim}&codigoModalidadeContratacao=${m}&pagina=${pg}&tamanhoPagina=50`, espera()).catch(async (e) => {
       // Seleção da próxima modalidade é independente do cursor da página com falha.
       // Não altera a pausa de 429 nem contabiliza pedidos que nem chegaram à fonte.
@@ -1029,8 +1079,13 @@ export function montarFiltros(f, agora = agoraIso()) {
   // Período: "por data de publicação" (qualquer situação) ou "por data de abertura". Na abertura, um início antes de
   // hoje (Brasília) traz também os encerrados guardados no histórico; sem início, ou a partir de hoje, só os abertos.
   const porPublicacao = f.situacao === 'publicacoes'
-  let historico = porPublicacao
-  if (porPublicacao) {
+  const janelaEncerramento = !porPublicacao && f.incluirEncerradosNoIntervalo === true
+  let historico = porPublicacao || janelaEncerramento
+  if (janelaEncerramento) {
+    const valida = d => d && Number.isFinite(Date.parse(`${d}T00:00:00-03:00`)) && inicioDiaSP(d).slice(0, 10) === d
+    if (!valida(abDe) || !valida(abAte)) throw new FiltroInvalido('Informe as duas datas válidas de encerramento')
+    onde.push('e.encerramento >= ?', 'e.encerramento < ?', 'e.situacao = 1'); args.push(inicioDiaSP(abDe), fimDiaSP(abAte))
+  } else if (porPublicacao) {
     const de = DATA.test(f.inicio ?? '') ? f.inicio : null, ate = DATA.test(f.fim ?? '') ? f.fim : null
     if (!de || !ate || de > ate) throw new FiltroInvalido('Período de publicação inválido')
     onde.push('e.publicacao >= ?', 'e.publicacao < ?'); args.push(inicioDiaSP(de), fimDiaSP(ate))
@@ -1269,11 +1324,11 @@ export async function resumoHojeParcial(turso, agora = new Date(), mods = [], { 
 }
 
 /** Quantas licitações publicadas hoje citam as palavras-chave da empresa (mesma busca da tela; para em 1.000). */
-export async function perfilHoje(turso, termos, agora = new Date(), mods = [], { ms, portais = [], excluirOrgaoCaixa = false } = {}) {
+export async function perfilHoje(turso, termos, agora = new Date(), mods = [], { ms, signal, portais = [], excluirOrgaoCaixa = false } = {}) {
   const data = diaSP(agora.toISOString())
   const { onde, args } = montarFiltros({ busca: termos, situacao: 'publicacoes', inicio: data, fim: data, ...escopoResumo(mods,portais,excluirOrgaoCaixa) }, agora.toISOString())
   const sql = `select count(*) as n from (select 1 from editais e where ${onde.join(' and ')} limit ${LIMITE_CONTAGEM + 1})`
-  const [resultado] = ms ? await comPrazoResumo(() => turso.loteLeituraParcial([[sql, args]], ms), ms) : []
+  const [resultado] = ms ? await comPrazoResumo(() => turso.loteLeituraParcial([[sql, args]], ms, signal), ms) : []
   if (ms && resultado?.erro) throw Object.assign(new Error('Perfil do painel indisponível'), { motivo:resultado.erro })
   const [r] = ms ? resultado?.linhas ?? [] : await turso.consultar(sql, args)
   if (ms && !contagemResumo(r?.n)) throw Object.assign(new Error('Perfil do painel inválido'), { motivo:'formato' })

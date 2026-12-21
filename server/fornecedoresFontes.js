@@ -146,6 +146,7 @@ export function promptWeb({ interpretacao: i, escopo, modo, uf, pedido }) {
     pedido ? `Pedido original do usuário: ${limpar(pedido, 600)}` : '',
     `Termos úteis: ${[...i.termos_pt, ...i.termos_en, ...i.termos_zh].join(' | ')}.`,
     'Use sites oficiais, catálogos, diretórios empresariais, associações e marketplaces B2B (Alibaba, Made-in-China, Global Sources, IndiaMART e similares).',
+    'Execute a ferramenta de busca antes de responder. Para cada empresa, use uma página que mostre o produto ou serviço pedido; não use páginas genéricas de pesquisa nem um produto parecido que não atenda às especificações.',
     'Regras: só traga empresas que você encontrou nas páginas da pesquisa. Não invente preço, contato, CNPJ, certificação, MOQ nem capacidade: use null quando a página não informar. Participação em licitações não é requisito.',
     `Responda SOMENTE com um JSON: {"fornecedores":[{${CAMPOS_WEB.map((c) => `"${c}"`).join(',')}}],"mensagem_cotacao_en":"..."} com até 10 fornecedores.`,
     'Campos: tipo ∈ fabricante, industria, distribuidor, atacadista, importador, exportador, representante, revenda, regional, materia_prima, sob_demanda, oem_odm, marketplace_b2b, indefinido; preco = número (preço unitário anunciado) ou null; moeda = código ISO (BRL, USD, CNY, EUR); moq = número ou null; exporta_brasil = true/false/null; certificacoes = lista; compatibilidade = 0 a 100 (o quanto atende às especificações, sua estimativa); justificativa = 1 frase com o porquê; fonte_url = página onde viu as informações; mensagem_cotacao_en = pedido de cotação curto em inglês com produto, especificações e quantidade.',
@@ -164,6 +165,24 @@ export function extrairJson(texto) {
 const URL_OK = (u) => { try { const x = new URL(urlFornecedoresPublica(u) ?? ''); return /^https?:$/.test(x.protocol) && !/^(localhost|127\.|10\.|192\.168\.|0\.)/.test(x.hostname) ? x.toString().slice(0, 500) : null } catch { return null } }
 const num = (v) => { const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/[^\d.,-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null }
 export const dominio = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase() } catch { return null } }
+const dominiosCompartilhados = ['alibaba.com', '1688.com', 'aliexpress.com', 'made-in-china.com', 'globalsources.com', 'indiamart.com', 'dhgate.com', 'europages.com', 'mercadolivre.com.br', 'mercadolibre.com', 'amazon.com', 'amazon.com.br', 'shopee.com.br']
+const enderecoComparavel = (u) => {
+  try {
+    const x = new URL(u)
+    x.hostname = dominio(u)
+    x.hash = ''
+    return x.href
+  } catch { return null }
+}
+function origemWebConfirmada(f, r) {
+  const endereco = enderecoComparavel(f?.fonte_url)
+  if (!endereco) return false
+  if (r.fontes.some((url) => enderecoComparavel(url) === endereco)) return true
+  const host = dominio(endereco)
+  if (dominiosCompartilhados.some((compartilhado) => host === compartilhado || host.endsWith('.' + compartilhado))) return false
+  // Se o Google ocultou a URL final, o domínio atribuído só corrobora um site próprio.
+  return host === dominio(f.site) && (r.dominiosAtribuidos ?? []).includes(host)
+}
 
 /** Normaliza um fornecedor vindo da internet. Tudo que veio da página é "declarado"; compatibilidade é "estimada". */
 export function normalizarWeb(f, { fontesGrounding = [] } = {}) {
@@ -253,9 +272,22 @@ async function webGemini({ propria, prompt, fetcher }) {
   if (!j) throw resumirFalhasGemini(falhas) ?? ultimo
   const c = j?.candidates?.[0]
   const texto = (c?.content?.parts ?? []).map((p) => p.text ?? '').join('')
-  const fontes = (c?.groundingMetadata?.groundingChunks ?? []).map((g) => g?.web?.uri && g.web.title ? `https://${g.web.title}` : null).filter(Boolean)
+  const fontes = [], dominiosAtribuidos = []
+  for (const g of c?.groundingMetadata?.groundingChunks ?? []) {
+    let uri
+    try { uri = new URL(g?.web?.uri) } catch { continue }
+    if (uri.protocol === 'https:' && uri.hostname === 'vertexaisearch.cloud.google.com' && !uri.username && !uri.password) {
+      const titulo = String(g?.web?.title ?? '').trim().toLowerCase()
+      // Nos redirecionamentos opacos o título só pode representar domínio se tiver esse formato.
+      if (/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(titulo) && URL_OK(`https://${titulo}`)) dominiosAtribuidos.push(dominio(`https://${titulo}`))
+    } else {
+      const publica = URL_OK(g?.web?.uri)
+      if (publica) fontes.push(publica)
+    }
+  }
+  const consultas = (c?.groundingMetadata?.webSearchQueries ?? []).filter((q) => typeof q === 'string' && q.trim()).length
   const u = j?.usageMetadata ?? {}
-  return { texto, fontes, tokens_entrada: u.promptTokenCount ?? 0, tokens_saida: u.candidatesTokenCount ?? 0, consultas: c?.groundingMetadata?.webSearchQueries?.length ?? 0 }
+  return { texto, fontes, dominiosAtribuidos, pesquisou: consultas > 0 || fontes.length > 0 || dominiosAtribuidos.length > 0, tokens_entrada: u.promptTokenCount ?? 0, tokens_saida: u.candidatesTokenCount ?? 0, consultas }
 }
 
 /** Claude com a ferramenta de pesquisa na web. */
@@ -268,9 +300,15 @@ async function webClaude({ chave, modelo, prompt, sdk }) {
   })
   const blocos = r?.content ?? []
   const texto = blocos.filter((b) => b.type === 'text').map((b) => b.text).join('')
-  const fontes = blocos.filter((b) => b.type === 'web_search_tool_result').flatMap((b) => (Array.isArray(b.content) ? b.content : []).map((x) => x.url)).filter(Boolean)
+  const resultados = blocos.filter((b) => b.type === 'web_search_tool_result')
+  const ok = resultados.filter((b) => Array.isArray(b.content))
+  if (!ok.length && resultados.length) {
+    const limitado = resultados.some((b) => ['too_many_requests', 'max_uses_exceeded'].includes(b.content?.error_code))
+    throw erro(limitado ? 429 : 502, 'A ferramenta de pesquisa não concluiu a consulta.')
+  }
+  const fontes = ok.flatMap((b) => b.content.filter((x) => x?.type === 'web_search_result').map((x) => URL_OK(x.url))).filter(Boolean)
   const u = r?.usage ?? {}
-  return { texto, fontes, tokens_entrada: u.input_tokens ?? 0, tokens_saida: u.output_tokens ?? 0, consultas: u.server_tool_use?.web_search_requests ?? 0 }
+  return { texto, fontes, pesquisou: ok.length > 0, tokens_entrada: u.input_tokens ?? 0, tokens_saida: u.output_tokens ?? 0, consultas: u.server_tool_use?.web_search_requests ?? 0 }
 }
 
 /**
@@ -280,20 +318,23 @@ async function webClaude({ chave, modelo, prompt, sdk }) {
 export async function pesquisarWeb({ ia, interpretacao, escopo, modo, uf, pedido, fetcher = fetch, sdk, modeloPadrao = 'claude-haiku-5-5' }) {
   const prompt = promptWeb({ interpretacao, escopo, modo, uf, pedido })
   const chaveCache = JSON.stringify([ia?.provedor ?? 'servidor', modo, escopo, uf, interpretacao.produto, interpretacao.especificacoes, interpretacao.marca_modelo, limpar(pedido, 300)])
-  return emCache('fornecedores-web', chaveCache, 6 * 60 * 60_000, async () => {
+  return emCache('fornecedores-web-com-evidencia', chaveCache, 6 * 60 * 60_000, async () => {
     let r
     if (ia?.provedor === 'google') r = await webGemini({ propria: ia, prompt, fetcher })
     else if (ia?.provedor === 'anthropic' || (!ia && sdk !== false)) r = await webClaude({ chave: ia?.chave, modelo: ia?.modelo ?? modeloPadrao, prompt, sdk })
     else throw erro(501, 'A IA configurada não oferece pesquisa na internet (use Gemini ou Claude nos agentes).')
+    if (!r.pesquisou) throw erro(502, 'Não houve confirmação da pesquisa na internet.')
     const j = extrairJson(r.texto)
     if (!j || !Array.isArray(j.fornecedores)) throw erro(502, 'A pesquisa na internet não devolveu uma lista legível.')
+    const comFonte = j.fornecedores.map((f) => normalizarWeb(f)).filter((f) => origemWebConfirmada(f, r)).map((f) => ({ ...f, fonte_na_busca: true }))
+    if (j.fornecedores.length && !comFonte.length) throw erro(502, 'Os fornecedores retornados não têm fonte confirmada na pesquisa.')
     const vistos = new Set()
-    const fornecedores = j.fornecedores.map((f) => normalizarWeb(f, { fontesGrounding: r.fontes })).filter(Boolean).filter((f) => {
+    const fornecedores = comFonte.filter((f) => escopo === 'ambos' || (!!f.pais && f.nacional === (escopo === 'nacional'))).filter((f) => {
       const k = f.cnpj ? `c${f.cnpj}` : dominio(f.site) ? `d${dominio(f.site)}` : `n${f.nome.toLowerCase()}`
       if (vistos.has(k)) return false
       vistos.add(k); return true
     }).slice(0, 10)
-    return { fornecedores, fontes: [...new Set(r.fontes)].slice(0, 30), mensagem_cotacao_en: String(j.mensagem_cotacao_en ?? '').replace(/\u0000/g, '').trim().slice(0, 2500), uso: { tokens_entrada: r.tokens_entrada, tokens_saida: r.tokens_saida, consultas: r.consultas } }
+    return { fornecedores, fontes: [...new Set([...r.fontes, ...(r.dominiosAtribuidos ?? []).map((h) => `https://${h}`)])].slice(0, 30), mensagem_cotacao_en: String(j.mensagem_cotacao_en ?? '').replace(/\u0000/g, '').trim().slice(0, 2500), uso: { tokens_entrada: r.tokens_entrada, tokens_saida: r.tokens_saida, consultas: r.consultas } }
   }, 100)
 }
 

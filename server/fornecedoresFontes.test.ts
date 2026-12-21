@@ -10,7 +10,7 @@ afterEach(() => { limparProtecoes(); vi.unstubAllEnvs() })
 
 const respostaGemini = (fornecedores: unknown[], extra: Record<string, unknown> = {}) => json({
   candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify({ fornecedores, mensagem_cotacao_en: 'Dear supplier, please quote 500 fans.' }) + '\n```' }] },
-    groundingMetadata: { webSearchQueries: ['ventilador industrial 60 cm fabricante'], groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/redirect/1', title: 'ventisol.com.br' } }, { web: { uri: 'https://vertexaisearch.cloud.google.com/redirect/2', title: 'alibaba.com' } }] }, ...extra }],
+    groundingMetadata: { webSearchQueries: ['ventilador industrial 60 cm fabricante'], groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/redirect/1', title: 'ventisol.com.br' } }, { web: { uri: 'https://www.alibaba.com/product/123', title: 'Foshan Fan' } }] }, ...extra }],
   usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 900 },
 })
 const FABRICANTE = { nome: 'Ventisol', razao_social: 'Ventisol da Amazônia', cnpj: '05.354.734/0001-03', pais: 'Brasil', site: 'https://www.ventisol.com.br', telefone: null, email: 'vendas@ventisol.com.br', tipo: 'fabricante', produtos: ['ventilador industrial 60 cm'], preco: null, moeda: null, moq: null, exporta_brasil: null, certificacoes: ['INMETRO'], fonte_url: 'https://www.ventisol.com.br/industrial', compatibilidade: 90, justificativa: 'Fabrica ventilador de 60 cm 220 V.' }
@@ -65,10 +65,43 @@ describe('fontes de fornecedores', () => {
     const args = { ia: { provedor: 'google', chave: 'k', modelo: 'gemini-2.5-flash' }, interpretacao: interpretarSemIA('ventilador industrial 60 cm 220 V'), escopo: 'ambos', modo: 'inteligente', uf: 'SP', pedido: '', fetcher: fetcher as unknown as typeof fetch }
     const r = await pesquisarWeb(args)
     expect(r.fornecedores.map((f) => f.nome)).toEqual(['Ventisol', 'Foshan Fan Co.']) // repetida pelo CNPJ sai
-    expect(r.fontes).toEqual(['https://ventisol.com.br', 'https://alibaba.com'])
+    expect(r.fontes).toEqual(['https://www.alibaba.com/product/123', 'https://ventisol.com.br'])
     expect(r.mensagem_cotacao_en).toContain('quote')
     await pesquisarWeb(args)
     expect(fetcher.mock.calls.filter(([u]) => !String(u).includes('/models?'))).toHaveLength(1)
+  })
+
+  it('rejeita Gemini HTTP 200 sem evidência de execução da pesquisa', async () => {
+    const fetcher = vi.fn(async () => respostaGemini([FABRICANTE], { groundingMetadata: undefined }))
+    await expect(pesquisarWeb({ ia: { provedor: 'google', chave: 'sem-grounding', modelo: 'gemini-2.5-flash' }, interpretacao: interpretarSemIA('ventilador'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '', fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toMatchObject({ status: 502 })
+    expect(fetcher.mock.calls).toHaveLength(2) // lista de modelos e uma geração; sem nova chamada paga
+  })
+
+  it('ignora fornecedor não fundamentado e aplica o escopo nacional', async () => {
+    const fetcher = vi.fn(async () => respostaGemini([FABRICANTE, CHINES, { nome: 'Sem página', pais: 'Brasil', site: 'https://nao-citada.test' }]))
+    const r = await pesquisarWeb({ ia: { provedor: 'google', chave: 'escopo', modelo: 'gemini-2.5-flash' }, interpretacao: interpretarSemIA('ventilador nacional'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '', fetcher: fetcher as unknown as typeof fetch })
+    expect(r.fornecedores.map((f) => f.nome)).toEqual(['Ventisol'])
+  })
+
+  it('não confunde domínio compartilhado ou outra página com a fonte do fornecedor', async () => {
+    const fetcher = vi.fn(async () => respostaGemini([CHINES, FABRICANTE], {
+      groundingMetadata: { webSearchQueries: ['ventiladores'], groundingChunks: [
+        { web: { uri: 'https://vertexaisearch.cloud.google.com/redirect/2', title: 'alibaba.com' } },
+        { web: { uri: 'https://www.ventisol.com.br/contato', title: 'Contato' } },
+      ] },
+    }))
+    await expect(pesquisarWeb({ ia: { provedor: 'google', chave: 'fonte-inexata', modelo: 'gemini-2.5-flash' }, interpretacao: interpretarSemIA('ventilador'), escopo: 'ambos', modo: 'inteligente', uf: null, pedido: '', fetcher: fetcher as unknown as typeof fetch }))
+      .rejects.toMatchObject({ status: 502 })
+  })
+
+  it('Claude HTTP 200 distingue recusa interna de consulta bem-sucedida sem resultado', async () => {
+    const resposta = (content: unknown) => ({ content: [{ type: 'web_search_tool_result', content }, { type: 'text', text: '{"fornecedores":[]}' }] })
+    const criar = (content: unknown) => ({ messages: { create: vi.fn(async () => resposta(content)) } })
+    const args = { ia: { provedor: 'anthropic', chave: 'fixture', modelo: 'fixture' }, interpretacao: interpretarSemIA('item sem resultado'), escopo: 'nacional', modo: 'nacionais', uf: null, pedido: '' }
+    await expect(pesquisarWeb({ ...args, sdk: criar({ type: 'web_search_tool_result_error', error_code: 'too_many_requests' }) as never }))
+      .rejects.toMatchObject({ status: 429 })
+    await expect(pesquisarWeb({ ...args, sdk: criar([]) as never })).resolves.toMatchObject({ fornecedores: [], fontes: [] })
   })
 
   it('IA sem pesquisa na internet (ChatGPT) vira limitação informada', async () => {
@@ -193,6 +226,22 @@ describe('rota: pesquisa multifonte', () => {
     expect(res2.externos).toEqual([])
     expect(res2.links.map((l: { fonte: string }) => l.fonte)).toEqual(['mercadolivre', 'google_br'])
     expect(amb.fetcher.mock.calls.some(([u]) => String(u).includes('generativelanguage'))).toBe(false)
+  })
+
+  it('mostra fonte sem evidência como indisponível e não debita só atalhos', async () => {
+    const w = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const amb = ambiente()
+      amb.fetcher.mockImplementation(async () => respostaGemini([FABRICANTE], { groundingMetadata: undefined }))
+      const r = await chamar(amb, { modo: 'nacionais', consulta: 'produto com pesquisa não confirmada' })
+      expect(r.status).toHaveBeenCalledWith(200)
+      const resposta = r.json.mock.calls[0][0]
+      expect(resposta.uso.usadas).toBe(2)
+      expect(resposta.busca.resultado.externos).toEqual([])
+      expect(resposta.busca.resultado.links.length).toBeGreaterThan(0)
+      expect(resposta.busca.resultado.fontes).toContainEqual(expect.objectContaining({ id: 'web', status: 'falhou' }))
+      expect(amb.gravados.some(g => g.metodo === 'DELETE' && g.url === 'ia_uso?id=eq.9')).toBe(true)
+    } finally { w.mockRestore() }
   })
 
   it('internacional bloqueado no master é recusado no servidor', async () => {
