@@ -246,7 +246,7 @@ input.selecao-radar { margin: 11px; }
 
 /* Celular: avisos fixos no rodapé ficam acima da barra inferior do app. */
 @media (max-width: 1279px) {
-  html:has([data-barra-inferior]) { --barra-inferior: 4rem; }
+  html:has([data-barra-inferior]) { --barra-inferior: 4.5rem; }
 }
 
 /* Ícone animado do LicitaForce (IconeAnimado em components/ui): o gráfico se desenha ao aparecer e, a cada

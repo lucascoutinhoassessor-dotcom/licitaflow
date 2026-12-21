@@ -1,5 +1,5 @@
 import ArquivoConta from '@/components/ArquivoConta'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -7,6 +7,7 @@ import { versaoAppNativo } from '@/lib/pwa'
 import { Building, Check, ChevronDown, ChevronsUpDown, CircleHelp, Download, LayoutDashboard, MonitorDown, LogOut, Menu as IconeMais, Moon, Sun, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { IA, itemNavAtivo, rotaAtiva, type GrupoNav, type ItemNav } from '@/lib/navegacao'
+import { separarNavegacaoMobile } from '@/lib/navegacaoMobile'
 import { useModulos, useNavegacao } from '@/hooks/useModulos'
 import { Logo } from '@/components/ui'
 import { useAuth } from '@/providers/AuthProvider'
@@ -87,9 +88,19 @@ function iniciais(email?: string | null) {
   return (email ?? '?').trim().charAt(0).toUpperCase()
 }
 
+const CONSULTA_DESKTOP = '(min-width: 1280px)' // breakpoint xl do layout
+const desktop = () => typeof window !== 'undefined' && window.matchMedia(CONSULTA_DESKTOP).matches
+const observarDesktop = (onChange: () => void) => {
+  const media = window.matchMedia(CONSULTA_DESKTOP)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
+
 /** Menu do usuário: conta, organização, tema e sair. */
 function MenuUsuario() {
   const nav = useNavegacao()
+  const emDesktop = useSyncExternalStore(observarDesktop, desktop, () => true)
+  const itens = emDesktop ? nav.conta : separarNavegacaoMobile(nav.conta, nav.ia).perfil
   const { user, sair } = useAuth()
   const { org, organizacoes, trocarOrg } = useOrg()
   const instalacao = useInstalacao()
@@ -119,7 +130,7 @@ function MenuUsuario() {
             ))}
           </>}
           <Menu.Separator className="my-1 h-px bg-white/10" />
-          {nav.conta.map((i) => <ItemDoMenu key={i.rota} item={i} />)}
+          {itens.map((i) => <ItemDoMenu key={i.rota} item={i} />)}
           <Menu.Separator className="my-1 h-px bg-white/10" />
           {!instalacao.ocultar && <Menu.Item className={itemMenu} onSelect={() => { void instalacao.instalar() }}>
             <Download className="h-4 w-4 text-sidebar-muted" />
@@ -144,7 +155,7 @@ function MenuUsuario() {
 const botaoIcone = 'inline-flex h-10 w-10 items-center justify-center rounded-lg text-sidebar-foreground/85 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-white/40'
 
 /** Gaveta de baixo para cima com os itens de um grupo (celular). */
-function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: string; descricao?: string; aberto: boolean; aoMudar: (v: boolean) => void; itens: ItemNav[]; extra?: ReactNode }) {
+function Gaveta({ titulo, aberto, aoMudar, itens }: { titulo: string; aberto: boolean; aoMudar: (v: boolean) => void; itens: ItemNav[] }) {
   const { pathname, search } = useLocation()
   return (
     <Dialog.Root open={aberto} onOpenChange={aoMudar}>
@@ -155,7 +166,6 @@ function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: 
           <div className="mb-1 flex items-center justify-between px-2">
             <div className="min-w-0">
               <Dialog.Title className="text-base font-semibold text-white">{titulo}</Dialog.Title>
-              {descricao && <p className="text-xs font-medium text-sidebar-foreground">{descricao}</p>}
             </div>
             <Dialog.Close className={botaoIcone} aria-label="Fechar"><X className="h-5 w-5" /></Dialog.Close>
           </div>
@@ -173,7 +183,6 @@ function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: 
               )
             })}
           </nav>
-          {extra}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -182,50 +191,38 @@ function Gaveta({ titulo, descricao, aberto, aoMudar, itens, extra }: { titulo: 
 
 /** Barra inferior fixa no celular: Painel, Oportunidades, Negócios, Análise e Mais. */
 function BarraInferior() {
-  const { sair } = useAuth()
   const { pathname, search } = useLocation()
-  const instalacao = useInstalacao()
   const [aberta, setAberta] = useState<string | null>(null)
-  const versao = versaoAppNativo()
   useEffect(() => setAberta(null), [pathname, search])
   const nav = useNavegacao()
-  const mais: ItemNav[] = [...(nav.ia ? [nav.ia] : []), ...nav.conta]
-  const botao = (ativo: boolean) => cn('flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium tracking-tight outline-none focus-visible:bg-white/10', ativo ? 'text-white' : 'text-sidebar-muted')
-  const marca = (ativo: boolean) => cn('flex h-7 w-full max-w-12 items-center justify-center rounded-full transition-colors', ativo && 'bg-white/15')
+  const { mais } = separarNavegacaoMobile(nav.conta, nav.ia)
+  const mostrarMais = mais.length > 0
+  const maisAtivo = mais.some((i) => rotaAtiva(i.rota, pathname))
+  const botao = (ativo: boolean) => cn('flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1.5 text-[clamp(10px,3vw,12px)] font-semibold leading-none tracking-tight outline-none focus-visible:bg-white/10', ativo ? 'text-white' : 'text-sidebar-muted')
+  const marca = (ativo: boolean) => cn('flex h-9 w-full max-w-12 items-center justify-center rounded-full transition-colors', ativo && 'bg-white/15')
+  const icone = 'h-[26px] w-[26px] shrink-0'
   return (
     <>
-      <nav aria-label="Menu principal" data-barra-inferior style={{ gridTemplateColumns: `repeat(${nav.grupos.length + 2}, minmax(0, 1fr))` }} className="lf-barra-inferior fixed inset-x-0 bottom-0 z-40 grid h-[calc(4rem+env(safe-area-inset-bottom))] border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] xl:hidden">
+      <nav aria-label="Menu principal" data-barra-inferior style={{ gridTemplateColumns: `repeat(${nav.grupos.length + 1 + Number(mostrarMais)}, minmax(0, 1fr))` }} className="lf-barra-inferior fixed inset-x-0 bottom-0 z-40 grid h-[calc(var(--barra-inferior,4.5rem)+env(safe-area-inset-bottom))] border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] xl:hidden">
         <NavLink to="/app" end className={({ isActive }) => botao(isActive)}>
-          {({ isActive }) => <><span className={marca(isActive)}><LayoutDashboard className="h-5 w-5" /></span>Painel</>}
+          {({ isActive }) => <><span className={marca(isActive)}><LayoutDashboard className={icone} aria-hidden /></span>Painel</>}
         </NavLink>
         {nav.grupos.map((g) => {
           const ativo = g.itens.some((i) => rotaAtiva(i.rota, pathname))
           const Icone = g.icone
-          const conteudo = <><span className={marca(ativo)}><Icone className="h-5 w-5" /></span><span className="max-w-full truncate">{g.curto ?? g.rotulo}</span></>
+          const conteudo = <><span className={marca(ativo)}><Icone className={icone} aria-hidden /></span><span className="max-w-full">{g.curto ?? g.rotulo}</span></>
           return g.itens.length === 1
             ? <Link key={g.id} to={g.itens[0].rota} className={botao(ativo)} aria-current={ativo ? 'page' : undefined}>{conteudo}</Link>
             : <button key={g.id} type="button" className={botao(ativo)} onClick={() => setAberta(g.id)} aria-haspopup="dialog">{conteudo}</button>
         })}
-        <button type="button" className={botao(mais.some((i) => rotaAtiva(i.rota, pathname)))} onClick={() => setAberta('mais')} aria-haspopup="dialog">
-          <span className={marca(mais.some((i) => rotaAtiva(i.rota, pathname)))}><IconeMais className="h-5 w-5" /></span>Mais
-        </button>
+        {mostrarMais && <button type="button" className={botao(maisAtivo)} onClick={() => setAberta('mais')} aria-haspopup="dialog" aria-expanded={aberta === 'mais'}>
+          <span className={marca(maisAtivo)}><IconeMais className={icone} aria-hidden /></span>Mais
+        </button>}
       </nav>
       {nav.grupos.filter((g) => g.itens.length > 1).map((g) => (
         <Gaveta key={g.id} titulo={g.rotulo} itens={g.itens} aberto={aberta === g.id} aoMudar={(v) => setAberta(v ? g.id : null)} />
       ))}
-      <Gaveta titulo="Mais" descricao={versao ? `LicitaForce Android · versão ${versao}` : undefined} itens={mais} aberto={aberta === 'mais'} aoMudar={(v) => setAberta(v ? 'mais' : null)}
-        extra={<div className="mt-2 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
-          {!instalacao.ocultar && <button type="button" onClick={() => { setAberta(null); void instalacao.instalar() }} className="col-span-2 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent text-sm font-medium text-accent-foreground active:opacity-90">
-            <Download className="h-4 w-4" />Instalar aplicativo no celular
-          </button>}
-          <button type="button" onClick={alternarTema} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-sidebar-foreground/90 active:bg-white/10">
-            <Sun className="hidden h-4 w-4 dark:block" /><Moon className="h-4 w-4 dark:hidden" />
-            <span className="dark:hidden">Tema escuro</span><span className="hidden dark:inline">Tema claro</span>
-          </button>
-          <button type="button" onClick={() => { void sairDoPainel(sair) }} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white/5 text-sm text-sidebar-foreground/90 active:bg-white/10">
-            <LogOut className="h-4 w-4" />Sair
-          </button>
-        </div>} />
+      {mostrarMais && <Gaveta titulo="Mais" itens={mais} aberto={aberta === 'mais'} aoMudar={(v) => setAberta(v ? 'mais' : null)} />}
     </>
   )
 }
@@ -257,7 +254,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {nav.grupos.map((g) => <GrupoSuspenso key={g.id} grupo={g} />)}
         </nav>
         <div className="ml-auto flex items-center gap-1 xl:ml-0">
-          {!instalacao.ocultar && <button type="button" onClick={() => { void instalacao.instalar() }} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 px-3 text-sm font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40" aria-label="Instalar aplicativo">
+          {!instalacao.ocultar && <button type="button" onClick={() => { void instalacao.instalar() }} className="hidden h-9 items-center gap-1.5 rounded-full border border-white/15 px-3 text-sm font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 xl:inline-flex" aria-label="Instalar aplicativo">
             <Download className="h-4 w-4" /><span className="hidden sm:inline">Instalar app</span>
           </button>}
           {instalarPregao && <Link to="/app/pregao-ao-vivo/instalar" className="hidden h-9 items-center gap-1.5 rounded-full border border-emerald-400/40 px-3 text-sm font-medium text-white outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/40 2xl:inline-flex" title="Baixar o instalador do Pregão ao Vivo">
@@ -269,7 +266,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(4rem+env(safe-area-inset-bottom))] xl:pb-0">
+      <main id="conteudo-principal" className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pb-[calc(var(--barra-inferior,4.5rem)+env(safe-area-inset-bottom))] xl:pb-0">
         <AvisoAppAntigo />
         <AvisoAtualizacaoExtensao />
         {(org?.plano === 'trial' || empresas.length > 1) && (
