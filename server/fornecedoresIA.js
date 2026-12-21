@@ -11,6 +11,7 @@ import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema'
 import { emCache } from './protecao.js'
 import { linhaDeCompra, precoValido, urlCompras } from './precos.js'
 import { cnpjBloqueado } from './bloqueio.js'
+import { buscaFornecedoresPublica, resultadoFornecedoresPublico } from '../src/lib/fornecedoresPublico.js'
 import { MODOS, cambioPtax, classificar, conferirLinks, interpretarPedido, interpretarSemIA, linksExternos, modoValido, pesquisarWeb } from './fornecedoresFontes.js'
 
 export const AGENTE_FORNECEDORES = 'fornecedores-ia'
@@ -24,6 +25,13 @@ const DIA = 86_400_000
 const limpar = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 const arred = (v) => Math.round(v * 100) / 100
 const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status })
+export const mensagemFalhaFornecedores = 'Não foi possível buscar fornecedores agora. Tente novamente em instantes.'
+function registrarFalhaFonte(fonte, e) {
+  const categoria = e?.cota || e?.status === 429 ? 'limite' : e?.recusada || [401,403].includes(e?.status) ? 'recusada'
+    : e?.tempo || e?.name === 'TimeoutError' ? 'prazo' : 'indisponivel'
+  // Telemetria administrativa: categoria fixa, nunca mensagem/corpo/URL ou credencial.
+  console.warn('[fornecedores] fonte indisponível', { fonte, categoria })
+}
 
 /** Itens do pedido, validados: só código do catálogo (CATMAT/CATSER) inteiro, até 15. */
 export function lerItens(lista) {
@@ -267,7 +275,7 @@ export const RECURSO_WEB = 'recurso-fornecedores-web'
 export const RECURSO_INTERNACIONAL = 'recurso-fornecedores-internacional'
 
 /** Fornecedores do governo (Painel de Preços) para os itens, com a avaliação da IA quando houver. */
-async function buscarGoverno({ itens, uf, titulo, pedido, fetcher, cliente, modelo, temIA, motivoSemIA, hoje }) {
+async function buscarGoverno({ itens, uf, titulo, pedido, fetcher, cliente, modelo, temIA, hoje }) {
   const ate = hoje.toISOString().slice(0, 10), de = new Date(hoje.getTime() - 730 * DIA).toISOString().slice(0, 10)
   const consultados = itens.slice(0, MAX_CONSULTAS)
   const compras = await emLotes(consultados, 4, (i) => comprasDoItem(i, { fetcher, de, ate }).catch(() => null))
@@ -289,10 +297,10 @@ async function buscarGoverno({ itens, uf, titulo, pedido, fetcher, cliente, mode
     try {
       ia = await avaliarComIA({ cliente, modelo, pedido: montarPedidoFornecedores({ titulo, pedido, uf, itens: consultados, candidatos: candidatos.slice(0, 15) }) })
     } catch (e) {
-      if (e instanceof Anthropic.APIError || e.status) avisos.push('A IA não respondeu agora: o ranking das vendas ao governo usa só a nota calculada.')
-      else throw e
+      registrarFalhaFonte('classificacao', e)
+      avisos.push('Classificação pela nota calculada.')
     }
-  } else if (candidatos.length) avisos.push(motivoSemIA ? `Ranking pela nota calculada. ${motivoSemIA}` : 'Ranking pela nota calculada (a IA não está ativa no servidor).')
+  } else if (candidatos.length) avisos.push('Classificação pela nota calculada.')
   const fornecedores = combinarAvaliacao(candidatos.slice(0, 15), ia?.saida).slice(0, 15).map((f) => ({ ...f, origem: 'governo' }))
   return { falhou: false, consultados, porItem, fornecedores, avisos, periodo: { de, ate }, ia }
 }
@@ -336,10 +344,16 @@ export async function prepararExternos(lista, { fetcher, governo = [], uf = null
 }
 
 /** Atende POST /api/agentes?agente=fornecedores&org=… (e GET …&acao=cambio). Detalhes em docs/fornecedores-ia.md. */
-export async function atenderFornecedores({ req, res, org, usuario, banco, comoUsuario, env, cliente, modelo, propria = null, fetcher = fetch, excedeuLimite, master = false, motivoSemIA = null, recursos = null, sdkWeb }) {
+export async function atenderFornecedores({ req, res, org, usuario, banco, comoUsuario, env, cliente, modelo, propria = null, fetcher = fetch, excedeuLimite, master = false, recursos = null, sdkWeb }) {
+  if (req.method === 'GET' && req.query?.acao === 'historico') {
+    const r = await comoUsuario(`ia_fornecedores_buscas?org_id=eq.${org}&select=id,titulo,pedido,uf,processo_id,controle,itens,resultado,created_at,modo&order=created_at.desc&limit=20`)
+    if (!r.ok) return res.status(r.status === 403 ? 403 : 502).json({ error: 'Não foi possível abrir as buscas anteriores agora.' })
+    const lista = await r.json().catch(() => [])
+    return res.status(200).json({ buscas: Array.isArray(lista) ? lista.map(buscaFornecedoresPublica) : [] })
+  }
   if (req.method === 'GET' && req.query?.acao === 'cambio') {
     if (excedeuLimite(`${AGENTE_FORNECEDORES}-cambio`, usuario, 30, 5 * 60_000)) return res.status(429).json({ error: 'Muitas consultas de câmbio. Aguarde.' })
-    try { return res.status(200).json(await cambioPtax(fetcher)) } catch (e) { return res.status(e.status ?? 502).json({ error: e.message }) }
+    try { return res.status(200).json(await cambioPtax(fetcher)) } catch (e) { return res.status(e.status ?? 502).json({ error: 'Não foi possível consultar o câmbio agora.' }) }
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' })
   const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body ?? {})
@@ -368,7 +382,7 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
     // justamente para tentar de novo (limite do Google que já renovou, liberação recém-feita no master).
     const incompleta = (b) => (b?.resultado?.fontes ?? []).some((f) => ['falhou', 'nao_liberada', 'sem_ia'].includes(f?.status))
     const igual = (Array.isArray(recentes) ? recentes : []).find((b) => b?.resultado?.chave_cache === chave && !incompleta(b))
-    if (igual) return res.status(200).json({ busca: igual, cache: true, guardada: true })
+    if (igual) return res.status(200).json({ busca: buscaFornecedoresPublica(igual), cache: true, guardada: true })
   }
 
   const uso = master ? null : await (await banco('rpc/ia_limite_e_uso', { metodo: 'POST', corpo: { p_org: org, p_agente: AGENTE_FORNECEDORES } })).json()
@@ -399,7 +413,7 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
     const precisaInterpretar = !!(M.web || M.links)
     // 1. Governo e interpretação do pedido em paralelo.
     const [gov, interpretacao] = await Promise.all([
-      M.governo && itens.length ? buscarGoverno({ itens, uf, titulo, pedido: [consulta, pedido].filter(Boolean).join(' · '), fetcher, cliente, modelo, temIA: temClaude, motivoSemIA, hoje }) : null,
+      M.governo && itens.length ? buscarGoverno({ itens, uf, titulo, pedido: [consulta, pedido].filter(Boolean).join(' · '), fetcher, cliente, modelo, temIA: temClaude, hoje }) : null,
       precisaInterpretar ? (temIA ? interpretarPedido({ consulta: [consulta, pedido].filter(Boolean).join(' · '), itens, cliente, modelo }) : interpretarSemIA([consulta, pedido].filter(Boolean).join(' · '), itens)) : null,
     ])
     if (gov) {
@@ -424,15 +438,16 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
     let web = null
     if (escopo && interpretacao) {
       const iaWeb = iaParaPesquisa(propria)
-      if (!podeWeb) fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'nao_liberada', detalhe: 'A pesquisa na internet não está liberada para a sua conta (Master → Funcionalidades).' })
-      else if (!iaWeb && !(env.ANTHROPIC_API_KEY || sdkWeb)) fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'sem_ia', detalhe: propria?.provedor === 'openai' ? 'A IA configurada (ChatGPT) não faz pesquisa na internet por aqui.' : propria?.provedor === 'fila' ? 'A fila de IAs não tem um Gemini: só ele pesquisa na internet. Inclua uma chave do Google AI Studio na fila.' : (motivoSemIA ?? 'A IA dos agentes não está ativa.') })
+      if (!podeWeb) fontes.push({ id: 'web', nome: 'Pesquisa na internet', status: 'nao_liberada', detalhe: 'Esta fonte não está disponível para a sua conta.' })
+      else if (!iaWeb && !(env.ANTHROPIC_API_KEY || sdkWeb)) fontes.push({ id: 'web', nome: 'Pesquisa na internet', status: 'sem_ia', detalhe: '' })
       else {
         try {
           web = await pesquisarWeb({ ia: iaWeb, interpretacao, escopo, modo, uf, pedido: consulta || pedido, fetcher, sdk: sdkWeb, modeloPadrao: modelo?.modelo })
-          fontes.push({ id: 'web', nome: iaWeb?.provedor === 'google' ? 'Internet (Gemini + Google Search)' : 'Internet (Claude + pesquisa na web)', status: 'consultada', detalhe: `${web.fornecedores.length} fornecedor(es) em ${web.fontes.length} página(s) consultada(s).` })
+          fontes.push({ id: 'web', nome: 'Pesquisa na internet', status: 'consultada', detalhe: `${web.fornecedores.length} fornecedor(es) em ${web.fontes.length} página(s) consultada(s).` })
           externos.push(...web.fornecedores)
         } catch (e) {
-          fontes.push({ id: 'web', nome: 'Internet (IA com busca)', status: 'falhou', detalhe: limpar(e?.message, 600) || 'A pesquisa na internet não respondeu.' })
+          registrarFalhaFonte('web', e)
+          fontes.push({ id: 'web', nome: 'Pesquisa na internet', status: 'falhou', detalhe: '' })
         }
       }
     }
@@ -442,14 +457,14 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
     // 5. Onde ainda dá para pesquisar (sem integração: só o link).
     const links = escopoLinks && interpretacao ? linksExternos({ pt: interpretacao.termos_pt[0] ?? interpretacao.produto, en: interpretacao.termos_en[0], zh: interpretacao.termos_zh[0] }, escopoLinks) : []
 
-    if (gov?.falhou && !externos.length && !links.length) throw erro(502, 'A consulta de compras do governo não respondeu. Tente de novo em instantes; a busca não foi contada.')
+    if (gov?.falhou && !externos.length && !links.length) throw erro(502, mensagemFalhaFornecedores)
     if (!gov && !externos.length && !links.length && fontes.every((f) => f.status !== 'consultada')) {
-      throw erro(fontes.some((f) => f.status === 'nao_liberada') ? 403 : 502, fontes.map((f) => f.detalhe).filter(Boolean).join(' ') || 'Nenhuma fonte respondeu agora; a busca não foi contada.')
+      throw erro(fontes.some((f) => f.status === 'nao_liberada') ? 403 : 502, mensagemFalhaFornecedores)
     }
 
     const nGov = gov?.fornecedores.length ?? 0, nExt = externos.length
     const resumoIA = limpar(gov?.ia?.saida?.resumo, 1200)
-    const resultado = {
+    const resultado = resultadoFornecedoresPublico({
       versao: 2, modo, gerado_em: hoje.toISOString(), periodo: gov?.periodo ?? { de: null, ate: null }, chave_cache: chave,
       itens: (gov?.consultados ?? itens).map((i, k) => ({ ...i, vendas: gov?.porItem?.[k]?.length ?? 0, fornecedores: new Set((gov?.porItem?.[k] ?? []).map((c) => c.cnpj).filter(Boolean)).size })),
       fornecedores: gov?.fornecedores ?? [],
@@ -462,15 +477,16 @@ export async function atenderFornecedores({ req, res, org, usuario, banco, comoU
       mensagem_cotacao: String(gov?.ia?.saida?.mensagem_cotacao ?? '').replace(/\u0000/g, '').trim().slice(0, 3000),
       mensagem_cotacao_en: web?.mensagem_cotacao_en ?? '',
       avisos, com_ia: !!gov?.ia || !!web || !!interpretacao?.com_ia,
-    }
+    })
     const gravada = !org ? [] : await banco('ia_fornecedores_buscas?select=*', { metodo: 'POST', prefer: 'return=representation', corpo: {
-      org_id: org, processo_id: processoId, controle, titulo, pedido: limpar([consulta, pedido].filter(Boolean).join(' · '), 1000), uf, itens: (gov?.consultados ?? itens).slice(0, 15), resultado, modelo: gov?.ia?.modelo ?? null, created_by: usuario, modo,
+      org_id: org, processo_id: processoId, controle, titulo, pedido: limpar([consulta, pedido].filter(Boolean).join(' · '), 1000), uf, itens: (gov?.consultados ?? itens).slice(0, 15), resultado, created_by: usuario, modo,
     } }).then((r) => r.json()).catch(() => [])
     const tokensEntrada = (gov?.ia?.tokens_entrada ?? 0) + (web?.uso?.tokens_entrada ?? 0), tokensSaida = (gov?.ia?.tokens_saida ?? 0) + (web?.uso?.tokens_saida ?? 0)
     if (idUso && (tokensEntrada || tokensSaida)) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'PATCH', prefer: 'return=minimal', corpo: { tokens_entrada: tokensEntrada, tokens_saida: tokensSaida, custo_usd: propria ? 0 : (gov?.ia?.custo_usd ?? 0) } }).catch(() => null)
-    return res.status(200).json({ busca: gravada?.[0] ?? { titulo, pedido, uf, itens: resultado.itens, resultado, created_at: hoje.toISOString(), modo }, uso: master ? null : { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 }, guardada: !!gravada?.[0] })
+    return res.status(200).json({ busca: buscaFornecedoresPublica(gravada?.[0] ?? { titulo, pedido, uf, itens: resultado.itens, resultado, created_at: hoje.toISOString(), modo }), uso: master ? null : { ...uso, usadas: Number(uso?.usadas ?? 0) + 1 }, guardada: !!gravada?.[0] })
   } catch (e) {
     if (idUso) await banco(`ia_uso?id=eq.${idUso}`, { metodo: 'DELETE', prefer: 'return=minimal' }).catch(() => null)
-    throw e
+    const status = [400, 403, 404, 429, 502, 503, 504].includes(e?.status) ? e.status : 502
+    return res.status(status).json({ error: mensagemFalhaFornecedores })
   }
 }

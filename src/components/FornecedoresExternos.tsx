@@ -33,7 +33,7 @@ export function LegendaVerificacao() {
 
 // --- Fontes consultadas -------------------------------------------------------------------------------------
 const COR_FONTE: Record<FonteConsultada['status'], 'verde' | 'vermelho' | 'amarelo' | 'neutro'> = { consultada: 'verde', falhou: 'vermelho', nao_liberada: 'amarelo', sem_ia: 'amarelo', nao_aplicavel: 'neutro' }
-const TEXTO_FONTE: Record<FonteConsultada['status'], string> = { consultada: 'Consultada', falhou: 'Falhou', nao_liberada: 'Não liberada', sem_ia: 'Sem IA', nao_aplicavel: 'Não se aplica' }
+const TEXTO_FONTE: Record<FonteConsultada['status'], string> = { consultada: 'Consultada', falhou: 'Falhou', nao_liberada: 'Não liberada', sem_ia: 'Indisponível', nao_aplicavel: 'Não se aplica' }
 export function FontesConsultadas({ fontes, interpretacao }: { fontes: FonteConsultada[]; interpretacao?: Interpretacao | null }) {
   return (
     <div className="space-y-2">

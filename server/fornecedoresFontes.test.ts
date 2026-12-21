@@ -108,7 +108,7 @@ describe('fontes de fornecedores', () => {
 
 describe('rota: pesquisa multifonte', () => {
   const res = () => { const r = { status: vi.fn(), json: vi.fn(), setHeader: vi.fn() }; r.status.mockReturnValue(r); return r }
-  function ambiente({ recente = null as unknown, painelOk = true } = {}) {
+  function ambiente({ recente = null as unknown, painelOk = true, falhaWeb = false } = {}) {
     const gravados: { url: string; metodo: string; corpo: unknown }[] = []
     const banco = vi.fn(async (caminho: string, opcoes: { metodo?: string; corpo?: unknown } = {}) => {
       const metodo = opcoes.metodo ?? 'GET'
@@ -120,7 +120,10 @@ describe('rota: pesquisa multifonte', () => {
       return json(null)
     })
     const fetcher = vi.fn(async (url: string) => {
-      if (url.includes('generativelanguage')) return respostaGemini([FABRICANTE, CHINES])
+      if (url.includes('generativelanguage')) {
+        if (falhaWeb) return json({ error: { status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for model gemini-2.5-flash, limit: 0; apikey=PRIVATE_TEST_VALUE; https://generativelanguage.googleapis.com/private' } }, 429)
+        return respostaGemini([FABRICANTE, CHINES])
+      }
       if (url.includes('brasilapi.com.br/api/cnpj/v1/05354734000103')) return json({ descricao_situacao_cadastral: 'ATIVA', uf: 'AM', municipio: 'MANAUS', cnae_fiscal: 2751100, ddd_telefone_1: '9233334444', porte: 'DEMAIS' })
       if (url.includes('olinda.bcb.gov.br')) return json({ value: [{ cotacaoVenda: 5.8, dataHoraCotacao: '2026-12-17 13:10', tipoBoletim: 'Fechamento' }] })
       if (url.includes('dadosabertos.compras.gov.br')) return painelOk ? json({ resultado: [] }) : json({}, 500)
@@ -152,6 +155,36 @@ describe('rota: pesquisa multifonte', () => {
     expect(r.json.mock.calls[0][0].uso.usadas).toBe(3)
   })
 
+  it('falha da pesquisa web mantém resultados oficiais e nunca persiste ou devolve diagnóstico do provedor', async () => {
+    const amb = ambiente({ falhaWeb: true })
+    const w = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const r = await chamar(amb, { modo: 'inteligente', consulta: 'ventilador urgente sem chave', itens: [{ tipo: 'M', codigo: 987654, descricao: 'Ventilador' }] })
+      expect(r.status).toHaveBeenCalledWith(200)
+      const resultado = r.json.mock.calls[0][0].busca.resultado
+      expect(resultado.fontes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'governo', status: 'consultada', nome: 'Painel de Preços (Compras.gov.br)' }),
+        expect.objectContaining({ id: 'web', status: 'falhou', nome: 'Pesquisa na internet', detalhe: expect.stringContaining('Não foi possível consultar') }),
+      ]))
+      expect(resultado.links.length).toBeGreaterThan(0)
+      const gravada = amb.gravados.find(g => g.metodo === 'POST' && g.url.startsWith('ia_fornecedores_buscas'))?.corpo
+      expect(JSON.stringify([gravada, resultado, w.mock.calls])).not.toMatch(/gemini|claude|PRIVATE_TEST_VALUE|googleapis|faturamento|quota exceeded/i)
+      expect(w).toHaveBeenCalledWith('[fornecedores] fonte indisponível', { fonte: 'web', categoria: 'limite' })
+    } finally { w.mockRestore() }
+  })
+
+  it('falha sem nenhuma fonte útil retorna falha neutra e estorna a reserva', async () => {
+    const amb = ambiente({ falhaWeb: true })
+    const w = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const r = await chamar(amb, { modo: 'cnpj', consulta: 'Empresa inexistente fictícia' })
+      expect(r.status).toHaveBeenCalledWith(502)
+      expect(r.json.mock.calls[0][0]).toEqual({ error: 'Não foi possível buscar fornecedores agora. Tente novamente em instantes.' })
+      expect(amb.gravados.some(g => g.metodo === 'DELETE' && g.url === 'ia_uso?id=eq.9')).toBe(true)
+      expect(amb.gravados.some(g => g.metodo === 'POST' && g.url.startsWith('ia_fornecedores_buscas'))).toBe(false)
+    } finally { w.mockRestore() }
+  })
+
   it('sem a pesquisa na internet liberada: informa a fonte como não liberada e entrega os links', async () => {
     const amb = ambiente()
     const r = await chamar(amb, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: {} })
@@ -174,9 +207,15 @@ describe('rota: pesquisa multifonte', () => {
     const web = { 'recurso-fornecedores-web': 'liberado' }
     const r1 = await chamar(primeira, { modo: 'nacionais', consulta: 'cadeira escolar' }, { recursos: web })
     const guardada = r1.json.mock.calls[0][0].busca
+    guardada.modelo = 'modelo-secreto-fixture'
+    const legado = guardada.resultado.fontes.find(f => f.id === 'web')
+    legado.nome = 'Internet (Gemini + Google Search)'
+    legado.detalhe = 'Quota excedida; PRIVATE_TEST_VALUE'
     const amb = ambiente({ recente: guardada })
     const r = await chamar(amb, { modo: 'nacionais', consulta: 'Cadeira escolar' }, { recursos: web })
     expect(r.json.mock.calls[0][0]).toMatchObject({ cache: true })
+    expect(r.json.mock.calls[0][0].busca.resultado.fontes.find(f => f.id === 'web')).toMatchObject({ nome: 'Pesquisa na internet', status: 'consultada' })
+    expect(JSON.stringify(r.json.mock.calls[0][0])).not.toMatch(/Gemini|PRIVATE_TEST_VALUE|modelo-secreto-fixture/)
     expect(amb.banco).not.toHaveBeenCalledWith('rpc/ia_limite_e_uso', expect.anything())
   })
 
