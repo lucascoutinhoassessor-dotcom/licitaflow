@@ -1,7 +1,13 @@
 // Respostas privadas extraidas somente do resultado autorizado; nao enviadas ao provedor.
 type ResultadoPrivado = {estado:string;parcial?:boolean;lista?:Record<string,unknown>[];financeiro?:{recebido?:number;previsto?:number;atrasado?:number}}
 const moeda=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
-const titulo=(x:unknown)=>typeof x==='string'?x.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,110):''
+function titulo(valor: unknown) {
+  if (typeof valor !== 'string') return ''
+  return Array.from(valor, caractere => {
+    const codigo = caractere.charCodeAt(0)
+    return codigo < 32 || codigo === 127 ? ' ' : caractere
+  }).join('').trim().slice(0, 110)
+}
 const data=(x:unknown)=>typeof x==='string'&&/^\d{4}-\d\d-\d\d(?:T|$)/.test(x)?x.slice(0,10).split('-').reverse().join('/'):''
 const periodo:Record<string,string>={dia:'hoje',semana:'nesta semana',mes:'neste mês'}
 export function resumirConsultaCentral(assunto:string,r:ResultadoPrivado,rotulo:string):string {
