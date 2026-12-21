@@ -6,6 +6,7 @@ import { mensagemErro } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 import { ehFaltaNoBanco } from '@/lib/faltaBanco'
 import { Consultora } from './Consultora'
+import EditorPerfilGrupoWhatsapp from '@/components/EditorPerfilGrupoWhatsapp'
 import { Aviso, Badge, Button, CabecalhoPagina, Campo, Card, Carregando, Input, InputSenha, Modal, Select, Textarea } from '@/components/ui'
 import {
   celularLegivel, conectarWhatsapp, desconectarWhatsapp, lerConfigWhatsapp, lerPainelWhatsapp, mandarParaTodos, operarGrupo, salvarConfigWhatsapp,
@@ -242,6 +243,7 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
               {temGrupo && b('enviar', 'Mensagem')}
               {temGrupo && b('testar', 'Testar', 'fantasma')}
               {temGrupo && b('sincronizar', 'Pôr gente nova', 'fantasma')}
+              {conectado && temGrupo && !e.suspensa && !ocupado && <EditorPerfilGrupoWhatsapp key={e.org+':'+e.grupo} org={e.org} grupo={e.grupo!} aoSalvarNome={()=>{void aoMudar().catch(()=>undefined)}} />}
               {e.status === 'pausado' ? b('retomar', 'Retomar') : (e.status && e.status !== 'removido') && b('pausar', 'Pausar', 'fantasma')}
               {!e.status && b('pausar', 'Nunca criar', 'fantasma')}
               {e.status && e.status !== 'removido' && b('remover', 'Desvincular cadastro', 'perigo')}

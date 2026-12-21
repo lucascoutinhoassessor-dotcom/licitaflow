@@ -3,6 +3,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { cifrar, decifrar } from './asaas.js'
 import { telefoneWhatsapp } from './notificacoes.js'
+import { executarPerfilGrupoWhatsapp } from './whatsappPerfilGrupo.js'
 import {
   JID_GRUPO, conectarEvolution, desconectarEvolution, enviarTexto, estadoEvolution, montarEvolution, montarGrupoEmpresa,
   participantes, sairDoGrupo,
@@ -134,6 +135,7 @@ export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, en
       return ok({ ok: true, grupos: grupos.length })
     }
     if (body.acao === 'wpp_grupo') return await grupoDaEmpresa(body, { cfg, linha, chamar, fetcher })
+    if (body.acao === 'wpp_perfil_grupo') return await executarPerfilGrupoWhatsapp(body, { cfg, linha, chamar, fetcher })
   } catch (e) {
     return erro(String(e?.message || 'Falha ao falar com a Evolution'))
   }
