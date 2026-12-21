@@ -7,7 +7,7 @@ import {exportarOrcamentoPdf,exportarOrcamentoXlsx} from './orcamentoEngenhariaE
 const modelo=calcularOrcamento([{...novaLinha(1),codigo:'001',descricao:'=A&B',unidade:'m²',quantidade:'2,5',materiais:'50,12',mes:'2'}],'20')
 const id={titulo:'Serviço & Engenharia',empresa:'Empresa Exemplo',cnpj:'00.000.000/0001-01'}
 describe('arquivos locais do orçamento',()=>{
-  it('gera três abas, células numéricas com fórmulas e textos não executáveis',()=>{
+  it('gera as abas do orçamento, células numéricas com fórmulas e textos não executáveis',()=>{
     const x=unzipSync(exportarOrcamentoXlsx(modelo,id))
     const wb=strFromU8(x['xl/workbook.xml'])
     const s=strFromU8(x['xl/worksheets/sheet1.xml'])
@@ -17,6 +17,25 @@ describe('arquivos locais do orçamento',()=>{
     expect(s).toContain('t="inlineStr"><is><t xml:space="preserve">=A&amp;B')
     expect(s).toContain('<f>ROUND(D7*I7*(1+$B$4),2)</f><v>150.36</v>')
     expect(Object.keys(x).some(k=>k.includes('xl/media/'))).toBe(false)
+  })
+  it('liga resumo, custos, ABC e cronograma ao orçamento, sem inventar fontes',()=>{
+    const x=unzipSync(exportarOrcamentoXlsx(modelo,{...id,processo:'Pregão 001/2026'}))
+    const txt=(k:string)=>strFromU8(x[k])
+    const wb=txt('xl/workbook.xml')
+    expect(wb).toContain('fullCalcOnLoad="1"')
+    for(const nome of ['Resumo','Composição de custos','Referências utilizadas'])expect(wb).toContain('name="'+nome+'"')
+    expect(txt('xl/worksheets/sheet1.xml')).toContain('<autoFilter ref="A6:L7"/>')
+    expect(txt('xl/worksheets/sheet1.xml')).toContain('topLeftCell="A7"')
+    expect(txt('xl/worksheets/sheet1.xml')).toContain('fitToWidth="1"')
+    expect(txt('xl/worksheets/sheet2.xml')).toContain('RANK(I4,$I$4:$I$4,0)')
+    expect(txt('xl/worksheets/sheet2.xml')).toContain('MATCH(ROW()-3,$J$4:$J$4,0)')
+    expect(txt('xl/worksheets/sheet2.xml')).not.toContain('ROWS($A$4:A4)')
+    expect(txt('xl/worksheets/sheet2.xml')).toContain("SUM('Orçamento'!K7)")
+    expect(txt('xl/worksheets/sheet3.xml')).toContain("SUMIF('Orçamento'!$L$7:$L$7,G5,'Orçamento'!$K$7:$K$7)")
+    expect(txt('xl/worksheets/sheet4.xml')).toContain("Pregão 001/2026")
+    expect(txt('xl/worksheets/sheet4.xml')).toContain("'Orçamento'!K8")
+    expect(txt('xl/charts/chart1.xml')).toContain('Resumo!$B$5:$B$6')
+    expect(txt('xl/worksheets/sheet6.xml')).toContain('nenhuma base oficial vinculada')
   })
   it('gera PDF A4 compacto no caso curto, sem requerer imagem',async()=>{
     const pdf=await PDFDocument.load(await exportarOrcamentoPdf(modelo,id))
