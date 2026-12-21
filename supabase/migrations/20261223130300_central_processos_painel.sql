@@ -1,0 +1,80 @@
+-- Leitura autenticada de processos por empresa, sem acesso em grupos.
+begin;
+alter table licitaflow_central.leituras_privadas drop constraint leituras_privadas_ferramenta_check;
+alter table licitaflow_central.leituras_privadas add constraint leituras_privadas_ferramenta_check check(ferramenta in ('certidoes','agenda','processos'));
+alter table licitaflow_central.leituras_privadas_auditoria drop constraint leituras_privadas_auditoria_ferramenta_check;
+alter table licitaflow_central.leituras_privadas_auditoria add constraint leituras_privadas_auditoria_ferramenta_check check(ferramenta in ('certidoes','agenda','processos'));
+create function public.master_central_processos_permissoes(p_empresa uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+begin
+ if not public.is_platform_admin() then raise exception 'acesso restrito ao Master' using errcode='42501'; end if;
+ return (select coalesce(jsonb_agg(jsonb_build_object('usuario',m.user_id,'nome',coalesce(nullif(trim(p.nome),''),'Participante sem nome'),
+      'papel',m.papel,'autorizado',coalesce(l.autorizado,false)) order by p.nome,m.user_id),'[]'::jsonb)
+   from licitaflow_central.assistentes a join public.memberships m on m.org_id=a.org_id
+   join public.profiles p on p.id=m.user_id
+   left join licitaflow_central.leituras_privadas l on l.assistente_id=a.id and l.user_id=m.user_id and l.ferramenta='processos'
+   where a.empresa_id=p_empresa);
+end $$;
+
+create function public.master_central_processos_permitir(p_empresa uuid,p_usuario uuid,p_autorizado boolean)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare a licitaflow_central.assistentes;
+begin
+ if not public.is_platform_admin() or auth.uid() is null then raise exception 'acesso restrito ao Master' using errcode='42501'; end if;
+ if p_autorizado is null then return false; end if;
+ select * into a from licitaflow_central.assistentes where empresa_id=p_empresa for update;
+ if a.id is null or not exists(select 1 from public.memberships where org_id=a.org_id and user_id=p_usuario) then return false; end if;
+ insert into licitaflow_central.leituras_privadas as l(assistente_id,org_id,empresa_id,user_id,ferramenta,autorizado)
+ values(a.id,a.org_id,a.empresa_id,p_usuario,'processos',p_autorizado)
+ on conflict(assistente_id,user_id,ferramenta) do update set autorizado=excluded.autorizado,atualizado_em=now()
+ where l.autorizado is distinct from excluded.autorizado;
+ if found then insert into licitaflow_central.leituras_privadas_auditoria(assistente_id,participante,administrador,autorizado,ferramenta)
+ values(a.id,p_usuario,auth.uid(),p_autorizado,'processos'); end if;
+ return true;
+end $$;
+
+create function public.central_processos_painel(p_empresa uuid,p_filtro text,p_evento uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare a licitaflow_central.assistentes; u uuid:=auth.uid(); v_dia date:=(now() at time zone 'America/Sao_Paulo')::date; lista jsonb;
+begin
+ if u is null or p_evento is null or p_filtro is null or p_filtro not in ('ativos','proposta','disputa','habilitacao','recurso') then return null; end if;
+ select a0.* into a from licitaflow_central.assistentes a0
+   join licitaflow_central.leituras_privadas l on l.assistente_id=a0.id and l.org_id=a0.org_id and l.empresa_id=a0.empresa_id
+   join public.memberships m on m.user_id=u and m.org_id=a0.org_id
+   join public.empresas e on e.id=a0.empresa_id and e.org_id=a0.org_id and e.ativa
+   join public.organizations o on o.id=a0.org_id and not o.suspensa and o.plano<>'cancelado'
+   join licitaflow_central.limite_plano pl on pl.plano=o.plano and pl.ferramenta='processos'
+   where a0.empresa_id=p_empresa and a0.status='ativo' and 'processos'=any(a0.ferramentas)
+     and l.user_id=u and l.autorizado and l.ferramenta='processos'
+     and public.modulo_liberado(a0.org_id,'processos') and not public.teste_encerrado(o.id)
+   for update of a0;
+ if a.id is null then return null; end if;
+ if (select count(*) from licitaflow_central.leituras_privadas_uso x where x.assistente_id=a.id and x.dia=v_dia)
+    +(select count(*) from licitaflow_central.interacoes x where x.assistente_id=a.id and x.dia_brasilia=v_dia)>=a.limite_diario
+ then return jsonb_build_object('estado','limite'); end if;
+ insert into licitaflow_central.leituras_privadas_uso(assistente_id,participante,evento,dia)
+ values(a.id,u,p_evento,v_dia) on conflict do nothing;
+ if not found then return jsonb_build_object('estado','repetido'); end if;
+
+
+ -- Apenas fases ativas e registros da empresa vinculada, sem valores,
+ -- observações, responsáveis ou inferência de prazo de recurso.
+ select coalesce(jsonb_agg(jsonb_build_object('titulo',x.titulo,'etapa',x.etapa,'limite',x.limite)
+                            order by x.limite nulls last,x.updated_at desc,x.id),'[]'::jsonb) into lista
+ from (
+  select pr.id,left(pr.objeto,120) titulo,pr.etapa,pr.updated_at,
+   case when pr.etapa in ('captacao','analise','proposta') then pr.data_limite_proposta
+        when pr.etapa='disputa' then pr.data_abertura end limite
+  from public.processos pr
+  where pr.org_id=a.org_id and pr.empresa_id=a.empresa_id and pr.arquivado_em is null
+    and pr.etapa in ('captacao','analise','proposta','disputa','habilitacao','recurso')
+    and (p_filtro='ativos' or pr.etapa=p_filtro)
+  order by limite nulls last,pr.updated_at desc,pr.id limit 21
+ ) x;
+ return jsonb_build_object('estado','consultado','hoje',v_dia,'parcial',jsonb_array_length(lista)>20,'lista',lista-20);
+end $$;
+revoke all on function public.master_central_processos_permissoes(uuid),
+ public.master_central_processos_permitir(uuid,uuid,boolean),public.central_processos_painel(uuid,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.master_central_processos_permissoes(uuid),
+ public.master_central_processos_permitir(uuid,uuid,boolean),public.central_processos_painel(uuid,text,uuid) to authenticated;
+commit;

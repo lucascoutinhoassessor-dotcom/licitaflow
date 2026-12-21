@@ -227,6 +227,23 @@ async function recursoLiberado(base, anon, token, org, fetcher) {
   return e?.[RECURSO_PCA] === 'liberado' && (e['analise-mercado'] === undefined || e['analise-mercado'] === 'liberado')
 }
 
+const dadosPca = resolve(process.cwd(), 'server/dados-pca')
+export function ambientePca(env=process.env) {
+  return {...env,
+    PCA_BUSCA_PRODUTO_PILOTO: env.PCA_BUSCA_PRODUTO_PILOTO ?? '1',
+    PCA_ANOS_DIR: env.PCA_ANOS_DIR ?? resolve(dadosPca,'anos'),
+    PCA_BUSCA_SNAPSHOT_PATH: env.PCA_BUSCA_SNAPSHOT_PATH ?? resolve(dadosPca,'indice.json'),
+    PCA_BUSCA_CATEGORIAS_DIR: env.PCA_BUSCA_CATEGORIAS_DIR ?? dadosPca}
+}
+export async function carregarIndicePca(f,hoje,env,fetcher) {
+  if (env.PCA_BUSCA_PRODUTO_PILOTO !== '1') throw erro('A pesquisa por produto ou serviço ainda não está disponível.',503)
+  const [dinamico,padrao,lote]=await Promise.all([
+    lerSnapshotDinamicoMercado('pca',env,fetcher),lerIndicePca(env.PCA_BUSCA_SNAPSHOT_PATH),
+    lerIndicePca(env.PCA_ANOS_DIR?resolve(env.PCA_ANOS_DIR,`ano-${f.ano}.json`):null),
+  ])
+  const candidato=dinamico?prepararIndicePca(dinamico.indice):null
+  return combinarIndicePcaAno(combinarIndicePcaAno(candidato,padrao,f.ano,hoje),lote,f.ano,hoje)
+}
 export function criarHandlerPca({ env = process.env, fetcher = fetch, validar = usuarioLogado, autorizar = recursoLiberado, instante = () => new Date() } = {}) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -252,12 +269,7 @@ export function criarHandlerPca({ env = process.env, fetcher = fetch, validar = 
       if (f.modo === 'produto') {
         if (env.PCA_BUSCA_PRODUTO_PILOTO !== '1') return res.status(503).json({ error: 'A pesquisa por produto ou serviço ainda não está disponível.' })
         const hoje = diaBrasilia(instante())
-        const [dinamico,padrao,lote] = await Promise.all([
-          lerSnapshotDinamicoMercado('pca', env, fetcher), lerIndicePca(env.PCA_BUSCA_SNAPSHOT_PATH),
-          lerIndicePca(env.PCA_ANOS_DIR ? resolve(env.PCA_ANOS_DIR,`ano-${f.ano}.json`) : null),
-        ])
-        const candidato = dinamico ? prepararIndicePca(dinamico.indice) : null
-        const indice = combinarIndicePcaAno(combinarIndicePcaAno(candidato,padrao,f.ano,hoje),lote,f.ano,hoje)
+        const indice = await carregarIndicePca(f, hoje, env, fetcher)
         if (f.orgaoSelecionado) {
           const indexado = buscarIndicePca(indice, { ...f, nomeOrgao:f.orgaoSelecionado,limiteItens:500 }, hoje)
           if (indexado.orgaos.some(o=>o.encontrados>0)) return res.json(indexado)
@@ -299,11 +311,4 @@ export function criarHandlerPca({ env = process.env, fetcher = fetch, validar = 
 }
 
 // Os dados são um recorte oficial, distribuído só na função de mercado.
-const dadosPca = resolve(process.cwd(), 'server/dados-pca')
-export default criarHandlerPca({ env: {
-  ...process.env,
-  PCA_BUSCA_PRODUTO_PILOTO: process.env.PCA_BUSCA_PRODUTO_PILOTO ?? '1',
-  PCA_ANOS_DIR: process.env.PCA_ANOS_DIR ?? resolve(dadosPca, 'anos'),
-  PCA_BUSCA_SNAPSHOT_PATH: process.env.PCA_BUSCA_SNAPSHOT_PATH ?? resolve(dadosPca, 'indice.json'),
-  PCA_BUSCA_CATEGORIAS_DIR: process.env.PCA_BUSCA_CATEGORIAS_DIR ?? dadosPca,
-} })
+export default criarHandlerPca({ env: ambientePca() })

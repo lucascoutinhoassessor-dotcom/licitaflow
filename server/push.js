@@ -42,7 +42,7 @@ export function inscricaoValida(s) {
     && typeof s.keys?.auth === 'string' && s.keys.auth.length > 0 && s.keys.auth.length <= 100
 }
 
-export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir = null, redigirMentoria = undefined, redigirRotina = undefined, redigirEngajamento = undefined } = {}) {
+export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquisarCatalogo, redigir = null, redigirMentoria = undefined, redigirRotina = undefined, redigirEngajamento = undefined, fixtureCentralSemCota = false } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     const env = process.env
@@ -156,6 +156,15 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, redigir
       if (req.method === 'GET') return res.status(200).json({ chave: (await chaves()).publica })
       if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
       const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+      // Dispatch opt-in para ações novas exatas; não interceptar nenhum callback comercial.
+      if (['whatsapp-central-piloto','central-chat','central_credencial_gratuita','wpp_central_canal'].includes(corpo?.acao)) {
+        const fixture=fixtureCentralSemCota===true&&fetcher!==fetch&&base==='https://teste.invalid'&&env.VERCEL_ENV!=='production'
+        if (!fixture && (env.VERCEL_ENV !== 'production' || env.LF_CENTRAL_ATIVA !== '1')) {
+          return res.status(corpo.acao === 'whatsapp-central-piloto' ? 404 : 409).json({ error: 'Central não habilitada neste ambiente.' })
+        }
+        const { despacharCentral } = await import('./centralPush.mjs')
+        return await despacharCentral(corpo, {req,res,chamar,env,servico,token,fetcher,pesquisarCatalogo,fixture})
+      }
       // Service worker de um endereço antigo largando a própria inscrição (public/sw.js). Sem login: o endpoint
       // é uma URL secreta do serviço de push, e quem a conhece só consegue apagar aquela inscrição.
       if (corpo.acao === 'cancelar-antigo') {
