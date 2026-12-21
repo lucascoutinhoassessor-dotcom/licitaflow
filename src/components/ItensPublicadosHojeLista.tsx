@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui'
 
@@ -20,7 +20,7 @@ interface Props {
 
 export default function ItensPublicadosHojeLista({ escopo, carregar }: Props) {
   const [aberto, setAberto] = useState(false)
-  const q = useInfiniteQuery({
+  const q = useInfiniteQuery<PaginaItensPublicadosHoje, Error, InfiniteData<PaginaItensPublicadosHoje, string | null>, readonly string[], string | null>({
     queryKey:['itens-publicados-hoje', ...escopo], enabled:aberto, staleTime:60_000, retry:false,
     initialPageParam:null as string | null, getNextPageParam:p => p.proximo,
     queryFn:({ pageParam, signal }) => carregar(pageParam, signal),
