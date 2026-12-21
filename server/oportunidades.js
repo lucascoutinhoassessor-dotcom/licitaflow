@@ -18,6 +18,7 @@ import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coleta
 import { peloMenos } from './turso-cota.js'
 import { MODALIDADES, comPrazoResumo, motivoResumo, perfilHoje, recorteResumoHoje, resumoHojeParcial } from './turso.js'
 import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
+import { consultarPerfilNaEspera } from './resumo-hoje-perfil-prazo.js'
 import { criarCachePerfilHoje } from './resumo-hoje-perfil-cache.js'
 import { listarItensPublicadosHoje } from './itens-publicados-hoje.js'
 
@@ -181,7 +182,8 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
           base:env.TURSO_DATABASE_URL, usuario, org:req.query?.org??null, dia, recorte, termos,
         }, async () => {
           try {
-            const medidas = await perfilHoje(turso, termos, agora, mods, { ...opcoes, ms:Math.min(disponivel,1400) })
+            const medidas = await consultarPerfilNaEspera(principal, disponivel,
+              (ms, signal) => perfilHoje(turso, termos, agora, mods, { ...opcoes, ms, signal }))
             return { ...medidas, consultadoEm:new Date().toISOString() }
           } catch(e) {
             const motivo = ['consulta','formato','cota'].includes(e?.motivo) ? e.motivo : motivoResumo(e)
