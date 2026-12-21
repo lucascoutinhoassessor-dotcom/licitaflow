@@ -8,6 +8,8 @@ import { useOrg } from '@/providers/OrgProvider'
 import { diaBrasilia } from '@/lib/resumoEditais'
 import { atrasoResumo, buscarResumoSeguro, chaveResumo, ErroResumo, horaResumo, incorporarResumo, intervaloResumo, maxIdadeResumo, modsResumo, portaisResumo, podeRetentarResumo, respeitaPausaResumo, type Indicador, type ResumoLocal } from '@/lib/resumoEditaisResiliente'
 import { cn } from '@/lib/utils'
+import ItensPublicadosHojeLista from './ItensPublicadosHojeLista'
+import { lerPaginaItensPublicadosHoje } from '@/lib/itensPublicadosHoje'
 
 const destino=(filtro='')=>'/app/oportunidades?publicadas=hoje'+(filtro?'&'+filtro:'')
 const numero=(n:number|undefined)=>n===undefined?'—':n.toLocaleString('pt-BR')
@@ -42,6 +44,11 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
   const mods=modsResumo(modalidades), ports=portaisResumo(portais)
   const chave=chaveResumo(user?.id,org?.id,empresa?.id,dia,termos,mods,ports)
   const pronto=!!user&&!!org&&!org.suspensa&&modalidades!==null&&portais!==null
+  const lerSessao=async()=>{
+    const {data,error}=await supabase.auth.getSession()
+    if(error&&(!error.status||error.status>=500))throw new ErroResumo('temporario')
+    return !error&&data.session?{id:data.session.user.id,token:data.session.access_token}:null
+  }
   const q=useQuery<ResumoLocal>({
     queryKey:chave,enabled:pronto,staleTime:60_000,gcTime:6*60*60_000,
     refetchInterval:query=>query.state.error instanceof ErroResumo&&query.state.error.tipo==='sessao'?false
@@ -50,11 +57,7 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
     retry:podeRetentarResumo,retryDelay:atrasoResumo,
     refetchOnWindowFocus:respeitaPausaResumo,refetchOnReconnect:respeitaPausaResumo,refetchOnMount:respeitaPausaResumo,
     queryFn:async({signal})=>{
-      const raw=await buscarResumoSeguro({usuario:user!.id,org:org!.id,dia,termos,mods,portais:ports,signal,sessao:async()=>{
-        const {data,error}=await supabase.auth.getSession()
-        if(error&&(!error.status||error.status>=500))throw new ErroResumo('temporario')
-        return !error&&data.session?{id:data.session.user.id,token:data.session.access_token}:null
-      }})
+      const raw=await buscarResumoSeguro({usuario:user!.id,org:org!.id,dia,termos,mods,portais:ports,signal,sessao:lerSessao})
       return incorporarResumo(raw,dia,!!termos,qc.getQueryData<ResumoLocal>(chave))
     },
   })
@@ -96,6 +99,11 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
     const t=estadoCampo(campo);return t?<p className={classe}>{t}</p>:null
   }
   const perfil=ind?.perfil?.valor, ufs=ind?.ufs?.valor
+  const escopoItens=[user.id,org.id,empresa?.id??'',dia,mods,ports]
+  const carregarItens=async(cursor:string|null,signal:AbortSignal)=>{
+    const raw=await buscarResumoSeguro({usuario:user.id,org:org.id,dia,termos:'',mods,portais:ports,signal,sessao:lerSessao,paginacaoItens:{cursor}})
+    return lerPaginaItensPublicadosHoje(raw,dia)
+  }
   const blocos=[
     {k:'servicos',nome:'Licitações de serviços',filtro:'tipo=servicos',Icone:Wrench,cor:'from-emerald-500/20 to-emerald-500/5 border-emerald-500/25'},
     {k:'materiais',nome:'Licitações de materiais',filtro:'tipo=materiais',Icone:Package,cor:'from-sky-500/20 to-sky-500/5 border-sky-500/25'},
@@ -136,6 +144,9 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
         <div className="flex-1 rounded-2xl border bg-muted/30 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-medium"><Layers className="h-4 w-4 text-primary"/>Itens publicados hoje</h3><span className="text-2xl font-semibold tabular-nums" data-testid="total-itens">{numero(nItens)}</span></div>
           {msg('itens','mt-1 text-xs text-muted-foreground')}
+          {podeLink('itens')&&<div className="mt-2">
+            <ItensPublicadosHojeLista key={JSON.stringify(escopoItens)} escopo={escopoItens} carregar={carregarItens}/>
+          </div>}
           {nItens!==undefined&&disponivel('itens')&&disponivel('editais')&&n===0&&nItens===0&&<p className="mt-1 text-xs text-muted-foreground">Nenhuma licitação publicada hoje até agora.</p>}
           {n!==undefined&&n>0&&nItens!==undefined&&detalhes!==undefined&&parcialConhecido&&(['editais','itens','editaisComItens'] as const).every(disponivel)&&<>
             <p className="mt-1 text-xs text-muted-foreground">Detalhes de {numero(detalhes)} de {numero(n)} licitações; o restante ainda está em coleta.</p>
