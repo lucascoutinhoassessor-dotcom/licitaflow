@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { PORTAIS, portalDe } from '../server/turso-regras.js'
 
 const velho = readFileSync('supabase/migrations/20261117035403_indice_oportunidades.sql','utf8')
-const novo = readFileSync('supabase/migrations/20261221024240_alinhar_portais_busca.sql','utf8')
+const novo = readFileSync('supabase/migrations/20261221030111_alinhar_portais_busca.sql','utf8')
 const db = new PGlite()
 try {
   await db.exec('create schema licitaflow_coleta')
