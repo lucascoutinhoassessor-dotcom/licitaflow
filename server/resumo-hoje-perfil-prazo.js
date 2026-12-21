@@ -34,3 +34,21 @@ export async function consultarPerfilNaEspera(principal, limite, ler) {
     controller.signal.removeEventListener('abort', abortada)
   }
 }
+
+/** Consulta independente. O timeout local também encerra a espera por transporte que ignora abort. */
+export async function consultarPerfilComPrazo(ms, ler) {
+  const controller = new AbortController()
+  let timer
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => ler(ms, controller.signal)),
+      new Promise((_, rejeitar) => {
+        timer = setTimeout(() => {
+          const erro = Object.assign(new Error('Tempo do perfil'), { name:'TimeoutError' })
+          controller.abort(erro)
+          rejeitar(erro)
+        }, ms)
+      }),
+    ])
+  } finally { clearTimeout(timer) }
+}

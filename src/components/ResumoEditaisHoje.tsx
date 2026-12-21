@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/providers/AuthProvider'
 import { useOrg } from '@/providers/OrgProvider'
 import { diaBrasilia } from '@/lib/resumoEditais'
-import { atrasoResumo, buscarResumoSeguro, chaveResumo, ErroResumo, horaResumo, incorporarResumo, intervaloResumo, maxIdadeResumo, modsResumo, portaisResumo, podeRetentarResumo, respeitaPausaResumo, type Indicador, type ResumoLocal } from '@/lib/resumoEditaisResiliente'
+import { atrasoResumo, buscarResumoSeguro, chaveResumo, ErroResumo, horaResumo, incorporarResumo, intervaloResumo, lerPerfilResumo, maxIdadeResumo, modsResumo, portaisResumo, podeRetentarResumo, respeitaPausaResumo, type Indicador, type ResumoLocal } from '@/lib/resumoEditaisResiliente'
 import { cn } from '@/lib/utils'
 import ItensPublicadosHojeLista from './ItensPublicadosHojeLista'
 import { lerPaginaItensPublicadosHoje } from '@/lib/itensPublicadosHoje'
@@ -45,7 +45,8 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
   const agora=Math.max(relogio,Date.now())
   const dia=diaBrasilia(new Date(agora))
   const mods=modsResumo(modalidades), ports=portaisResumo(portais)
-  const chave=chaveResumo(user?.id,org?.id,empresa?.id,dia,termos,mods,ports)
+  const chave=chaveResumo(user?.id,org?.id,empresa?.id,dia,'',mods,ports)
+  const chavePerfil=['perfil',...chaveResumo(user?.id,org?.id,empresa?.id,dia,termos,mods,ports)] as const
   const pronto=!!user&&!!org&&!org.suspensa&&modalidades!==null&&portais!==null
   const lerSessao=async()=>{
     const {data,error}=await supabase.auth.getSession()
@@ -60,9 +61,17 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
     retry:podeRetentarResumo,retryDelay:atrasoResumo,
     refetchOnWindowFocus:respeitaPausaResumo,refetchOnReconnect:respeitaPausaResumo,refetchOnMount:respeitaPausaResumo,
     queryFn:async({signal})=>{
-      const raw=await buscarResumoSeguro({usuario:user!.id,org:org!.id,dia,termos,mods,portais:ports,signal,sessao:lerSessao})
-      return incorporarResumo(raw,dia,!!termos,qc.getQueryData<ResumoLocal>(chave))
+      const raw=await buscarResumoSeguro({usuario:user!.id,org:org!.id,dia,termos:'',mods,portais:ports,signal,sessao:lerSessao})
+      return incorporarResumo(raw,dia,false,qc.getQueryData<ResumoLocal>(chave))
     },
+  })
+  const qp=useQuery<ReturnType<typeof lerPerfilResumo>>({
+    queryKey:chavePerfil,enabled:pronto&&!!termos.trim(),staleTime:60_000,gcTime:6*60*60_000,
+    refetchInterval:query=>query.state.error instanceof ErroResumo&&query.state.error.tipo==='sessao'?false
+      :query.state.error?Math.max(60_000,query.state.error instanceof ErroResumo?query.state.error.tentarDepois:0):5*60_000,
+    retry:false,
+    refetchOnWindowFocus:respeitaPausaResumo,refetchOnReconnect:respeitaPausaResumo,refetchOnMount:respeitaPausaResumo,
+    queryFn:async({signal})=>lerPerfilResumo(await buscarResumoSeguro({usuario:user!.id,org:org!.id,dia,termos,mods,portais:ports,signal,sessao:lerSessao,soPerfil:true}),dia),
   })
   if(!user||!org||org.suspensa)return null
   const sessaoFalhou=q.error instanceof ErroResumo&&q.error.tipo==='sessao'
@@ -79,10 +88,20 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
     :pausado?'Coleta pausada':s.indisponiveis.length?'Indicadores parciais':parcial?'Em coleta':'Dados disponíveis'
   const atualizando=pronto&&(q.isFetching||q.isPending&&!falhou)
   const retentarDepois=q.error instanceof ErroResumo&&q.error.tentarDepois>0?q.errorUpdatedAt+q.error.tentarDepois:0
-  const podeAtualizar=erroRecorte||pronto&&!q.isFetching&&q.fetchStatus!=='paused'&&agora>=retentarDepois
+  const perfilSessaoFalhou=qp.error instanceof ErroResumo&&qp.error.tipo==='sessao'
+  const dadosPerfil=pronto&&!sessaoFalhou&&!perfilSessaoFalhou&&qp.data?.valor.data===dia?qp.data:undefined
+  const perfilAtual=!!dadosPerfil&&!qp.isError&&qp.fetchStatus!=='paused'&&!!dadosPerfil.hora&&agora-Date.parse(dadosPerfil.hora)<=maxIdadeResumo
+  const textoPerfil=dadosPerfil?(perfilAtual?undefined:'Último dado: '+horaResumo(dadosPerfil.hora!))
+    :pronto&&qp.isFetching?'Consultando…':'Temporariamente indisponível'
+  const podeAtualizarPrincipal=pronto&&!q.isFetching&&q.fetchStatus!=='paused'&&agora>=retentarDepois
+  const podeAtualizarPerfil=pronto&&!!termos.trim()&&qp.fetchStatus==='idle'&&respeitaPausaResumo({state:{error:qp.error,errorUpdatedAt:qp.errorUpdatedAt}})
+  const podeAtualizar=erroRecorte||podeAtualizarPrincipal||podeAtualizarPerfil
   const atualizar=()=>{
     if(erroRecorte)void qc.refetchQueries({queryKey:['modulos-org',org.id],exact:true,type:'active'},{cancelRefetch:false})
-    else if(podeAtualizar)void q.refetch({cancelRefetch:false})
+    else {
+      if(podeAtualizarPrincipal)void q.refetch({cancelRefetch:false})
+      if(podeAtualizarPerfil)void qp.refetch({cancelRefetch:false})
+    }
   }
   const disponivel=(campo:Indicador)=>!!ind?.[campo]&&!manterUltimo&&!pausado&&!s?.indisponiveis.includes(campo)
   const podeLink=(campo:Indicador)=>{
@@ -101,7 +120,8 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
   const msg=(campo:Indicador,classe='text-xs text-muted-foreground')=>{
     const t=estadoCampo(campo);return t?<p className={classe}>{t}</p>:null
   }
-  const perfil=ind?.perfil?.valor, ufs=ind?.ufs?.valor
+  const perfil=dadosPerfil?.valor, ufs=ind?.ufs?.valor
+  const linkPerfil=perfilAtual&&links?.publicacao!==false
   const escopoItens=[user.id,org.id,empresa?.id??'',dia,mods,ports]
   const carregarItens=async(cursor:string|null,signal:AbortSignal)=>{
     const raw=await buscarResumoSeguro({usuario:user.id,org:org.id,dia,termos:'',mods,portais:ports,signal,sessao:lerSessao,paginacaoItens:{cursor}})
@@ -136,11 +156,11 @@ export default function ResumoEditaisHoje({termos='',modalidades=[],portais=[],l
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-4">
-        {termos?<Cartao to={podeLink('perfil')?destino('busca='+encodeURIComponent(termos)):undefined} className="flex items-center gap-4 rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/15 to-teal-500/5 p-4">
+        {termos?<Cartao to={linkPerfil?destino('busca='+encodeURIComponent(termos)):undefined} className="flex items-center gap-4 rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/15 to-teal-500/5 p-4">
           <Target className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-300"/>
           <div className="min-w-0 flex-1"><p className="text-xs font-medium uppercase tracking-wider">Para a sua empresa</p>
-            <p className="text-2xl font-semibold tabular-nums" data-testid="total-perfil">{perfil?.limitado?'+':''}{numero(perfil?.compativeis)}</p><p className="text-xs text-muted-foreground">Combinações com suas palavras-chave</p>{msg('perfil')}</div>
-          {podeLink('perfil')&&<ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground"/>}
+            <p className="text-2xl font-semibold tabular-nums" data-testid="total-perfil">{perfil?.limitado?'+':''}{numero(perfil?.compativeis)}</p><p className="text-xs text-muted-foreground">Combinações com suas palavras-chave</p>{textoPerfil&&<p className="text-xs text-muted-foreground" aria-live="polite">{textoPerfil}</p>}</div>
+          {linkPerfil&&<ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground"/>}
         </Cartao>:<Link to="/app/empresas" className={cn('flex items-center gap-4 rounded-2xl border border-dashed p-4 hover:border-primary/50',foco)}>
           <Target className="h-5 w-5 shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">Veja quantas combinam com você</p><p className="text-xs text-muted-foreground">Cadastre as palavras-chave do que sua empresa vende.</p></div>
         </Link>}
