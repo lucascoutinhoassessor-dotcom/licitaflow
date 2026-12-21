@@ -9,7 +9,11 @@ import { combinarEstadoMonitor, RECURSOS_OPORTUNIDADES_PROCESSOS, recursosDosSel
 
 const dados = vi.hoisted(() => ({ estados: {} as Record<string, string>, consultas: new Map<string, boolean>(), dados: {} as Record<string, unknown>, falhouPncp: false }))
 const estado = (id: string) => dados.estados[id] ?? 'liberado'
-vi.mock('@/hooks/useModulos', () => ({ useModulos: () => ({ estado, estados: dados.estados }), useRecursos: () => ({ estado, estados: dados.estados }) }))
+vi.mock('@/hooks/useModulos', () => ({
+  useModulos: () => ({ estado, estados: dados.estados }),
+  useRecursos: () => ({ estado, estados: dados.estados }),
+  useEtiquetasFuncionalidades: () => () => undefined,
+}))
 vi.mock('@tanstack/react-query', () => ({ useQuery: ({ queryKey, enabled }: {queryKey: string[]; enabled: boolean}) => {
   dados.consultas.set(queryKey[0], enabled)
   return { isError: queryKey[0] === 'oportunidade' && dados.falhouPncp, error: new Error('Fonte temporariamente indisponível'), data: enabled === false ? undefined : (dados.dados[queryKey[0]] ?? (queryKey[0] === 'itens-edital-cobertura' ? { itens: [{ numeroItem: 1, temResultado: true }] } : undefined)), isSuccess: true }
