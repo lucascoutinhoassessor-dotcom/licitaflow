@@ -77,7 +77,7 @@ describe('prazo, sessão e recuperação',()=>{
     const x=expect(buscarResumoSeguro({...opt(),limite:undefined,fetcher:f})).resolves.toMatchObject({editais:1})
     await vi.advanceTimersByTimeAsync(14_000)
     await x
-    const y=expect(buscarResumoSeguro({...opt(),limite:undefined,fetcher:()=>new Promise(()=>{})})).rejects.toMatchObject({tipo:'temporario'})
+    const y=expect(buscarResumoSeguro({...opt(),limite:undefined,fetcher:()=>new Promise<Response>(()=>{})})).rejects.toMatchObject({tipo:'temporario'})
     await vi.advanceTimersByTimeAsync(15_000)
     await y
   })
