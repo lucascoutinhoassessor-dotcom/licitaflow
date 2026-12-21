@@ -110,12 +110,17 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         const r = await emCache('turso-resumo-hoje', `${env.TURSO_DATABASE_URL}:${dia}:${mods.join(',')}`, 5 * 60_000, () => resumoHoje(turso, new Date(), mods), 20)
         // Palavras-chave da empresa ativa (separadas por ";"): conta as do dia que combinam. Opcional, com cache por termos.
         const termos = String(req.query?.termos ?? '').trim().slice(0, 300)
-        let perfil = null
+        let perfil = null, perfilIndisponivel = false
         if (termos && !excedeuLimite('turso-resumo-perfil', usuario, 20)) {
-          perfil = await emCache('turso-resumo-perfil', `${env.TURSO_DATABASE_URL}:${dia}:${mods.join(',')}:${termos.toLowerCase()}`, 10 * 60_000, () => perfilHoje(turso, termos, new Date(), mods), 200)
-            .catch((e) => { if (e instanceof FiltroInvalido) return null; throw e })
+          try {
+            perfil = await emCache('turso-resumo-perfil', `${env.TURSO_DATABASE_URL}:${dia}:${mods.join(',')}:${termos.toLowerCase()}`, 10 * 60_000, () => perfilHoje(turso, termos, new Date(), mods), 200)
+          } catch (e) {
+            // O total público já foi confirmado; uma falha no recorte opcional
+            // não o torna inválido. A tela distingue indisponível de zero.
+            perfilIndisponivel = !(e instanceof FiltroInvalido)
+          }
         }
-        return res.status(200).json(perfil ? { ...r, perfil } : r)
+        return res.status(200).json(perfil ? { ...r, perfil } : perfilIndisponivel ? { ...r, perfilIndisponivel } : r)
       }
 
       const ehMaster = async () => {

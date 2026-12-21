@@ -399,7 +399,11 @@ export function caiuAConexao(e) {
 async function lerPaginaUmaVez(fetcher, url, ms) {
   const r = await fetcher(url, { headers: UA, signal: AbortSignal.timeout(Math.max(5_000, ms)) })
   if (r.status === 204) return { lista: [], paginas: 0, respostaValida: true }
-  if (r.status === 429) throw Object.assign(new Error('PNCP pediu para esperar'), { pausa: true })
+  if (r.status === 429) {
+    const valor = r.headers?.get('Retry-After')?.trim() ?? ''
+    const quando = /^\d+$/.test(valor) ? Date.now() + Number(valor) * 1_000 : Date.parse(valor)
+    throw Object.assign(new Error('PNCP pediu para esperar'), { pausa: true, tentarApos: Number.isFinite(quando) ? quando : 0 })
+  }
   if (!r.ok) throw Object.assign(new Error(`PNCP ${r.status}`), { status: r.status })
   const j = await r.json()
   // Formato inválido não prova que a página está vazia. Nunca avance nem marque um recorte
@@ -494,7 +498,7 @@ export function pncpComLimite(fetcher, maximo = 20, intervaloMs = 300) {
  *    atrasado lê até 3 páginas seguidas; na virada do dia, termina o dia anterior antes;
  * 4. itens dos editais que abrem em até 30 dias, os mais próximos primeiro (no máximo metade das consultas);
  * 5. histórico (só com a varredura parada), limpeza dos encerrados há mais de 2 dias e o resto.
- * Uma falha do PNCP numa etapa não derruba as outras; um 429 para a rodada e pausa a coleta por 3 minutos.
+ * Um 429 pausa a etapa afetada. Se as duas rotas incrementais forem limitadas, pausa a rodada inteira.
  */
 // O fetch do Node desiste de abrir a conexão em 10 s (UND_ERR_CONNECT_TIMEOUT). Nas horas de pico o PNCP demora mais
 // que isso só para aceitar a conexão (04/12/2026: a maioria dos "fetch failed" da coleta). Até 30 s para conectar.
@@ -577,23 +581,43 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     const r = registrarLeitura(lerJson(estado.auditoria), feitos, agoraIso(), requisicoes)
     return [guardar('auditoria', JSON.stringify(r)), ...(r.sucesso ? [guardar('ultima_coleta_em', r.sucesso)] : []), guardar('cota_nivel', cota.nivel)]
   }
-  let pausar = false
-  // pausaPropria (ms): um 429 nessa etapa pausa só ela ("<etapa>_pausado_ate"), e as outras seguem.
-  async function etapa(nome, fn, { pausaPropria = 0 } = {}) {
+  let pausar = false, pausarAte = 0
+  const incrementaisPausadas = new Map()
+  const intervaloGlobal = 3 * 60_000
+  const pausaLocalAte = (nome) => Date.parse(estado[`${nome}_pausado_ate`] ?? '') > Date.now()
+  const proximaTentativa = (e, intervalo) => Math.max(Date.now() + intervalo, e.tentarApos || 0)
+  function pausaGlobal(nome, ate) {
+    pausar = pausar || nome
+    pausarAte = Math.max(pausarAte, ate)
+    pncp.parar()
+  }
+  // Rotas incrementais diferentes podem limitar em momentos distintos. Honra a
+  // pausa daquela rota; se as duas limitarem no mesmo ciclo, trata como pausa global.
+  async function etapa(nome, fn, { pausaPropria = 0, incremental = false } = {}) {
     if (pausar) return
     try { await fn() } catch (e) {
       if (e.bloqueado) throw e // banco bloqueado pelo Turso: encerra a rodada (o endereço responde "bloqueado")
       if (e.pausa && pausaPropria) {
-        await turso.pipeline([guardar(`${nome}_pausado_ate`, new Date(Date.now() + pausaPropria).toISOString())])
+        const ate = proximaTentativa(e, pausaPropria)
+        if (incremental) {
+          incrementaisPausadas.set(nome, ate)
+          if (incrementaisPausadas.size > 1) {
+            pausaGlobal('incrementais', Math.max(...incrementaisPausadas.values()))
+            feitos.push({ etapa: 'incrementais', pausado: true })
+          }
+        }
+        await turso.pipeline([guardar(`${nome}_pausado_ate`, new Date(ate).toISOString())])
         feitos.push({ etapa: nome, pausado: true, global: false })
-      } else if (e.pausa) { pausar = pausar || nome; pncp.parar(); feitos.push({ etapa: nome, pausado: true }) }
-      else if (!e.fim) feitos.push({ etapa: nome, erro: `${e.message ?? e}${e.cause?.code ? ` (${e.cause.code})` : ''}`.slice(0, 120) })
+      } else if (e.pausa) {
+        pausaGlobal(nome, proximaTentativa(e, intervaloGlobal))
+        feitos.push({ etapa: nome, pausado: true })
+      } else if (!e.fim) feitos.push({ etapa: nome, erro: `${e.message ?? e}${e.cause?.code ? ` (${e.cause.code})` : ''}`.slice(0, 120) })
     }
   }
 
   // Publicações recentes também incluem editais cujo recebimento de propostas ainda não começou.
   // O rodízio cobre todas as modalidades, sem depender da conclusão da carga histórica.
-  const recentesP = enxuta ? Promise.resolve() : etapa('publicacoes-recentes', async () => {
+  const recentesP = enxuta || pausaLocalAte('publicacoes-recentes') ? Promise.resolve() : etapa('publicacoes-recentes', async () => {
     const vez = Number(estado.publicacoes_recentes_vez) || 0
     const m = MODALIDADES[vez % MODALIDADES.length], chave = `publicacoes-recentes-${m}`
     let [fim, pagina, concluida, janela] = String(estado[chave] ?? '').split(':')
@@ -616,7 +640,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     const acabou = pg >= paginas
     await turso.pipeline([guardar(chave, `${fim}:${acabou ? pg : pg + 1}:${acabou ? 'ok' : ''}:${janela??'semana'}`), avancarVez(), ...(acabou ? [guardar(`${chave}-concluida_em`, agoraIso())] : [])])
     feitos.push({ etapa: 'publicacoes-recentes', modalidade: m, pagina: pg, de: paginas, editais: lista.length, ...metricas, gravados })
-  })
+  }, { pausaPropria: intervaloGlobal, incremental: true })
   // 2. Varredura completa (/proposta), 3 páginas ao mesmo tempo. Cursor "marca:índice da modalidade:página:total de páginas".
   //    Recomeça 1 h depois de terminar: o que as atualizações deixaram passar entra em poucas horas, não no dia seguinte.
   //    Um 429 aqui pausa só a varredura (3 min, "carga_pausado_ate"): em 19/12/2026 o /proposta respondia 429 em
@@ -680,20 +704,22 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   // 3. Atualizações do dia (Brasília), que trazem também os publicados: o PNCP ordena pela hora da atualização, então
   //    a última página lida fica aberta e o que entra depois aparece nela ou nas seguintes. Pregão e dispensa (o grosso
   //    do volume) em toda rodada; as outras 2 por rodada, em rodízio. Cada modalidade em paralelo.
-  const atualizacaoP = etapa('atualizacao', async () => {
+  const atualizacaoP = pausaLocalAte('atualizacao') ? Promise.resolve() : etapa('atualizacao', async () => {
     const outras = MODALIDADES.filter((m) => !MODALIDADES_SEMPRE.includes(m))
     const vez = (Number(estado.atualizacao_vez) || 0) % outras.length
     const vezLista = [outras[vez], outras[(vez + 1) % outras.length]]
     const ontem = diaSP(new Date(agoraMs - 86400_000).toISOString()).replace(/-/g, '')
     await turso.pipeline([guardar('atualizacao_vez', (vez + 2) % outras.length)])
+    let limitada = false
     const res = await Promise.allSettled([...MODALIDADES_SEMPRE, ...vezLista].map(async (m) => {
       const chave = `atualizacao-${m}`
       let [diaVisto, pagina] = String(estado[chave] ?? '').split(':')
       // Na virada do dia, termina o dia anterior (até a última página) antes de começar o novo.
       let diaLer = diaVisto === ontem ? ontem : data
       pagina = diaVisto === diaLer ? Math.max(1, Number(pagina) || 1) : 1
-      for (let k = 0; k < 3 && daTempo(k ? 25_000 : 10_000); k++) {
+      for (let k = 0; k < 3 && !limitada && daTempo(k ? 25_000 : 10_000); k++) {
         const { lista, paginas, respostaValida } = await lerPagina(pncp, `${PNCP}/contratacoes/atualizacao?dataInicial=${diaLer}&dataFinal=${diaLer}&codigoModalidadeContratacao=${m}&pagina=${pagina}&tamanhoPagina=50`, espera())
+          .catch(e => { if (e.pausa) limitada = true; throw e })
         const { gravados, metricas } = await salvar(lista)
         const resultado = { etapa: 'atualizacao', modalidade: m, dia: diaLer, pagina, de: paginas, editais: lista.length, ...metricas, gravados, fimDaLista: respostaValida && pagina >= paginas }
         let seguir = false
@@ -704,9 +730,11 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
         if (!seguir) break
       }
     }))
-    const erro = res.find(r=>r.status==='rejected' && r.reason?.pausa) ?? res.find((r) => r.status === 'rejected')
+    const pausas = res.filter(r => r.status === 'rejected' && r.reason?.pausa)
+    if (pausas.length) throw Object.assign(pausas[0].reason, { tentarApos: Math.max(...pausas.map(r=>r.reason.tentarApos || 0)) })
+    const erro = res.find(r => r.status === 'rejected')
     if (erro) throw erro.reason
-  })
+  }, { pausaPropria: intervaloGlobal, incremental: true })
   // 4. Itens dos que abrem em até 30 dias (3 por vez), junto com as etapas acima; ficam com no máximo metade das
   //    consultas (as atualizações e a varredura vêm primeiro). Fila vazia no começo? Espera a carga desta rodada.
   //    A fila usa o índice parcial editais_fila_itens: lê só os que faltam (nunca coletados ou para conferir).
@@ -735,7 +763,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     // O pedido avulso só atualiza as publicações recentes e os editais que mudaram.
     // Mantém a pausa, a cota e os cursores incrementais compartilhados com o cron.
     const fim = resumoFinal()
-    if (pausar) fim.push(guardar('pausado_ate', new Date(Date.now() + 3 * 60_000).toISOString()))
+    if (pausar) fim.push(guardar('pausado_ate', new Date(pausarAte).toISOString()))
     await turso.pipeline(fim, { descarregar: true })
     if (cota.nivel !== 'normal') feitos.push({ cota: cota.nivel })
     return feitos
@@ -888,7 +916,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   })
   const fim = [...resumoFinal(),
     ['delete from cache_busca where expira < ?', [agoraIso()]]]
-  if (pausar) fim.push(guardar('pausado_ate', new Date(Date.now() + 3 * 60_000).toISOString()), guardar('pausa_etapa', `${pausar} ${agoraIso()}`))
+  if (pausar) fim.push(guardar('pausado_ate', new Date(pausarAte).toISOString()), guardar('pausa_etapa', `${pausar} ${agoraIso()}`))
   const rodada = registrarRodadaProgramada(estado[CHAVE_RODADAS], hoje, feitos, MODALIDADES)
   if (rodada) fim.push(guardar(CHAVE_RODADAS, rodada))
   await turso.pipeline(fim, { descarregar: true })

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { criarHandler } from './oportunidades.js'
-import { resumoHoje } from './turso.js'
+import { perfilHoje, resumoHoje } from './turso.js'
 vi.mock('./turso.js', async importOriginal => ({ ...await importOriginal<typeof import('./turso.js')>(), clienteTurso: () => ({}), resumoHoje: vi.fn().mockResolvedValue({ editais: 304, itens: 1206 }), perfilHoje: vi.fn().mockResolvedValue({ compativeis: 7 }) }))
 afterEach(() => vi.clearAllMocks())
 const env = { VITE_SUPABASE_URL: 'https://supabase.test', VITE_SUPABASE_ANON_KEY: 'publica', TURSO_DATABASE_URL: 'https://resumo.test' }
@@ -41,6 +41,17 @@ describe('contagem pelo perfil da empresa', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ editais: 304, perfil: { compativeis: 7 } }))
   })
 })
+it('mantém contagens gerais quando só o perfil opcional falha', async () => {
+  vi.mocked(perfilHoje).mockRejectedValueOnce(new Error('falha transitória de uma consulta'))
+  const res = response()
+  await criarHandler({ env: {...env,TURSO_DATABASE_URL:'https://perfil-parcial.test'}, validarSessao: async () => 'cliente' })({
+    method:'GET', headers:{authorization:'Bearer perfil-parcial'},query:{acao:'turso-resumo-hoje',termos:'notebook'}
+  },res)
+  expect(res.status).toHaveBeenCalledWith(200)
+  expect(res.setHeader).toHaveBeenCalledWith('Cache-Control','no-store')
+  expect(res.json).toHaveBeenCalledWith({editais:304,itens:1206,perfilIndisponivel:true})
+})
+
 describe('modalidades do plano', async () => {
   const { modalidadesResumo } = await vi.importActual<typeof import('./turso.js')>('./turso.js')
   it('todas as modalidades ou nenhuma valem como sem filtro', () => {

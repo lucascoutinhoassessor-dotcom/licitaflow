@@ -1,4 +1,5 @@
 export interface ResumoEditais {
+  perfilIndisponivel?: boolean
   data: string; editais: number; itens: number; editaisComItens: number; servicos: number; materiais: number;
   ate50mil: number; ate250mil: number; acima250mil: number; atualizadoEm: string | null;
   cargaCompleta: boolean; pausadoAte: string | null;
