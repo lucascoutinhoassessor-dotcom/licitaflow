@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileSpreadsheet, Plus, Trash2 } from 'lucide-react'
 import { calcularOrcamento, formatarMoeda, formatarPercentual, novaLinha, type LinhaOrcamento } from '@/lib/orcamentoEngenharia'
 import { CAMPOS_BDI, FORMULA_BDI, REFERENCIA_BDI, calcularMemoriaBdi, componentesBdiVazios, formatarTaxaBdi } from '@/lib/memoriaBdi'
@@ -6,6 +6,7 @@ import { type IdentidadeOrcamento } from '@/lib/orcamentoEngenhariaExport'
 import { useOrg } from '@/providers/OrgProvider'
 import { Card } from '@/components/ui'
 import { toast } from 'sonner'
+import { solicitarDownloadLocal, revogarUrlLocalDepois } from '@/lib/baixarArquivoLocal'
 
 const input = 'mt-1 block min-w-0 w-full rounded-md border border-border bg-background p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
 const btn = 'inline-flex w-fit items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-50'
@@ -15,13 +16,12 @@ const campos = [
   ['maoObra','Mão de obra / un. (R$)'], ['equipamentos','Equipamentos / un. (R$)'], ['outros','Outros custos / un. (R$)'],
 ] as const
 
-function baixar(bytes:Uint8Array, nome:string, type:string) {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type}))
-  const a=document.createElement('a')
-  a.href=url; a.download=nome; a.click()
-  window.setTimeout(()=>URL.revokeObjectURL(url),1500)
+type Formato = 'xlsx' | 'pdf'
+type ArquivoGerado = { url:string; nome:string; formato:Formato; assinatura:string; logo:IdentidadeOrcamento['logo'] }
+const TIPOS: Record<Formato,string> = {
+  xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf:'application/pdf',
 }
-
 export default function PlanilhasEngenharia() {
   const {org,empresa} = useOrg()
   if(!org) return null
@@ -31,6 +31,7 @@ export default function PlanilhasEngenharia() {
 function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
   const [titulo,setTitulo]=useState('')
   const [idExtra,setIdExtra]=useState('')
+  const [processo,setProcesso]=useState('')
   const [itens,setItens]=useState<LinhaOrcamento[]>([novaLinha(1)])
   const [habilitarBDI,setHabilitarBDI]=useState(false)
   const [bdi,setBdi]=useState('')
@@ -39,7 +40,19 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
   const [logo,setLogo]=useState<IdentidadeOrcamento['logo']>()
   const [logoNome,setLogoNome]=useState('')
   const [tentar,setTentar]=useState(false)
-  const [baixando,setBaixando]=useState(false)
+  const [formatoGerando,setFormatoGerando]=useState<Formato | null>(null)
+  const [arquivos,setArquivos]=useState<Partial<Record<Formato,ArquivoGerado>>>({})
+  const arquivosRef=useRef<Partial<Record<Formato,ArquivoGerado>>>({})
+  const gerando=useRef(false)
+  const assinatura=JSON.stringify([titulo,idExtra,processo,itens,habilitarBDI,bdi,modoBdi,componentes])
+  const contexto=useRef({assinatura,logo,vivo:true})
+  useEffect(()=>{
+    contexto.current={assinatura,logo,vivo:true}
+  },[assinatura,logo])
+  useEffect(()=>()=>{
+    contexto.current.vivo=false
+    Object.values(arquivosRef.current).forEach(x=>revogarUrlLocalDepois(x.url))
+  },[])
   const proxima=useRef(2)
   const versaoLogo=useRef(0)
   const porComponentes = habilitarBDI && modoBdi === 'componentes'
@@ -71,18 +84,40 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
       setLogoNome(f.name)
     }catch{if(seq===versaoLogo.current)toast.error('Não foi possível abrir o logo. Use PNG ou JPEG até 2.000 × 2.000 px.')}
   }
-  const exportar=async(formato:'xlsx'|'pdf')=>{
+  const exportar=async(formato:Formato)=>{
+    if(gerando.current) return
     setTentar(true)
     if(r.erros.length){toast.error('Revise os campos indicados antes de baixar.');return}
-    setBaixando(true)
+    gerando.current=true
+    setFormatoGerando(formato)
     try{
       const m=await import('@/lib/orcamentoEngenhariaExport')
-      const identidade={titulo:titulo.trim()||'Orçamento de serviços',empresa:empresa||idExtra.trim(),cnpj,logo}
+      const identidade={titulo:titulo.trim()||'Orçamento de serviços',empresa:empresa||idExtra.trim(),cnpj,processo:processo.trim(),logo}
       const bytes=formato==='xlsx'?m.exportarOrcamentoXlsx(r,identidade):await m.exportarOrcamentoPdf(r,identidade)
-      baixar(bytes,`licitaforce-orcamento.${formato}`,formato==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    }catch{toast.error('Não foi possível gerar o arquivo. Confira o logo e tente novamente.')}
-    finally{setBaixando(false)}
+      if(!contexto.current.vivo)return
+      if(contexto.current.assinatura!==assinatura||contexto.current.logo!==logo){
+        toast.error('O orçamento foi alterado enquanto o arquivo era preparado. Gere o arquivo novamente.')
+        return
+      }
+      const nome='licitaforce-orcamento-'+(habilitarBDI?'com-bdi':'sem-bdi')+'.'+formato
+      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:TIPOS[formato]}))
+      const pronto={url,nome,formato,assinatura,logo}
+      const anterior=arquivosRef.current[formato]
+      if(anterior)revogarUrlLocalDepois(anterior.url)
+      arquivosRef.current={...arquivosRef.current,[formato]:pronto}
+      setArquivos(arquivosRef.current)
+      try { solicitarDownloadLocal(pronto.url,pronto.nome) } catch {
+        toast.info('Arquivo pronto. Use o link abaixo para baixar.')
+      }
+    }catch{
+      if(contexto.current.vivo)toast.error('Não foi possível gerar o arquivo. Revise os campos ou tente novamente sem o logo.')
+    }
+    finally{
+      gerando.current=false
+      if(contexto.current.vivo)setFormatoGerando(null)
+    }
   }
+  const arquivosProntos=Object.values(arquivos).filter(x=>x.assinatura===assinatura&&x.logo===logo)
   return <Card className="mb-5 p-4 sm:p-6">
     <details>
       <summary className="cursor-pointer text-lg font-semibold">Planilhas de serviços e engenharia</summary>
@@ -90,6 +125,7 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
       <p className="mt-2 text-sm text-muted-foreground">Nesta etapa, informe custos manualmente. A base de referências ainda não é importada: consulte <a className="underline" target="_blank" rel="noreferrer" href="https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx">SINAPI (Caixa)</a> e <a className="underline" target="_blank" rel="noreferrer" href="https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais/sistemas-de-custos/sicro/relatorios/relatorios-sicro">SICRO (DNIT)</a> para UF, competência e regime pertinentes.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Título do orçamento <input className={input} value={titulo} maxLength={140} onChange={e=>setTitulo(e.target.value)} placeholder="Ex.: Manutenção predial" /></label>
+        <label className="text-sm">Identificação do processo (opcional) <input className={input} value={processo} maxLength={100} onChange={e=>setProcesso(e.target.value)} placeholder="Ex.: Pregão 000/2026" /></label>
         {empresa?<div className="self-center text-sm"><span className="text-muted-foreground">Empresa selecionada: </span>{empresa}</div>:<label className="text-sm">Nome da empresa para o documento (opcional)<input className={input} value={idExtra} maxLength={140} onChange={e=>setIdExtra(e.target.value)}/></label>}
         <div><label className="text-sm">Logo opcional (PNG ou JPEG, até 1 MB) <input className={input} type="file" accept="image/png,image/jpeg" onChange={e=>{void trocarLogo(e.target.files?.[0]);e.target.value=''}}/></label>{logo&&<p className="mt-2 flex flex-wrap items-center gap-2 text-sm">{logoNome}<button className={btn} onClick={()=>void trocarLogo(undefined)}>Remover logo</button></p>}</div>
         <div className="self-center">
@@ -133,9 +169,15 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
           <ul className="ml-4 text-muted-foreground">{x.servicos.map(s=><li key={s.id}>{s.descricao}: {s.qtd.toLocaleString('pt-BR')} {s.unidade}</li>)}</ul></li>)}</ol></details>
       </div>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <button className={btn} disabled={baixando} onClick={()=>void exportar('xlsx')}><FileSpreadsheet size={16}/> Baixar Excel</button>
-        <button className={btn} disabled={baixando} onClick={()=>void exportar('pdf')}>Baixar PDF</button>
+        <button className={btn} disabled={!!formatoGerando} onClick={()=>void exportar('xlsx')}><FileSpreadsheet size={16}/> {formatoGerando==='xlsx'?'Preparando Excel…':'Baixar Excel'}</button>
+        <button className={btn} disabled={!!formatoGerando} onClick={()=>void exportar('pdf')}>{formatoGerando==='pdf'?'Preparando PDF…':'Baixar PDF'}</button>
       </div>
+      {arquivosProntos.length>0&&<div className="mt-3 rounded-lg border border-border bg-muted/30 p-3" aria-live="polite">
+        <p className="text-sm font-medium">Arquivo pronto. Se o download não começou, use o link abaixo.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {arquivosProntos.map(arq=><a key={arq.formato} className={btn} href={arq.url} download={arq.nome}>Baixar {arq.formato==='xlsx'?'Excel':'PDF'} preparado</a>)}
+        </div>
+      </div>}
     </details>
   </Card>
 }

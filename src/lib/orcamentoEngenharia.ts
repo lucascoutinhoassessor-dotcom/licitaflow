@@ -25,6 +25,13 @@ export function decimal(valor: string) {
   return n <= 1_000_000 ? n : null
 }
 
+/** Aceita custo colado em pt-BR, sem mudar a interpretação decimal dos outros campos. */
+export function decimalCusto(valor: string) {
+  const s = valor.trim().replace(/^R\$\s*/, '')
+  const normal = /^\d{1,3}(?:\.\d{3})+,\d{1,4}$/.test(s) ? s.replace(/\./g, '') : s
+  return decimal(normal)
+}
+
 export function novaLinha(id: number): LinhaOrcamento {
   return {id, codigo: '', descricao: '', unidade: '', quantidade: '', materiais: '', maoObra: '', equipamentos: '', outros: '', mes: '1'}
 }
@@ -39,7 +46,7 @@ export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string
   if (!porComponente && (percentual === null || percentual > 1000)) erros.push('Informe um BDI entre 0% e 1.000%, ou selecione sem BDI.')
   const linhas = itens.flatMap((item, indice) => {
     const qtd = decimal(item.quantidade)
-    const valores = custos.map((key) => item[key].trim() ? decimal(item[key]) : 0)
+    const valores = custos.map((key) => item[key].trim() ? decimalCusto(item[key]) : 0)
     const mes = decimal(item.mes)
     if (!item.descricao.trim() || !item.unidade.trim() || qtd === null || qtd <= 0 ||
         !custos.some((key) => item[key].trim()) || valores.some((valor) => valor === null) ||

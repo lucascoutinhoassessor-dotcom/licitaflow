@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {calcularOrcamento, decimal, novaLinha} from './orcamentoEngenharia'
+import {calcularOrcamento, decimal, decimalCusto, novaLinha} from './orcamentoEngenharia'
 
 const item = (id: number, materiais: string, mes='1') => ({...novaLinha(id), descricao:`Serviço ${id}`, unidade:'m²', quantidade:'2,5', materiais, mes})
 
@@ -47,3 +47,13 @@ it('arredonda custos fracionários muito pequenos sem gerar NaN', () => {
   expect(r.total).toBe(0)
 })
 
+
+it('aceita dinheiro brasileiro copiado sem reformular quantidades ou BDI', () => {
+  expect(decimalCusto('R$ 1.250,1234')).toBe(1250.1234)
+  expect(decimalCusto('2.350,15')).toBe(2350.15)
+  expect(decimalCusto('1.250')).toBe(1.25)
+  expect(decimalCusto('1,2,3')).toBeNull()
+  expect(decimalCusto('USD 1.250,00')).toBeNull()
+  expect(calcularOrcamento([item(1,'1.250,10')],'5').total).toBe(3281.51)
+  expect(calcularOrcamento([{...item(1,'10'),quantidade:'1.250,10'}],'0').erros).toHaveLength(1)
+})
