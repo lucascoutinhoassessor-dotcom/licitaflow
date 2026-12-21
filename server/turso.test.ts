@@ -545,9 +545,58 @@ describe('ritmo do PNCP', () => {
     const turso = tursoLocal()
     const fetcher = vi.fn(async () => new Response(null, { status: 429 }))
     const feitos = await coletarRodada(turso as never, { fetcher: fetcher as never, intervaloMs: 0 })
-    expect(feitos).toContainEqual({ etapa: 'publicacoes-recentes', pausado: true })
+    expect(feitos).toContainEqual({ etapa: 'publicacoes-recentes', pausado: true, global: false })
+    expect(feitos).toContainEqual({ etapa: 'atualizacao', pausado: true, global: false })
+    expect(feitos).toContainEqual({ etapa: 'incrementais', pausado: true })
     expect((await turso.consultar("select valor from coleta_estado where chave = 'pausado_ate'"))[0].valor > new Date().toISOString()).toBe(true)
     expect(await coletarRodada(turso as never, { fetcher: fetcher as never })).toEqual([expect.objectContaining({ pausado: expect.any(String) })])
+  })
+})
+
+describe('pausas independentes da coleta incremental', () => {
+  const estadoSql = "insert or replace into coleta_estado(chave,valor,atualizado_em) values(?,?,datetime('now'))"
+  const recorte = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '')
+
+  it('preserva o cursor e respeita Retry-After nas publicações sem interromper atualizações', async () => {
+    const t = tursoLocal(); await t.prepararEsquema()
+    const cursor = `${recorte()}:3::dia`
+    await t.pipeline([[estadoSql, ['publicacoes-recentes-6', cursor]]])
+    let chamadasPublicacao = 0, rejeitar = true
+    const fetcher = async (u: string) => {
+      if (u.includes('/contratacoes/publicacao')) {
+        chamadasPublicacao++
+        if (rejeitar) return new Response(null, { status: 429, headers: {'Retry-After':'480'} })
+        return Response.json({data:[edital(910)],totalPaginas:3})
+      }
+      if (u.includes('/contratacoes/atualizacao') && new URL(u).searchParams.get('codigoModalidadeContratacao')==='8') {
+        return Response.json({ data:[edital(911,{modalidadeId:8})], totalPaginas:1 })
+      }
+      return new Response(null,{status:204})
+    }
+    const rodada=()=>coletarRodada(t as never,{ fetcher:fetcher as never, somenteIncremental:true, intervaloMs:0 })
+    const feitos=await rodada()
+    expect(feitos).toContainEqual({etapa:'publicacoes-recentes',pausado:true,global:false})
+    expect(feitos).toContainEqual(expect.objectContaining({etapa:'atualizacao',modalidade:8,gravados:1}))
+    expect(await t.consultar("select valor from coleta_estado where chave='pausado_ate'")).toEqual([])
+    expect(await t.consultar("select valor from coleta_estado where chave='publicacoes-recentes-6'")).toEqual([{valor:cursor}])
+    const [{valor}]=await t.consultar("select valor from coleta_estado where chave='publicacoes-recentes_pausado_ate'") as {valor:string}[]
+    expect(Date.parse(valor)-Date.now()).toBeGreaterThan(470_000)
+    await rodada()
+    expect(chamadasPublicacao).toBe(1)
+    rejeitar=false
+    await t.pipeline([[estadoSql,['publicacoes-recentes_pausado_ate','2000-01-01T00:00:00.000Z']]])
+    expect(await rodada()).toContainEqual(expect.objectContaining({etapa:'publicacoes-recentes',modalidade:6,pagina:3,gravados:1}))
+    expect(await t.consultar('select sequencial from editais order by sequencial')).toEqual([{sequencial:910},{sequencial:911}])
+  })
+
+  it('uma pausa só da atualização não impede que uma publicação oficial entre na base', async () => {
+    const t=tursoLocal(); await t.prepararEsquema()
+    const fetcher = async (u:string)=> u.includes('/contratacoes/atualizacao')
+      ? new Response(null,{status:429}) : Response.json({data:[edital(913)],totalPaginas:1})
+    const feitos=await coletarRodada(t as never,{fetcher:fetcher as never,somenteIncremental:true,intervaloMs:0})
+    expect(feitos).toContainEqual({etapa:'atualizacao',pausado:true,global:false})
+    expect(feitos).toContainEqual(expect.objectContaining({etapa:'publicacoes-recentes',gravados:1}))
+    expect(await t.consultar("select valor from coleta_estado where chave='pausado_ate'")).toEqual([])
   })
 })
 

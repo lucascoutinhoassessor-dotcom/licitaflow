@@ -90,7 +90,7 @@ export default function ResumoEditaisHoje({ termos = '', modalidades = [], class
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"><Target className="h-5 w-5" /></span>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Para a sua empresa</p>
-              <p className="text-2xl font-semibold tabular-nums">{perfil ? `${perfil.limitado ? '+' : ''}${numero(perfil.compativeis)}` : s ? '—' : '…'}<span className="ml-2 text-sm font-normal text-muted-foreground">combinam com suas palavras-chave</span></p>
+              <p className="text-2xl font-semibold tabular-nums">{perfil ? `${perfil.limitado ? '+' : ''}${numero(perfil.compativeis)}` : s ? '—' : '…'}<span className="ml-2 text-sm font-normal text-muted-foreground">{s?.perfilIndisponivel ? 'Seu resumo por palavras-chave está temporariamente indisponível' : 'combinam com suas palavras-chave'}</span></p>
             </div>
             <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-primary" />
           </Link>
