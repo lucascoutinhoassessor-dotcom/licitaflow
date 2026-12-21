@@ -4,6 +4,9 @@ import { calcularOrcamento, decimalCusto, formatarMoeda, formatarPercentual, inc
 import { CAMPOS_BDI, FORMULA_BDI, REFERENCIA_BDI, calcularMemoriaBdi, componentesBdiVazios, formatarTaxaBdi } from '@/lib/memoriaBdi'
 import { type IdentidadeOrcamento } from '@/lib/orcamentoEngenhariaExport'
 import { useOrg } from '@/providers/OrgProvider'
+import { useAuth } from '@/providers/AuthProvider'
+import { PERSISTENCIA_ORCAMENTOS, type EscopoOrcamento, type RascunhoOrcamento } from '@/lib/persistenciaOrcamentoEngenharia'
+import OrcamentosEngenhariaSalvos from './OrcamentosEngenhariaSalvos'
 import { Card } from '@/components/ui'
 import { toast } from 'sonner'
 import ReferenciasEngenhariaArquivo from './ReferenciasEngenhariaArquivo'
@@ -25,11 +28,13 @@ const TIPOS: Record<Formato,string> = {
 }
 export default function PlanilhasEngenharia() {
   const {org,empresa} = useOrg()
-  if(!org) return null
-  return <Calculadora key={org.id+':'+(empresa?.id??'nenhuma')} empresa={empresa?.razao_social??''} cnpj={empresa?.cnpj??''}/>
+  const {user,session}=useAuth()
+  if(!org||!user?.id||session?.user.id!==user.id) return null
+  const escopo=PERSISTENCIA_ORCAMENTOS&&empresa?.ativa&&empresa.org_id===org.id?{org:org.id,empresa:empresa.id}:null
+  return <Calculadora key={user.id+':'+org.id+':'+(empresa?.id??'nenhuma')} empresa={empresa?.razao_social??''} cnpj={empresa?.cnpj??''} escopo={escopo}/>
 }
 
-function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
+function Calculadora({empresa,cnpj,escopo}:{empresa:string;cnpj:string;escopo:EscopoOrcamento|null}) {
   const [titulo,setTitulo]=useState('')
   const [idExtra,setIdExtra]=useState('')
   const [processo,setProcesso]=useState('')
@@ -118,12 +123,26 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
       if(contexto.current.vivo)setFormatoGerando(null)
     }
   }
+  const rascunho:RascunhoOrcamento={formato:1,titulo,processo,itens,bdi:{habilitar:habilitarBDI,modo:modoBdi,taxa:bdi,componentes}}
+  const aplicarRascunho=(d:RascunhoOrcamento)=>{
+    ++versaoLogo.current;setLogo(undefined);setLogoNome('')
+    setTitulo(d.titulo);setProcesso(d.processo);setItens(d.itens);setHabilitarBDI(d.bdi.habilitar)
+    setBdi(d.bdi.taxa);setModoBdi(d.bdi.modo);setComponentes(d.bdi.componentes);setTentar(false)
+    proxima.current=Math.max(0,...d.itens.map(l=>l.id))+1
+  }
+  const novoRascunho=()=>{
+    const d:RascunhoOrcamento={formato:1,titulo:'',processo:'',itens:[novaLinha(1)],bdi:{habilitar:false,modo:'taxa',taxa:'',componentes:componentesBdiVazios()}}
+    aplicarRascunho(d)
+    return d
+  }
   const arquivosProntos=Object.values(arquivos).filter(x=>x.assinatura===assinatura&&x.logo===logo)
   return <Card className="mb-5 p-4 sm:p-6">
     <details>
       <summary className="cursor-pointer text-lg font-semibold">Planilhas de serviços e engenharia</summary>
-      <p className="mt-2 text-sm text-muted-foreground">Composição de custos, orçamento com ou sem BDI, Curva ABC e etapas de execução. Nenhum dado é salvo na plataforma. Baixe antes de sair ou trocar de empresa.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Composição de custos, orçamento com ou sem BDI, Curva ABC e etapas de execução. {!PERSISTENCIA_ORCAMENTOS&&'Nenhum dado é salvo na plataforma. Baixe antes de sair ou trocar de empresa.'}</p>
       <p className="mt-2 text-sm text-muted-foreground">Não há catálogo oficial instalado nesta aba. Consulte os portais oficiais <a className="underline" target="_blank" rel="noreferrer" href="https://www.rj.gov.br/emop/catalogos-emop">EMOP-RJ</a>, <a className="underline" target="_blank" rel="noreferrer" href="https://www.caixa.gov.br/poder-publico/modernizacao-gestao/sinapi/Paginas/default.aspx">SINAPI (Caixa)</a> e <a className="underline" target="_blank" rel="noreferrer" href="https://www.gov.br/dnit/pt-br/assuntos/planejamento-e-pesquisa/custos-referenciais/sistemas-de-custos/sicro/relatorios/relatorios-sicro">SICRO (DNIT)</a>.</p>
+      {PERSISTENCIA_ORCAMENTOS&&(escopo?<OrcamentosEngenhariaSalvos {...escopo} rascunho={rascunho} onAplicar={aplicarRascunho} onNovo={novoRascunho}/>:
+        <p className="mt-3 text-sm text-muted-foreground">Selecione uma empresa ativa para salvar ou reabrir orçamentos. Enquanto isso, exporte os arquivos localmente.</p>)}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Título do orçamento <input className={input} value={titulo} maxLength={140} onChange={e=>setTitulo(e.target.value)} placeholder="Ex.: Manutenção predial" /></label>
         <label className="text-sm">Identificação do processo (opcional) <input className={input} value={processo} maxLength={100} onChange={e=>setProcesso(e.target.value)} placeholder="Ex.: Pregão 000/2026" /></label>
