@@ -1,62 +1,209 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { criarHandler } from './oportunidades.js'
-import { perfilHoje, resumoHoje } from './turso.js'
-vi.mock('./turso.js', async importOriginal => ({ ...await importOriginal<typeof import('./turso.js')>(), clienteTurso: () => ({}), resumoHoje: vi.fn().mockResolvedValue({ editais: 304, itens: 1206 }), perfilHoje: vi.fn().mockResolvedValue({ compativeis: 7 }) }))
-afterEach(() => vi.clearAllMocks())
-const env = { VITE_SUPABASE_URL: 'https://supabase.test', VITE_SUPABASE_ANON_KEY: 'publica', TURSO_DATABASE_URL: 'https://resumo.test' }
-function response() { return { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() } }
-describe('indicadores exclusivos de usuários autenticados', () => {
-  it('bloqueia visitante sem consultar a base de licitações', async () => {
-    const validar = vi.fn(), res = response()
-    await criarHandler({ env, validarSessao: validar })({ method: 'GET', headers: {}, query: { acao: 'turso-resumo-hoje' } }, res)
-    expect(res.status).toHaveBeenCalledWith(401)
-    expect(validar).not.toHaveBeenCalled()
-    expect(resumoHoje).not.toHaveBeenCalled()
-  })
-  it('rejeita sessão inválida antes de consultar indicadores', async () => {
-    const res = response()
-    await criarHandler({ env, validarSessao: async () => null })({ method: 'GET', headers: { authorization: 'Bearer resumo-invalido' }, query: { acao: 'turso-resumo-hoje' } }, res)
-    expect(res.status).toHaveBeenCalledWith(401)
-    expect(resumoHoje).not.toHaveBeenCalled()
-  })
-  it('entrega os indicadores a uma sessão válida sem cache público HTTP', async () => {
-    const res = response()
-    await criarHandler({ env, validarSessao: async () => 'cliente' })({ method: 'GET', headers: { authorization: 'Bearer resumo-valido' }, query: { acao: 'turso-resumo-hoje' } }, res)
-    expect(res.status).toHaveBeenCalledWith(200)
-    expect(res.json).toHaveBeenCalledWith({ editais: 304, itens: 1206 })
-    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store')
-    expect(res.setHeader.mock.calls.some(([_, valor]) => String(valor).includes('public,'))).toBe(false)
-  })
+import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
+import { montarFiltros, recorteResumoHoje, resumoHojeParcial } from './turso.js'
+import { createRequire } from 'node:module'
+
+const env0={VITE_SUPABASE_URL:'https://supabase.test',VITE_SUPABASE_ANON_KEY:'publica',TURSO_AUTH_TOKEN:'segredo-ficticio'}
+const rDoc={editais:304,itens:1206,editaisComItens:5,servicos:23,materiais:74,ate50mil:0,ate250mil:6,acima250mil:1,naoDivulgado:30,valorTotal:123.5}
+const org='12345678-1234-1234-1234-123456789abc'
+const result = (regs:Record<string,string|number|null>[], cols=Object.keys(regs[0]??{}))=>({
+  type:'ok',response:{result:{cols:cols.map(name=>({name})),rows:regs.map(r=>cols.map(nome=>{
+    const v=r[nome]
+    return typeof v==='number'?{type:Number.isInteger(v)?'integer':'float',value:Number.isInteger(v)?String(v):v}:
+      v===null?{type:'null'}:{type:'text',value:v}
+  }))}},
 })
-describe('contagem pelo perfil da empresa', () => {
-  it('só consulta as palavras-chave quando a sessão é válida e junta o resultado', async () => {
-    const turso = await import('./turso.js')
-    const perfil = vi.spyOn(turso, 'perfilHoje')
-    const res = response()
-    await criarHandler({ env: { ...env, TURSO_DATABASE_URL: 'https://perfil.test' }, validarSessao: async () => 'cliente' })({ method: 'GET', headers: { authorization: 'Bearer perfil' }, query: { acao: 'turso-resumo-hoje', termos: 'limpeza;pneus', mods: '8,6,99,6' } }, res)
-    expect(res.status).toHaveBeenCalledWith(200)
-    // Modalidades do plano chegam limpas (sem inválidas nem repetidas) ao resumo e ao perfil.
-    expect(perfil).toHaveBeenCalledWith(expect.anything(), 'limpeza;pneus', expect.any(Date), [6, 8])
-    expect(resumoHoje).toHaveBeenCalledWith(expect.anything(), expect.any(Date), [6, 8])
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ editais: 304, perfil: { compativeis: 7 } }))
+const erro={type:'error',error:{code:'SQLITE_ERROR',message:'SQL select token privado nunca no log'}}
+const nunca=()=>new Promise<Response>(()=>{})
+type Stmt = {sql:string;args:{type:string;value:string}[]}
+function preparar(acao:string, opt:{grupoFalha?:'ufs'|'principal';travar?:'suplemento'|'perfil'|'todos'; perfil?:number; negarOrg?:boolean; lido?:Record<string,string|number>}={}) {
+  const lotes:Stmt[][]=[]
+  const fetcher=vi.fn(async(url:string, init:{body:string})=>{
+    if(url.includes('/modulos_da_org'))return opt.negarOrg?new Response('',{status:403}):Response.json({
+      'modalidade-6':'liberado','modalidade-8':'oculto','portal-oportunidades-pcp':'oculto',
+    })
+    expect(url).toMatch(/\/v2\/pipeline$/)
+    const comandos=JSON.parse(init.body).requests.filter((s:{type:string})=>s.type==='execute').map((s:{stmt:Stmt})=>s.stmt) as Stmt[]
+    lotes.push(comandos)
+    expect(comandos.every(x=>/^select\b/.test(x.sql))).toBe(true)
+    const tipo=comandos[0]?.sql.includes('as editais')?'principal':comandos[0]?.sql.includes('group by')?'suplemento':'perfil'
+    if(opt.travar==='todos'||opt.travar===tipo)return nunca()
+    const respostas=comandos.map(({sql})=>sql.includes('as editais') ? opt.grupoFalha==='principal'?erro:result([{...rDoc,...opt.lido}]) :
+      sql.includes('group by') ? opt.grupoFalha==='ufs'?erro:result([{uf:'SP',n:200}]) :
+      sql.includes('coleta_estado') ? result([{chave:'ultima_coleta_em',valor:'2026-12-21T11:30:00.000Z'}]) :
+      sql.includes('count(*) as n from (select') ? opt.perfil===-1?erro:result([{n:opt.perfil??7}]) : result([{n:2}]))
+    return Response.json({results:[...respostas,{type:'ok'}]})
   })
-})
-it('mantém contagens gerais quando só o perfil opcional falha', async () => {
-  vi.mocked(perfilHoje).mockRejectedValueOnce(new Error('falha transitória de uma consulta'))
-  const res = response()
-  await criarHandler({ env: {...env,TURSO_DATABASE_URL:'https://perfil-parcial.test'}, validarSessao: async () => 'cliente' })({
-    method:'GET', headers:{authorization:'Bearer perfil-parcial'},query:{acao:'turso-resumo-hoje',termos:'notebook'}
-  },res)
-  expect(res.status).toHaveBeenCalledWith(200)
-  expect(res.setHeader).toHaveBeenCalledWith('Cache-Control','no-store')
-  expect(res.json).toHaveBeenCalledWith({editais:304,itens:1206,perfilIndisponivel:true})
+  const env={...env0,TURSO_DATABASE_URL:'https://'+acao+'.test'}
+  const validar=vi.fn(async()=> 'cliente-'+acao)
+  const executar=(query={}, headers:Record<string,string>={authorization:'Bearer '+acao})=>{
+    const res={setHeader:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn()}
+    const retorno=criarHandler({env,fetcher,validarSessao:validar})({method:'GET',headers,query:{acao:'turso-resumo-hoje',...query}},res)
+    return {res,retorno}
+  }
+  return {fetcher,lotes,validar,executar}
+}
+const saida = (res:ReturnType<ReturnType<typeof preparar>['executar']>['res']) => res.json.mock.calls[0]?.[0]
+afterEach(()=>{vi.useRealTimers(); vi.restoreAllMocks()})
+
+describe('painel de editais em produção',()=>{
+ it('exige sessão antes de consultar e mantém no-store',async()=>{
+   const f=preparar('auth')
+   const {res,retorno}=f.executar({},{})
+   await retorno
+   expect(res.status).toHaveBeenCalledWith(401)
+   expect(res.setHeader).toHaveBeenCalledWith('Cache-Control','no-store')
+   expect(f.fetcher).not.toHaveBeenCalled()
+ })
+ it('mantém indicadores validados e zero verdadeiro quando a UF falha; não expõe mensagens SQL',async()=>{
+   const warn=vi.spyOn(console,'warn').mockImplementation(()=> {})
+   const f=preparar('parcial',{grupoFalha:'ufs',lido:{itens:'123texto'}})
+   const {res,retorno}=f.executar({mods:'8,6',portais:'comprasnet'})
+   await retorno
+   const s=saida(res)
+   expect(res.status).toHaveBeenCalledWith(200)
+   expect(s).toMatchObject({editais:304,ate50mil:0,valorTotal:123.5,abremHoje:2,indisponiveis:['itens','ufs']})
+   expect(s).not.toHaveProperty('ufs');expect(s).not.toHaveProperty('itens')
+   expect(JSON.stringify(warn.mock.calls)).not.toContain('token privado')
+   expect(f.lotes).toHaveLength(2)
+   expect(f.lotes.every(l=>l.every(x=>!x.sql.includes('insert into')))).toBe(true)
+ })
+ it('devolve a métrica principal apesar do perfil e regiões travados, sem aceitar dados incompletos',async()=>{
+   vi.useFakeTimers()
+   vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+   vi.spyOn(console,'warn').mockImplementation(()=> {})
+   const f=preparar('timeout-aux',{travar:'suplemento'})
+   const g=preparar('timeout-perfil',{travar:'perfil'})
+   const a=f.executar(), b=g.executar({termos:'notebook'})
+   await vi.advanceTimersByTimeAsync(2_400)
+   await Promise.all([a.retorno,b.retorno])
+   expect(saida(a.res)).toMatchObject({editais:304,indisponiveis:['abremHoje','ufs']})
+   expect(saida(b.res)).toMatchObject({editais:304,abremHoje:2,perfilIndisponivel:true,indisponiveis:['perfil']})
+   expect(saida(b.res)).not.toHaveProperty('perfil')
+ })
+ it('rede travada no cache frio não inventa números e retorna no prazo',async()=>{
+   vi.useFakeTimers()
+   vi.spyOn(console,'warn').mockImplementation(()=>{})
+   const f=preparar('frio',{travar:'todos'})
+   const x=f.executar()
+   await vi.advanceTimersByTimeAsync(3_401);await x.retorno
+   expect(x.res.status).toHaveBeenCalledWith(200)
+   expect(saida(x.res).indisponiveis).toContain('editais')
+   expect(saida(x.res)).not.toHaveProperty('editais')
+   expect(saida(x.res)).not.toHaveProperty('consultadoEm')
+ })
+ it('valida organização antes do cache e cruza portais e modalidades; mantém a Caixa oculta',async()=>{
+   const f=preparar('org')
+   const x=f.executar({org,mods:'8,6,99',portais:'comprasnet,pcp,caixa',termos:'notebook'})
+   await x.retorno
+   const principal=f.lotes.find(l=>l[0]?.sql.includes('as editais'))?.[0]
+   expect(principal?.sql).toContain("orgao_cnpj not like '00360305%'")
+   expect(principal?.args.map(a=>a.value).slice(0,2)).toEqual(['6','comprasnet'])
+   expect(saida(x.res).perfil).toMatchObject({compativeis:7,limitado:false})
+   const f2=preparar('org-negada',{negarOrg:true})
+   const y=f2.executar({org}); await y.retorno
+   expect(y.res.status).toHaveBeenCalledWith(403)
+   expect(f2.lotes).toHaveLength(0)
+ })
+ it('consulta o perfil em outro cache por usuário, mesmo quando termo e agregado coincidem',async()=>{
+   const f=preparar('privado')
+   f.validar.mockResolvedValueOnce('cliente-um').mockResolvedValueOnce('cliente-dois')
+   const u=f.executar({termos:'pneu'},{authorization:'Bearer privado-a'})
+   await u.retorno
+   const v=f.executar({termos:'pneu'},{authorization:'Bearer privado-b'})
+   await v.retorno
+   expect(f.lotes.filter(l=>l[0]?.sql.includes('as editais'))).toHaveLength(1)
+   expect(f.lotes.filter(l=>l[0]?.sql.includes('count(*) as n from (select'))).toHaveLength(2)
+ })
 })
 
-describe('modalidades do plano', async () => {
-  const { modalidadesResumo } = await vi.importActual<typeof import('./turso.js')>('./turso.js')
-  it('todas as modalidades ou nenhuma valem como sem filtro', () => {
-    expect(modalidadesResumo('')).toEqual([])
-    expect(modalidadesResumo('1,2,3,4,5,6,7,8,9,10,11,12,13')).toEqual([])
-    expect(modalidadesResumo('12,6,x,0,6')).toEqual([6, 12])
-  })
+it('reutiliza só dados confirmados na mesma data/recorte e expira falhas e dados antigos',async()=>{
+ let tempo=Date.parse('2026-12-21T14:00:00Z')
+ const cache=criarCacheResumoHoje({agoraMs:()=>tempo})
+ const recorte={mods:[6],portais:['comprasnet']}
+ const dia='2026-12-21'
+ vi.spyOn(console,'warn').mockImplementation(()=>{})
+ const ler=vi.fn(async()=>({dados:{data:dia,...rDoc,abremHoje:2,ufs:[]},falhas:[]}))
+ const ruim=vi.fn(async()=>({dados:{data:dia},falhas:[{etapa:'painel',motivo:'tempo'}]}))
+ const [r1,r2]=await Promise.all([cache('turso',dia,recorte,ler),cache('turso',dia,recorte,ler)])
+ expect(r1).toEqual(r2)
+ expect(ler).toHaveBeenCalledOnce()
+ tempo+=6*60_000
+ expect(await cache('turso',dia,recorte,ruim)).toMatchObject({editais:304,cacheAtrasado:true,indisponiveis:['abremHoje']})
+ expect(await cache('turso','2026-12-22',recorte,ruim)).not.toHaveProperty('editais')
+ expect(await cache('turso',dia,{...recorte,portais:['pcp']},ruim)).not.toHaveProperty('editais')
+ tempo+=25*60_000
+ expect(await cache('turso',dia,recorte,ruim)).not.toHaveProperty('editais')
+})
+
+it('compara a consulta real com filtros da busca, usa os índices e atravessa meia-noite em Brasília',async()=>{
+ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
+ const db=new DatabaseSync(':memory:')
+ try {
+  db.exec("create table editais(publicacao text,encerramento text,modalidade int,portal text,orgao_cnpj text,quantidade_itens int,itens_completos int,tipo_itens text,tipo_objeto text,valor real,uf text,situacao int);create index ix_dia on editais(publicacao);create index ix_prazo on editais(encerramento);create table coleta_estado(chave text,valor text)")
+  const inserir=db.prepare("insert into editais values (?, '2026-12-22T02:59:00.000Z', ?, ?, '12345678900000',2,1,'S','M',?, 'SP',1)")
+  inserir.run('2026-12-21T02:59:59.999Z',6,'comprasnet',50_000)
+  inserir.run('2026-12-21T03:00:00.000Z',6,'comprasnet',50_000)
+  inserir.run('2026-12-21T04:00:00.000Z',6,'comprasnet',250_000)
+  inserir.run('2026-12-21T04:30:00.000Z',6,'comprasnet',250_000.001)
+  inserir.run('2026-12-21T09:00:00.000Z',8,'comprasnet',1)
+  inserir.run('2026-12-21T09:00:00.000Z',6,'pcp',1)
+  inserir.run('2026-12-22T03:00:00.000Z',6,'comprasnet',250_001)
+  const t={loteLeituraParcial:async(cmds:[string,unknown[]?][])=>cmds.map(([sql, args=[]])=>{
+    if(!sql.includes('coleta_estado')) {
+      const plan = db.prepare('explain query plan '+sql).all(...(args as never[]))
+      expect(JSON.stringify(plan)).toMatch(sql.includes('publicacao')?/ix_dia/:/ix_prazo/)
+    }
+    return {linhas:db.prepare(sql).all(...(args as never[]))}
+  })}
+  const agora=new Date('2026-12-22T02:58:00.000Z'), mods=[6], portais=['comprasnet']
+  const d=await resumoHojeParcial(t,agora,mods,{portais})
+  const {onde,args}=montarFiltros({ ...{modalidades:mods,portais},situacao:'publicacoes',inicio:'2026-12-21',fim:'2026-12-21',tipoItem:'S',maximo:'50000' },agora.toISOString())
+  expect(d.falhas).toEqual([])
+  expect(d.dados).toMatchObject({data:'2026-12-21',editais:3,itens:6,servicos:3,materiais:0,ate50mil:1,ate250mil:1,acima250mil:0,abremHoje:5})
+  expect(db.prepare('select count(*) n from editais e where '+onde.join(' and ')).get(...(args as never[]))).toMatchObject({n:d.dados.ate50mil})
+  const porPrazo=montarFiltros({modalidades:mods,portais,aberturaDe:'2026-12-21',aberturaAte:'2026-12-21'},agora.toISOString())
+  expect(db.prepare('select count(*) n from editais e where '+porPrazo.onde.join(' and ')).get(...(porPrazo.args as never[]))).toMatchObject({n:d.dados.abremHoje})
+  expect((await resumoHojeParcial(t,new Date('2026-12-22T03:00:00.000Z'),mods,{portais})).dados).toMatchObject({data:'2026-12-22',editais:1,acima250mil:1})
+  expect((await resumoHojeParcial(t,agora,recorteResumoHoje('-1','comprasnet').mods,{portais})).dados).toMatchObject({editais:0})
+  expect(recorteResumoHoje('8,99,6,6','pcp,comprasnet,pcp,inválido')).toEqual({mods:[6,8],portais:['comprasnet','pcp']})
+  expect(recorteResumoHoje('6','-1')).toEqual({mods:[-1],portais:[]})
+ } finally {db.close()}
+})
+
+it('contrato ponta a ponta entre fetch autenticado do painel, recorte, Turso e cache parcial',async()=>{
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+  vi.spyOn(console,'warn').mockImplementation(()=>{})
+  const { buscarResumoSeguro, incorporarResumo }=await import('../src/lib/resumoEditaisResiliente')
+  const op:{grupoFalha?:'ufs'|'principal'; negarOrg?:boolean; perfil?:number}={}
+  let f=preparar('integrado-'+Date.now(),op)
+  const rtc=async(url:string,init?:RequestInit)=>{
+    const u=new URL(url,'https://localhost.test'),hs=new Headers(init?.headers)
+    const x=f.executar(Object.fromEntries(u.searchParams),{authorization:hs.get('authorization')??''})
+    await x.retorno
+    return Response.json(saida(x.res),{status:x.res.status.mock.calls[0][0]})
+  }
+  const dia='2026-12-21', params={usuario:'u',org,dia,termos:'limpeza',mods:'6,8',portais:'caixa,comprasnet,pcp',signal:new AbortController().signal,sessao:async()=>({id:'u',token:'fake'}),fetcher:rtc as typeof fetch}
+  const inicial=incorporarResumo(await buscarResumoSeguro(params),dia,true,undefined)
+  expect(inicial.indicadores.editais?.valor).toBe(304)
+  expect(inicial.indicadores.ate50mil?.valor).toBe(0)
+  expect(inicial.indicadores.perfil?.valor.compativeis).toBe(7)
+  expect(inicial.indicadores.perfil?.hora).toBe('2026-12-21T14:00:00.000Z')
+  expect(f.lotes.find(x=>x[0]?.sql.includes('as editais'))?.[0].args.map(a=>a.value).slice(0,2)).toEqual(['6','comprasnet'])
+  vi.setSystemTime(new Date('2026-12-21T14:11:00Z'))
+  // Uma segunda instância serverless sem cache entrega resposta parcial ao mesmo navegador.
+  op.grupoFalha='ufs';op.perfil=-1;f=preparar('integrado-segunda-'+Date.now(),op)
+  const parcial=incorporarResumo(await buscarResumoSeguro(params),dia,true,inicial)
+  expect(parcial.indicadores.editais?.valor).toBe(304)
+  expect(parcial.indicadores.ufs).toEqual(inicial.indicadores.ufs)
+  expect(parcial.indicadores.perfil).toEqual(inicial.indicadores.perfil)
+  expect(parcial.indisponiveis).toEqual(expect.arrayContaining(['perfil','ufs']))
+  op.negarOrg=true
+  const n=f.lotes.length
+  await expect(buscarResumoSeguro({...params,sessao:async()=>({id:'u',token:'nova-sessao'})})).rejects.toMatchObject({tipo:'sessao'})
+  expect(f.lotes).toHaveLength(n)
+  await expect(buscarResumoSeguro({...params,sessao:async()=>({id:'outra',token:'outro'})})).rejects.toMatchObject({tipo:'sessao'})
+  expect(f.lotes).toHaveLength(n)
 })
