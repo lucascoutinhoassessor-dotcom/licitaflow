@@ -106,7 +106,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         try {
           if (!soEditais || trabalho.pedido) {
             // Espera as duas atividades existentes antes de liberar a próxima rodada, mesmo se uma falhar.
-            const [mercado, editais] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais })])
+            const [mercado, editais] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais, ...(env.TURSO_PUBLICACOES_REGIONAIS_UFS ? { ufsRegionais:env.TURSO_PUBLICACOES_REGIONAIS_UFS } : {}) })])
             if (editais.status === 'rejected') throw editais.reason
             fim = resultadoDaColetaManual(editais.value)
             resposta = { mercados: mercado.status === 'fulfilled' ? mercado.value : { erro: true }, feitos: editais.value }
