@@ -4,6 +4,7 @@ import { Badge, Button, Card, Select } from '@/components/ui'
 import { BASES_ABC, curvaAbc, LIMITE_A, LIMITE_B, melhorBase, planilhaCurvaAbc, type BaseAbc, type Classe, type ItemAbc } from '@/lib/curvaAbc'
 import { formatarMoeda } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { solicitarDownloadLocal, revogarUrlLocalDepois } from '@/lib/baixarArquivoLocal'
 
 const COR: Record<Classe, 'verde' | 'amarelo' | 'neutro'> = { A: 'verde', B: 'amarelo', C: 'neutro' }
 const TEXTO: Record<Classe, string> = {
@@ -22,9 +23,8 @@ export function CurvaABC({ itens, processo, orgao, nomeArquivo }: { itens: ItemA
 
   function baixar() {
     const url = URL.createObjectURL(new Blob([planilhaCurvaAbc({ processo, orgao }, c)], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = `curva-abc-${nomeArquivo.replace(/[^\w-]+/g, '_')}.csv`; a.click()
-    URL.revokeObjectURL(url)
+    try { solicitarDownloadLocal(url, `curva-abc-${nomeArquivo.replace(/[^\w-]+/g, '_')}.csv`) }
+    finally { revogarUrlLocalDepois(url) }
   }
 
   return (

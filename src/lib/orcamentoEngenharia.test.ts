@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {calcularOrcamento, decimal, novaLinha} from './orcamentoEngenharia'
+import {calcularOrcamento, decimal, decimalCusto, novaLinha} from './orcamentoEngenharia'
 
 const item = (id: number, materiais: string, mes='1') => ({...novaLinha(id), descricao:`Serviço ${id}`, unidade:'m²', quantidade:'2,5', materiais, mes})
 
@@ -47,3 +47,34 @@ it('arredonda custos fracionários muito pequenos sem gerar NaN', () => {
   expect(r.total).toBe(0)
 })
 
+
+it('aceita dinheiro brasileiro copiado sem reformular quantidades ou BDI', () => {
+  expect(decimalCusto('R$ 1.250,1234')).toBe(1250.1234)
+  expect(decimalCusto('2.350,15')).toBe(2350.15)
+  expect(decimalCusto('1.250')).toBe(1.25)
+  expect(decimalCusto('1,2,3')).toBeNull()
+  expect(decimalCusto('USD 1.250,00')).toBeNull()
+  expect(calcularOrcamento([item(1,'1.250,10')],'5').total).toBe(3281.51)
+  expect(calcularOrcamento([{...item(1,'10'),quantidade:'1.250,10'}],'0').erros).toHaveLength(1)
+})
+
+it('usa BDI geral, zero explícito e substituição em linhas distintas sem dupla incidência',()=>{
+ const linhas=[item(1,'40'), {...item(2,'40'),bdiProprio:'0'}, {...item(3,'40','2'),bdiProprio:'5,5'}]
+ const r=calcularOrcamento(linhas,'20')
+ expect(r.erros).toEqual([])
+ expect(r.linhas.map(x=>[x.direto,x.bdiEfetivo,x.total])).toEqual([[100,.2,120],[100,0,100],[100,.055,105.5]])
+ expect([r.direto,r.acrescimo,r.total]).toEqual([300,25.5,325.5])
+ expect(r.cronograma.at(-1)?.acumulado).toBe(r.total)
+ expect(r.abc.reduce((a,x)=>a+x.total,0)).toBe(r.total)
+ expect(r.bdiDiferenciado).toBe(true)
+ expect(calcularOrcamento(linhas,'20',{aplicarBdi:false}).total).toBe(300)
+})
+
+it('não valida taxa individual fora do modo BDI; valida no modo ativo',()=>{
+ for(const bdiProprio of ['-1','abc','1000,01']){
+   const linha={...item(1,'40'),bdiProprio}
+   expect(calcularOrcamento([linha],'20').erros[0]).toContain('BDI do item')
+   expect(calcularOrcamento([linha],'inválido',{aplicarBdi:false}).total).toBe(100)
+ }
+ expect(calcularOrcamento([{...item(1,'40'),bdiProprio:'1000'}],'0').total).toBe(1100)
+})

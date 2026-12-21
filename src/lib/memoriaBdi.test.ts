@@ -45,7 +45,7 @@ describe('componentes do BDI', ()=>{
     expect(form).toContain('(1+SUM(B4:B7))*(1+B8)*(1+B9)/(1-B10)-1')
     expect(form).toContain('<v>0.07</v>')
     const m=unzipSync(exportarOrcamentoXlsx(calcularOrcamento([item],'22,5'),id))
-    expect(m['xl/worksheets/sheet4.xml']).toBeUndefined()
+    expect(strFromU8(m['xl/workbook.xml'])).not.toContain('Memória BDI')
   })
   it('acrescenta uma página A4 de memória apenas no modo por componentes',async()=>{
     const n = async (b:Parameters<typeof calcularOrcamento>[1])=>(await PDFDocument.load(await exportarOrcamentoPdf(calcularOrcamento([item],b),id))).getPages()
