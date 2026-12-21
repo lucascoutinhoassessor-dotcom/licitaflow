@@ -27,6 +27,22 @@ export function artefatoPcaConfirmado(resultado) {
   return { indice: resultado.indice }
 }
 
+// Duas revisitas e uma descoberta por janela nos mesmos três alvos.
+// O índice antigo nunca descobriria um exercício ausente do próprio índice.
+export function alvosDaRodada(conhecidos, agora) {
+  if (!conhecidos.length) return []
+  const local = new Date(+agora - 10800000)
+  const janela = Math.floor(+local / 86400000) * 5 + Math.min(4, Math.max(0, Math.floor((local.getUTCHours()-7)/3)))
+  const orgaos = [...new Set(conhecidos.map(k => k.split('/')[0]))]
+  const ano = local.getUTCFullYear()
+  const anos = [ano+1, ano, ano+2, ...Array.from({length:ano-2020}, (_,i)=>ano-1-i)]
+  const novos = anos.map(a => orgaos[janela % orgaos.length]+'/'+a).filter(k=>!conhecidos.includes(k))
+  const destino = novos[Math.floor(janela / orgaos.length) % novos.length]
+  const alvos = Array.from({length:Math.min(destino ? 2 : 3, conhecidos.length)}, (_,i)=>conhecidos[(janela*2+i)%conhecidos.length])
+  if (destino) alvos.push(destino)
+  return alvos.map(fromKey)
+}
+
 export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch, agora = new Date(), sinal } = {}) {
   const activeFiles = { indice: indiceBuffer }
   const active = validarSnapshotMercado('pca', activeFiles)
@@ -39,9 +55,7 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
     throw new Error('Configure até três CNPJs públicos exatos, com ano.')
   }
   const conhecidos = [...new Set(raw.planos.map(p => p.id.split('/').slice(0,2).join('/')))].sort()
-  const hora = Math.floor(agora.getTime() / 3_600_000)
-  const automatico = ((hora % conhecidos.length) + conhecidos.length) % conhecidos.length
-  const rodada = Array.from({length:Math.min(MAX_ALVOS,conhecidos.length)},(_,i)=>fromKey(conhecidos[(automatico+i)%conhecidos.length]))
+  const rodada = conhecidos.length < MAX_ALVOS ? conhecidos.map(fromKey) : alvosDaRodada(conhecidos, agora)
   const alvosUnicos = [...new Set((alvos ?? rodada).map(chave))].map(fromKey)
   const coleta = { tentados:0, consultados:0, parciais:0, semPlanosRetornados:0, alternativasConfirmadas:0,
     indisponiveis:0, requisicoes:0, novosPlanos:0, novosItens:0, itensAtualizados:0, itensRecusados:0, limiteAtingido:false }
@@ -134,7 +148,7 @@ export async function coletarCandidataPca(indiceBuffer, { alvos, fetcher = fetch
   if (indice.length > 12 * 1024 * 1024) {
     coleta.limiteAtingido = true
     coleta.itensRecusados += items.size - raw.itens.length
-    return { indice:indiceBuffer, coleta }
+    throw new Error('Índice PCA excedeu o limite de armazenamento. A versão anterior foi preservada.')
   }
   const validated = validarSnapshotMercado('pca', { indice }, { files:activeFiles, digest:active.metadata.digest })
   if (validated.decision !== 'accept') throw new Error('A candidata PCA não passou pela validação de cobertura.')

@@ -953,3 +953,52 @@ describe('reaproveita páginas oficiais sem esconder lacunas', () => {
     expect(await t.consultar('select sequencial from editais order by sequencial')).toEqual([{ sequencial: 901 }, { sequencial: 902 }])
   })
 })
+
+describe('auditoria de cobertura', () => {
+  it('distingue resposta vazia, falha e gravação e conserva o checkpoint após página inválida',async()=>{
+    const t=tursoLocal()
+    const rodada=(fetcher:()=>Promise<Response>)=>coletarRodada(t as never,{fetcher:fetcher as never,intervaloMs:0,somenteIncremental:true})
+    const valor=async(k:string)=>(await t.consultar('select valor from coleta_estado where chave=?',[k]))[0]?.valor
+    await rodada(async()=>Response.json({totalPaginas:3,totalRegistros:110,data:[]}))
+    expect(await valor('atualizacao-6')).toBeUndefined()
+    expect(await valor('ultima_coleta_em')).toBeUndefined()
+    expect(JSON.parse(String(await valor('auditoria'))).hoje.falhas).toBeGreaterThan(0)
+    await rodada(async()=>new Response(null,{status:204}))
+    expect(await valor('ultima_coleta_em')).toBeTruthy()
+    expect(JSON.parse(String(await valor('auditoria'))).escrita).toBeNull()
+  })
+
+  it('deduplica na página, indexa a versão mais nova e remove suspensas dos abertos',async()=>{
+    const t=tursoLocal()
+    await t.prepararEsquema()
+    const {configCota}=await import('./turso-cota.js')
+    Object.assign(t, {cota:configCota({TURSO_LIMITE_LEITURAS:'1000001'})})
+    const {gravarEditais}=await import('./turso.js')
+    const met={}
+    const suspenso=edital(8,{situacaoCompraId:4,dataAtualizacaoGlobal:pncpData(dias(0))})
+    await gravarEditais(t as never,[suspenso,edital(8)],undefined,met)
+    expect(met).toMatchObject({consultados:2,duplicados:1,inseridos:1})
+    expect((await buscarTurso(t as never,{})).data).toHaveLength(0)
+    expect(await gravarEditais(t as never,[edital(8)])).toBe(0)
+    expect(await gravarEditais(t as never,[edital(8,{dataAtualizacaoGlobal:pncpData(dias(1))})])).toBe(1)
+    expect((await buscarTurso(t as never,{})).data).toHaveLength(1)
+  })
+
+  it('retoma o mês na página pendente e não sobrescreve uma pausa simultânea',async()=>{
+    const {novoReparo,proximoReparo,comandoReparo}=await import('./auditoria-coleta.js')
+    const t=tursoLocal()
+    await t.prepararEsquema()
+    const em='2026-12-20T15:00:00Z'
+    expect(novoReparo('2026-13',6,[6],new Date(em))).toBeNull()
+    const inicio=novoReparo('2026-11',6,[6],new Date(em))
+    const falha=proximoReparo(inicio,null,em)
+    expect(falha).toMatchObject({dia:'20261130',pagina:1,falhas:1})
+    const pg2=proximoReparo(falha,{de:2,gravados:3},em)
+    expect(pg2).toMatchObject({dia:'20261130',pagina:2,falhas:0})
+    const pg3=proximoReparo(pg2,{de:2,gravados:1},em)
+    expect(pg3).toMatchObject({dia:'20261129',pagina:1,gravados:4})
+    await t.pipeline([["insert into coleta_estado values('reparo',?,?)",[JSON.stringify({...pg2,estado:'pausado'}),em]]])
+    await t.pipeline([comandoReparo(JSON.stringify(pg2),pg3) as [string, unknown[]]])
+    expect(String((await t.consultar("select valor from coleta_estado where chave='reparo'"))[0].valor)).toContain('pausado')
+  })
+})

@@ -51,7 +51,7 @@ export default function Saude() {
       <Card className={cn('flex flex-wrap items-center gap-4 p-5', tudoOk ? 'border-emerald-500/40' : d.resumo.falhas ? 'border-rose-500/40' : 'border-amber-500/40')}>
         <HeartPulse className={cn('h-10 w-10 shrink-0', tudoOk ? 'text-emerald-500' : d.resumo.falhas ? 'text-rose-500' : 'text-amber-500')} />
         <div className="min-w-0 flex-1">
-          <p className="text-lg font-semibold">{tudoOk ? 'Tudo em dia' : [d.resumo.falhas && `${d.resumo.falhas} falha(s)`, d.resumo.atencao && `${d.resumo.atencao} ponto(s) de atenção`].filter(Boolean).join(' · ')}</p>
+          <p className="text-lg font-semibold">{tudoOk ? 'Configurações e estrutura verificadas' : [d.resumo.falhas && `${d.resumo.falhas} falha(s)`, d.resumo.atencao && `${d.resumo.atencao} ponto(s) de atenção`].filter(Boolean).join(' · ')}</p>
           <p className="text-sm text-muted-foreground">Verificado em {formatarDataHora(d.verificado_em)} · conferência do banco {d.modo === 'completo' ? 'completa' : 'parcial (só tabelas e colunas; cole a chave abaixo para a completa)'}.</p>
         </div>
       </Card>

@@ -28,6 +28,11 @@ export interface SentinelaStatus {
   ultimo_evento: string | null
 }
 export interface RotinasStatus {
+  coleta?: {
+    bytes:number; limite:number|null; alertas:string[]; pagina_pncp:string|null
+    filas:{tipo:string;pendentes:number;erros:number;esgotados:number;tentativa:string|null;sucesso:string|null}[]
+    cargas:{base:string;automatico:boolean;tentativa:string|null;confirmada:string|null;atualizado_ate:string|null;linhas:number;falhas:number;pendentes:number}[]
+  }
   gerado_em: string
   rotinas: Rotina[] | null
   sentinela?: SentinelaStatus
@@ -69,6 +74,10 @@ export type Situacao = 'ok' | 'atencao' | 'falha' | 'neutro'
 
 /** Nome e explicação de cada rotina da plataforma. */
 export const ROTINAS: Record<string, { nome: string; explica: string }> = {
+  'licitaforce-mercado-rodada': { nome:'Homologações parciais', explica:'Consulta os arquivos oficiais da SEGES.' },
+  'licitaforce-pca-rodada': { nome:'Planos de contratações', explica:'Consulta uma amostra de órgãos e exercícios no PNCP.' },
+  'licitaflow-coleta-oportunidades': { nome:'Índice de reserva e Radar', explica:'Atualiza o índice PostgreSQL e a fila de itens desertos.' },
+  'licitaforce-auditoria-base': { nome:'Auditoria das bases', explica:'Verifica atrasos e falhas e avisa o Master.' },
   'licitaflow-sentinela': { nome: 'Sentinela', explica: 'Confere no PNCP os editais dos processos em andamento e avisa as mudanças.' },
   'licitaflow-sentinela-email': { nome: 'E-mail da Sentinela', explica: 'Coloca na fila os e-mails das mudanças encontradas pela Sentinela.' },
   'licitaflow-turso-coleta': { nome: 'Coleta de editais (Oportunidades)', explica: 'Busca editais novos e atualizados no PNCP para a base de Oportunidades.' },
@@ -112,6 +121,10 @@ export function intervaloMinutos(agenda: string): number | null {
 
 /** Em minutos, a agenda dita em português. */
 export function textoAgenda(agenda: string): string {
+  const [minuto, horas] = agenda.split(' ')
+  if (/^\d+(,\d+)+$/.test(horas) && /^\d+$/.test(minuto)) {
+    return horas.split(',').map(h => String((Number(h)+21)%24).padStart(2,'0')+':'+minuto.padStart(2,'0')).sort().join(', ')+' (Brasília)'
+  }
   const m = intervaloMinutos(agenda)
   if (m === null) return agenda
   if (m < 1) return `a cada ${Math.round(m * 60)} s`
@@ -178,11 +191,37 @@ export function contarProblemas(s: RotinasStatus | undefined): number {
     const sent = avaliarSentinela(s.sentinela, rotinas.find((r) => r.nome === 'licitaflow-sentinela'))
     if (sent.situacao === 'falha' && !rotinas.some((r) => r.nome === 'licitaflow-sentinela' && avaliarRotina(r).situacao === 'falha')) n++
   }
-  return n
+  return n + (s.coleta?.alertas.length ?? 0)
 }
 
 /** Coletor de editais (Turso): a mesma consulta de Master → Integrações. */
-export async function lerSituacaoTurso(): Promise<{ configurado: boolean; coletaAgendada: boolean; ultimaColeta?: string | null; editais?: number; abertos?: number; bloqueado?: boolean; erro?: string }> {
+export interface EstadoTurso {
+  configurado:boolean; coletaAgendada:boolean; ultimaColeta?:string|null; editais?:number; abertos?:number; bloqueado?:boolean; erro?:string
+  historicoCompletoEm?:string|null; pausadoAte?:string|null; cargaCompletaEm?:string|null; contadoEm?:string|null
+  cota?:{ nivel:string; usoLeituras:number; usoEscritas:number }
+  cobertura?:{total:number; com:number; em:string}
+  cursores?:{modalidade:number;cursor:string|null}[]
+  auditoria?:{
+    tentativa:string; sucesso:string|null; escrita:string|null; ultimaPublicacao:string|null; dia:string
+    hoje:Record<string,number>
+    modalidades: Record<string,{dia:string;pagina:number;total:number;fim:string|null}>
+    incidentes:{em:string;etapa:string;tipo:string}[]
+  }
+  reparo?:{periodo:string; modalidade:number; estado:string; dia:string; pagina:number; paginas:number; gravados:number; falhas:number; tentarEm?:string}
+}
+export function saudeEditais(t?:EstadoTurso, agora=Date.now()): {texto:string; situacao:Situacao} {
+  if (!t?.configurado || t.erro || t.bloqueado) return {texto:'Integração indisponível',situacao:'falha'}
+  if (!t.coletaAgendada || t.cota?.nivel==='parado' || Date.parse(t.pausadoAte??'')>agora) return {texto:'Pausado',situacao:'atencao'}
+  const a=t.auditoria
+  if (!a?.sucesso || agora-Date.parse(a.sucesso)>30*60000) return {texto:'Atualização atrasada ou sem confirmação',situacao:'falha'}
+  if (t.reparo?.estado==='falha') return {texto:'Falha na recuperação',situacao:'falha'}
+  if (!t.historicoCompletoEm || !t.cargaCompletaEm || agora-Date.parse(t.cargaCompletaEm)>86400000 ||
+      !t.cobertura || t.cobertura.com<t.cobertura.total || Object.keys(a.modalidades).length<13 ||
+      Object.values(a.modalidades).some(m=>!m.fim || agora-Date.parse(m.fim)>1800000) ||
+      a.incidentes.some(i=>agora-Date.parse(i.em)<900000)) return {texto:'Cobertura parcial',situacao:'atencao'}
+  return {texto:'Atualizado no escopo monitorado',situacao:'ok'}
+}
+export async function lerSituacaoTurso(): Promise<EstadoTurso> {
   const { data } = await supabase.auth.getSession()
   const r = await fetch('/api/oportunidades?acao=turso-situacao', { headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` } })
   const j = await r.json().catch(() => null)

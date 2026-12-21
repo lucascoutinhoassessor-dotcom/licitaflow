@@ -72,6 +72,26 @@ export default function HistoricoPrecos() {
   const precos = useQuery<HistoricoPrecosT>({ queryKey: ['precos', item?.tipo, item?.codigo, filtros, extras], enabled: !!item, ...GUARDA, retry: 1, // Ao mudar só os filtros, a tela fica com o resultado anterior até chegar o novo (trocar de item limpa).
     placeholderData: (anterior: HistoricoPrecosT | undefined, consulta) => consulta?.queryKey[2] === item?.codigo ? anterior : undefined, queryFn: ({ signal }) => historicoPrecos(item!, { ...filtros, ...extras }, signal) })
 
+  const [extra, setExtra] = useState<{ origem: HistoricoPrecosT; linhas: HistoricoPrecosT['compras'] }>()
+  const [lendo, setLendo] = useState(false)
+  const [avisoLote, setAvisoLote] = useState('')
+  const linhas = precos.data && extra?.origem === precos.data ? extra.linhas : precos.data?.compras ?? []
+  async function maisCompras() {
+    const origem = precos.data
+    if (!origem || !item || lendo) return
+    setLendo(true)
+    setAvisoLote('')
+    try {
+      const lote = await historicoPrecos(item, { ...filtros, ...extras, inicio:String(linhas.length) })
+      if (lote.total !== origem.total || !lote.compras.length || !origem.versao || lote.versao !== origem.versao) {
+        setAvisoLote('A consulta mudou. Atualize os resultados antes de continuar.')
+        return
+      }
+      setExtra({origem, linhas:[...linhas,...lote.compras]})
+    } catch { setAvisoLote('Não foi possível ler o próximo lote. Tente novamente.') }
+    finally { setLendo(false) }
+  }
+
   // Rolagem: guarda ao sair da página e devolve quando a lista já está na tela.
   const restaurou = useRef(false)
   useEffect(() => () => {
@@ -95,7 +115,7 @@ export default function HistoricoPrecos() {
     // Nova pesquisa: troca o item e o refino; os filtros de período e UF continuam.
     mudar({ q: termo.trim(), t: tipo || null, item: null, nome: null, classe: null, r: null })
   }
-  const filtradas = (precos.data?.compras ?? []).filter((c) => !refino.trim() || normalizar(`${c.descricao} ${c.marca ?? ''} ${c.fornecedor ?? ''}`).includes(normalizar(refino.trim())))
+  const filtradas = linhas.filter((c) => !refino.trim() || normalizar(`${c.descricao} ${c.marca ?? ''} ${c.fornecedor ?? ''}`).includes(normalizar(refino.trim())))
   // A fonte entrega das mais recentes para as mais antigas; o botão inverte.
   const compras = antigasPrimeiro ? [...filtradas].reverse() : filtradas
   // A mediana e as marcas usam todas as compras; a lista mostra 20 por página (até 300 cartões de uma vez pesavam a tela).
@@ -198,6 +218,8 @@ export default function HistoricoPrecos() {
           </Card>
 
           {precos.isLoading ? <Carregando texto="Consultando os preços…" /> : precos.isError ? <Card className="p-4 text-sm">{(precos.error as Error).message} <button className="font-semibold text-primary underline" onClick={() => precos.refetch()}>Tentar novamente</button></Card> : precos.data && <>
+            {precos.data.consultadoEm && <p className="mb-2 text-xs text-muted-foreground">Compras.gov.br consultado em {new Date(precos.data.consultadoEm).toLocaleString('pt-BR')}.</p>}
+            {precos.data.incompleto && <p role="status" className="mb-2 text-sm">Cobertura parcial. A consulta retornou páginas incompletas, registros repetidos ou atingiu o limite de 2.000 linhas. Reduza o período para conferir.</p>}
             {precos.data.total === 0 ? extrasAtivos > 0 && precos.data.semFiltro
               ? <Card className="p-6 text-center text-sm"><p className="font-semibold">Nenhuma das {precos.data.semFiltro} compras do período passou nos filtros</p><button type="button" onClick={limparTudo} className="mt-2 font-semibold text-primary underline">Limpar filtros</button></Card>
               : <Vazio titulo="Nenhuma compra no período" texto="Amplie o período ou tire o filtro de UF." /> : <>
@@ -218,7 +240,7 @@ export default function HistoricoPrecos() {
               {precos.data.marcas.length > 0 && <div className="mb-5"><p className="mb-2 text-sm font-medium">Marcas mais vendidas</p><div className="flex flex-wrap gap-2">{precos.data.marcas.map((m) => <button key={m.marca} type="button" title={`Ver só ${m.marca}`} onClick={() => mudar({ marca: extras.marca === m.marca ? null : m.marca, pg: null })}><Badge cor={extras.marca === m.marca ? 'verde' : 'azul'}>{m.marca} · {m.n}</Badge></button>)}</div></div>}
               <Card className="p-4 sm:p-5">
                 <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <h2 className="font-semibold">Compras ({compras.length}{precos.data.compras.length < precos.data.total ? ` das ${precos.data.compras.length} mais recentes` : ''}){extrasAtivos > 0 && precos.data.semFiltro ? <span className="ml-1 text-sm font-normal text-muted-foreground">· {precos.data.total} de {precos.data.semFiltro} passaram nos filtros</span> : null}</h2>
+                  <h2 className="font-semibold">Compras ({compras.length}{linhas.length < precos.data.total ? ` de ${precos.data.total} · filtro de texto e ordem nas ${linhas.length} carregadas` : ''}){extrasAtivos > 0 && precos.data.semFiltro ? <span className="ml-1 text-sm font-normal text-muted-foreground">· {precos.data.total} de {precos.data.semFiltro} passaram nos filtros</span> : null}</h2>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <BotaoInverterOrdem invertido={antigasPrimeiro} aoMudar={setAntigasPrimeiro} normal="Mais recentes primeiro" inverso="Mais antigas primeiro" />
                     <Input className="sm:w-72" placeholder="Filtrar por descrição, marca ou fornecedor" value={refino} onChange={(e) => setRefino(e.target.value)} />
@@ -226,7 +248,9 @@ export default function HistoricoPrecos() {
                 </div>
                 <div className="space-y-3">{visiveis.map((c, i) => <CartaoCompraPreco key={`${c.idCompra}-${c.numeroItem}-${(pagina - 1) * POR_PAGINA + i}`} compra={c} />)}</div>
                 <Paginacao pagina={pagina} totalPaginas={totalPaginas} aoMudar={setPagina} />
-                <p className="mt-3 text-xs text-muted-foreground">Dados oficiais de compras públicas, consultados na hora.{precos.data.incompleto ? ' Muitas compras no período: a análise considera as 2.000 mais recentes.' : ''}</p>
+                {linhas.length < precos.data.total && <Button variante="contorno" carregando={lendo} disabled={precos.isFetching} onClick={maisCompras}>Carregar mais compras ({precos.data.total - linhas.length} restantes)</Button>}
+                {avisoLote && <p role="status">{avisoLote} <button onClick={() => { setAvisoLote(''); void precos.refetch() }}>Atualizar</button></p>}
+                <p className="mt-3 text-xs text-muted-foreground">Fonte oficial Compras.gov.br. A consulta pode ser reutilizada por até 10 minutos.</p>
               </Card>
             </>}
           </>}

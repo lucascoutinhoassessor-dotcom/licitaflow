@@ -73,11 +73,12 @@ function CargaMercadoLinha({ base,status,historico,statusAntigo=false }: {base:B
   return <div className="min-w-0 space-y-2 rounded-lg border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{NOMES[base]}</h3>
-      <Badge cor={status?.automatico&&status.worker_disponivel?'verde':'amarelo'}>
+      <Badge cor={status?.automatico&&status.worker_disponivel&&status.atualizado_ate&&Date.now()-Date.parse(status.atualizado_ate)<3*86400000&&p?.estado!=='falhou'?'verde':'amarelo'}>
         {!status ? 'Agenda não confirmada' : !status.automatico ? 'Automática pausada' : status.worker_disponivel ? 'Automática ativa' : 'Agenda ligada · coletor sem sinal recente'}
       </Badge>
     </div>
     <p className="text-xs">{ALCANCE[base]}</p>
+    {status?.atualizado_ate && Date.now()-Date.parse(status.atualizado_ate)>3*86400000 && <p role="status" className="text-sm font-medium">Atualização atrasada no recorte parcial. O horário da execução não indica até quando há dados.</p>}
     <p className="text-xs text-muted-foreground">{status?.ultimo_sucesso
       ? `Última versão publicada pelo coletor: ${formatarDataHora(status.ultimo_sucesso)}.${status.atualizado_ate ? ` Dados até ${status.atualizado_ate.split('-').reverse().join('/')}.` : ''}`
       : 'Ainda não houve publicação de uma nova versão por este coletor. O recorte já publicado continua disponível. Uma consulta sem dados novos não muda a versão.'}</p>
@@ -122,7 +123,7 @@ export default function AtualizacaoDadosMercado() {
   return <Card className="mb-6 space-y-3 p-5">
     <h2 className="font-semibold">Base da Análise de mercado</h2>
     <p className="text-sm text-muted-foreground">
-      Rodadas automáticas: {HORARIOS}. O botão só antecipa a próxima rodada; se a fonte não publicou nada novo, a base fica igual.
+      Homologações às {HORARIOS}. PCA às 7h03, 10h03, 13h03, 16h03 e 19h03. O botão antecipa a próxima rodada. A base permanece igual quando não há mudança confirmada.
     </p>
     <p className="text-xs text-muted-foreground">
       Este botão não mexe em Oportunidades (coletor próprio, de hora em hora, no card “Catálogo de oportunidades”), no Histórico de preços

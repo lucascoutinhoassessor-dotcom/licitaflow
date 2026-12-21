@@ -4,6 +4,22 @@ import { lerArtefatosLocais, validarEAplicarCarga } from '../scripts/integracao-
 import { conectarCargaMercado } from '../scripts/consumir-carga-mercado.mjs'
 import { coletarCandidataPca, artefatoPcaConfirmado } from '../scripts/coletar-candidata-pca.mjs'
 
+// A SEGES aceita dois meses por execução. Preserve os pares antigos sem
+// apresentá-los como se tivessem sido consultados outra vez.
+export function inicioSeges(primeiro, agora = new Date()) {
+  const hoje = new Date(+agora - 10800000)
+  const limite = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth()-1, 1)).toISOString().slice(0,10)
+  return primeiro < limite ? limite : primeiro
+}
+export function juntarSeges(ativos, novos, de) {
+  const saida = {}
+  for (const k of ['panorama','indicadores']) {
+    const mantidos = JSON.parse(ativos[k]).dias.filter(d => d.day < de)
+    saida[k] = Buffer.from(JSON.stringify({ ...novos[k], dias:[...mantidos, ...novos[k].dias] }))
+  }
+  return saida
+}
+
 const BASES = ['homologadas','pca']
 // O navegador espera 115 s e a função tem 120 s. Reserva tempo para confirmar
 // a falha no banco, mesmo se a fonte não respeitar o AbortSignal.
@@ -55,11 +71,12 @@ export function produtorHttp(env,fetcher=fetch,referencia=ref) {
     const headers={Authorization:'Bearer '+env.MERCADO_COLETA_TRANSPORTE,'Content-Type':'application/json'}
     if(env.VERCEL_ENV!=='production'&&env.VERCEL_AUTOMATION_BYPASS_SECRET)
       headers['x-vercel-protection-bypass']=env.VERCEL_AUTOMATION_BYPASS_SECRET
+    const de = inicioSeges(dias[0])
     const r=await fetcher(origen+'/api/mercado-artefatos',{
-      method:'POST',headers,body:JSON.stringify({de:dias[0]}),redirect:'error',signal:sinal?AbortSignal.any([sinal,AbortSignal.timeout(95_000)]):AbortSignal.timeout(95_000),
+      method:'POST',headers,body:JSON.stringify({de}),redirect:'error',signal:sinal?AbortSignal.any([sinal,AbortSignal.timeout(95_000)]):AbortSignal.timeout(95_000),
     })
     const d=await jsonLimitado(r)
-    return {panorama:Buffer.from(JSON.stringify(d.panorama)),indicadores:Buffer.from(JSON.stringify(d.indicadores))}
+    return juntarSeges(f, d, de)
   }
 }
 

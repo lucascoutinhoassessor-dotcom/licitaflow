@@ -33,7 +33,7 @@ function ListaItensPca({ itens, compacto = false }: { itens: ItemPca[]; compacto
   return <ul className="mt-2 divide-y">{itens.map(i => <li key={i.id} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <div className="min-w-0 space-y-1">
                 <p className="break-words font-medium">{i.descricao}</p>
-                {i.descricaoDoGrupo && <p className="text-xs text-muted-foreground">Nome da contratação no plano; descrição do item não informada.</p>}
+                {i.descricaoDoGrupo && <p className="text-xs text-muted-foreground">Nome do grupo ou classificação oficial. O plano não informa a descrição individual.</p>}
                 <p className="break-words text-sm text-muted-foreground">{compacto ? [i.unidade,i.categoria,i.uf].filter(Boolean).join(' · ') : [i.orgao,i.unidade,i.categoria,i.uf].filter(Boolean).join(' · ')}</p>
                 {!compacto && <a className="inline-flex items-center gap-1 text-sm text-primary underline underline-offset-2" href={i.url} target="_blank" rel="noreferrer">PCA {i.ano} · item {i.numero} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>}
               </div>
@@ -174,7 +174,7 @@ export default function ContratacoesFuturas() {
           </div>}
           <label className="min-w-0 space-y-1 text-sm"><span className="font-medium">Ano do plano</span>
             <Select value={form.ano} onChange={e => atualizar('ano', e.target.value)}>
-              {Array.from({length:Math.max(1,ano + 3 - 2022)}, (_, i) => ano + 2 - i).map(n => <option key={n} value={n}>{n}{n < ano ? ' · histórico' : ''}</option>)}
+              {Array.from({length:Math.max(1,ano + 3 - 2020)}, (_, i) => ano + 2 - i).map(n => <option key={n} value={n}>{n}{n < ano ? ' · histórico' : ''}</option>)}
             </Select>
           </label>
           {modo === 'produto' && <label className="min-w-0 space-y-1 text-sm"><span className="font-medium">Estado da unidade compradora</span>
@@ -266,7 +266,7 @@ export default function ContratacoesFuturas() {
               <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
             </summary>
             <div className="space-y-3 border-t px-4 pb-4 pt-3">
-              <p className="text-xs text-muted-foreground">CNPJ {formatarCnpj(grupo.cnpj)}{produto.dataColeta && ` · Dados verificados em ${data(produto.dataColeta)}`}</p>
+              <p className="text-xs text-muted-foreground">CNPJ {formatarCnpj(grupo.cnpj)}{produto.dataColeta && ` · Última atualização do recorte em ${data(produto.dataColeta)}`}</p>
               {grupo.resumo && grupo.encontrados > 0 && <ResumoPcaOrgao nome={grupo.nome} resumo={grupo.resumo} encontrados={grupo.encontrados} />}
               {grupo.itens.length ? <ItensOrgaoPca key={JSON.stringify(filtroProduto)} itens={grupo.itens} limitado={grupo.itensLimitados} /> :
                 <p className="text-sm text-muted-foreground">{grupo.estadoOrgao === 'sem_plano_retornado' ? 'Órgão encontrado. Nenhum plano retornado para o ano selecionado.' :
@@ -284,7 +284,7 @@ export default function ContratacoesFuturas() {
     {r && <div className="space-y-4" aria-label="Resultados de contratações planejadas">
       <Card className="space-y-2 p-4">
         <h3 className="font-semibold">Cobertura da consulta no PNCP · PCA {r.ano}</h3>
-        <p className="text-sm text-muted-foreground">Até 3 planos de unidade por órgão e 200 itens por plano. Itens com data anterior a {data(r.desde)} não aparecem nos resultados. A amostra não representa todo o órgão quando a consulta é parcial.</p>
+        <p className="text-sm text-muted-foreground">Até 3 planos de unidade por órgão e 200 itens por plano. Nos exercícios futuros, itens com data anterior a {data(r.desde)} ficam fora dos resultados. A amostra não representa todo o órgão quando a consulta é parcial.</p>
         <ul className="divide-y">{r.cobertura.map(c => <li className="space-y-1 py-2" key={c.cnpj}>
           <p className="flex flex-wrap gap-1.5">
             <a className="min-w-0 break-words font-medium text-primary underline underline-offset-2" href={c.url} target="_blank" rel="noreferrer">{c.nome ?? formatarCnpj(c.cnpj)} <ExternalLink className="inline h-3.5 w-3.5" aria-hidden="true" /></a>

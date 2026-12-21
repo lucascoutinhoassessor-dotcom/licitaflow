@@ -17,14 +17,19 @@ const hash = value => createHash('sha256').update(value).digest('hex')
 // O produtor autenticado reconcilia as revisões/cancelamentos dos ZIPs oficiais
 // por identidade e publica os hashes dos arquivos lidos por inteiro. Os hashes
 // são trilha de auditoria; não substituem a autenticação e a origem fixa do produtor.
-function reconciliacaoCompleta(doc, coverage) {
+function reconciliacaoCompleta(doc, coverage, prior) {
   const r = doc.reconciliacao
   const hashes = a => Array.isArray(a) && a.length > 0 && a.length <= 2 &&
     new Set(a).size === a.length && a.every(h => /^[a-f0-9]{64}$/.test(h))
   return r?.fonte === 'SEGES/PNCP' && day(r.de) && day(r.ate) && r.de <= r.ate &&
     Date.parse(r.ate) - Date.parse(r.de) <= 62 * 86400_000 &&
     hashes(r.resultados) && hashes(r.compras) && r.resultados.length === r.compras.length &&
-    [...coverage.keys()].every(k => k.slice(0, 10) >= r.de && k.slice(0, 10) <= r.ate)
+    [...coverage].every(([k,v]) => {
+      const anterior = prior.get(k)
+      return k.slice(0,10) < r.de
+        ? anterior?.outcomes === v.outcomes && anterior.amount === v.amount
+        : k.slice(0,10) <= r.ate
+    })
 }
 function parse(buffer) {
   ensure(Buffer.isBuffer(buffer) && buffer.length > 1 && buffer.length <= MAX_BYTES,
@@ -124,7 +129,7 @@ export function validarSnapshotMercado(base, candidate, active = null) {
             'itens ou completude anterior do PCA regrediram')
         }
       } else {
-        const revisada = reconciliacaoCompleta(next.documents.panorama, next.coverage)
+        const revisada = reconciliacaoCompleta(next.documents.panorama, next.coverage, prior.coverage)
         const antes = new Map(), depois = new Map()
         for (const [key, row] of prior.coverage) {
           const n = next.coverage.get(key)

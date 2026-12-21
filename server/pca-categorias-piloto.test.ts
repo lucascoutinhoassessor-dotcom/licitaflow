@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { buscarIndicePca, prepararIndicePca } from './mercado-pca-produto.js'
 import { consultarCategoriaPca } from './pca-categorias-piloto.js'
@@ -27,7 +28,7 @@ it('fecha falhas e mantém UF obrigatória antes da página na busca da categori
   const i=prepararIndicePca(reconciliarPgcPca(base,s()))
   const ler=vi.fn(async()=>i)
   const r=await consultarCategoriaPca('/tmp/pca',filtros,'2026-12-09',ler)
-  expect(ler).toHaveBeenCalledWith('/tmp/pca/2027-S931.json')
+  expect(ler).toHaveBeenCalledWith(join('/tmp/pca','2027-S931.json'))
   expect(r).toMatchObject({estado:'parcial',fonteEscopo:'comprasgov-categoria-confirmada',orgaos:[{cnpj:item.id.split('/')[0],ufs:['PR']}]})
   expect(await consultarCategoriaPca('/tmp/pca',{...filtros,uf:'RJ'},'2026-12-09',ler)).toMatchObject({estado:'indisponivel',orgaos:[],totalPaginas:null})
   expect(await consultarCategoriaPca('/tmp/pca',{...filtros,categoria:'M7510'},'2026-12-09',ler)).toMatchObject({estado:'indisponivel'})

@@ -94,10 +94,12 @@ export function textoEdital(c) {
 /** Edital do jeito que a tela usa (o mesmo "compra" que o Postgres guarda). */
 export function compraEnxuta(c) {
   return {
-    numeroControlePNCP: c.numeroControlePNCP, numeroCompra: c.numeroCompra ?? null, anoCompra: c.anoCompra ?? null, sequencialCompra: c.sequencialCompra ?? null,
+    numeroControlePNCP: c.numeroControlePNCP, processo: c.processo ?? null,
+    situacaoCompraId: c.situacaoCompraId ?? null, situacaoCompraNome: c.situacaoCompraNome ?? null,
+    numeroCompra: c.numeroCompra ?? null, anoCompra: c.anoCompra ?? null, sequencialCompra: c.sequencialCompra ?? null,
     objetoCompra: c.objetoCompra ?? '', informacaoComplementar: c.informacaoComplementar ?? null,
     orgaoEntidade: { cnpj: c.orgaoEntidade?.cnpj ?? '', razaoSocial: c.orgaoEntidade?.razaoSocial ?? '' },
-    unidadeOrgao: { ufSigla: c.unidadeOrgao?.ufSigla ?? '', municipioNome: c.unidadeOrgao?.municipioNome ?? '' },
+    unidadeOrgao: { codigoUnidade: c.unidadeOrgao?.codigoUnidade ?? null, nomeUnidade: c.unidadeOrgao?.nomeUnidade ?? null, ufSigla: c.unidadeOrgao?.ufSigla ?? '', municipioNome: c.unidadeOrgao?.municipioNome ?? '' },
     modalidadeId: c.modalidadeId ?? null, modalidadeNome: c.modalidadeNome ?? null, usuarioNome: c.usuarioNome ?? null, linkSistemaOrigem: c.linkSistemaOrigem ?? null,
     srp: c.srp ?? null, valorTotalEstimado: c.valorTotalEstimado ?? null, dataPublicacaoPncp: c.dataPublicacaoPncp ?? null,
     dataAberturaProposta: c.dataAberturaProposta ?? null, dataEncerramentoProposta: c.dataEncerramentoProposta ?? null,

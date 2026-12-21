@@ -39,6 +39,26 @@ class Resumo(unittest.TestCase):
 
 
 class Coleta(unittest.TestCase):
+    def test_rejeita_total_invalido_e_falta_por_duplicacao(self):
+        from unittest.mock import patch
+        for retorno in [{'resultado': []}, {'totalRegistros': 2, 'resultado': [res(), res()]},
+                        {'totalRegistros': 1, 'resultado': []}]:
+            with patch.object(m, 'baixar_json', return_value=retorno):
+                with self.assertRaises(ValueError):
+                    m.resultados_do_dia(date(2026, 11, 3))
+
+    def test_uma_falha_ou_queda_impede_sucesso_global(self):
+        for linha in ('2026-12-01 ERRO: timeout', 'mantido (nova leitura com 1 resultados, antes 30)'):
+            with self.assertRaises(RuntimeError):
+                m.conferir_leituras(['sem mudança', linha])
+
+    def test_ausencia_nao_se_confunde_com_dia_vazio(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as pasta, patch.object(m,'DIAS', Path(pasta)):
+            m.gravar_dia(m.resumir_dia(date(2026,11,1), [], 0))
+            self.assertEqual(m.dias_ausentes('2026-11', date(2026,11,3)), [date(2026,11,2)])
+
+
     def test_divide_por_faixa_de_valor_ate_caber_numa_pagina(self):
         import urllib.parse
         base = [res(item=i, valor=float(i)) for i in range(1, 1201)]

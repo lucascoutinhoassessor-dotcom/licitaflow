@@ -88,3 +88,20 @@ assert.equal(v.catalogo.itens, 2)
 assert.ok(Date.parse(v.catalogo.atualizado_em) > Date.now() - 4 * 3600e3)
 assert.deepEqual([v.contratos.paginas_pendentes, v.contratos.paginas_com_erro, v.contratos.erro], [1, 1, 'timeout'])
 console.log('PASS bases do banco: catálogo e contratos com data e erros')
+
+await assert.rejects(() => as(ANA, 'select public.master_reprocessar_desertos()'), /Apenas o master/)
+await db.exec(`
+  insert into cron.job values(4,'licitaforce-pca-rodada','3 10,13,16,19,22 * * *',true);
+  insert into licitaflow_coleta.jobs(tipo,ciclo,controle,concluido,erro,concluida_em)
+  values('desertos','teste','00000000000000-1-000001/2026',true,'Falha temporária na fonte',now()-interval '2 hours');
+  select licitaflow_coleta.vigiar_base();
+  select licitaflow_coleta.vigiar_base();
+`)
+const coleta = await ler()
+assert.ok(coleta.rotinas.some(x=>x.nome==='licitaforce-pca-rodada'))
+assert.ok(coleta.coleta.alertas.length)
+assert.equal(coleta.coleta.filas.find(f=>f.tipo==='desertos').esgotados,1)
+const avisos=await db.query("select user_id from public.notificacoes_envios where origem='vigia'")
+assert.deepEqual(avisos.rows,[{user_id:MASTER}])
+assert.equal((await as(MASTER, 'select public.master_reprocessar_desertos() n')).rows[0].n,0)
+console.log('PASS auditoria restrita, falha encerrada, fila sem órfãos e aviso único')

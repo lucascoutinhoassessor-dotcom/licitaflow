@@ -19,7 +19,7 @@ export interface PropostaPreco {
   preco: number | null; precoInicial: number | null; situacao: 'vencedora' | 'classificada' | 'participou' | 'recusa' | 'desclassificacao' | 'inabilitacao'; motivo: string | null
 }
 export interface HistoricoPrecos {
-  tipo: 'M' | 'S'; codigo: number; incompleto: boolean; total: number
+  tipo: 'M' | 'S'; codigo: number; incompleto: boolean; total: number; consultadoEm?: string; versao?: string
   /** Busca pelo código exato do item (CATMAT) e a família do catálogo mais comum nas compras. */
   exato?: boolean; pdm?: { codigo: number; nome: string; n: number } | null
   unidades: EstatisticaUnidade[]; marcas: { marca: string; n: number }[]; compras: CompraPreco[]

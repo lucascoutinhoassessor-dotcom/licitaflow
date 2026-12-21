@@ -104,13 +104,21 @@ function basesEstaticas() {
   // Histórico da Análise de mercado: um arquivo por mês no servidor (server/dados-mercado-historico/AAAA-MM.json.gz).
   const pastaMercado = path.resolve('server/dados-mercado-historico')
   const mesesMercado = (() => { try { return fs.readdirSync(pastaMercado).filter((n) => /^\d{4}-\d{2}\.json\.gz$/.test(n)).sort() } catch { return [] } })()
-  const dias = (mesesMercado.length ? (JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(pastaMercado, mesesMercado.at(-1)!))).toString('utf8')).dias ?? []) : []) as { day: string }[]
+  const totais = mesesMercado.map(arq => {
+    const dias = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(pastaMercado, arq))).toString('utf8')).dias as {day:string;outcomes:number}[]
+    return {mes:arq.slice(0,7), resultados:dias.reduce((s,d)=>s+d.outcomes,0), dias:new Set(dias.map(d=>d.day)).size, ate:dias.reduce((m,d)=>d.day>m?d.day:m,'')}
+  })
+  const ultimo = totais.at(-1)
+  const anuais = fs.readdirSync(path.resolve('server/dados-pca/anos')).filter(n=>/^ano-20\d{2}\.json$/.test(n)).sort().map(n=>{
+    const dados = ler('server/dados-pca/anos/'+n)
+    return {ano:n.slice(4,8), itens:dados?.itens?.length ?? null, planos:dados?.planos?.length ?? null}
+  })
   const mesesPublicados = mesesMercado.map((n) => n.slice(0, 7))
   const pca = ler('server/dados-pca/indice.json')
   const empresas = ler('server/dados-empresas-historico/cobertura.json')
   return {
-    mercado: dias.length ? { ate: dias.reduce((m, d) => (d.day > m ? d.day : m), ''), meses: mesesPublicados } : null,
-    pca: pca ? { coletado_em: pca.dataColeta ?? null, planos: Array.isArray(pca.planos) ? pca.planos.length : 0, itens: Array.isArray(pca.itens) ? pca.itens.length : 0 } : null,
+    mercado: ultimo?.ate ? { ate: ultimo.ate, meses: mesesPublicados, totais } : null,
+    pca: pca ? { anuais, coletado_em: pca.dataColeta ?? null, planos: Array.isArray(pca.planos) ? pca.planos.length : 0, itens: Array.isArray(pca.itens) ? pca.itens.length : 0 } : null,
     empresas: empresas?.cobertura?.length ? { de: empresas.cobertura[0].de, ate: empresas.cobertura.at(-1).ate, meses: empresas.cobertura.length } : null,
   }
 }

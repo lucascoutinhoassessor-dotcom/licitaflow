@@ -1,9 +1,10 @@
+import AuditoriaBase from './AuditoriaBase'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Activity, AlertTriangle, CheckCircle2, ChevronDown, Clock, Database, MinusCircle, RefreshCw, Radar, XCircle } from 'lucide-react'
 import { Aviso, Badge, Button, Card, Carregando } from '@/components/ui'
 import { formatarData, formatarDataHora } from '@/lib/format'
-import { avaliarData, avaliarRotina, avaliarSentinela, lerBasesPublicadas, lerCargasMercado, lerRotinas, lerSituacaoTurso, maisRecente, nomeRotina, ROTINAS, textoAgenda, type Rotina, type Situacao } from '@/lib/rotinas'
+import { avaliarData, avaliarRotina, avaliarSentinela, lerBasesPublicadas, lerCargasMercado, lerRotinas, lerSituacaoTurso, saudeEditais, nomeRotina, ROTINAS, textoAgenda, type Rotina, type Situacao } from '@/lib/rotinas'
 import { mensagemErro } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 
@@ -24,9 +25,9 @@ interface Base { id: string; nome: string; data: string | null | undefined; deta
 /** Master → Saúde do sistema: Sentinela, rotinas agendadas e a idade de cada base de dados. */
 export default function RotinasEBases() {
   const q = useQuery({ queryKey: ['master-rotinas'], queryFn: lerRotinas, retry: false, refetchInterval: 5 * 60_000 })
-  const turso = useQuery({ queryKey: ['turso-situacao'], queryFn: lerSituacaoTurso, retry: false, staleTime: 2 * 60_000 })
+  const turso = useQuery({ queryKey: ['turso-situacao'], queryFn: lerSituacaoTurso, retry: false, refetchInterval: 2 * 60_000 })
   const publicadas = useQuery({ queryKey: ['bases-publicadas'], queryFn: () => lerBasesPublicadas(), retry: false, staleTime: 5 * 60_000 })
-  const cargas = useQuery({ queryKey: ['master-cargas-mercado'], queryFn: lerCargasMercado, retry: false, staleTime: 2 * 60_000 })
+  const cargas = useQuery({ queryKey: ['master-cargas-mercado'], queryFn: lerCargasMercado, retry: false, refetchInterval: 2 * 60_000 })
   const atualizando = q.isFetching || turso.isFetching || publicadas.isFetching || cargas.isFetching
   const [todas, setTodas] = useState(false)
 
@@ -43,33 +44,34 @@ export default function RotinasEBases() {
   const est = publicadas.data ?? __BASES_ESTATICAS__
   const cargaHomologadas = cargas.data?.find((c) => c.base === 'homologadas')
   const cargaPca = cargas.data?.find((c) => c.base === 'pca')
-  const mercadoAte = maisRecente(est.mercado?.ate, cargaHomologadas?.atualizado_ate)
-  const pcaEm = maisRecente(est.pca?.coletado_em, cargaPca?.ultimo_sucesso)
-  const pcaDinamico = !!cargaPca?.ultimo_sucesso && pcaEm === cargaPca.ultimo_sucesso
+  const mercadoAte = est.mercado?.ate
+  const saude = saudeEditais(turso.data)
+  const pcaEm = cargaPca?.atualizado_ate ?? est.pca?.coletado_em
+  const pcaDinamico = !!cargaPca?.atualizado_ate
 
   const bases: Base[] = [
     {
-      id: 'oportunidades', nome: 'Oportunidades (editais)', data: turso.data?.ultimaColeta,
+      id: 'oportunidades', nome: 'Oportunidades (editais) · '+saude.texto, data: turso.data?.auditoria?.sucesso,
       detalhe: turso.isLoading ? 'Consultando o coletor…' : turso.isError ? mensagemErro(turso.error)
         : turso.data?.erro ? turso.data.erro : !turso.data?.configurado ? 'Coletor de editais (Turso) não configurado: veja Asaas e integrações.'
         : `${(turso.data.editais ?? 0).toLocaleString('pt-BR')} editais na base rápida${turso.data.abertos != null ? `, ${turso.data.abertos.toLocaleString('pt-BR')} abertos` : ''}${turso.data.coletaAgendada ? '' : ' · coleta automática desligada'}`,
       como: 'Automática: coleta do PNCP o dia todo (sete rodadas completas por dia: 1h, 7h, 10h, 13h, 16h, 19h e 22h).',
-      situacao: turso.isLoading ? 'neutro' : turso.data?.ultimaColeta ? avaliarData(turso.data.ultimaColeta, 0.25) : 'falha',
+      situacao: turso.isLoading ? 'neutro' : saude.situacao,
     },
     {
       id: 'precos', nome: 'Histórico de preços', data: null, aoVivo: true,
       detalhe: 'Consulta ao vivo a pesquisa de preços do Compras.gov a cada busca (com cache curto).',
-      como: 'Sempre atual: não depende de carga.', situacao: 'ok',
+      como: 'A data aparece em cada consulta. A disponibilidade da fonte não foi testada aqui.', situacao: 'neutro',
     },
     {
       id: 'catalogo', nome: 'Catálogo de materiais e serviços', data: s.catalogo?.atualizado_em,
       detalhe: s.catalogo ? `${s.catalogo.itens.toLocaleString('pt-BR')} itens${s.catalogo.erro ? ` · último erro: ${s.catalogo.erro}` : ''}` : 'Sem a tabela do catálogo neste banco.',
-      como: 'Automática: rotina a cada minuto.', situacao: s.catalogo ? avaliarData(s.catalogo.atualizado_em, 7) : 'neutro',
+      como: 'Agenda do catálogo em Rotinas agendadas.', situacao: s.catalogo ? avaliarData(s.catalogo.atualizado_em, 7) : 'neutro',
     },
     {
       id: 'contratos', nome: 'Contratos e fornecedores (Análise de empresas)', data: s.contratos?.ultima_coleta_em,
       detalhe: s.contratos ? `Contratos até ${formatarData(s.contratos.dia_mais_recente)}${s.fornecedores ? ` · ${s.fornecedores.empresas.toLocaleString('pt-BR')} fornecedores` : ''}${s.contratos.paginas_com_erro ? ` · ${s.contratos.paginas_com_erro} página(s) com erro: ${s.contratos.erro ?? ''}` : ''}` : 'Sem o coletor de contratos neste banco.',
-      como: 'Automática: rotina a cada 30 segundos.', situacao: s.contratos ? (s.contratos.ativa ? avaliarData(s.contratos.ultima_coleta_em, 1) : 'atencao') : 'neutro',
+      como: 'Agenda de contratos em Rotinas agendadas.', situacao: s.contratos ? (s.contratos.ativa && !s.contratos.paginas_com_erro ? avaliarData(s.contratos.ultima_coleta_em, 1) : 'atencao') : 'neutro',
     },
     {
       id: 'mercado', nome: 'Análise de mercado (homologações)', data: mercadoAte,
@@ -77,10 +79,15 @@ export default function RotinasEBases() {
       como: 'Automática: carga diária às 06:23 (GitHub Actions → "Atualizar Análise de mercado"), com os resultados do dia anterior pela API do Compras.gov. Cada carga publica o site de novo.', situacao: avaliarData(mercadoAte, 3),
     },
     {
+      id:'seges', nome:'Homologações · recorte SEGES', data:cargaHomologadas?.atualizado_ate,
+      detalhe:cargaHomologadas ? `${cargaHomologadas.linhas?.toLocaleString('pt-BR')} resultados. Última confirmação em ${formatarDataHora(cargaHomologadas.ultimo_sucesso)}.` : 'Sem confirmação da carga.',
+      como:'Recorte parcial independente do histórico mensal.', situacao:avaliarData(cargaHomologadas?.atualizado_ate,3)==='ok'?'atencao':'falha',
+    },
+    {
       id: 'pca', nome: 'Contratações futuras (PCA)', data: pcaEm,
       detalhe: pcaDinamico ? `${(cargaPca!.linhas ?? 0).toLocaleString('pt-BR')} itens na última carga confirmada`
         : est.pca ? `${est.pca.planos} planos e ${est.pca.itens.toLocaleString('pt-BR')} itens na amostra publicada` : 'Arquivo não encontrado no build.',
-      como: 'Automática: cargas às 7h, 10h, 13h, 16h, 19h, 22h e 1h (Integrações → Base da Análise de mercado); a consulta por órgão busca no PNCP na hora.', situacao: avaliarData(pcaEm, pcaDinamico ? 1 : 35),
+      como: 'Amostra parcial. Veja os horários do PCA na agenda abaixo. A consulta por órgão usa o PNCP.', situacao: avaliarData(pcaEm, 1)==='ok' ? 'atencao':'falha',
     },
     {
       id: 'empresas', nome: 'Participações das empresas (histórico)', data: est.empresas?.ate,
@@ -126,9 +133,16 @@ export default function RotinasEBases() {
       </div>
     </li>)}</ul>
 
+    {est.mercado?.totais && <details className="mb-4 rounded-lg border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">Resultados por mês e planos por exercício</summary>
+      <p className="my-2 text-xs text-muted-foreground">Arquivos publicados com o site. Dias com resultados não medem cobertura nacional. Os arquivos anuais podem coincidir com a carga dinâmica.</p>
+      <div className="grid gap-1 sm:grid-cols-2">{est.pca?.anuais?.map(a=><p key={a.ano}>PCA {a.ano} · {a.planos??'—'} planos · {a.itens?.toLocaleString('pt-BR')??'—'} itens</p>)}</div>
+      <div className="mt-3 grid gap-1 tabular-nums sm:grid-cols-2">{[...est.mercado.totais].reverse().map(m=><p key={m.mes}>{m.mes} · {m.resultados.toLocaleString('pt-BR')} resultados em {m.dias} dias</p>)}</div>
+    </details>}
+    <AuditoriaBase dados={s.coleta} turso={turso.data} />
     <h3 className="mb-2 flex items-center gap-2 font-semibold"><Clock className="h-4 w-4 text-primary" />Rotinas agendadas</h3>
     {s.rotinas === null ? <Aviso tipo="info">O agendador (pg_cron) não está disponível neste banco, então não há como conferir as rotinas daqui.</Aviso> : <>
-      <p className="mb-2 text-sm text-muted-foreground">{problemas.length ? `${problemas.length} rotina(s) pedem atenção.` : `Todas as ${rotinas.length} rotinas estão rodando.`} O banco guarda só as execuções do último dia.</p>
+      <p className="mb-2 text-sm text-muted-foreground">{problemas.length ? `${problemas.length} rotina(s) pedem atenção.` : `${rotinas.length} rotinas sem falha de agendamento detectada.`} O banco guarda só as execuções do último dia.</p>
       <ul className="divide-y rounded-lg border">{visiveis.map((r) => <LinhaRotina key={r.nome} r={r} />)}</ul>
       {ordenadas.length > visiveis.length || todas ? <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline" onClick={() => setTodas(!todas)}>
         <ChevronDown className={cn('h-4 w-4 transition-transform', todas && 'rotate-180')} />{todas ? 'Mostrar só as principais' : `Ver todas as ${ordenadas.length} rotinas`}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { emCache, excedeuLimite, guardarNoNavegador, usuarioLogado } from './protecao.js'
 import { cnpjBloqueado } from './bloqueio.js'
 import { comPropostas, propostasGuardadas } from './propostas-portal.js'
@@ -95,7 +96,7 @@ export function opcoesFiltro(linhas) {
   return { modalidades: contar('modalidade'), unidades: contar('unidade').slice(0, 20), municipios: contar('municipio').slice(0, 40) }
 }
 
-export function resumirLinhas(linhas) {
+export function resumirLinhas(linhas, inicio = 0) {
   const unidades = precosPorUnidade(linhas)
   const marcas = {}
   for (const l of linhas) if (l.marca) marcas[l.marca.toUpperCase()] = (marcas[l.marca.toUpperCase()] ?? 0) + 1
@@ -103,7 +104,7 @@ export function resumirLinhas(linhas) {
     total: linhas.length,
     unidades,
     marcas: Object.entries(marcas).map(([marca, n]) => ({ marca, n })).sort((a, b) => b.n - a.n).slice(0, 12),
-    compras: [...linhas].sort((a, b) => String(b.data).localeCompare(String(a.data))).slice(0, 300),
+    compras: [...linhas].sort((a, b) => String(b.data).localeCompare(String(a.data))).slice(inicio, inicio + 300),
   }
 }
 
@@ -128,20 +129,33 @@ export function urlCompras(tipo, codigo, filtros = {}, pagina = 1) {
   return `${BASE}/${caminho}?${p}`
 }
 
-async function buscarCompras(tipo, codigo, filtros) {
+export async function buscarCompras(tipo, codigo, filtros, consultar = fetch) {
+  const vistas = new Set()
+  let repetidas = 0, esperado = null
   const todas = []
   let paginas = 1
   for (let pagina = 1; pagina <= Math.min(paginas, MAX_PAGINAS); pagina++) {
-    const r = await fetch(urlCompras(tipo, codigo, filtros, pagina), { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-precos' }, signal: AbortSignal.timeout(25000) })
+    const r = await consultar(urlCompras(tipo, codigo, filtros, pagina), { headers: { Accept: 'application/json', 'User-Agent': 'licitaforce-precos' }, signal: AbortSignal.timeout(25000) })
     // A fonte responde 404 quando o item não tem compras no período: é resultado vazio, não falha.
     if (r.status === 404 && pagina === 1) return { todas: [], incompleto: false }
     if (!r.ok) throw Object.assign(new Error('A consulta de preços não respondeu. Tente novamente em instantes.'), { status: 502 })
     const j = await r.json()
     if (!Array.isArray(j.resultado)) throw Object.assign(new Error('A consulta de preços respondeu em formato inesperado.'), { status: 502 })
-    todas.push(...j.resultado)
-    paginas = Number(j.totalPaginas) || 1
+    if (!Number.isInteger(j.totalPaginas) || j.totalPaginas < 0 ||
+        (j.totalRegistros > 0 && !j.resultado.length) || (j.totalPaginas === 0 && j.resultado.length)) {
+      throw Object.assign(new Error('Paginação de preços inconsistente. Tente novamente.'), { status:502 })
+    }
+    if (pagina === 1) esperado = j.totalRegistros
+    for (const item of j.resultado) {
+      // Deduplicar só cópias idênticas, preservando vencedores e propostas distintos.
+      const chave = JSON.stringify(item)
+      if (vistas.has(chave)) { repetidas++; continue }
+      vistas.add(chave)
+      todas.push(item)
+    }
+    paginas = j.totalPaginas
   }
-  return { todas, incompleto: paginas > MAX_PAGINAS }
+  return { todas, incompleto: paginas > MAX_PAGINAS || repetidas > 0 || (esperado != null && esperado !== todas.length) }
 }
 
 export default async function handler(req, res) {
@@ -167,11 +181,14 @@ export default async function handler(req, res) {
     const base10 = await emCache('precos', `${tipo}|${codigo}|${exato ? 'x' : ''}|${uf}|${de}|${ate}`, 10 * 60_000, async () => {
       const { todas, incompleto } = await buscarCompras(tipo, codigo, { uf, de, ate, exato })
       const linhas = todas.map(linhaDeCompra).filter(precoValido).sort((a, b) => String(b.data).localeCompare(String(a.data)))
-      return { incompleto, linhas, opcoes: opcoesFiltro(linhas), pdm: pdmDasCompras(linhas) }
+      return { versao:createHash('sha256').update(JSON.stringify(linhas)).digest('hex'), consultadoEm:new Date().toISOString(), incompleto, linhas, opcoes: opcoesFiltro(linhas), pdm: pdmDasCompras(linhas) }
     })
     const filtros = lerFiltrosPreco(q)
     const filtradas = temFiltroPreco(filtros) ? filtrarLinhas(base10.linhas, filtros) : base10.linhas
-    const corpo = { tipo, codigo, exato, pdm: base10.pdm ?? null, incompleto: base10.incompleto, semFiltro: base10.linhas.length, opcoes: base10.opcoes, ...resumirLinhas(filtradas) }
+    const inicio = Number(q.inicio ?? 0)
+    if (!Number.isInteger(inicio) || inicio < 0 || inicio >= MAX_PAGINAS * 500)
+      return res.status(400).json({ error:'Posição inválida.' })
+    const corpo = { versao:base10.versao, consultadoEm:base10.consultadoEm, tipo, codigo, exato, pdm: base10.pdm ?? null, incompleto: base10.incompleto, semFiltro: base10.linhas.length, opcoes: base10.opcoes, ...resumirLinhas(filtradas, inicio) }
     // Inclui propostas já disponíveis no LicitaForce na própria resposta do histórico.
     const guardadas = await propostasGuardadas(base, anon, token, corpo.compras.map((c) => c.idCompra))
     guardarNoNavegador(res, 60)

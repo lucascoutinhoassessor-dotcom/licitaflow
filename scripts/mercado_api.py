@@ -60,6 +60,14 @@ def baixar_json(url: str, tentativas: int = 4, espera: float = 5.0):
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
+            if e.code == 429:
+                # O servidor pode pedir uma pausa maior que a duração do job.
+                # Não insista nem passe à próxima faixa nesse caso.
+                atraso = e.headers.get('Retry-After', '') if e.headers else ''
+                if not atraso.isdigit() or int(atraso)>120 or n == tentativas-1:
+                    raise
+                time.sleep(max(int(atraso), espera * 2 ** n))
+                continue
             if e.code == 404:
                 return None
             if n == tentativas - 1:
@@ -67,7 +75,7 @@ def baixar_json(url: str, tentativas: int = 4, espera: float = 5.0):
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
             if n == tentativas - 1:
                 raise
-        time.sleep(espera * (n + 1))
+        time.sleep(espera * 2 ** n)
 
 
 def _pagina_unica(dia: date, de: float, ate: float, pagina: int = 1, extra: dict | None = None) -> dict:
@@ -77,6 +85,9 @@ def _pagina_unica(dia: date, de: float, ate: float, pagina: int = 1, extra: dict
     d = baixar_json(f'{API}?{q}')
     if not isinstance(d, dict) or not isinstance(d.get('resultado'), list):
         raise ValueError(f'Resposta inesperada da API em {dia} ({de}–{ate})')
+    n = d.get('totalRegistros')
+    if type(n) is not int or n < len(d['resultado']) or (n and not d['resultado']):
+        raise ValueError(f'Total incompatível em {dia}')
     return d
 
 
@@ -104,6 +115,18 @@ def resultados_do_dia(dia: date) -> tuple[list[dict], int]:
     A paginação da API não é estável: num dia com 5.844 resultados, as 12 páginas trouxeram 637 repetidos e deixaram
     outros tantos de fora. Por isso cada consulta é dividida pela faixa de valor homologado até vir em uma página."""
     todos: dict = {}
+    esperado = None
+
+    def registrar(r):
+        chave = (r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))
+        if None in chave or (r.get('dataResultadoPncp') or '')[:10] != dia.isoformat():
+            raise ValueError(f'Identificação ou data inválida em {dia}')
+        anterior = todos.get(chave)
+        def revisao(item):
+            return item.get('dataAtualizacaoPncp') or item.get('dataInclusaoPncp') or ''
+        if anterior is None or revisao(r) > revisao(anterior):
+            todos[chave] = r
+
     faixas = [(0.0, 1e13)]
     consultas = 0
     while faixas:
@@ -113,20 +136,24 @@ def resultados_do_dia(dia: date) -> tuple[list[dict], int]:
         if consultas > 600:
             raise ValueError(f'Consultas demais em {dia}')
         total = d.get('totalRegistros') or 0
+        if esperado is None:
+            esperado = total
         if total > len(d['resultado']):
             if ate - de < 0.02:
                 # Centenas de resultados com o mesmo valor (itens repetidos de uma ata): separa pelo porte do fornecedor e,
                 # se ainda não couber, percorre as páginas tirando os repetidos.
                 for r in _mesmo_valor(dia, de, ate, total):
-                    todos[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
+                    registrar(r)
                 continue
             meio = round((de * ate) ** 0.5 if de > 0 else min(ate / 2, 1000.0), 2)
             meio = min(max(meio, de + 0.01), ate - 0.01)
             faixas += [(de, meio), (meio, ate)]
             continue
         for r in d['resultado']:
-            todos[(r.get('numeroControlePNCPCompra'), r.get('numeroItemPncp'), r.get('sequencialResultado'))] = r
-    return list(todos.values()), len(todos)
+            registrar(r)
+    if len(todos) != esperado:
+        raise ValueError(f'Cobertura divergente em {dia}: {len(todos)} chaves únicas de {esperado} resultados')
+    return list(todos.values()), esperado
 
 
 def ativo(r: dict) -> bool:
@@ -225,6 +252,10 @@ def coletar(de: date, ate: date, refazer: bool = False, so_dias: list[date] | No
             linhas, total = resultados_do_dia(dia)
             estado = gravar_dia(resumir_dia(dia, linhas, total))
             log.append(f'{dia} {total} resultados em {time.time() - t0:.0f}s: {estado}')
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                raise
+            log.append(f'{dia} ERRO: HTTP {e.code}')
         except Exception as e:  # um dia com erro não derruba os outros; fica para a próxima rodada
             log.append(f'{dia} ERRO: {str(e)[:200]}')
         print(log[-1], flush=True)
@@ -501,18 +532,48 @@ def publicar_empresas(meses: list[str], hoje: date | None = None) -> dict:
     return {'gravados': gravados, 'pulados': pulados, 'empresas_mes': empresas}
 
 
+def conferir_leituras(log):
+    problemas = [linha for linha in log if ' ERRO:' in linha or 'mantido (' in linha]
+    if problemas:
+        raise RuntimeError(f'Leituras não confirmadas ({len(problemas)}): ' + '; '.join(problemas[:5]))
+
+
+def dias_ausentes(mes: str, hoje: date) -> list[date]:
+    primeiro = date.fromisoformat(mes + '-01')
+    fim = min(hoje, date(primeiro.year + primeiro.month // 12, primeiro.month % 12 + 1, 1))
+    faltam = []
+    for n in range((fim - primeiro).days):
+        d = primeiro + timedelta(n)
+        resumo = ler_dia(arquivo_dia(d))
+        if not resumo or resumo.get('dia') != d.isoformat() or type(resumo.get('total_api')) is not int:
+            faltam.append(d)
+    return faltam
+
+
 def diario() -> None:
     hoje = hoje_brt()
-    ontem = hoje - timedelta(1)
-    # Completa o que faltar na janela e relê os últimos dias, que o governo ainda completa.
-    coletar(date.fromisoformat(meses_a_refazer(hoje)[0] + '-01'), ontem)
-    coletar(None, None, refazer=True, so_dias=sorted({hoje - timedelta(n) for n in (*range(1, DIAS_RELIDOS + 1), 14, 21)}))
-    limpar_antigos(hoje)
+    # Uma partição histórica perdida não pode disparar três anos de consultas.
+    janela = meses_entre(inicio_janela(hoje), hoje)
+    meses = janela[-MESES_ABERTOS:]
+    reler = {hoje - timedelta(n) for n in (*range(1, DIAS_RELIDOS + 1), 14, 21)}
+    faltas = {d for mes in meses for d in dias_ausentes(mes, hoje)}
+    # Mesmo orçamento diário: não baixa ontem duas vezes. Guarda dias válidos para retomada.
+    prioritarios = sorted(faltas, reverse=True) + sorted(reler - faltas, reverse=True)
+    log = coletar(None, None, refazer=True, so_dias=prioritarios[:13])
+    conferir_leituras(log)
+    pendentes = [d for mes in meses for d in dias_ausentes(mes, hoje)]
+    if pendentes:
+        raise RuntimeError(f'Faltam {len(pendentes)} dias. Primeiro dia pendente: {pendentes[0]}')
+    antigos = [m for m in janela[:-MESES_ABERTOS] if not arquivo_mes(m).exists()]
+    if antigos:
+        print('::warning::Meses históricos pendentes: ' + ', '.join(antigos), flush=True)
     pasta = Path(os.environ.get('MERCADO_ITENS_CACHE', '/tmp/compra-item-seges'))
-    meses = meses_a_refazer(hoje)
     itens = baixar_itens_seges(meses_para_catalogo(date.fromisoformat(meses[0] + '-01'), hoje), pasta)
     print(json.dumps(publicar(hoje, itens, meses), ensure_ascii=False))
-    print(json.dumps(publicar_empresas(meses, hoje), ensure_ascii=False))
+    empresas = publicar_empresas(meses, hoje)
+    print(json.dumps(empresas, ensure_ascii=False))
+    if empresas['pulados']:
+        raise RuntimeError('Índice de empresas incompleto')
 
 
 if __name__ == '__main__':
@@ -523,7 +584,7 @@ if __name__ == '__main__':
     x = a.parse_args()
     if x.acao == 'coletar':
         log = coletar(date.fromisoformat(x.de), date.fromisoformat(x.ate), x.refazer)
-        sys.exit(1 if log and all('ERRO' in l for l in log) else 0)
+        conferir_leituras(log)
     elif x.acao == 'publicar':
         hoje = hoje_brt()
         meses = x.meses.split(',') if x.meses else meses_a_refazer(hoje)

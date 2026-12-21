@@ -11,7 +11,7 @@ import { SeletorEmpresa, useEmpresaPadrao } from '@/components/Situacoes'
 import { useOrg } from '@/providers/OrgProvider'
 import { useLista } from '@/hooks/useDados'
 import { useAdicionarOportunidade } from '@/hooks/useAdicionarOportunidade'
-import { rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
+import { dataPncp, rotaOportunidade, type CompraPNCP } from '@/lib/pncp'
 import { normalizarSelecoes, comUfs, filtrosExtras, MODALIDADES, nomeModoDisputa, atualizarPeriodoRapido, PERIODOS_ABERTURA, PERIODOS_PUBLICACAO, periodoAbertura, periodoEntre, periodoPublicacao, periodoRapidoDe, resumoFiltros, ufsDe, validarFiltros, type FiltrosOportunidades as Filtros } from '@/lib/filtrosOportunidades'
 import {buscaHistorica,pesquisarIndice,pesquisarOrgaos,type ResultadoIndice} from '@/lib/buscaIndice'
 import CategoriasObjeto from '@/components/CategoriasObjeto'
@@ -207,28 +207,33 @@ export default function Oportunidades() {
         {q.isFetching?<p className="text-sm text-muted-foreground">Pesquisando...</p>:q.isError?<div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><p>{q.error.message}</p><Button tamanho="sm" variante="contorno" onClick={()=>q.refetch()}>Tentar novamente</Button></div>:<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{resultadoFiltrado?`${lista.length} oportunidades nesta página`:q.data?.totalLimitado?`Mais de ${(q.data.totalRegistros).toLocaleString('pt-BR')} oportunidades encontradas`:<>{(q.data?.totalRegistros??0).toLocaleString('pt-BR')} {(q.data?.totalRegistros??0)===1?'oportunidade encontrada':'oportunidades encontradas'}</>}</p>
           <BotaoInverterOrdem invertido={!!consulta.inverter} aoMudar={inverter=>{const novo={...consulta,inverter};setF(v=>({...v,inverter}));setPagina(1);setConsulta(novo)}}
             normal={consulta.situacao==='abertas'?'Mais próximas primeiro':'Mais recentes primeiro'} inverso={consulta.situacao==='abertas'?'Mais distantes primeiro':'Mais antigas primeiro'} /></div>}
-        {catalogo?.ultima_coleta_em&&<p className="text-xs text-muted-foreground">Base atualizada em {new Date(catalogo.ultima_coleta_em).toLocaleString('pt-BR')}.</p>}
+        {catalogo?.ultima_coleta_em&&<p className="text-xs text-muted-foreground">Última leitura confirmada em {new Date(catalogo.ultima_coleta_em).toLocaleString('pt-BR')}.</p>}
         {catalogo&&!catalogo.carga_inicial_concluida&&<p className="text-sm text-muted-foreground">A base está recebendo a carga inicial. {catalogo.editais_indexados.toLocaleString('pt-BR')} editais já estão disponíveis; a cobertura ainda é parcial.</p>}
-        {q.data?.totalLimitado&&<p className="text-xs text-muted-foreground">Para ver todas, reduza o período ou use palavra-chave, UF ou órgão.</p>}
+        {q.data?.totalLimitado&&<p className="text-xs text-muted-foreground">Contagem limitada. Avance pelas páginas ou refine a busca por período, palavra-chave, UF ou órgão.</p>}
         {(q.data?.historico||(consulta&&buscaHistorica(consulta)))&&catalogo?.fonte==='turso'&&<p className="text-xs text-muted-foreground">Inclui editais encerrados (últimos 3 anos, sem dispensa e inexigibilidade; os itens só aparecem na página do edital).{catalogo.historico_ate==='pendente'?' O histórico começa a ser carregado hoje; por enquanto há só os encerrados dos últimos dias.':catalogo.historico_ate?` O histórico ainda está sendo carregado e vai, por enquanto, até editais publicados em ${new Date(`${catalogo.historico_ate}T12:00:00`).toLocaleDateString('pt-BR')}.`:''}</p>}
         {catalogo?.aviso&&<p className="text-xs text-muted-foreground">{catalogo.aviso}</p>}
         {(q.data?.detalhesPendentes??0)>0&&<p className="text-sm text-muted-foreground">Os filtros por item consideram os detalhes já coletados. Há {q.data?.detalhesPendentes} editais com detalhes em atualização.</p>}
       </div>
       {podeEditar&&lista.length>0&&<details className="mb-4 rounded-lg border bg-card p-3"><summary className="cursor-pointer text-sm">Empresa para importação</summary><div className="mt-3"><SeletorEmpresa id="busca-empresa" valor={empresaId} aoMudar={setEmpresaId} /></div></details>}
       {!q.isFetching&&!q.isError&&lista.length===0?<Vazio titulo="Nenhuma oportunidade encontrada" texto={catalogo&&!catalogo.carga_inicial_concluida?"A carga inicial continua em segundo plano. A quantidade disponível ainda pode aumentar.":"Experimente outro termo ou amplie a UF, as modalidades e o período."} />:<div className="space-y-3">{visiveis.map(c=>{
+        const prazo = dataPncp(c.dataEncerramentoProposta)
         const existente=processos.data?.find(p=>p.empresa_id===empresaId&&p.pncp_controle===c.numeroControlePNCP)
         return <Card key={c.numeroControlePNCP} className="p-4">
           <h2 className="line-clamp-2 break-words text-sm font-semibold sm:text-base"><Link to={rotaOportunidade(c)} state={{compra:c}} className="text-sky-700 underline-offset-2 hover:underline dark:text-sky-300">{c.modalidadeNome} Nº {codigoComprasnet(c)?.numero??c.numeroCompra} – {c.orgaoEntidade.razaoSocial} / {c.unidadeOrgao.ufSigla}</Link></h2>
           <p className="mt-1 line-clamp-2 break-words text-sm text-muted-foreground">{c.objetoCompra}</p>
           <CategoriasObjeto objeto={c.objetoCompra} className="mt-2" />
           <div className="mt-2.5 flex flex-wrap items-center gap-2"><Badge cor="verde">{c.modalidadeNome}</Badge>{c.srp===true&&<Badge cor="azul">Registro de preço</Badge>}{nomeModoDisputa(c.modoDisputaId)&&<Badge>{nomeModoDisputa(c.modoDisputaId)}</Badge>}{c.materialOuServico&&<Badge title={c.tipoEstimado?'Deduzido pelo objeto do edital; confirme nos itens.':undefined}>{c.materialOuServico==='M'?'Material':c.materialOuServico==='S'?'Serviço':'Material e serviço'}{c.tipoEstimado?' (estimado)':''}</Badge>}<Badge>{c.valorTotalEstimado?formatarMoeda(c.valorTotalEstimado):'Valor não divulgado'}</Badge></div>
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{c.dataEncerramentoProposta&&new Date(c.dataEncerramentoProposta).getTime()<Date.now()?<><span className="font-semibold">Disputa em {new Date(c.dataEncerramentoProposta).toLocaleDateString('pt-BR')}</span><Badge>Encerrado</Badge></>:<ContagemDisputa data={c.dataEncerramentoProposta} />}</div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{c.situacaoCompraId != null && c.situacaoCompraId !== 1
+            ? <Badge>{c.situacaoCompraNome || ({2:'Revogada',3:'Anulada',4:'Suspensa'} as Record<number,string>)[c.situacaoCompraId] || 'Consulte a situação no PNCP'}</Badge>
+            : !prazo ? <Badge>Prazo não informado</Badge> : Date.parse(prazo)<=Date.now()
+            ? <><span className="font-semibold">Disputa em {new Date(prazo).toLocaleDateString('pt-BR',{ timeZone:'America/Sao_Paulo' })}</span><Badge>Encerrado</Badge></>
+            : <ContagemDisputa data={prazo} />}</div>
           <div className="mt-2 flex flex-wrap gap-2"><Badge className="gap-1.5"><IconePortal id={portalCompra(c)[0]} nome={portalCompra(c)[1]} />{portalCompra(c)[1]}</Badge><Badge>{c.unidadeOrgao.municipioNome}/{c.unidadeOrgao.ufSigla}</Badge><CodigoComprasnet compra={c} /></div>
           <div className="mt-3 flex flex-wrap items-center gap-3"><CompartilharOportunidade compra={c} permiteFonteOficial={recursos.estado('recurso-abrir-edital-portal') === 'liberado'} />{recursos.estado('recurso-ver-itens-edital')==='liberado'&&<Link to={`${rotaOportunidade(c)}#itens`} state={{compra:c}} className="inline-flex h-8 items-center gap-2 rounded-full border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"><Package className="h-4 w-4" />Ver itens</Link>}{existente?<Link className="text-sm text-primary hover:underline" to={`/app/processos/${existente.id}`}>Abrir processo</Link>:podeEditar&&<RecursoLiberado id="recurso-importar-oportunidade"><Button tamanho="sm" disabled={processos.isLoading||processos.isError||importacao.ocupado} onClick={()=>importar(c)}>Adicionar aos processos</Button></RecursoLiberado>}</div>
         </Card>
       })}</div>}
       {processos.isError&&<p role="alert" className="mt-3 text-sm text-destructive">Não foi possível verificar os processos já importados. <button className="underline" onClick={()=>processos.refetch()}>Tentar novamente</button></p>}
-      {totalPaginas>1&&<div className="mt-5 flex items-center justify-between gap-2"><Button variante="contorno" disabled={pagina<=1} onClick={()=>setPagina(p=>p-1)}>Anterior</Button><span className="text-sm">{pagina} / {totalPaginas}</span><Button variante="contorno" disabled={pagina>=totalPaginas} onClick={()=>setPagina(p=>p+1)}>Próxima</Button></div>}
+      {totalPaginas>1&&<div className="mt-5 flex items-center justify-between gap-2"><Button variante="contorno" disabled={pagina<=1} onClick={()=>setPagina(p=>p-1)}>Anterior</Button><span className="text-sm">{q.data?.totalLimitado ? `Página ${pagina}` : `${pagina} / ${totalPaginas}`}</span><Button variante="contorno" disabled={pagina>=totalPaginas} onClick={()=>setPagina(p=>p+1)}>Próxima</Button></div>}
     </>}
     </>}
   </>

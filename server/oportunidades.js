@@ -13,7 +13,8 @@ import { gunzipSync } from 'node:zlib'
 //   GET  ?acao=turso-logs&tipo=&horas=&usuario=&busca=&antes= (master)         → logs de uso dos clientes
 import { emCache, usuarioLogado, excedeuLimite } from './protecao.js'
 import { consultarLogs, registrarLogs } from './logs-uso.js'
-import { BloqueioTurso, buscarTurso, clienteTurso, coletarRodada, CotaTurso, fetchPncp, FiltroInvalido, iminenciaPCPTurso, itensTurso, nivelConhecido, orgaosTurso, situacaoTurso } from './turso.js'
+import { novoReparo } from './auditoria-coleta.js'
+import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coletarRodada, CotaTurso, fetchPncp, FiltroInvalido, iminenciaPCPTurso, itensTurso, nivelConhecido, orgaosTurso, situacaoTurso } from './turso.js'
 import { peloMenos } from './turso-cota.js'
 import { modalidadesResumo, perfilHoje, resumoHoje } from './turso.js'
 
@@ -36,7 +37,7 @@ export function resultadoDaColetaManual(feitos) {
   const relevantes = registros.filter(r => r.etapa === 'atualizacao' || r.etapa === 'publicacoes-recentes')
   const lidas = relevantes.filter(r => Number.isInteger(r.pagina) && !r.erro && !r.pausado)
   const gravados = lidas.reduce((n, r) => n + (Number(r.gravados) || 0), 0)
-  const motivo = registros.some(r => r.pausado) ? 'pausa' : registros.some(r => r.cota === 'parado' || r.pulada) ? 'cota' : relevantes.some(r => r.erro) ? 'fonte' : !lidas.some(r => r.etapa === 'atualizacao') ? 'tempo' : null
+  const motivo = registros.some(r => r.pausado) ? 'pausa' : registros.some(r => r.cota === 'parado' || r.pulada) ? 'cota' : relevantes.some(r => r.erro || r.invalidos) ? 'fonte' : !lidas.some(r => r.etapa === 'atualizacao') ? 'tempo' : null
   if (!lidas.length) return { p_estado: 'na_fila', p_motivo: motivo, p_gravados: 0 }
   return { p_estado: motivo ? 'parcial' : 'concluida', p_motivo: motivo, p_gravados: gravados }
 }
@@ -120,6 +121,32 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       const ehMaster = async () => {
         const r = await fetcher(`${base}/rest/v1/rpc/is_platform_admin`, { method: 'POST', headers: { apikey: anon, Authorization: token, 'Content-Type': 'application/json' }, body: '{}' })
         return (await r.json().catch(() => false)) === true
+      }
+
+      if (acao === 'turso-reparo') {
+        if (req.method !== 'POST') return res.status(405).json({ error:'Método não permitido' })
+        const usuario = await sessao()
+        if (!usuario || !await ehMaster()) return res.status(403).json({ error:'Acesso restrito ao master' })
+        if (!turso) return res.status(503).json({ error:'Catálogo indisponível' })
+        if (excedeuLimite('turso-reparo', usuario, 10)) return res.status(429).json({ error:'Aguarde um minuto.' })
+        const { operacao, periodo, modalidade, intervalo = 5 } = req.body ?? {}
+        const [atual] = await turso.consultar("select valor from coleta_estado where chave='reparo'")
+        const tarefa = atual && JSON.parse(atual.valor)
+        let nova
+        if (operacao === 'iniciar' && (!tarefa || tarefa.estado === 'concluido')) {
+          nova = novoReparo(periodo, modalidade, MODALIDADES_HISTORICO)
+          if (!nova || ![1,5,15,30,60].includes(intervalo)) return res.status(400).json({ error:'Informe um mês ou ano do histórico e uma modalidade disponível.' })
+          nova.intervalo = intervalo
+        } else if (operacao === 'pausar' && tarefa?.estado === 'pendente') {
+          nova = { ...tarefa, estado:'pausado' }
+        } else if (operacao === 'retomar' && ['pausado','falha'].includes(tarefa?.estado)) {
+          nova = { ...tarefa, estado:'pendente', falhas:0, tentarEm:null }
+        } else return res.status(409).json({ error:'Confira a tarefa em andamento.' })
+        const [ok] = await turso.consultar(`insert into coleta_estado(chave,valor,atualizado_em) values('reparo',?,datetime('now'))
+          on conflict(chave) do update set valor=excluded.valor,atualizado_em=excluded.atualizado_em where coleta_estado.valor=? returning chave`,
+          [JSON.stringify(nova), atual?.valor ?? null])
+        if (!ok) return res.status(409).json({ error:'O progresso mudou. Atualize e tente novamente.' })
+        return res.status(200).json(nova)
       }
 
       if(acao==='turso-cobertura'){

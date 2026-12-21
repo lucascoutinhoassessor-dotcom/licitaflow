@@ -98,11 +98,15 @@ async function listaPncp(url, fetcher, sinal) {
 function itemPca(d, plano, cnpj, ano) {
   if (String(d?.cnpj) !== cnpj || Number(d?.anoPca) !== ano || Number(d?.sequencialPca) !== plano.seq) return null
   const n = Number(d.numeroItem)
-  const descricao = texto(d.descricao, 2048) || (plano.validarUf ? texto(d.pdmDescricao, 2048) : '')
+  const individual = texto(d.descricao, 2048) || (plano.validarUf ? texto(d.pdmDescricao, 2048) : '')
+  const descricao = individual || (plano.validarUf ? texto(d.grupoContratacaoNome,2048) || texto(d.classificacaoSuperiorNome,2048) : '')
   if (!Number.isSafeInteger(n) || n <= 0 || !descricao) return null
   return {
     id: `${cnpj}/${ano}/${plano.seq}/${n}`, cnpj, orgao: plano.orgao, esfera: plano.esfera, unidade: plano.unidade,
     ...(plano.validarUf ? { uf: plano.uf, pdmDescricao: texto(d.pdmDescricao, 255) || null } : {}),
+    ...(!individual ? {descricaoDoGrupo:true} : {}),
+    ...(d.dataAtualizacao ? {dataAtualizacao: texto(d.dataAtualizacao,40)} : {}),
+    ...(plano.codigoUnidade ? {codigoUnidade:plano.codigoUnidade} : {}),
     numero: n, plano: plano.seq, ano, descricao, categoria: texto(d.categoriaItemPcaNome) || null,
     classificacao: texto(d.classificacaoSuperiorNome) || null, grupo: texto(d.grupoContratacaoNome) || null,
     dataDesejada: dataCivil(d.dataDesejada), quantidade: numeroPositivo(d.quantidade), medida: texto(d.unidadeFornecimento, 60) || null,
@@ -255,7 +259,7 @@ export function criarHandlerPca({ env = process.env, fetcher = fetch, validar = 
         const candidato = dinamico ? prepararIndicePca(dinamico.indice) : null
         const indice = combinarIndicePcaAno(combinarIndicePcaAno(candidato,padrao,f.ano,hoje),lote,f.ano,hoje)
         if (f.orgaoSelecionado) {
-          const indexado = buscarIndicePca(indice, { ...f, nomeOrgao:f.orgaoSelecionado,limiteItens:72 }, hoje)
+          const indexado = buscarIndicePca(indice, { ...f, nomeOrgao:f.orgaoSelecionado,limiteItens:500 }, hoje)
           if (indexado.orgaos.some(o=>o.encontrados>0)) return res.json(indexado)
 
           if (excedeuLimite('mercado-pca-por-nome', usuario, 6, 5 * 60_000)) return res.status(429).json({ error:'Muitas consultas de órgãos no PNCP. Aguarde e tente novamente.' })

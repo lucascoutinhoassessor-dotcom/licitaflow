@@ -49,7 +49,7 @@ export default function TursoStatus() {
     <Card className="mb-6 space-y-3 p-5">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex min-w-0 flex-1 items-center gap-2 font-semibold"><Database className="h-4 w-4 text-sky-400" />Base rápida de dados brutos (Turso)</h2>
-        {s && <Badge cor={s.bloqueado ? 'vermelho' : s.configurado && s.coletaAgendada ? 'verde' : 'amarelo'}>{s.bloqueado ? 'Bloqueada pelo Turso' : !s.configurado ? 'Não conectada' : s.coletaAgendada ? 'Coletando' : 'Conectada, coleta parada'}</Badge>}
+        {s && <Badge cor={s.bloqueado ? 'vermelho' : s.configurado && s.coletaAgendada && s.ultimaColeta && Date.now()-Date.parse(s.ultimaColeta)<1800000 && s.historicoCompletoEm ? 'verde' : 'amarelo'}>{s.bloqueado ? 'Bloqueada pelo Turso' : !s.configurado ? 'Não conectada' : s.coletaAgendada ? 'Agendamento ativo' : 'Conectada, coleta parada'}</Badge>}
       </div>
       <AtualizacaoManualEditais disponivel={!!s?.configurado && s.coletaAgendada && !s.bloqueado && s.cota?.nivel !== 'parado'} consultandoColetor={q.isPending} />
       <section className="space-y-2 rounded-lg border p-3" aria-labelledby="titulo-rodadas-automaticas">
