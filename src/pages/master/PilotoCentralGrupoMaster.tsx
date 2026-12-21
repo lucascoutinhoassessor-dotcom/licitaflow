@@ -25,7 +25,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
     try {
       const r=await chamada(operacao)
       const status=operacao==='status'?r:await chamada('status')
-      if(!status?.estado||!Object.hasOwn(estados,status.estado))throw new Error('Status não confirmado')
+      if(!status?.estado||!Object.prototype.hasOwnProperty.call(estados,status.estado))throw new Error('Status não confirmado')
       setVista(status)
     } catch {
       setVista(undefined);setErro(true)
