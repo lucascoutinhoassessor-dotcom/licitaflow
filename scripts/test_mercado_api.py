@@ -111,7 +111,14 @@ class Publicacao(unittest.TestCase):
     def test_compra_de_valor_absurdo_fica_fora_das_somas(self):
         linhas = [res(), res(controle='08755269000190-1-000006/2026', idCompra='1', orgaoEntidadeCnpj='08755269000190', valor=108_720_000_000.0)]
         m.gravar_dia(m.resumir_dia(date(2026, 11, 3), linhas, 2))
-        m.publicar(date(2026, 12, 11), meses=['2026-11'])
+        from unittest.mock import patch
+        respostas = {
+            m.PNCP_ORGAO.format('08755269000190'): {'esferaId': 'M', 'poderId': 'E'},
+            m.PNCP_COMPRA.format('08755269000190', '2026', 6): {'modalidadeNome': 'Credenciamento'},
+        }
+        with patch.object(m, 'baixar_json', side_effect=lambda url, **kwargs: respostas[url]) as baixar:
+            m.publicar(date(2026, 12, 11), meses=['2026-11'])
+        self.assertEqual({chamada.args[0] for chamada in baixar.call_args_list}, set(respostas))
         d = self.mes('2026-11')['dias'][0]
         self.assertEqual((d['amount'], d['outcomes']), ('100.00000000', 2))
         self.assertEqual(d['suspeitas'], {'compras': 1, 'valor': '108720000000.00'})
