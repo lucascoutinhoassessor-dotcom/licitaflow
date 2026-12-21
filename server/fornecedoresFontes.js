@@ -165,6 +165,24 @@ export function extrairJson(texto) {
 const URL_OK = (u) => { try { const x = new URL(urlFornecedoresPublica(u) ?? ''); return /^https?:$/.test(x.protocol) && !/^(localhost|127\.|10\.|192\.168\.|0\.)/.test(x.hostname) ? x.toString().slice(0, 500) : null } catch { return null } }
 const num = (v) => { const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/[^\d.,-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null }
 export const dominio = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase() } catch { return null } }
+const dominiosCompartilhados = ['alibaba.com', '1688.com', 'aliexpress.com', 'made-in-china.com', 'globalsources.com', 'indiamart.com', 'dhgate.com', 'europages.com', 'mercadolivre.com.br', 'mercadolibre.com', 'amazon.com', 'amazon.com.br', 'shopee.com.br']
+const enderecoComparavel = (u) => {
+  try {
+    const x = new URL(u)
+    x.hostname = dominio(u)
+    x.hash = ''
+    return x.href
+  } catch { return null }
+}
+function origemWebConfirmada(f, r) {
+  const endereco = enderecoComparavel(f?.fonte_url)
+  if (!endereco) return false
+  if (r.fontes.some((url) => enderecoComparavel(url) === endereco)) return true
+  const host = dominio(endereco)
+  if (dominiosCompartilhados.some((compartilhado) => host === compartilhado || host.endsWith('.' + compartilhado))) return false
+  // Se o Google ocultou a URL final, o domínio atribuído só corrobora um site próprio.
+  return host === dominio(f.site) && (r.dominiosAtribuidos ?? []).includes(host)
+}
 
 /** Normaliza um fornecedor vindo da internet. Tudo que veio da página é "declarado"; compatibilidade é "estimada". */
 export function normalizarWeb(f, { fontesGrounding = [] } = {}) {
@@ -254,17 +272,22 @@ async function webGemini({ propria, prompt, fetcher }) {
   if (!j) throw resumirFalhasGemini(falhas) ?? ultimo
   const c = j?.candidates?.[0]
   const texto = (c?.content?.parts ?? []).map((p) => p.text ?? '').join('')
-  const fontes = (c?.groundingMetadata?.groundingChunks ?? []).map((g) => {
+  const fontes = [], dominiosAtribuidos = []
+  for (const g of c?.groundingMetadata?.groundingChunks ?? []) {
     let uri
-    try { uri = new URL(g?.web?.uri) } catch { return null }
-    if (uri.protocol !== 'https:' || uri.hostname !== 'vertexaisearch.cloud.google.com' || uri.username || uri.password) return URL_OK(g?.web?.uri)
-    const titulo = String(g?.web?.title ?? '').trim().toLowerCase()
-    // Nos redirecionamentos opacos o título só pode representar domínio se tiver esse formato.
-    return /^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(titulo) ? URL_OK(`https://${titulo}`)?.replace(/\/$/, '') : null
-  }).filter(Boolean)
+    try { uri = new URL(g?.web?.uri) } catch { continue }
+    if (uri.protocol === 'https:' && uri.hostname === 'vertexaisearch.cloud.google.com' && !uri.username && !uri.password) {
+      const titulo = String(g?.web?.title ?? '').trim().toLowerCase()
+      // Nos redirecionamentos opacos o título só pode representar domínio se tiver esse formato.
+      if (/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(titulo) && URL_OK(`https://${titulo}`)) dominiosAtribuidos.push(dominio(`https://${titulo}`))
+    } else {
+      const publica = URL_OK(g?.web?.uri)
+      if (publica) fontes.push(publica)
+    }
+  }
   const consultas = (c?.groundingMetadata?.webSearchQueries ?? []).filter((q) => typeof q === 'string' && q.trim()).length
   const u = j?.usageMetadata ?? {}
-  return { texto, fontes, pesquisou: consultas > 0 || fontes.length > 0, tokens_entrada: u.promptTokenCount ?? 0, tokens_saida: u.candidatesTokenCount ?? 0, consultas }
+  return { texto, fontes, dominiosAtribuidos, pesquisou: consultas > 0 || fontes.length > 0 || dominiosAtribuidos.length > 0, tokens_entrada: u.promptTokenCount ?? 0, tokens_saida: u.candidatesTokenCount ?? 0, consultas }
 }
 
 /** Claude com a ferramenta de pesquisa na web. */
@@ -303,7 +326,7 @@ export async function pesquisarWeb({ ia, interpretacao, escopo, modo, uf, pedido
     if (!r.pesquisou) throw erro(502, 'Não houve confirmação da pesquisa na internet.')
     const j = extrairJson(r.texto)
     if (!j || !Array.isArray(j.fornecedores)) throw erro(502, 'A pesquisa na internet não devolveu uma lista legível.')
-    const comFonte = j.fornecedores.map((f) => normalizarWeb(f, { fontesGrounding: r.fontes })).filter((f) => f?.fonte_na_busca)
+    const comFonte = j.fornecedores.map((f) => normalizarWeb(f)).filter((f) => origemWebConfirmada(f, r)).map((f) => ({ ...f, fonte_na_busca: true }))
     if (j.fornecedores.length && !comFonte.length) throw erro(502, 'Os fornecedores retornados não têm fonte confirmada na pesquisa.')
     const vistos = new Set()
     const fornecedores = comFonte.filter((f) => escopo === 'ambos' || (!!f.pais && f.nacional === (escopo === 'nacional'))).filter((f) => {
@@ -311,7 +334,7 @@ export async function pesquisarWeb({ ia, interpretacao, escopo, modo, uf, pedido
       if (vistos.has(k)) return false
       vistos.add(k); return true
     }).slice(0, 10)
-    return { fornecedores, fontes: [...new Set(r.fontes)].slice(0, 30), mensagem_cotacao_en: String(j.mensagem_cotacao_en ?? '').replace(/\u0000/g, '').trim().slice(0, 2500), uso: { tokens_entrada: r.tokens_entrada, tokens_saida: r.tokens_saida, consultas: r.consultas } }
+    return { fornecedores, fontes: [...new Set([...r.fontes, ...(r.dominiosAtribuidos ?? []).map((h) => `https://${h}`)])].slice(0, 30), mensagem_cotacao_en: String(j.mensagem_cotacao_en ?? '').replace(/\u0000/g, '').trim().slice(0, 2500), uso: { tokens_entrada: r.tokens_entrada, tokens_saida: r.tokens_saida, consultas: r.consultas } }
   }, 100)
 }
 
