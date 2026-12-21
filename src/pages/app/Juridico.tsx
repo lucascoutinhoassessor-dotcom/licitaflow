@@ -117,13 +117,13 @@ export default function Juridico() {
         ? <BuscaPecas key={disponiveis.map((p) => p.id).join(',')} tipoInicial={def.id} tiposDisponiveis={disponiveis.map((p) => p.id)} aoUsarModelo={minuta === 'liberado' ? usarModelo : undefined}
             aoMudarTipo={(t) => { if (t !== def.id) navigate(`/app/juridico/${t}`, { replace: true, state: estadoOrigem }) }} />
         : <div onChangeCapture={() => { chaveEditada.current = location.key }}>
-          <Editor key={`${def.id}-${location.key}`} tipo={def.id} modelo={modelo} />
+          <Editor key={`${def.id}-${location.key}`} tipo={def.id} modelo={modelo} marcarAlteracao={() => { chaveEditada.current = location.key }} />
         </div>}
     </>
   )
 }
 
-function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
+function Editor({ tipo, modelo, marcarAlteracao }: { tipo: TipoPeca; modelo: Modelo | null; marcarAlteracao: () => void }) {
   const def = pecaPorId(tipo)!
   const navigate = useNavigate()
   const { org, empresa: empresaAtual, empresas, podeEditar } = useOrg()
@@ -175,7 +175,7 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
 
   const prazo = prazoDaPeca(tipo, base)
   const vencido = prazo && def.baseData !== 'sessao' ? prazo < new Date(new Date().toDateString()) : false
-  const set = <K extends keyof DadosPeca>(k: K) => (v: DadosPeca[K]) => { setD((x) => ({ ...x, [k]: v })); setAgendado(false) }
+  const set = <K extends keyof DadosPeca>(k: K) => (v: DadosPeca[K]) => { marcarAlteracao(); setD((x) => ({ ...x, [k]: v })); setAgendado(false) }
   const r = ROTULOS[tipo]
 
   function escolherProcesso(id: string) {
@@ -427,6 +427,7 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
             dados={dados}
             teses={def.teses.filter((t) => d.teses.includes(t.id))}
             aoRedigir={(p) => {
+              marcarAlteracao()
               setD((x) => ({
                 ...x,
                 fatos: p.fatos || x.fatos,
@@ -460,7 +461,7 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
               <Button onClick={copiar}>{copiado ? <><Check className="h-4 w-4" /> Copiado</> : <><Copy className="h-4 w-4" /> Copiar texto</>}</Button>
               {tipo !== 'intencao-recurso' && <Button variante="secundario" onClick={baixar} disabled={exportarComIdentidade && identidade.isLoading}><Download className="h-4 w-4" /> Baixar Word</Button>}
               {exportarComIdentidade && <Button variante="secundario" onClick={imprimir} disabled={identidade.isLoading}><Printer className="h-4 w-4" /> Imprimir / salvar PDF</Button>}
-              {editado && <Button variante="fantasma" onClick={() => { setEditado(false); setTexto(gerado) }}><RotateCcw className="h-4 w-4" /> Refazer pelo formulário</Button>}
+              {editado && <Button variante="fantasma" onClick={() => { marcarAlteracao(); setEditado(false); setTexto(gerado) }}><RotateCcw className="h-4 w-4" /> Refazer pelo formulário</Button>}
             </div>
             {exportarComIdentidade && <p className="mt-3 text-xs text-muted-foreground">
               {identidade.isError ? 'Não foi possível carregar o logotipo; a minuta pode ser exportada sem ele. ' : ''}
