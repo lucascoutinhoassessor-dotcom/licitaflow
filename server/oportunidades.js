@@ -18,7 +18,7 @@ import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coleta
 import { peloMenos } from './turso-cota.js'
 import { MODALIDADES, comPrazoResumo, motivoResumo, perfilHoje, recorteResumoHoje, resumoHojeParcial } from './turso.js'
 import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
-import { consultarPerfilNaEspera } from './resumo-hoje-perfil-prazo.js'
+import { consultarPerfilComPrazo, consultarPerfilNaEspera } from './resumo-hoje-perfil-prazo.js'
 import { criarCachePerfilHoje } from './resumo-hoje-perfil-cache.js'
 import { listarItensPublicadosHoje } from './itens-publicados-hoje.js'
 
@@ -133,7 +133,8 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       // Indicadores exclusivos do painel. O cache agregado no servidor evita recontagens;
       // a resposta HTTP continua no-store e só é entregue depois de validar a sessão.
       const detalhesHoje = acao === 'turso-itens-publicados-hoje'
-      if (acao === 'turso-resumo-hoje' || detalhesHoje) {
+      const soPerfilHoje = acao === 'turso-resumo-perfil-hoje'
+      if (acao === 'turso-resumo-hoje' || detalhesHoje || soPerfilHoje) {
         if (req.method !== 'GET') return res.status(405).json({ error: 'Método não permitido' })
         const vence = Date.now()+13_000
         const usuario = await sessao()
@@ -141,6 +142,9 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!turso) return res.status(503).json({ error: 'Base de editais indisponível.' })
         const agora = new Date()
         const dia = agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+        if (soPerfilHoje && (typeof req.query?.org !== 'string' || !req.query.org)) return res.status(403).json({error:'Organização necessária para ver o perfil.'})
+        if (soPerfilHoje && req.query?.data !== dia) return res.status(409).json({error:'O dia mudou. Atualize o painel.'})
+        if (soPerfilHoje && (typeof req.query?.termos !== 'string' || !req.query.termos.trim())) return res.status(400).json({error:'Palavras-chave necessárias para ver o perfil.'})
         if (detalhesHoje && typeof req.query?.org !== 'string') return res.status(403).json({error:'Organização necessária para ver os itens.'})
         let estados
         if (req.query?.org != null) {
@@ -174,23 +178,38 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         }
         const disponivel = Math.max(1, vence - Date.now())
         const opcoes = {portais, excluirOrgaoCaixa}
-        const principal = cacheResumoHoje(env.TURSO_DATABASE_URL, dia, recorte, () => resumoHojeParcial(turso, agora, mods, {
+        // O painel novo pede o perfil sozinho; consumidores antigos com termos mantêm a resposta combinada.
+        const principal = soPerfilHoje ? null : cacheResumoHoje(env.TURSO_DATABASE_URL, dia, recorte, () => resumoHojeParcial(turso, agora, mods, {
           ...opcoes,msPrincipal:Math.min(disponivel,3300),msComplementos:Math.min(disponivel,2300),
         }))
         const termos = String(req.query?.termos ?? '').trim().slice(0, 300)
-        const perfil = !termos || excedeuLimite('turso-resumo-perfil', usuario, 20) ? Promise.resolve(null) : cachePerfilHoje({
+        const limitado = !!termos && excedeuLimite('turso-resumo-perfil', usuario, 20)
+        if (soPerfilHoje && limitado) {
+          res.setHeader('Retry-After','60')
+          return res.status(429).json({error:'Muitas consultas. Aguarde um minuto.'})
+        }
+        const perfil = !termos || limitado ? Promise.resolve(null) : cachePerfilHoje({
           base:env.TURSO_DATABASE_URL, usuario, org:req.query?.org??null, dia, recorte, termos,
         }, async () => {
           try {
-            const medidas = await consultarPerfilNaEspera(principal, disponivel,
-              (ms, signal) => perfilHoje(turso, termos, agora, mods, { ...opcoes, ms, signal }))
+            const ler = (ms, signal) => perfilHoje(turso, termos, agora, mods, { ...opcoes, ms, signal })
+            const medidas = soPerfilHoje
+              ? await consultarPerfilComPrazo(Math.min(disponivel,6500), ler)
+              : await consultarPerfilNaEspera(principal, disponivel, ler)
             return { ...medidas, consultadoEm:new Date().toISOString() }
           } catch(e) {
             const motivo = ['consulta','formato','cota'].includes(e?.motivo) ? e.motivo : motivoResumo(e)
-            console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'perfil', motivo }], indisponiveis:1 })
+            console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'perfil', motivo }], indisponiveis:1, independente:soPerfilHoje })
             return null
           }
         })
+        if (soPerfilHoje) {
+          const dados = await perfil
+          if (!dados) return res.status(503).json({error:'Perfil temporariamente indisponível.'})
+          if (new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}) !== dia)
+            return res.status(409).json({error:'O dia mudou. Atualize o painel.'})
+          return res.status(200).json({data:dia,perfil:dados})
+        }
         const [dados, recortePerfil] = await Promise.all([principal, perfil])
         return res.status(200).json(recortePerfil ? { ...dados, perfil:recortePerfil } : termos ? {
           ...dados, perfilIndisponivel:true, indisponiveis:[...(dados.indisponiveis??[]),'perfil'],
@@ -365,7 +384,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
       }
       return res.status(400).json({ error: 'Ação inválida' })
     } catch (e) {
-      if (acao === 'turso-resumo-hoje') {
+      if (acao === 'turso-resumo-hoje' || acao === 'turso-resumo-perfil-hoje') {
         console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'rota', motivo:motivoResumo(e) }] })
         return res.status(503).json({ error:'Resumo de editais temporariamente indisponível.' })
       }
