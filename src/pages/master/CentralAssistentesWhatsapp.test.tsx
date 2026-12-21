@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { StaticRouter } from 'react-router-dom/server'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }))
@@ -8,12 +9,13 @@ const { CentralAssistentesWhatsapp } = await import('./CentralAssistentesWhatsap
 it('insere a Central no Master, exige seleção explícita da empresa e não anuncia operação', () => {
   const client = new QueryClient()
   client.setQueryData(['master-central-empresas'], [{ id: 'a', org_id: '1', nome: 'Empresa A' }])
-  const html = renderToStaticMarkup(<QueryClientProvider client={client}><CentralAssistentesWhatsapp /></QueryClientProvider>)
+  const html = renderToStaticMarkup(<StaticRouter location="/master/ias-agentes"><QueryClientProvider client={client}><CentralAssistentesWhatsapp /></QueryClientProvider></StaticRouter>)
   expect(html).toContain('Central de Assistentes')
   expect(html).toContain('Empresa A')
   expect(html).toContain('Selecione uma empresa')
   expect(html).not.toContain('Salvar configuração')
   expect(html).not.toContain('Conectado')
+  expect(html).toContain('href="/master/whatsapp#central-por-grupo"')
   client.clear()
 })
 

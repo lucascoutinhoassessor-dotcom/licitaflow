@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AcompanhamentoCentralGrupos } from './AcompanhamentoCentralGrupos'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { mensagemErro } from '@/lib/supabase'
@@ -13,7 +14,7 @@ import {
 
 type Cor = 'verde' | 'vermelho' | 'amarelo' | 'neutro' | 'azul'
 const STATUS: Record<StatusGrupo | 'sem', [string, Cor]> = {
-  sem: ['Sem grupo', 'neutro'], pendente: ['Na fila', 'azul'], criado: ['Grupo ativo', 'verde'], erro: ['Erro', 'vermelho'], pausado: ['Pausado', 'amarelo'], removido: ['Removido', 'neutro'],
+  sem: ['Sem grupo', 'neutro'], pendente: ['Na fila', 'azul'], criado: ['Grupo cadastrado', 'verde'], erro: ['Erro', 'vermelho'], pausado: ['Pausado', 'amarelo'], removido: ['Removido', 'neutro'],
 }
 const ENVIO: Record<string, [string, Cor]> = {
   pendente: ['Na fila', 'azul'], enviando: ['Enviando', 'azul'], enviada: ['Enviada', 'verde'], erro: ['Falhou', 'vermelho'], cancelada: ['Cancelada', 'neutro'],
@@ -26,12 +27,15 @@ export default function WhatsappGrupos() {
   const qc = useQueryClient()
   const config = useQuery({ queryKey: ['master-wpp-config'], queryFn: lerConfigWhatsapp, refetchInterval: 30_000 })
   const painel = useQuery({ queryKey: ['master-wpp-painel'], queryFn: lerPainelWhatsapp, refetchInterval: 30_000 })
-  const recarregar = useCallback(() => { void qc.invalidateQueries({ queryKey: ['master-wpp-config'] }); void qc.invalidateQueries({ queryKey: ['master-wpp-painel'] }) }, [qc])
+  const recarregar = useCallback(async () => { await Promise.all([qc.invalidateQueries({ queryKey: ['master-wpp-config'] }), qc.invalidateQueries({ queryKey: ['master-wpp-painel'] })]) }, [qc])
+
+  const acompanhamento = <AcompanhamentoCentralGrupos consultando={painel.isPending} grupos={painel.isError ? undefined : painel.data?.empresas?.map(({ org, empresa, nome_grupo, status }) => ({ org, empresa, nome_grupo, status }))} />
 
   if (config.isLoading) return <Carregando />
   if (config.isError || !config.data) {
     return <>
       <CabecalhoPagina titulo="WhatsApp e grupos" />
+      {acompanhamento}
       <Aviso>{ehFaltaNoBanco(config.error) || !config.data ? 'Falta aplicar no banco a migração 20261223120000_whatsapp_grupos_plataforma.sql.' : mensagemErro(config.error)}</Aviso>
     </>
   }
@@ -39,6 +43,7 @@ export default function WhatsappGrupos() {
   return <>
     <CabecalhoPagina titulo="WhatsApp e grupos"
       descricao="Um número de WhatsApp conectado por QR Code cria um grupo para cada empresa cliente, com as pessoas da empresa e você como administrador. A IA de engajamento manda as mensagens também nesses grupos." />
+    {acompanhamento}
     <Aviso tipo="info">Esta conexão não é a API oficial da Meta. Use um chip só para isso (nunca o seu número pessoal) e mantenha poucos grupos novos por hora: criar muitos grupos de uma vez pode fazer a Meta bloquear o número.</Aviso>
     <div className="mt-4 grid gap-4 lg:grid-cols-2">
       <Servidor key={c.url} config={c} aoSalvar={recarregar} />
@@ -166,29 +171,46 @@ function ParaTodos({ ativo, grupos, aoEnviar }: { ativo: boolean; grupos: number
   </Card>
 }
 
-function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[]; conectado: boolean; aoMudar: () => void }) {
+function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[]; conectado: boolean; aoMudar: () => Promise<void> }) {
   const [filtro, setFiltro] = useState<Filtro>('todas')
   const [busca, setBusca] = useState('')
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [mensagem, setMensagem] = useState<{ empresa: EmpresaWhatsapp; texto: string } | null>(null)
+  const bloqueio = useRef(false)
+  const [falhaAcao, setFalhaAcao] = useState('')
   const lista = useMemo(() => empresas.filter(e => (filtro === 'todas' || (filtro === 'sem' ? !e.status : e.status === filtro))
     && (!busca.trim() || e.empresa.toLowerCase().includes(busca.trim().toLowerCase()))), [empresas, filtro, busca])
 
   async function operar(e: EmpresaWhatsapp, op: OperacaoGrupo, texto?: string) {
-    if (op === 'remover' && !confirm(`Remover o grupo da ${e.empresa}? O número sai do grupo e a criação automática não recria. Para voltar, clique em “Criar grupo”.`)) return
+    if (bloqueio.current) return
+    if (op === 'remover' && !window.confirm(`Desvincular o cadastro de ${e.empresa}? O número configurado pode sair do grupo e a criação automática fica suspensa. Isso não apaga o histórico nem exclui o grupo no WhatsApp.`)) return
+    if (op === 'criar' && e.status === 'removido' && !window.confirm(`Criar outro grupo para ${e.empresa}? O cadastro será associado ao novo grupo, não ao anterior. Isso não reativa a Central.`)) return
+    if (op === 'pausar' && !e.status && !window.confirm(`Bloquear a criação automática de grupo para ${e.empresa}?`)) return
+    bloqueio.current = true
     setOcupado(e.org)
+    setFalhaAcao('')
     try {
       const r = await operarGrupo(e.org, op, texto)
+      if (r?.ok !== true) throw new Error('Sem confirmação')
       const msg: Record<OperacaoGrupo, string> = {
-        criar: `Grupo criado com ${r.participantes ?? 0} participante(s).`, sincronizar: `${r.adicionados ?? 0} pessoa(s) adicionada(s).`, testar: 'Teste enviado no grupo.',
-        enviar: 'Mensagem enviada no grupo.', pausar: 'Grupo pausado.', retomar: 'Grupo retomado.', remover: 'Grupo removido.',
+        criar: 'Cadastro de grupo confirmado no WhatsApp atual.',
+        sincronizar: 'Sincronização confirmada no WhatsApp atual.',
+        testar: 'O WhatsApp atual aceitou o teste. Entrega não confirmada.',
+        enviar: 'O WhatsApp atual aceitou a mensagem. Entrega não confirmada.',
+        pausar: 'Pausa registrada no WhatsApp atual.',
+        retomar: 'Retomada registrada. Confira a situação no cadastro.',
+        remover: 'Cadastro desvinculado. O histórico não foi apagado.',
       }
-      toast.success(msg[op]); setMensagem(null); aoMudar()
-    } catch (err) { toast.error(mensagemErro(err)) } finally { setOcupado(null) }
+      toast.success(msg[op]); setMensagem(null); await aoMudar()
+    } catch {
+      setFalhaAcao('Não foi possível confirmar a ação. Confira o cadastro antes de tentar novamente.')
+    } finally { bloqueio.current = false; setOcupado(null) }
   }
 
   const contagem = (f: Filtro) => f === 'todas' ? empresas.length : empresas.filter(e => f === 'sem' ? !e.status : e.status === f).length
-  return <Card className="mt-4 p-4 sm:p-5">
+  return <Card id="administrar-grupos-whatsapp" className="mt-4 p-4 sm:p-5">
+    <p className="mb-3 text-sm text-muted-foreground">Estas ações gerenciam o cadastro e os envios do WhatsApp atual, não a Central. Desvincular não apaga o histórico nem exclui o grupo no WhatsApp.</p>
+    {falhaAcao && <p role="alert" className="mb-3 text-sm text-red-400">{falhaAcao}</p>}
     <div className="mb-3 flex flex-wrap items-end gap-2">
       <h2 className="flex-1 font-semibold">Grupos por empresa</h2>
       <Input className="w-full sm:w-56" placeholder="Buscar empresa" value={busca} onChange={e => setBusca(e.target.value)} />
@@ -207,7 +229,7 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
           const [rot, cor] = STATUS[e.status ?? 'sem']
           const temGrupo = e.status === 'criado' && !!e.grupo
           const b = (op: OperacaoGrupo, rotulo: string, variante: 'contorno' | 'perigo' | 'fantasma' = 'contorno') =>
-            <Button tamanho="sm" variante={variante} carregando={ocupado === e.org} disabled={!!ocupado && ocupado !== e.org} onClick={() => op === 'enviar' ? setMensagem({ empresa: e, texto: '' }) : void operar(e, op)}>{rotulo}</Button>
+            <Button tamanho="sm" variante={variante} carregando={ocupado === e.org} disabled={!!ocupado || (op === 'criar' && !conectado)} onClick={() => op === 'enviar' ? setMensagem({ empresa: e, texto: '' }) : void operar(e, op)}>{rotulo}</Button>
           return <tr key={e.org} className="border-t align-top">
             <td className="py-2 pr-3"><p className="font-medium">{e.empresa}</p><p className="text-xs text-muted-foreground">{e.plano}{e.suspensa ? ' · suspensa' : ''}</p>
               {e.convite && <a className="text-xs text-emerald-500 hover:underline" href={e.convite} target="_blank" rel="noreferrer">Link de convite</a>}</td>
@@ -216,13 +238,13 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
             <td data-campo="No grupo" className="py-2 pr-3">{temGrupo ? e.participantes : '—'}</td>
             <td data-campo="Última mensagem" className="py-2 pr-3 text-xs">{e.ultima_mensagem ? formatarDataHora(e.ultima_mensagem) : '—'}</td>
             <td className="py-2"><div className="flex flex-wrap gap-2">
-              {!temGrupo && e.status !== 'pausado' && b('criar', 'Criar grupo')}
+              {!e.grupo && e.status !== 'pausado' && e.status !== 'pendente' && b('criar', 'Criar grupo')}
               {temGrupo && b('enviar', 'Mensagem')}
               {temGrupo && b('testar', 'Testar', 'fantasma')}
               {temGrupo && b('sincronizar', 'Pôr gente nova', 'fantasma')}
               {e.status === 'pausado' ? b('retomar', 'Retomar') : (e.status && e.status !== 'removido') && b('pausar', 'Pausar', 'fantasma')}
               {!e.status && b('pausar', 'Nunca criar', 'fantasma')}
-              {e.status && e.status !== 'removido' && b('remover', 'Remover', 'perigo')}
+              {e.status && e.status !== 'removido' && b('remover', 'Desvincular cadastro', 'perigo')}
             </div></td>
           </tr>
         })}</tbody>
@@ -232,7 +254,7 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
     <Modal aberto={!!mensagem} aoFechar={() => setMensagem(null)} titulo={`Mensagem no grupo da ${mensagem?.empresa.empresa ?? ''}`}>
       {mensagem && <div className="space-y-3">
         <Textarea rows={5} maxLength={4000} value={mensagem.texto} onChange={e => setMensagem({ ...mensagem, texto: e.target.value })} placeholder="*Título em negrito*&#10;Texto da mensagem" />
-        <Button carregando={ocupado === mensagem.empresa.org} disabled={!mensagem.texto.trim()} onClick={() => void operar(mensagem.empresa, 'enviar', mensagem.texto)}>Enviar agora</Button>
+        <Button carregando={ocupado === mensagem.empresa.org} disabled={!!ocupado || !mensagem.texto.trim()} onClick={() => void operar(mensagem.empresa, 'enviar', mensagem.texto)}>Enviar agora</Button>
       </div>}
     </Modal>
   </Card>

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
+import {db,prepararBanco} from './consultora-banco-teste.mjs'
+import {criarHandler} from '../server/push.js'
+process.env.CONSULTORA_TOKEN='a'.repeat(64)
+const {criarRelayCentral,selecionarEventoConsultora}=await import('./consultora-docker.mjs')
+
+const grupo='12036300012121@g.us', alheio='12036300012122@g.us', instancia='licitaforce', numero='5511999002222'
+const numeroServico='5511999004444'
+const bancoLegado={consultoraLegada:true}
+const a=await prepararBanco(grupo,numeroServico,numero,false,bancoLegado), outro=await prepararBanco(alheio,numeroServico,'5511999000333',false,bancoLegado)
+const q=a.q
+const chave='d'.repeat(64), servico='fixture-sem-segredo-real'
+const env={VERCEL_ENV:'production',LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO:'1',
+ LF_CENTRAL_FREE_PILOT_ORG:a.org,LF_CENTRAL_WHATSAPP_PILOTO_EMPRESA:a.empresa,LF_CENTRAL_WHATSAPP_PILOTO_USUARIO:a.uid,
+ LF_CENTRAL_GRUPO_PILOTO:grupo,LF_CENTRAL_WHATSAPP_PILOTO_INSTANCIA:instancia,
+ LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:numeroServico,
+ LF_CENTRAL_PILOT_TOKEN_SHA256:createHash('sha256').update(chave).digest('hex')}
+const base={grupo,instancia,org:a.org,empresa:a.empresa,usuario:a.uid}
+const cred={auth:true,role:'authenticated'}
+const honrar=async (path,opt,serv=true)=>{
+ if(!serv&&path==='/auth/v1/user')return {id:a.uid}
+ if(!serv&&path==='/rest/v1/rpc/is_platform_admin')return cred.auth
+ const rpc=path.split('/rpc/')[1]
+ if (rpc) await q('set role '+(serv?'service_role':cred.role))
+ try{return await a.chamar(path,opt)}catch(e){console.error(rpc,e.message);throw e}
+ finally{if(rpc)await q('reset role')}
+}
+let catalogo=0
+const compra={controle:'12345678000190-1-000001/2026',objeto:'Papel reciclado',uf:'RJ',orgao:'Ente local'}
+const pesquisarCatalogo=async ({a:acesso,f})=>{
+ catalogo++;assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);assert.equal(f.uf,'RJ');assert.equal(f.dia,1)
+ return {lista:[compra],total:1,parcial:false,catalogo:true}
+}
+const fetcher=async (url,opt)=>{
+ const u=new URL(url)
+ assert.equal(u.origin,'https://teste.invalid','transporte externo proibido')
+ const r=await honrar(u.pathname+u.search,opt,opt.headers.Authorization==='Bearer '+servico)
+ return Response.json(r)
+}
+const handler=criarHandler({fetcher,pesquisarCatalogo})
+const ambienteInicial={...process.env}
+async function req(acao,b,alterados={}){
+ let saida
+ const res={setHeader(){},status(c){return {json(j){saida={c,j};return saida}}}}
+ Object.assign(process.env,{...env,SUPABASE_URL:'https://teste.invalid',SUPABASE_ANON_KEY:'anon-sintetico',SUPABASE_SERVICE_ROLE_KEY:servico,...alterados})
+ try{
+  await handler({method:'POST',headers:{'x-central-pilot':chave,authorization:'Bearer fixture'},body:{acao,...b}},res)
+  return saida
+ }finally{
+  for(const k of Object.keys(process.env))if(!Object.hasOwn(ambienteInicial,k))delete process.env[k]
+  Object.assign(process.env,ambienteInicial)
+ }
+}
+const master=(operacao,x={})=>req('wpp_central_piloto_individual',{...base,operacao,...x})
+const audiencia={autor:numero,numero_servico:numeroServico,presentes:[numero],audiencia_grupo:[numero,numeroServico],audiencia_protocolo:'completa-v1'}
+const wa=(tipo,x={},e={})=>req('whatsapp-central-piloto',{tipo,grupo,instancia,protocolo_grupo:'central-piloto-v1',...audiencia,...x},e)
+const expira=new Date(Date.now()+45*60_000).toISOString()
+const evento=()=>randomUUID()
+try{
+ await db.exec(readFileSync('docs/candidatos/piloto-whatsapp-individual.sql','utf8'))
+ await q("select set_config('request.jwt.sub',$1,false)",[a.uid])
+ assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO:'0'})).c,404)
+ cred.auth=false
+ assert.equal((await master('autorizar',{expira})).c,403)
+ cred.auth=true
+ assert.equal((await master('autorizar',{expira})).c,409) // mesmo se router fosse enganado, RPC Master confirma nível.
+ await q('insert into public.platform_admins(user_id) values($1)',[a.uid])
+ await q("insert into licitaflow_central.assistentes(org_id,empresa_id,nome,status,ferramentas,limite_diario) values($1,$2,'Piloto','ativo',array['oportunidades'],1)",[a.org,a.empresa])
+ assert.equal((await q("select count(*)::int n from licitaflow_central.limite_plano where plano='trial'"))[0].n,0)
+ assert.equal((await master('vincular')).c,409)
+ for(const mutacao of [{grupo:alheio},{empresa:outro.empresa},{usuario:outro.uid},{org:outro.org}]){
+   assert.equal((await master('autorizar',{expira,...mutacao})).c,409)
+ }
+ assert.equal((await master('autorizar',{expira})).c,200)
+ assert.equal((await wa('acesso')).c,404)
+ assert.equal((await master('vincular')).c,200)
+ assert.equal((await req('wpp_central_canal',{...base,ativa:true},{LF_CENTRAL_WHATSAPP_ATIVO:'1'})).c,409)
+ await q("update licitaflow_central.piloto_whatsapp_individual set criado=now()-interval '2 hours',expira=now()-interval '1 hour'")
+ assert.equal((await wa('acesso')).c,404)
+ await q("update licitaflow_central.piloto_whatsapp_individual set criado=now(),expira=now()+interval '45 minutes'")
+ const tela=(operacao)=>req('wpp_central_piloto_individual',{org:a.org,origem:'master_whatsapp',operacao})
+ const status=await tela('status'); assert.equal(status.j.estado,'vinculado'); assert.equal(status.j.entregaEm,null)
+ assert.deepEqual(Object.keys(status.j).sort(),['assistenteConfigurado','atividadeEm','entregaEm','estado','expiraEm'])
+ assert.equal((await tela('pausar')).j.estado,'pausado')
+ assert.equal((await q('select consultora_acesso($1) is not null ok',[grupo]))[0].ok,true)
+ assert.equal((await wa('acesso')).c,404)
+ assert.equal((await tela('retomar')).j.estado,'vinculado')
+ const acesso=await wa('acesso')
+ assert.equal(acesso.j.central,true)
+ assert.equal(acesso.j.audiencia_protocolo,'completa-v1')
+ assert.equal((await wa('acesso',{audiencia_grupo:[numero]})).c,404)
+ assert.equal((await wa('acesso',{numero_servico:numero})).c,404)
+ assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:numero})).c,404)
+ assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:''})).c,404)
+ const id=evento(),pergunta='buscar oportunidades de papel em RJ amanhã'
+ for(const x of [{grupo:alheio},{autor:'5511999000333'},{presentes:[numero,'5511999000333']},{protocolo_grupo:'legado'}]){
+   const r=await wa('pergunta',{evento:id,autor:numero,pergunta,presentes:[numero],...x})
+   assert.ok(r.c===404||r.j.ignorar)
+ }
+ assert.equal(catalogo,0)
+ // Uma leitura privada do painel já consumiu a cota de 1: WhatsApp não chama o catálogo.
+ const eventoPrivado=evento()
+ await q(`insert into licitaflow_central.leituras_privadas_uso(assistente_id,participante,evento,dia)
+  select id,$3,$4,(now() at time zone 'America/Sao_Paulo')::date from licitaflow_central.assistentes
+  where org_id=$1 and empresa_id=$2`,[a.org,a.empresa,a.uid,eventoPrivado])
+ const comCotaConsumida=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
+ assert.ok(comCotaConsumida.c===404||comCotaConsumida.j.ignorar)
+ assert.equal(catalogo,0)
+ // Limpeza apenas da leitura sintética, para exercitar entrega e cota do fluxo normal abaixo.
+ await q('delete from licitaflow_central.leituras_privadas_uso where evento=$1',[eventoPrivado])
+ await q('update licitaflow_central.assistentes set limite_diario=2 where empresa_id=$1',[a.empresa])
+ const idProvedor=evento(), jid=n=>n+'@s.whatsapp.net'
+ let envios=0
+ const textos=[]
+ const relay=criarRelayCentral({grupo,servico:numeroServico,token:chave,identidade:async()=>jid(numeroServico),
+  consultar:async()=>({id:grupo,size:2,participants:[{id:jid(numero)},{id:jid(numeroServico)}]}),
+  chamar:async (envelope,token)=>{
+   assert.equal(token,chave)
+   const {acao,...dados}=envelope
+   return (await req(acao,dados)).j
+  },
+  enviar:async (rota,corpo)=>{
+   envios++;assert.equal(rota,'message/sendText/'+instancia);assert.equal(corpo.number,grupo)
+   textos.push(corpo.text)
+   return {key:{id:envios===1?idProvedor:evento(),remoteJid:grupo,fromMe:true},status:'PENDING'}
+  },
+ })
+ const upsert={instance:instancia,event:'messages.upsert',data:{messageTimestamp:Date.now()/1000,
+  key:{remoteJid:grupo,id,fromMe:false,participant:jid(numero)},message:{conversation:'Central: '+pergunta}}}
+ assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),'aceito')
+ assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),false)
+ assert.equal(envios,1);assert.equal(catalogo,1)
+ assert.match(textos[0],/papel/i)
+ assert.equal((await tela('status')).j.entregaEm,null)
+ const valida=()=>wa('validar_envio',{evento:id})
+ const enviarRecibo=(autor,extra={},e={})=>wa('recibo',{evento:id,id:idProvedor,autor,estado:'entrega',
+   em:new Date().toISOString(),...extra},e)
+ const prova={confirmacao_recibo:'destinatario-confirmado-v1',destinatario:numero}
+ const recibos={LF_CENTRAL_WHATSAPP_RECIBO_INDIVIDUAL:'1'}
+ assert.equal((await enviarRecibo(numero,prova)).c,404) // Evolution 2.3.8 sem recibo individual no runtime.
+ assert.equal((await enviarRecibo(numero,{},recibos)).c,404)
+ assert.equal((await enviarRecibo('5511999000333',prova,recibos)).c,404)
+ assert.equal((await enviarRecibo(numero,{...prova,destinatario:numeroServico},recibos)).c,404)
+ assert.equal((await tela('status')).j.entregaEm,null)
+ assert.equal((await enviarRecibo(numero,prova,recibos)).j.ok,true) // prova sintética de transporte futuro.
+ assert.ok(Date.parse((await tela('status')).j.entregaEm)>0)
+ const seguimento={...upsert,data:{...upsert.data,key:{...upsert.data.key,id:evento()},
+  message:{conversation:'Central: repita o link oficial da primeira opção'}}}
+ assert.equal(await selecionarEventoConsultora(seguimento,relay).executar(),'aceito')
+ assert.equal(envios,2);assert.equal(catalogo,1)
+ assert.match(textos[1],/https:\/\/pncp\.gov\.br\/app\/editais\/12345678000190\/2026\/1/)
+ const limite=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
+ assert.ok(limite.c===404||limite.j.ignorar);assert.equal(catalogo,1)
+ const linhas=async tabela=>(await q('select count(*)::int n from licitaflow_central.'+tabela))[0].n
+ const [{id:assistenteOutro}]=await q("insert into licitaflow_central.assistentes(org_id,empresa_id,nome) values($1,$2,'Outros') returning id",[outro.org,outro.empresa])
+ const [{id:conectorOutro}]=await q("insert into licitaflow_central.conectores(assistente_id,org_id,empresa_id,instancia,grupo,segredo_sha256,expira_em) values($1,$2,$3,$4,$5,sha256(convert_to('sintetico','UTF8')),now()+interval '1 hour') returning id",[assistenteOutro,outro.org,outro.empresa,instancia,alheio])
+ await q("insert into licitaflow_central.contextos(conector_id,usuario,ator,dados,expira) values($1,$2,$3,'{}',now()+interval '1 hour')",[conectorOutro,outro.uid,'a'.repeat(64)])
+ assert.equal(await linhas('contextos'),2)
+ assert.equal((await master('revogar')).c,200)
+ assert.equal((await valida()).c,404)
+ assert.equal((await enviarRecibo(numero)).c,404)
+ assert.equal(await linhas('contextos'),1)
+ assert.equal((await q('select conector_id from licitaflow_central.contextos'))[0].conector_id,conectorOutro)
+ assert.equal((await q('select consultora_acesso($1) is not null ok',[alheio]))[0].ok,true)
+ assert.equal((await q("select count(*)::int n from licitaflow_central.limite_plano where plano='trial'"))[0].n,0)
+ assert.equal((await master('autorizar',{expira})).c,200)
+ assert.equal((await master('vincular')).c,200)
+ const revisaoNova=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
+ assert.ok(revisaoNova.c===404||revisaoNova.j.ignorar)
+ assert.equal(catalogo,1)
+ console.log('PASS /api/push: autorização, vínculo, pausa e retomada, consulta e confirmação simuladas, referência na segunda resposta, cota compartilhada e revogação com preservação da memória de terceiros')
+} finally {await db.close()}
+

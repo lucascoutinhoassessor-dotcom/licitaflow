@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Gavel, Globe, LayoutGrid, MapPinned, MousePointerClick, Search, SlidersHorizontal } from 'lucide-react'
@@ -100,6 +101,7 @@ export default function Modulos() {
 
   return <>
     <CabecalhoPagina titulo="Funcionalidades" descricao="Controle módulos inteiros ou ajuste as funções de cada área uma por uma. Escolha se a liberação vale para todos, para planos ou para clientes específicos." />
+    <Card className="mb-4 p-4 text-sm text-muted-foreground"><strong className="text-foreground">Central no WhatsApp:</strong> liberar Agentes de IA por plano ou cliente não ativa a Central em nenhum grupo. Consulte os cadastros em <Link className="font-semibold text-primary underline" to="/master/whatsapp#central-por-grupo">WhatsApp e grupos</Link>.</Card>
     {q.isLoading && <Carregando />}
     {q.isError && <Aviso>{mensagemErro(q.error)} — aplique a migração de funcionalidades.</Aviso>}
     {q.data && <>
