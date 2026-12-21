@@ -157,9 +157,10 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
       if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
       const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
       // Dispatch opt-in para ações novas exatas; não interceptar nenhum callback comercial.
-      if (['whatsapp-central-piloto','central-chat','central_credencial_gratuita','wpp_central_canal'].includes(corpo?.acao)) {
+      if (['whatsapp-central-piloto','central-chat','central_credencial_gratuita','wpp_central_canal','wpp_central_piloto_individual'].includes(corpo?.acao)) {
         const fixture=fixtureCentralSemCota===true&&fetcher!==fetch&&base==='https://teste.invalid'&&env.VERCEL_ENV!=='production'
-        if (!fixture && (env.VERCEL_ENV !== 'production' || env.LF_CENTRAL_ATIVA !== '1')) {
+        const pilotoIndividual = env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO === '1' && ['whatsapp-central-piloto','wpp_central_piloto_individual'].includes(corpo.acao)
+        if (!fixture && !pilotoIndividual && (env.VERCEL_ENV !== 'production' || env.LF_CENTRAL_ATIVA !== '1')) {
           return res.status(corpo.acao === 'whatsapp-central-piloto' ? 404 : 409).json({ error: 'Central não habilitada neste ambiente.' })
         }
         const { despacharCentral } = await import('./centralPush.mjs')
@@ -531,3 +532,4 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
 }
 
 export default criarHandler()
+

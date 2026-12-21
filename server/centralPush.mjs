@@ -1,3 +1,4 @@
+import { escopoWhatsAppIndividual, eventoWhatsAppIndividual } from './centralWhatsAppIndividual.mjs'
 import { eventoGrupoPiloto } from './centralGrupoPiloto.mjs'
 import { conversarPainel, criarRoteadorCentral, vincularCentral } from './centralPonte.mjs'
 import { criarCredencialCentral } from './centralCredencialGratuita.mjs'
@@ -10,6 +11,10 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
   const orgPiloto = env.LF_CENTRAL_FREE_PILOT_ORG
   const responder = r => res.status(r.status).json(r.json)
   if (corpo.acao === 'whatsapp-central-piloto') {
+    if (env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO === '1') {
+      const rotear = criarRoteadorCentral({...deps,grupoPiloto})
+      return responder(await eventoWhatsAppIndividual(corpo,{env,chave:req.headers['x-central-pilot'],chamar,rotear}))
+    }
     const central = whatsAppAtivo ? criarRoteadorCentral({...deps,grupoPiloto}) : null
     return responder(await eventoGrupoPiloto(corpo,{central,grupoPiloto,orgPiloto,tokenHash:env.LF_CENTRAL_PILOT_TOKEN_SHA256,chave:req.headers['x-central-pilot'],chamar}))
   }
@@ -23,8 +28,37 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
   const admin = await chamar('/rest/v1/rpc/is_platform_admin',{method:'POST',body:'{}'},false)
   if (admin !== true) return res.status(403).json({error:'Acesso restrito ao Master.'})
   if (corpo.acao === 'central_credencial_gratuita') return responder(await credencial.administrar(corpo))
+  if (corpo.acao === 'wpp_central_piloto_individual') {
+    const escopo = escopoWhatsAppIndividual(env)
+    const operacao=corpo.operacao
+    const painel=corpo.origem==='master_whatsapp'
+    const explicito=corpo.empresa===escopo?.empresa&&corpo.usuario===escopo?.usuario&&corpo.grupo===escopo?.grupo&&corpo.instancia===escopo?.instancia
+    if (!escopo || !['status','autorizar','vincular','pausar','retomar','revogar'].includes(operacao)
+        || corpo.org !== escopo.org || (!painel && !explicito))
+      return res.status(409).json({error:'Piloto individual indisponível para este escopo.'})
+    const dados={p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,p_grupo:escopo.grupo,p_instancia:escopo.instancia}
+    const rpc=(nome,body,master=false)=>chamar('/rest/v1/rpc/'+nome,{method:'POST',body:JSON.stringify(body)},!master)
+    if (['status','pausar','retomar'].includes(operacao)) {
+      const estado=await rpc('master_central_whatsapp_piloto_painel',{...dados,p_operacao:operacao},true)
+      return estado?.estado?res.status(200).json(estado):res.status(409).json({error:'Não foi possível confirmar o piloto.'})
+    }
+    const expira=corpo.expira??(painel?new Date(Date.now()+60*60_000).toISOString():null)
+    if (corpo.operacao!=='vincular') {
+      const ok = await rpc('master_central_whatsapp_piloto',{...dados,p_ativa:corpo.operacao==='autorizar',p_expira:corpo.operacao==='autorizar'?expira:null},true)
+      return res.status(ok===true?200:409).json({ok:ok===true})
+    }
+    const grant=await rpc('central_whatsapp_piloto_status',dados)
+    if(!grant?.ativo||!grant.revisao)return res.status(409).json({error:'Autorização explícita do piloto não encontrada.'})
+    return responder(await vincularCentral({org:escopo.org,empresa:escopo.empresa,ativa:true,
+      usuarios:[{id:escopo.usuario,ferramentas:['oportunidades'],chat:false}]},
+      {...deps,grupoPiloto:escopo.grupo,orgPiloto:escopo.org,piloto:escopo,revisao:grant.revisao}))
+  }
   if (corpo.acao === 'wpp_central_canal' && whatsAppAtivo) {
+    // No escopo piloto, o Master usa exclusivamente o grant individual; não substitui a rota pelo plano.
+    if (env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO === '1' && corpo.org===orgPiloto)
+      return res.status(409).json({error:'Use o vínculo individual do piloto nesta organização.'})
     return responder(await vincularCentral(corpo,{...deps,grupoPiloto,orgPiloto}))
   }
   return res.status(409).json({error:'Central não habilitada neste ambiente.'})
 }
+

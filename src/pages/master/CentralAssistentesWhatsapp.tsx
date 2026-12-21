@@ -1,3 +1,5 @@
+import { criarRascunhoAssistenteCentral, restaurarPerfilTextualCentral } from '@/lib/centralConfiguracaoPadrao'
+import { Link } from 'react-router-dom'
 import {CanalCentral} from './CanalCentral'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -28,6 +30,7 @@ export function CentralAssistentesWhatsapp() {
   return <Card className="mt-4 space-y-4 p-4 sm:p-5">
     <h2 className="font-semibold">Central de Assistentes</h2>
     <p className="text-sm text-muted-foreground">Configure o perfil e as ferramentas por empresa. Isso não conecta números, não altera o grupo nem dispara mensagens de teste.</p>
+    <p className="text-sm text-muted-foreground">Uma empresa elegível ou um perfil ativo não confirma atendimento no WhatsApp. <Link className="font-semibold text-primary underline" to="/master/whatsapp#central-por-grupo">Consultar grupos cadastrados</Link>.</p>
     {empresas.isError
       ? <><Aviso>{erroCentral(empresas.error, 'leitura')}</Aviso><Button variante="contorno" onClick={() => void empresas.refetch()}>Tentar novamente</Button></>
       : empresas.isPending ? <p role="status">Carregando empresas…</p>
@@ -59,10 +62,7 @@ function EditorAssistente({ empresa, assistente, onSalvando, recarregar }: {
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const [salva, setSalva] = useState(false)
-  const config = rascunho ?? assistente ?? {
-    nome: 'LicitaForce', status: 'desativado', personalidade: '', instrucoes: '',
-    limite_diario: 15, ferramentas: [], proativas: false, versao: 0,
-  }
+  const config = rascunho ?? assistente ?? criarRascunhoAssistenteCentral()
   const versaoMudou = !!rascunho && rascunho.versao !== (assistente?.versao ?? 0)
   const alterar = (dados: Partial<ConfigAssistente>) => {
     setRascunho({ ...config, ...dados })
@@ -116,6 +116,8 @@ function EditorAssistente({ empresa, assistente, onSalvando, recarregar }: {
     {erro && <Aviso>{erro}</Aviso>}
     {salva && <p role="status" className="text-sm">Configuração salva. Consulte abaixo o que o backend confirmou para esta empresa.</p>}
     <div className="flex flex-wrap gap-2">
+      <Button variante="contorno" type="button" disabled={salvando || versaoMudou}
+        onClick={()=>setRascunho(restaurarPerfilTextualCentral(config))}>Restaurar padrão de texto</Button>
       <Button type="submit" carregando={salvando} disabled={(!rascunho && !!assistente) || versaoMudou || !!erro}>Salvar configuração</Button>
       {(rascunho || erro) && <Button type="button" variante="contorno" disabled={salvando} onClick={() => { setRascunho(null); setErro(''); setSalva(false); recarregar() }}>Descartar rascunho e recarregar</Button>}
     </div>

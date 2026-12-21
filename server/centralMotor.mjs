@@ -12,12 +12,16 @@ const ferramentasConhecidas=['oportunidades','edital','precos','pca']
 
 
 // Serviço de aplicação: recebe o envelope já verificado pelo callback existente.
+import { planoOportunidadePiloto } from './centralWhatsAppIndividual.mjs'
+
 export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatalogo = pesquisarCentralCatalogo,
-  fetcher = fetch, agora = Date.now, versao, registrarModelo, umaTentativaModelo = false, perfilCotaGratuita, envPca = ambientePca() } = {}) {
+  fetcher = fetch, agora = Date.now, versao, registrarModelo, umaTentativaModelo = false, perfilCotaGratuita, pilotoOportunidades=false, envPca = ambientePca() } = {}) {
   if(typeof bancoAgentes!=='function'||!segredoAgentes)throw new TypeError('Configuração do motor ausente')
 
   return async ({entrada,canal,chamar,signal})=>{
     const {ator,evento,grupo,instancia,pergunta}=entrada
+    const planoPiloto=pilotoOportunidades?planoOportunidadePiloto(pergunta):null
+    if(pilotoOportunidades&&!planoPiloto)return null
     const turno=await chamar('central_abrir_turno',{p_evento:evento,p_ator:ator,p_grupo:grupo,p_instancia:instancia})
     if(!turno||!Array.isArray(turno.ferramentas))return null
     const ferramentas=ferramentasConhecidas.filter(k=>turno.ferramentas.includes(k))
@@ -47,7 +51,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const planoReferencia=posicaoLink&&ferramentas.includes('edital')?{modo:'continuar',
       passos:[{tool:'edital',args:{posicao:{primeira:1,segunda:2,terceira:3}[posicaoLink]}}]}:null
     if(posicaoLink&&!planoReferencia)return null
-    const planoLocal=planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
+    const planoLocal=planoPiloto??planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
     let config, perfil=perfilCotaGratuita
     const fonteExclusiva=typeof perfilCotaGratuita==='function'?perfilCotaGratuita:null
     if(!planoLocal)try {
@@ -161,3 +165,4 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     return {interacao:p_interacao,texto:r.texto,assunto:r.assunto,filtro:r.filtro,validar,marco,confirmarMemoria:()=>lerMemoria('confirmar')}
   }
 }
+
