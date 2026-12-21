@@ -60,6 +60,19 @@ export function resultadoDaColetaManual(feitos) {
   return { p_estado: motivo ? 'parcial' : 'concluida', p_motivo: motivo, p_gravados: gravados }
 }
 
+function prepararJanelaEncerramento(filtros, estados) {
+  if (filtros.situacao === 'publicacoes' || filtros.incluirEncerradosNoIntervalo !== true) return {}
+  if (Object.keys(estados).some(k => k.startsWith('filtro-')) && estados['filtro-publicacao'] !== 'liberado')
+    throw Object.assign(new Error('A consulta de intervalo não está liberada para esta organização.'), { status: 403 })
+  if (Object.keys(estados).some(k => k.startsWith('modalidade-'))) {
+    const liberadas = Object.keys(estados).filter(k => /^modalidade-\d+$/.test(k) && estados[k] === 'liberado').map(k => k.slice(11))
+    const pedidas = Array.isArray(filtros.modalidades) && filtros.modalidades.length ? filtros.modalidades.map(String) : liberadas
+    const efetivas = pedidas.filter(m => liberadas.includes(m))
+    filtros.modalidades = efetivas.length ? efetivas : ['-1']
+  }
+  return { criterioPrazo: 'janela_encerramento' }
+}
+
 export function criarHandler({ fetcher = fetch, env = process.env, validarSessao = usuarioLogado, rodarColeta = coletarRodada, rodarMercados = coletarMercados, sessaoCompleta = (b, a, t) => dadosDaSessao(b, a, t, fetcher) } = {}) {
   const cachePerfilHoje = criarCachePerfilHoje()
   return async function handler(req, res) {
@@ -293,7 +306,8 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
         const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
-        if (!filtros.portais.length) return res.status(200).json({data:[],totalRegistros:0,totalPaginas:0,orgaos:[],catalogo:{carga_inicial_concluida:true},detalhesPendentes:0})
+        const janela = prepararJanelaEncerramento(filtros, estadosPortais)
+        if (!filtros.portais.length) return res.status(200).json({data:[],totalRegistros:0,totalPaginas:0,orgaos:[],catalogo:{carga_inicial_concluida:true},detalhesPendentes:0,...janela})
         const pagina = Number(corpo.pagina) || 1
         // A chave incorpora o filtro efetivo, depois de confirmar a liberação.
         const chave = JSON.stringify([filtros, pagina])
@@ -306,7 +320,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!r.catalogo.carga_inicial_concluida) avisos.push('A carga inicial está em andamento; os resultados ainda são parciais.')
         // Encerrados (data passada ou busca por publicação) só existem no Turso: o Postgres não teria como responder.
         // Os itens dos encerrados não são guardados, então a cobertura de itens não vale aqui.
-        if (r.historico) { const { coberturaItens, comTermo, ...resposta } = r; return res.status(200).json({ ...resposta, catalogo: { ...resposta.catalogo, aviso: avisos.join(' ') || null } }) }
+        if (r.historico) { const { coberturaItens, comTermo, ...resposta } = r; return res.status(200).json({ ...resposta, ...janela, catalogo: { ...resposta.catalogo, aviso: avisos.join(' ') || null } }) }
         if (r.detalhesPendentes > Math.max(20, r.totalRegistros * 0.1)) avisos.push('Há itens em coleta; os filtros por item podem retornar resultados parciais.')
         // Palavra-chave também procura nos itens: comunica quando essa parte da cobertura ainda é parcial.
         if (r.comTermo && r.coberturaItens < 0.9) avisos.push('A busca já consulta os objetos dos editais; a pesquisa nos itens será ampliada conforme a coleta avança.')
@@ -327,11 +341,12 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
         const estadosPortais = await portaisDaOrganizacao({base, anon, token, org:corpo.org, fetcher})
         const filtros = filtrarPortaisDaBusca(corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, estadosPortais)
-        if (!filtros.portais.length) return res.status(200).json({orgaos: []})
+        const janela = prepararJanelaEncerramento(filtros, estadosPortais)
+        if (!filtros.portais.length) return res.status(200).json({orgaos: [], ...janela})
         const consulta = emCache('turso-orgaos', JSON.stringify(filtros), 5 * 60_000, () => orgaosTurso(turso, filtros), 300)
         consulta.catch(() => undefined)
         if (excedeuLimite('turso-orgaos', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto.' })
-        return res.status(200).json({ orgaos: await consulta })
+        return res.status(200).json({ orgaos: await consulta, ...janela })
       }
       if (acao === 'turso-itens') {
         const controle = String(req.query?.controle ?? '')
