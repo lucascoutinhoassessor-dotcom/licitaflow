@@ -64,6 +64,16 @@ describe('prazo, sessão e recuperação',()=>{
     await y
     expect(pendente).toHaveBeenCalledTimes(1)
   })
+  it('dá tempo para o teto mais curto do servidor sem aguardar indefinidamente',async()=>{
+    vi.useFakeTimers()
+    const f=vi.fn(()=>new Promise<Response>(res=>setTimeout(()=>res(Response.json({data:diaBrasilia(),editais:1})),14_000)))
+    const x=expect(buscarResumoSeguro({...opt(),limite:undefined,fetcher:f})).resolves.toMatchObject({editais:1})
+    await vi.advanceTimersByTimeAsync(14_000)
+    await x
+    const y=expect(buscarResumoSeguro({...opt(),limite:undefined,fetcher:()=>new Promise(()=>{})})).rejects.toMatchObject({tipo:'temporario'})
+    await vi.advanceTimersByTimeAsync(15_000)
+    await y
+  })
   it('faz no máximo duas retentativas, sem repetir sessão inválida ou violar pausa longa',async()=>{
     const erro=new ErroResumo('temporario')
     expect([0,1,2].map(n=>podeRetentarResumo(n,erro))).toEqual([true,true,false])

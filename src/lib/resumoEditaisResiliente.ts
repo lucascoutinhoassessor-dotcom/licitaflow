@@ -70,7 +70,7 @@ export const podeRetentarResumo=(n:number,e:Error)=>n<2&&e instanceof ErroResumo
 export const atrasoResumo=(n:number,e:Error)=>Math.max(Math.min(2400,600*2**n),e instanceof ErroResumo?e.tentarDepois:0)
 export const respeitaPausaResumo=({state}:{state:{error:Error|null;errorUpdatedAt:number}})=>!(state.error instanceof ErroResumo&&state.error.tentarDepois>0&&Date.now()<state.errorUpdatedAt+state.error.tentarDepois)
 type SessaoResumo={id:string;token:string}|null
-export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,signal,sessao,fetcher=fetch,limite=12_000}:{usuario:string;org:string;dia:string;termos:string;mods:string;portais:string;signal:AbortSignal;sessao:()=>Promise<SessaoResumo>;fetcher?:typeof fetch;limite?:number}){
+export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,signal,sessao,fetcher=fetch,limite=15_000}:{usuario:string;org:string;dia:string;termos:string;mods:string;portais:string;signal:AbortSignal;sessao:()=>Promise<SessaoResumo>;fetcher?:typeof fetch;limite?:number}){
   const controlador=new AbortController()
   const cancelado=()=>controlador.abort(signal.reason)
   if(signal.aborted)cancelado()
