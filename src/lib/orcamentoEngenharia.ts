@@ -18,6 +18,8 @@ export type LinhaOrcamento = {
   equipamentos: string
   outros: string
   mes: string
+  /** Vazio usa a taxa geral; zero explícito isenta só esta linha. */
+  bdiProprio?: string
   procedencia?: ProcedenciaOrcamento
 }
 
@@ -57,14 +59,14 @@ export const nomeRegimeReferencia=(r:string)=>r==='com_desoneracao'?'Com desoner
 export const situacaoCustoReferencia=(l:Pick<LinhaOrcamento,'procedencia'> & {materiais:number;maoObra:number;equipamentos:number;outros:number})=>
   l.procedencia && (l.materiais!==0||l.maoObra!==0||l.equipamentos!==0||l.outros!==Number(l.procedencia.custoDecimal))?'Personalizado pelo usuário':'Sem alteração no custo importado'
 
-export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string | ComponentesBdi) {
+export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string | ComponentesBdi, {aplicarBdi=true}: {aplicarBdi?:boolean}={}) {
   const erros: string[] = []
-  const porComponente = typeof percentualBdi !== 'string'
-  const calculo = porComponente ? calcularMemoriaBdi(percentualBdi) : null
+  const porComponente = aplicarBdi && typeof percentualBdi !== 'string'
+  const calculo = aplicarBdi && typeof percentualBdi !== 'string' ? calcularMemoriaBdi(percentualBdi) : null
   const percentual = typeof percentualBdi === 'string' ? decimal(percentualBdi) : null
-  const bdi = calculo?.memoria?.bdi ?? (percentual ?? 0) / 100
+  const bdi = aplicarBdi ? calculo?.memoria?.bdi ?? (percentual ?? 0) / 100 : 0
   if (calculo?.erro) erros.push(calculo.erro)
-  if (!porComponente && (percentual === null || percentual > 1000)) erros.push('Informe um BDI entre 0% e 1.000%, ou selecione sem BDI.')
+  if (aplicarBdi && !porComponente && (percentual === null || percentual > 1000)) erros.push('Informe um BDI entre 0% e 1.000%, ou selecione sem BDI.')
   const linhas = itens.flatMap((item, indice) => {
     const qtd = decimal(item.quantidade)
     const valores = custos.map((key) => item[key].trim() ? decimalCusto(item[key]) : 0)
@@ -75,12 +77,20 @@ export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string
       erros.push(`Linha ${indice + 1}: preencha serviço, unidade, quantidade, ao menos um custo e a etapa de 1 a 60.`)
       return []
     }
+    const entradaBdi = item.bdiProprio?.trim() ?? ''
+    const taxaInformada = entradaBdi ? decimal(entradaBdi) : null
+    const bdiProprioFracao = taxaInformada !== null && taxaInformada <= 1000 ? taxaInformada/100 : null
+    if (aplicarBdi && entradaBdi && bdiProprioFracao === null) {
+      erros.push(`Linha ${indice + 1}: informe BDI do item entre 0% e 1.000%, ou deixe em branco para usar o geral.`)
+      return []
+    }
+    const bdiEfetivo = aplicarBdi ? bdiProprioFracao ?? bdi : 0
     const [materiais, maoObra, equipamentos, outros] = valores as number[]
     const unitario = arredondar(materiais + maoObra + equipamentos + outros, 4)
     const direto = arredondar(qtd * unitario)
-    const total = arredondar(qtd * unitario * (1 + bdi))
+    const total = arredondar(qtd * unitario * (1 + bdiEfetivo))
     if (total > 1_000_000_000) { erros.push(`Linha ${indice + 1}: valor acima do limite do orçamento.`); return [] }
-    return [{...item, descricao:item.descricao.trim(), unidade:item.unidade.trim(), qtd, materiais, maoObra, equipamentos, outros, mes, unitario, direto, total}]
+    return [{...item, descricao:item.descricao.trim(), unidade:item.unidade.trim(), qtd, materiais, maoObra, equipamentos, outros, mes, unitario, direto, total, bdiProprioFracao, bdiEfetivo}]
   })
   const direto = arredondar(linhas.reduce((s, x) => s + x.direto, 0))
   const total = arredondar(linhas.reduce((s, x) => s + x.total, 0))
@@ -106,7 +116,7 @@ export function calcularOrcamento(itens: LinhaOrcamento[], percentualBdi: string
     saldo = arredondar(saldo + valor)
     return {mes, servicos, valor, acumulado:saldo, participacao:total ? valor / total : 0}
   })
-  return {linhas, erros, abc, cronograma, direto, total, bdi, memoriaBdi:calculo?.memoria, acrescimo:arredondar(total-direto)}
+  return {linhas, erros, abc, cronograma, direto, total, bdi, aplicarBdi, bdiDiferenciado:aplicarBdi && linhas.some(x=>x.bdiEfetivo!==bdi), memoriaBdi:calculo?.memoria, acrescimo:arredondar(total-direto)}
 }
 
 export type OrcamentoCalculado = ReturnType<typeof calcularOrcamento>

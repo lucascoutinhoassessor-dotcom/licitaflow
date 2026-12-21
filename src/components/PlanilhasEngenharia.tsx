@@ -58,8 +58,8 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
   const versaoLogo=useRef(0)
   const porComponentes = habilitarBDI && modoBdi === 'componentes'
   const calculoBdi = porComponentes ? calcularMemoriaBdi(componentes) : null
-  const r=calcularOrcamento(itens,habilitarBDI?(porComponentes?componentes:bdi):'0')
-  const editar=(id:number,key:typeof campos[number][0],valor:string)=>setItens((antigo)=>antigo.map(x=>x.id===id?{...x,[key]:valor}:x))
+  const r=calcularOrcamento(itens,porComponentes?componentes:bdi,{aplicarBdi:habilitarBDI})
+  const editar=(id:number,key:typeof campos[number][0]|'bdiProprio',valor:string)=>setItens((antigo)=>antigo.map(x=>x.id===id?{...x,[key]:valor}:x))
   const trocarLogo=async(f:File|undefined)=>{
     const seq=++versaoLogo.current
     setLogo(undefined);setLogoNome('')
@@ -148,7 +148,7 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
         <p className="mt-3 text-sm"><a className="underline" target="_blank" rel="noreferrer" href={REFERENCIA_BDI}>Fórmula de referência (CAIXA)</a>: {FORMULA_BDI}</p>
         <p className="mt-2 text-sm" aria-live="polite">{calculoBdi?.memoria ? <>BDI calculado: <strong>{formatarTaxaBdi(calculoBdi.memoria.bdi)}</strong></> : 'O resultado aparece após o preenchimento dos componentes.'}</p>
       </fieldset>}
-      <p className="mt-4 text-sm text-muted-foreground">Custos vazios não são considerados. Preencha pelo menos um custo por serviço; use 0 apenas para um valor realmente zero. Para dividir um serviço entre meses, distribua as quantidades em linhas separadas. O cronograma é de execução prevista, não de recebimento.</p>
+      <p className="mt-4 text-sm text-muted-foreground">Informe custos diretos, sem BDI embutido. A escolha de BDI é independente do regime de desoneração. Custos vazios não são considerados. Preencha pelo menos um custo por serviço; use 0 apenas para um valor realmente zero. Para dividir um serviço entre meses, distribua as quantidades em linhas separadas. O cronograma é de execução prevista, não de recebimento.</p>
       <ReferenciasEngenhariaArquivo aoAdicionar={itens.length>=LIMITE_ITENS_ORCAMENTO?undefined:(item,lote)=>{
         const id=proxima.current++
         setItens(antigo=>incluirComposicaoPropria(antigo,id,item,lote))
@@ -167,6 +167,12 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
               <input className={input} value={item[key]} inputMode={key==='mes'?'numeric':key==='descricao'||key==='unidade'||key==='codigo'?'text':'decimal'} maxLength={key==='descricao'?220:key==='unidade'||key==='codigo'?25:14} onChange={e=>editar(item.id,key,e.target.value)}/>
             </label>)}
           </div>
+          {habilitarBDI&&<div className="mt-3 grid gap-1">
+            <label className="text-sm">BDI próprio do item (%)
+              <input className={input} inputMode="decimal" maxLength={12} value={item.bdiProprio??''} placeholder="Vazio: usa o BDI geral" onChange={e=>editar(item.id,'bdiProprio',e.target.value)}/>
+            </label>
+            <p className="text-xs text-muted-foreground">O BDI próprio substitui o geral. Digite 0 para não aplicar BDI neste item.</p>
+          </div>}
           <button className={btn+' mt-3'} aria-label={`Remover item ${i+1}`} disabled={itens.length===1} onClick={()=>setItens(itens.filter(x=>x.id!==item.id))}><Trash2 size={15}/> Remover</button>
         </fieldset>)}
         <button className={btn} disabled={itens.length>=LIMITE_ITENS_ORCAMENTO} onClick={()=>{const id=proxima.current++;setItens(anteriores=>anteriores.length>=LIMITE_ITENS_ORCAMENTO?anteriores:[...anteriores,novaLinha(id)])}}><Plus size={15}/> Adicionar item</button>
@@ -174,6 +180,7 @@ function Calculadora({empresa,cnpj}:{empresa:string;cnpj:string}) {
       </div>
       {tentar&&r.erros.length>0&&<ul role="alert" className="mt-4 list-inside list-disc text-sm text-red-500">{r.erros.map(x=><li key={x}>{x}</li>)}</ul>}
       {!r.erros.length&&<div className="mt-5 space-y-3 rounded-lg border border-border p-3 text-sm">
+        {r.bdiDiferenciado&&<p className="font-medium">O orçamento usa taxas de BDI diferentes por item.</p>}
         <p>Sem BDI: <strong>{formatarMoeda(r.direto)}</strong> · Acréscimo: <strong>{formatarMoeda(r.acrescimo)}</strong> · Total: <strong>{formatarMoeda(r.total)}</strong></p>
         <details><summary className="cursor-pointer font-medium">Curva ABC</summary><p className="py-1 text-muted-foreground">Por valor. A inclui o item que atinge 80%; B vai até o item que atinge 95%; C reúne o restante.</p><ol className="space-y-1">{r.abc.map(x=><li key={x.id}><strong>{x.faixa}</strong> · {x.descricao} · {formatarMoeda(x.total)} · {formatarPercentual(x.acumulado)} acumulado</li>)}</ol></details>
         <details><summary className="cursor-pointer font-medium">Cronograma físico-financeiro</summary><ol className="space-y-2 pt-2">{r.cronograma.map(x=><li key={x.mes}><strong>Mês {x.mes}</strong> · {formatarMoeda(x.valor)} · acumulado {formatarMoeda(x.acumulado)}

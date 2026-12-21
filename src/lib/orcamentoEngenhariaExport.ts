@@ -20,7 +20,7 @@ const NOME_MEMORIA = 'Memória BDI'
 const CALCULO_XLSX_BDI = '(1+SUM(B4:B7))*(1+B8)*(1+B9)/(1-B10)-1'
 const FORMULA_XLSX_BDI = 'IF(OR(COUNT(B4:B10)<>7,MIN(B4:B10)<0,B10>=1),NA(),IF('+CALCULO_XLSX_BDI+'>10,NA(),'+CALCULO_XLSX_BDI+'))'
 const cabecalhos = [
-  ['Código','Serviço','Unidade','Quantidade','Materiais / un.','Mão de obra / un.','Equipamentos / un.','Outros / un.','Custo direto / un.','Total sem BDI','Total com BDI','Etapa'],
+  ['Código','Serviço','Unidade','Quantidade','Materiais / un.','Mão de obra / un.','Equipamentos / un.','Outros / un.','Custo direto / un.','Total sem BDI','Total com BDI','Etapa','BDI próprio (%)','BDI aplicado (%)'],
   ['Classe','Serviço','Valor (R$)','Participação','Acumulado'],
 ]
 
@@ -79,14 +79,16 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
   const abaRefs = nomes.indexOf('Referências utilizadas')+1
   const a = modelo.linhas.map((x,i):Celula[] => {
     const l = i+7
+    const taxa = 'IF(M'+l+'="",$B$4,M'+l+')'
     return [x.codigo,x.descricao,x.unidade,x.qtd,x.materiais,x.maoObra,x.equipamentos,x.outros,
       fx('ROUND(SUM(E'+l+':H'+l+'),4)',x.unitario),fx('ROUND(D'+l+'*I'+l+',2)',x.direto),
-      fx('ROUND(D'+l+'*I'+l+'*(1+$B$4),2)',x.total),x.mes]
+      fx('ROUND(D'+l+'*I'+l+'*(1+N'+l+'),2)',x.total),x.mes,x.bdiProprioFracao??'',
+      fx('IF($D$4<>1,0,IF(OR(NOT(ISNUMBER('+taxa+')),'+taxa+'<0,'+taxa+'>10),NA(),'+taxa+'))',x.bdiEfetivo)]
   })
   const prefixo = [[identificacao.titulo], [identificacao.empresa], ['CNPJ',identificacao.cnpj]]
   const total = a.length+6, linhaTotal=total+1
-  const notas = 'Edite as células azuis. '+origemCustos+'.'
-  const orcamento:Celula[][] = [...prefixo,['BDI',memoria ? fx("'"+NOME_MEMORIA+"'!B11",modelo.bdi) : modelo.bdi], [notas],cabecalhos[0],...a,
+  const notas = 'Edite as células azuis. BDI próprio vazio usa o geral; 0% isenta o item. Informe custos sem BDI embutido.'
+  const orcamento:Celula[][] = [...prefixo,['BDI geral',memoria ? fx("'"+NOME_MEMORIA+"'!B11",modelo.bdi) : modelo.bdi,'Aplicar BDI (1/0)',modelo.aplicarBdi?1:0], [notas],cabecalhos[0],...a,
     ['TOTAL','','','','','','','','',fx('SUM(J7:J'+total+')',modelo.direto),fx('SUM(K7:K'+total+')',modelo.total)]]
   const grupos = new Map<string,number[]>()
   modelo.linhas.forEach((l,i)=>{const chave=nomeGrupo(l);grupos.set(chave,[...(grupos.get(chave)??[]),i+7])})
@@ -124,7 +126,10 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
   const resumo:Celula[][] = [[identificacao.titulo],['Empresa',identificacao.empresa],['CNPJ',identificacao.cnpj],
     ['Processo',identificacao.processo||'Não informado'],['Valor sem BDI',fx(lx('J'+linhaTotal),modelo.direto)],
     ['Acréscimo do BDI',fx('ROUND(B7-B5,2)',modelo.acrescimo)],['Valor final',fx(lx('K'+linhaTotal),modelo.total)],
-    ['Taxa adotada',fx(lx('B4'),modelo.bdi)],['Método',memoria?'BDI calculado pelos componentes':textoFormula('IF(B8=0,"Sem acréscimo de BDI","Taxa de BDI informada")',modelo.bdi?'Taxa de BDI informada':'Sem acréscimo de BDI')],
+    ['Taxa geral',fx('IF('+lx('D4')+'=1,'+lx('B4')+',0)',modelo.bdi)],
+    ['Método',textoFormula('IF('+lx('D4')+'<>1,"Sem BDI",IF(COUNTIF('+lx('$N$7:$N$'+total)+',"<>"&B8)>0,"BDI diferenciado por item","'+
+      (memoria?'BDI geral calculado pelos componentes':'Taxa geral de BDI')+'"))',
+      !modelo.aplicarBdi?'Sem BDI':modelo.bdiDiferenciado?'BDI diferenciado por item':memoria?'BDI geral calculado pelos componentes':'Taxa geral de BDI')],
     ['Fonte dos custos',origemCustos],['Para editar','Use a aba Orçamento. As células azuis são editáveis.']]
   const composicao:Celula[][] = [[identificacao.titulo],['Composição unitária pelos custos informados. Não representa uma composição analítica de catálogo.'],
     ['Código','Serviço','Unidade','Materiais','Mão de obra','Equipamentos','Outros','Total unitário'],
@@ -151,8 +156,8 @@ export function exportarOrcamentoXlsx(modelo:OrcamentoCalculado, identificacao:I
   const logo = identificacao.logo
   const tipo = logo?.tipo
   arquivo('xl/worksheets/sheet1.xml',planilha(orcamento,(i,j)=>
-    i===0?6:i===5?1:i===linhaTotal-1?(j>=9&&j<=10?10:9):i===3&&j===1?(memoria?5:11):i>=6?(j<4||j===11?7:j<=7?8:j===8?12:2):0,
-    [15,48,12,13,17,17,17,15,17,17,17,10],{cabecalho:6,filtro:'A6:L'+total,titulo:'A1:H1',mesclas:['A2:H2','A5:H5'],desenho:!!logo}),f)
+    i===0?6:i===5?1:i===linhaTotal-1?(j>=9&&j<=10?10:9):i===3?(j===1?(memoria?5:11):j===3?7:0):i>=6?(j<4||j===11?7:j<=7?8:j===8?12:j===12?11:j===13?5:2):0,
+    [15,48,13,13,17,17,17,15,17,17,17,10,17,17],{cabecalho:6,filtro:'A6:N'+total,titulo:'A1:H1',mesclas:['A2:H2','A5:H5'],desenho:!!logo}),f)
   arquivo('xl/worksheets/sheet2.xml',planilha(abc,(i,j)=>i===0?6:i===2?1:i>=3&&j===2?2:i>=3&&j>=3&&j<=4?3:0,
     [11,57,18,16,16,10,26,26,18,16],{cabecalho:3,filtro:'A3:E'+fimAbc,titulo:'A1:E1',mesclas:['A2:E2'],ocultar:[5,6,7,8,9]}),f)
   arquivo('xl/worksheets/sheet3.xml',planilha(cron,(i,j)=>i===0?6:i===2?1:i>=3&&(j===4||j===7||j===8)?2:i>=3&&j===9?3:0,
@@ -270,9 +275,10 @@ export async function exportarOrcamentoPdf(modelo:OrcamentoCalculado, id:Identid
   }
   const nomeServico=(x:{codigo:string;descricao:string})=>x.codigo.trim()?x.codigo.trim()+' · '+x.descricao:x.descricao
   pagina('Orçamento e composição de preço')
-  resumo(`Sem BDI: ${formatarMoeda(modelo.direto)}   |   BDI: ${formatarPercentual(modelo.bdi)}   |   Total: ${formatarMoeda(modelo.total)}`)
-  tabela('Orçamento e composição de preço',['Serviço','Qtd / un.','Unit. direto','Sem BDI','Com BDI'],[215,74,72,82,82],
-    modelo.linhas.map(x=>[nomeServico(x),`${x.qtd} ${x.unidade}`,formatarMoeda(x.unitario),formatarMoeda(x.direto),formatarMoeda(x.total)]))
+  resumo(`Sem BDI: ${formatarMoeda(modelo.direto)}   |   BDI geral: ${formatarPercentual(modelo.bdi)}   |   Total: ${formatarMoeda(modelo.total)}`)
+  if (modelo.bdiDiferenciado) resumo('As taxas por item substituem a taxa geral.')
+  tabela('Orçamento e composição de preço',['Serviço','Qtd / un.','Direto un.','Sem BDI','BDI aplicado','Total final'],[175,62,68,77,66,77],
+    modelo.linhas.map(x=>[nomeServico(x),`${x.qtd} ${x.unidade}`,formatarMoeda(x.unitario),formatarMoeda(x.direto),formatarTaxaBdi(x.bdiEfetivo),formatarMoeda(x.total)]))
   secao('Composição dos custos unitários')
   tabela('Composição dos custos unitários',['Serviço','Materiais','Mão de obra','Equipamentos','Outros'],[185,85,85,85,85],
     modelo.linhas.map(x=>[nomeServico(x),...[x.materiais,x.maoObra,x.equipamentos,x.outros].map(formatarMoeda)]))
