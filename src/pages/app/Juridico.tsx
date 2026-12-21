@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
+import { useEffect, useMemo, useState, useRef, type MouseEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils'
 import { consultarIdentidadeDocumento } from '@/lib/identidadeDocumento'
 import type { Processo } from '@/types/db'
 import { RedigirComIA } from '@/components/RedigirComIA'
+import { VoltarAssistente } from '@/components/VoltarAssistente'
+import { destinoVoltarAssistente, origemVoltarAssistente } from '@/lib/voltarAssistente'
 
 const hoje = () => {
   const d = new Date()
@@ -53,26 +55,38 @@ export default function Juridico() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
+  const chaveEditada = useRef<string | null>(null)
+  const origem = origemVoltarAssistente(location.state)
+  const origemDaAnalise = (location.state as { origemDaAnalise?: unknown } | null)?.origemDaAnalise
+  const estadoOrigem = { voltarAssistente: origem, origemDaAnalise }
+  const destino = destinoVoltarAssistente('juridico', origem, !!params.get('processo'))
+  const estadoRetorno = destino.rotulo === 'Voltar à análise do edital' ? { voltarAssistente: origemDaAnalise } : undefined
   const { estado: estadoRota } = useModulos()
   const { estado: estadoRecurso } = useRecursos()
   const disponiveis = PECAS.filter((p) => estadoRota(`/app/juridico/${p.id}`) === 'liberado')
   const modelos = estadoRecurso('recurso-juridico-modelos')
   const minuta = estadoRecurso('recurso-juridico-minuta')
-  if (!def && disponiveis.length) return <Navigate to={`/app/juridico/${disponiveis[0].id}`} replace />
+  if (!def && disponiveis.length) return <Navigate to={`/app/juridico/${disponiveis[0].id}${location.search}`} replace state={estadoOrigem} />
   if (!def || (modelos !== 'liberado' && minuta !== 'liberado')) {
-    return <><CabecalhoPagina titulo="Jurídico" /><Aviso>Nenhuma ferramenta jurídica está disponível neste momento.</Aviso></>
+    return <><VoltarAssistente {...destino} state={estadoRetorno} /><CabecalhoPagina titulo="Jurídico" /><Aviso>Nenhuma ferramenta jurídica está disponível neste momento.</Aviso></>
   }
   const aba: Aba = minuta === 'liberado' && (params.get('aba') === 'minuta' || modelos !== 'liberado') ? 'minuta' : 'modelos'
   const modelo = (location.state as { modelo?: Modelo } | null)?.modelo ?? null
 
   function usarModelo(p: PecaPublicada, texto: string) {
     const origem = [p.titulo, p.empresa, p.processo.orgao].filter(Boolean).join(' · ')
-    navigate(`/app/juridico/${p.tipo}?aba=minuta`, { state: { modelo: { texto: textoDoModelo(p, texto), origem } } })
+    navigate(`/app/juridico/${p.tipo}?aba=minuta`, { state: { ...estadoOrigem, modelo: { texto: textoDoModelo(p, texto), origem } } })
     window.scrollTo({ top: 0 })
+  }
+
+  function confirmarRetorno(e: MouseEvent<HTMLAnchorElement>) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || aba !== 'minuta') return
+    if ((chaveEditada.current === location.key || modelo) && !window.confirm('A minuta aberta não é salva automaticamente. Voltar sem manter as alterações?')) e.preventDefault()
   }
 
   return (
     <>
+      <VoltarAssistente {...destino} state={estadoRetorno} onClick={confirmarRetorno} />
       <CabecalhoPagina
         titulo="Jurídico"
         descricao={aba === 'modelos'
@@ -83,7 +97,7 @@ export default function Juridico() {
         {modelos === 'liberado' && minuta === 'liberado' && <Abas<Aba>
           abas={[{ id: 'modelos', rotulo: 'Modelos publicados' }, { id: 'minuta', rotulo: 'Escrever minuta' }]}
           atual={aba}
-          aoTrocar={(a) => navigate(`/app/juridico/${def.id}${a === 'minuta' ? '?aba=minuta' : ''}`)}
+          aoTrocar={(a) => navigate(`/app/juridico/${def.id}${a === 'minuta' ? '?aba=minuta' : ''}`, { state: estadoOrigem })}
         />}
         {modelos === 'em_breve' && <Badge>Modelos publicados · Em breve</Badge>}
         {minuta === 'em_breve' && <Badge>Escrever minuta · Em breve</Badge>}
@@ -91,7 +105,7 @@ export default function Juridico() {
       {aba === 'minuta' && (
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Tipo de peça">
         {disponiveis.map((p) => (
-          <Link key={p.id} to={`/app/juridico/${p.id}?aba=minuta`} role="tab" aria-selected={p.id === def.id}
+          <Link key={p.id} to={`/app/juridico/${p.id}?aba=minuta`} state={estadoOrigem} role="tab" aria-selected={p.id === def.id}
             className={cn('flex h-9 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors',
               p.id === def.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:text-foreground')}>
             {p.rotulo}
@@ -101,13 +115,15 @@ export default function Juridico() {
       )}
       {aba === 'modelos'
         ? <BuscaPecas key={disponiveis.map((p) => p.id).join(',')} tipoInicial={def.id} tiposDisponiveis={disponiveis.map((p) => p.id)} aoUsarModelo={minuta === 'liberado' ? usarModelo : undefined}
-            aoMudarTipo={(t) => { if (t !== def.id) navigate(`/app/juridico/${t}`, { replace: true }) }} />
-        : <Editor key={`${def.id}-${location.key}`} tipo={def.id} modelo={modelo} />}
+            aoMudarTipo={(t) => { if (t !== def.id) navigate(`/app/juridico/${t}`, { replace: true, state: estadoOrigem }) }} />
+        : <div onChangeCapture={() => { chaveEditada.current = location.key }}>
+          <Editor key={`${def.id}-${location.key}`} tipo={def.id} modelo={modelo} marcarAlteracao={() => { chaveEditada.current = location.key }} />
+        </div>}
     </>
   )
 }
 
-function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
+function Editor({ tipo, modelo, marcarAlteracao }: { tipo: TipoPeca; modelo: Modelo | null; marcarAlteracao: () => void }) {
   const def = pecaPorId(tipo)!
   const navigate = useNavigate()
   const { org, empresa: empresaAtual, empresas, podeEditar } = useOrg()
@@ -159,7 +175,7 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
 
   const prazo = prazoDaPeca(tipo, base)
   const vencido = prazo && def.baseData !== 'sessao' ? prazo < new Date(new Date().toDateString()) : false
-  const set = <K extends keyof DadosPeca>(k: K) => (v: DadosPeca[K]) => { setD((x) => ({ ...x, [k]: v })); setAgendado(false) }
+  const set = <K extends keyof DadosPeca>(k: K) => (v: DadosPeca[K]) => { marcarAlteracao(); setD((x) => ({ ...x, [k]: v })); setAgendado(false) }
   const r = ROTULOS[tipo]
 
   function escolherProcesso(id: string) {
@@ -411,6 +427,7 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
             dados={dados}
             teses={def.teses.filter((t) => d.teses.includes(t.id))}
             aoRedigir={(p) => {
+              marcarAlteracao()
               setD((x) => ({
                 ...x,
                 fatos: p.fatos || x.fatos,
@@ -444,7 +461,7 @@ function Editor({ tipo, modelo }: { tipo: TipoPeca; modelo: Modelo | null }) {
               <Button onClick={copiar}>{copiado ? <><Check className="h-4 w-4" /> Copiado</> : <><Copy className="h-4 w-4" /> Copiar texto</>}</Button>
               {tipo !== 'intencao-recurso' && <Button variante="secundario" onClick={baixar} disabled={exportarComIdentidade && identidade.isLoading}><Download className="h-4 w-4" /> Baixar Word</Button>}
               {exportarComIdentidade && <Button variante="secundario" onClick={imprimir} disabled={identidade.isLoading}><Printer className="h-4 w-4" /> Imprimir / salvar PDF</Button>}
-              {editado && <Button variante="fantasma" onClick={() => { setEditado(false); setTexto(gerado) }}><RotateCcw className="h-4 w-4" /> Refazer pelo formulário</Button>}
+              {editado && <Button variante="fantasma" onClick={() => { marcarAlteracao(); setEditado(false); setTexto(gerado) }}><RotateCcw className="h-4 w-4" /> Refazer pelo formulário</Button>}
             </div>
             {exportarComIdentidade && <p className="mt-3 text-xs text-muted-foreground">
               {identidade.isError ? 'Não foi possível carregar o logotipo; a minuta pode ser exportada sem ele. ' : ''}

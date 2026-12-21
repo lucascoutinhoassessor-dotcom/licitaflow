@@ -45,6 +45,8 @@ describe('entrada própria do Leitor de editais', () => {
   })
   it('oferece formulário PNCP e lista somente processos com destino resolvível', () => {
     const html = tela('/app/agentes/leitor')
+    expect(html).toContain('Voltar à Central de assistentes')
+    expect(html).toContain('href="/app/agentes"')
     expect(html).toContain('Link do edital ou número de controle PNCP')
     expect(html).toContain('href="/app/agentes/leitor/12345678000190/2026/95"')
     expect(html).toContain('href="/app/agentes/leitor/12345678000190/2026/96"')
