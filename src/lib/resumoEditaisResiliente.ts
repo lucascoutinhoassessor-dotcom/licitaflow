@@ -71,7 +71,7 @@ export const podeRetentarResumo=(n:number,e:Error)=>n<2&&e instanceof ErroResumo
 export const atrasoResumo=(n:number,e:Error)=>Math.max(Math.min(2400,600*2**n),e instanceof ErroResumo?e.tentarDepois:0)
 export const respeitaPausaResumo=({state}:{state:{error:Error|null;errorUpdatedAt:number}})=>!(state.error instanceof ErroResumo&&state.error.tentarDepois>0&&Date.now()<state.errorUpdatedAt+state.error.tentarDepois)
 type SessaoResumo={id:string;token:string}|null
-export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,signal,sessao,fetcher=fetch,limite=15_000}:{usuario:string;org:string;dia:string;termos:string;mods:string;portais:string;signal:AbortSignal;sessao:()=>Promise<SessaoResumo>;fetcher?:typeof fetch;limite?:number}){
+export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,signal,sessao,fetcher=fetch,limite=15_000,paginacaoItens}:{usuario:string;org:string;dia:string;termos:string;mods:string;portais:string;signal:AbortSignal;sessao:()=>Promise<SessaoResumo>;fetcher?:typeof fetch;limite?:number;paginacaoItens?:{cursor:string|null}}){
   const controlador=new AbortController()
   const cancelado=()=>controlador.abort(signal.reason)
   if(signal.aborted)cancelado()
@@ -85,7 +85,11 @@ export async function buscarResumoSeguro({usuario,org,dia,termos,mods,portais,si
       const credencial=await sessao()
       if(interno.aborted)throw interno.reason
       if(!credencial||credencial.id!==usuario)throw new ErroResumo('sessao')
-      const p=new URLSearchParams({acao:'turso-resumo-hoje',org})
+      const p=new URLSearchParams({acao:paginacaoItens?'turso-itens-publicados-hoje':'turso-resumo-hoje',org})
+      if(paginacaoItens){
+        p.set('data',dia)
+        if(paginacaoItens.cursor)p.set('cursor',paginacaoItens.cursor)
+      }
       if(termos)p.set('termos',termos)
       if(mods)p.set('mods',mods)
       if(portais)p.set('portais',portais)
