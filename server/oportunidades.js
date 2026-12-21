@@ -146,7 +146,7 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         const termos = String(req.query?.termos ?? '').trim().slice(0, 300)
         const perfil = !termos || excedeuLimite('turso-resumo-perfil', usuario, 20) ? Promise.resolve(null) :
           emCache('turso-resumo-perfil-privado', JSON.stringify([env.TURSO_DATABASE_URL, usuario, req.query?.org??null, dia, recorte, termos]), 10*60_000,
-            () => perfilHoje(turso, termos, agora, mods, { ...opcoes, ms:Math.min(disponivel,1400) }), 200).catch(e => {
+            async () => ({ ...await perfilHoje(turso, termos, agora, mods, { ...opcoes, ms:Math.min(disponivel,1400) }), consultadoEm:new Date().toISOString() }), 200).catch(e => {
               const motivo = ['consulta','formato','cota'].includes(e?.motivo) ? e.motivo : motivoResumo(e)
               console.warn('[turso-resumo-hoje]', { etapas:[{ etapa:'perfil', motivo }], indisponiveis:1 })
               return null

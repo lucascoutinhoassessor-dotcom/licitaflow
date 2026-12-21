@@ -14,6 +14,13 @@ describe('validade por indicador e por recorte',()=>{
     expect(n.indicadores.perfil?.valor.compativeis).toBe(0)
     expect(n.indisponiveis).toEqual(expect.arrayContaining(['perfil','itens','servicos']))
   })
+  it('mantém o horário próprio do perfil e nunca o substitui pela hora do agregado',()=>{
+    const s=incorporarResumo(hoje({editais:4,perfil:{data:dia,compativeis:2,limitado:false,consultadoEm:'2026-12-21T11:58:00Z'}}),dia,true,undefined,agora)
+    expect(s.indicadores.editais?.hora).toBe(antiga)
+    expect(s.indicadores.perfil?.hora).toBe('2026-12-21T11:58:00.000Z')
+    const t=incorporarResumo(hoje({consultadoEm:new Date(agora).toISOString(),editais:5,perfilIndisponivel:true}),dia,true,s,agora)
+    expect(t.indicadores.perfil).toEqual(s.indicadores.perfil)
+  })
   it('rejeita resposta totalmente inválida, data de outro dia, campos malformados e dados contraditórios',()=>{
     const p=incorporarResumo(hoje({editais:4}),dia,false,undefined,agora)
     expect(()=>incorporarResumo(hoje({editais:'10',itens:-1,ufs:[{uf:'RJ',n:'0'}]}),dia,false,p,agora)).toThrow(ErroResumo)

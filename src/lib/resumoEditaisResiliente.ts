@@ -54,8 +54,9 @@ export function incorporarResumo(raw:unknown,dia:string,temPerfil:boolean,anteri
     if(v===undefined){indisponiveis.push(k);continue}
     recebidos++
     const previa=indicadores[k]
-    if(previa?.hora&&((m.cacheAtrasado&&!hora)||(hora&&previa.hora>hora))){indisponiveis.push(k);continue}
-    Object.assign(indicadores,{[k]:{valor:v,hora}})
+    const momento=k==='perfil'?(iso(objeto(m.perfil)?.consultadoEm,agora+60_000)??hora):hora
+    if(previa?.hora&&((m.cacheAtrasado&&!momento)||(momento&&previa.hora>momento))){indisponiveis.push(k);continue}
+    Object.assign(indicadores,{[k]:{valor:v,hora:momento}})
   }
   if(!recebidos)throw new ErroResumo('resposta')
   return {dia,indicadores,indisponiveis,consultadoEm:hora,atualizadoEm:iso(m.atualizadoEm,agora+60_000)??mesmo?.atualizadoEm??null,

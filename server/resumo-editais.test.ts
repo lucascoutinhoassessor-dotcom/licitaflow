@@ -32,7 +32,7 @@ function preparar(acao:string, opt:{grupoFalha?:'ufs'|'principal';travar?:'suple
     const respostas=comandos.map(({sql})=>sql.includes('as editais') ? opt.grupoFalha==='principal'?erro:result([{...rDoc,...opt.lido}]) :
       sql.includes('group by') ? opt.grupoFalha==='ufs'?erro:result([{uf:'SP',n:200}]) :
       sql.includes('coleta_estado') ? result([{chave:'ultima_coleta_em',valor:'2026-12-21T11:30:00.000Z'}]) :
-      sql.includes('count(*) as n from (select') ? result([{n:opt.perfil??7}]) : result([{n:2}]))
+      sql.includes('count(*) as n from (select') ? opt.perfil===-1?erro:result([{n:opt.perfil??7}]) : result([{n:2}]))
     return Response.json({results:[...respostas,{type:'ok'}]})
   })
   const env={...env0,TURSO_DATABASE_URL:'https://'+acao+'.test'}
@@ -170,4 +170,40 @@ it('compara a consulta real com filtros da busca, usa os índices e atravessa me
   expect(recorteResumoHoje('8,99,6,6','pcp,comprasnet,pcp,inválido')).toEqual({mods:[6,8],portais:['comprasnet','pcp']})
   expect(recorteResumoHoje('6','-1')).toEqual({mods:[-1],portais:[]})
  } finally {db.close()}
+})
+
+it('contrato ponta a ponta entre fetch autenticado do painel, recorte, Turso e cache parcial',async()=>{
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+  vi.spyOn(console,'warn').mockImplementation(()=>{})
+  const { buscarResumoSeguro, incorporarResumo }=await import('../src/lib/resumoEditaisResiliente')
+  const op:{grupoFalha?:'ufs'|'principal'; negarOrg?:boolean; perfil?:number}={}
+  let f=preparar('integrado-'+Date.now(),op)
+  const rtc=async(url:string,init?:RequestInit)=>{
+    const u=new URL(url,'https://localhost.test'),hs=new Headers(init?.headers)
+    const x=f.executar(Object.fromEntries(u.searchParams),{authorization:hs.get('authorization')??''})
+    await x.retorno
+    return Response.json(saida(x.res),{status:x.res.status.mock.calls[0][0]})
+  }
+  const dia='2026-12-21', params={usuario:'u',org,dia,termos:'limpeza',mods:'6,8',portais:'caixa,comprasnet,pcp',signal:new AbortController().signal,sessao:async()=>({id:'u',token:'fake'}),fetcher:rtc as typeof fetch}
+  const inicial=incorporarResumo(await buscarResumoSeguro(params),dia,true,undefined)
+  expect(inicial.indicadores.editais?.valor).toBe(304)
+  expect(inicial.indicadores.ate50mil?.valor).toBe(0)
+  expect(inicial.indicadores.perfil?.valor.compativeis).toBe(7)
+  expect(inicial.indicadores.perfil?.hora).toBe('2026-12-21T14:00:00.000Z')
+  expect(f.lotes.find(x=>x[0]?.sql.includes('as editais'))?.[0].args.map(a=>a.value).slice(0,2)).toEqual(['6','comprasnet'])
+  vi.setSystemTime(new Date('2026-12-21T14:11:00Z'))
+  // Uma segunda instância serverless sem cache entrega resposta parcial ao mesmo navegador.
+  op.grupoFalha='ufs';op.perfil=-1;f=preparar('integrado-segunda-'+Date.now(),op)
+  const parcial=incorporarResumo(await buscarResumoSeguro(params),dia,true,inicial)
+  expect(parcial.indicadores.editais?.valor).toBe(304)
+  expect(parcial.indicadores.ufs).toEqual(inicial.indicadores.ufs)
+  expect(parcial.indicadores.perfil).toEqual(inicial.indicadores.perfil)
+  expect(parcial.indisponiveis).toEqual(expect.arrayContaining(['perfil','ufs']))
+  op.negarOrg=true
+  const n=f.lotes.length
+  await expect(buscarResumoSeguro({...params,sessao:async()=>({id:'u',token:'nova-sessao'})})).rejects.toMatchObject({tipo:'sessao'})
+  expect(f.lotes).toHaveLength(n)
+  await expect(buscarResumoSeguro({...params,sessao:async()=>({id:'outra',token:'outro'})})).rejects.toMatchObject({tipo:'sessao'})
+  expect(f.lotes).toHaveLength(n)
 })
