@@ -9,7 +9,10 @@ const { modulos, useLista } = vi.hoisted(() => ({
   modulos: { estados: {} as Record<string, string> | null, leitor: 'liberado' },
   useLista: vi.fn(),
 }))
-vi.mock('@/hooks/useModulos', () => ({ useRecursos: () => ({ estados: modulos.estados, estado: (id: string) => id === 'recurso-agente-leitor' ? modulos.leitor : 'liberado' }) }))
+vi.mock('@/hooks/useModulos', () => ({
+  useRecursos: () => ({ estados: modulos.estados, estado: (id: string) => id === 'recurso-agente-leitor' ? modulos.leitor : 'liberado' }),
+  useEtiquetasFuncionalidades: () => () => undefined,
+}))
 vi.mock('@/hooks/useDados', () => ({ useLista }))
 vi.mock('@/hooks/useEstadosAgentes', () => ({ useEstadosAgentes: () => ({}) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
