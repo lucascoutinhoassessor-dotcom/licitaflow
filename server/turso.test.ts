@@ -714,6 +714,78 @@ describe('coleta constante (todas as oportunidades, sem esperar o dia seguinte)'
 
 describe('endereço /api/oportunidades', () => {
   const resposta = () => ({ setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() })
+  it('consulta janela de encerramento no handler real mantendo filtros, órgãos e paginação', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-21T14:00:00Z'))
+    const t = tursoLocal()
+    try {
+      await t.prepararEsquema()
+      const { gravarEditais } = await import('./turso.js')
+      const d = (seq: number, prazo: string, extra: Record<string, unknown> = {}) => edital(seq, {
+        dataPublicacaoPncp: '2026-12-20T09:00:00', dataEncerramentoProposta: prazo, dataAtualizacaoGlobal: '2026-12-21T09:00:00', ...extra,
+      })
+      await gravarEditais(t as never, [
+        d(8700, '2026-12-20T23:59:59'), d(8701, '2026-12-21T00:00:00'),
+        d(8702, '2026-12-21T09:00:00', { modalidadeId: 8 }),
+        d(8703, '2026-12-21T09:01:00', { situacaoCompraId: 4 }),
+        d(8704, '2026-12-21T09:02:00', { situacaoCompraId: 3 }),
+        d(8705, '2026-12-21T09:03:00', { situacaoCompraId: 2 }),
+        d(8706, '2026-12-22T00:00:00', { dataPublicacaoPncp: '2026-12-21T08:00:00' }),
+        d(8707, '2026-12-21T09:30:00', { orgaoEntidade: { cnpj: '42000000000199', razaoSocial: 'OUTRO ORGAO' }, linkSistemaOrigem: 'https://www.bll.org.br/processos/teste' }),
+        ...Array.from({ length: 20 }, (_, i) => d(8710 + i, '2026-12-21T23:59:59')),
+      ])
+      let orgSolicitada: string | null = null
+      const fetcher = vi.fn(async (url: string, op: {body:string;headers:Record<string,string>}) => {
+        if (url.startsWith('https://s-fixture.invalid/')) {
+          orgSolicitada = JSON.parse(op.body).p_org
+          return Response.json(op.headers.Authorization === 'Bearer janela-negada' ? { 'filtro-publicacao': 'oculto' } : {
+            'filtro-publicacao': 'liberado', 'modalidade-6': 'liberado', 'modalidade-8': 'liberado', 'portal-oportunidades-bll': 'oculto',
+          })
+        }
+        expect(url).toBe('https://janela-fixture.turso.io/v2/pipeline')
+        const reqs = JSON.parse(op.body).requests as {type:string;stmt:{sql:string;args:{type:string;value:string}[]}}[]
+        const comandos = reqs.filter(r => r.type === 'execute').map(({stmt}) => [stmt.sql, stmt.args.map(a => a.type === 'null' ? null : a.type === 'integer' ? Number(a.value) : a.value)] as [string,unknown[]])
+        return Response.json({results: await t.pipeline(comandos)})
+      })
+      const h = criarHandler({env:{SUPABASE_URL:'https://s-fixture.invalid',SUPABASE_ANON_KEY:'anon',TURSO_DATABASE_URL:'libsql://janela-fixture.turso.io',TURSO_AUTH_TOKEN:'sintetico',TURSO_LIMITE_LEITURAS:'1000'},fetcher:fetcher as never,validarSessao:async()=> 'janela-fixture'})
+      const org='6524f875-ddf4-4e04-ab39-1c829baf789b'
+      const datas={aberturaDe:'2026-12-21',aberturaAte:'2026-12-21'}
+      const chamar = async (acao:string, ex:Record<string,unknown>={}, pagina=1, token='janela-fixture')=>{
+        const r=resposta()
+        await h({method:'POST',headers:{authorization:'Bearer '+token},query:{acao},body:{org,filtros:{...datas,...ex},pagina}},r)
+        return r
+      }
+      const janela={incluirEncerradosNoIntervalo:true}
+      const fechado = await chamar('turso-buscar', janela)
+      expect(fechado.status).toHaveBeenCalledWith(200)
+      expect(orgSolicitada).toBe(org)
+      const pg1 = fechado.json.mock.calls[0][0]
+      expect(pg1).toMatchObject({criterioPrazo:'janela_encerramento',historico:true,totalRegistros:22,totalPaginas:2})
+      expect(pg1.data.slice(0,2).map((c:{sequencialCompra:number})=>c.sequencialCompra)).toEqual([8701,8702])
+      expect((await chamar('turso-buscar', janela, 2)).json.mock.calls[0][0].data).toHaveLength(2)
+      const aberta=(await chamar('turso-buscar')).json.mock.calls[0][0]
+      expect(aberta).toMatchObject({totalRegistros:20,historico:false})
+      expect(aberta.criterioPrazo).toBeUndefined()
+      const pub=(await chamar('turso-buscar',{...janela,situacao:'publicacoes',inicio:'2026-12-21',fim:'2026-12-21'})).json.mock.calls[0][0]
+      expect(pub.criterioPrazo).toBeUndefined()
+      expect(pub.data.map((c:{sequencialCompra:number})=>c.sequencialCompra)).toEqual([8706])
+      expect((await chamar('turso-orgaos',janela)).json.mock.calls[0][0]).toEqual({
+        criterioPrazo:'janela_encerramento', orgaos:[{cnpj:'12345678000199',razaoSocial:'PREFEITURA DE VARGINHA'}],
+      })
+      expect((await chamar('turso-buscar',{...janela,aberturaDe:'2026-02-31'})).status).toHaveBeenCalledWith(400)
+      expect((await chamar('turso-buscar',janela,1,'janela-negada')).status).toHaveBeenCalledWith(403)
+      const comDomingo={...janela,aberturaDe:'2026-12-20'}
+      expect((await chamar('turso-buscar',comDomingo)).json.mock.calls[0][0].totalRegistros).toBe(23)
+      expect((await chamar('turso-buscar',{...comDomingo,diasUteis:true})).json.mock.calls[0][0].totalRegistros).toBe(22)
+      const { chavesConsumo, cicloAtual } = await import('./turso-cota.js')
+      const chaveCota=chavesConsumo(cicloAtual(new Date(),1).chave).lidas
+      t.db.prepare('insert into coleta_estado(chave,valor,atualizado_em) values(?,?,?)').run(chaveCota,'800','2026-12-21')
+      t.db.exec(`with recursive n(i) as (select 9000 union all select i+1 from n where i<10050)
+        insert into editais(controle,cnpj,ano,sequencial,modalidade,portal,uf,situacao,orgao_cnpj,orgao_nome,encerramento,coletado_em,compra)
+        select '12345678000199-1-'||i||'/2026','12345678000199',2026,i,6,'pcp','PR',1,'12345678000199','X','2026-12-21T20:00:00.000Z','x','{"sequencialCompra":'||i||'}' from n`)
+      const teto=(await chamar('turso-buscar',{...janela,uf:'PR'})).json.mock.calls[0][0]
+      expect(teto).toMatchObject({totalRegistros:LIMITE_CONTAGEM,totalLimitado:true,criterioPrazo:'janela_encerramento'})
+    } finally { t.db.close(); vi.useRealTimers() }
+  })
   it('entrega a base parcial sem exigir a conclusão da carga ou dos itens',async()=>{
     const fetcher=vi.fn(async(_url:string,op:{body:string})=>{
       if (_url.endsWith('/rpc/modulos_da_org')) return Response.json({})

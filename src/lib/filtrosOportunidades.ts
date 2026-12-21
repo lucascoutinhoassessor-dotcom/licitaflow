@@ -20,6 +20,8 @@ export interface FiltrosOportunidades extends FiltrosPNCP {
   modosDisputa: string[]
   /** Período do prazo de propostas, AAAA-MM-DD; vazio = sem limite. */
   aberturaDe: string; aberturaAte: string
+  /** Janela explícita de encerramento: inclui divulgados com prazo já passado, sem mudar a data de publicação. */
+  incluirEncerradosNoIntervalo?: boolean
   /** Só sessões em dias úteis (seg. a sex., fora de feriados nacionais). */
   diasUteis: boolean
   /** Inverte a ordem: abertas mais distantes primeiro; publicações mais antigas primeiro. */
@@ -69,7 +71,7 @@ export function periodoAbertura(dias: number | null, hoje = new Date()) {
 export function periodoPublicacao(dias: number | null, hoje = new Date()) {
   return { inicio: dias === null ? diaSP(-(3 * 365 + 1), hoje) : diaSP(1 - dias, hoje), fim: diaSP(0, hoje) }
 }
-type CamposPeriodo = Pick<FiltrosOportunidades, 'situacao' | 'aberturaDe' | 'aberturaAte' | 'inicio' | 'fim'>
+type CamposPeriodo = Pick<FiltrosOportunidades, 'situacao' | 'aberturaDe' | 'aberturaAte' | 'inicio' | 'fim' | 'incluirEncerradosNoIntervalo'>
 /** Período rápido que bate exatamente com as datas pesquisadas (undefined = datas escolhidas à mão). */
 export function periodoRapidoDe(f: CamposPeriodo, hoje = new Date()): number | null | undefined {
   if (f.situacao === 'publicacoes') return PERIODOS_PUBLICACAO.find(([d]) => { const p = periodoPublicacao(d, hoje); return p.inicio === f.inicio && p.fim === f.fim })?.[0]
@@ -83,6 +85,7 @@ const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T12
  * Datas escolhidas à mão ficam como estão.
  */
 export function atualizarPeriodoRapido<T extends CamposPeriodo>(f: T, rapido?: number | null, hoje = new Date()): T {
+  if (f.incluirEncerradosNoIntervalo && f.situacao !== 'publicacoes') return f
   if (rapido !== undefined) return f.situacao === 'publicacoes' ? { ...f, ...periodoPublicacao(rapido, hoje) } : { ...f, ...periodoAbertura(rapido, hoje) }
   const hojeIso = diaSP(0, hoje)
   const antigo = (de: string, ate: string) => DATA.test(de ?? '') && DATA.test(ate ?? '') ? [7, 15, 30].find((d) => diasEntre(de, ate) === d) : undefined
@@ -102,6 +105,7 @@ export function validarFiltros(f: FiltrosOportunidades) {
   for (const [min,max] of [[f.minimo,f.maximo],[f.itemMinimo,f.itemMaximo]]) {
     if ([min,max].some(x => x !== '' && (!Number.isFinite(Number(x)) || Number(x)<0)) || (min !== '' && max !== '' && Number(min)>Number(max))) throw new Error('Informe intervalos de valores válidos.')
   }
+  if (f.situacao !== 'publicacoes' && f.incluirEncerradosNoIntervalo && (!f.aberturaDe || !f.aberturaAte)) throw new Error('Informe as duas datas de encerramento.')
   if (f.aberturaDe && f.aberturaAte && f.aberturaDe > f.aberturaAte) throw new Error('A data inicial de abertura deve ser anterior à final.')
   if (f.busca.length > 300 || f.excluir.length > 300) throw new Error('Use no máximo 300 caracteres nos termos da pesquisa.')
   if (f.maxItens !== '' && (!Number.isInteger(Number(f.maxItens)) || Number(f.maxItens)<1)) throw new Error('A quantidade máxima de itens deve ser um inteiro positivo.')
@@ -160,7 +164,7 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
     if (f.inicio || f.fim) add(typeof rapido === 'number' ? `Publicação: últimos ${rapido} dias (${datas})` : rapido === null ? `Publicação: últimos 3 anos` : `Publicação: ${datas}`)
   } else if (f.aberturaDe || f.aberturaAte) {
     const datas = `${f.aberturaDe ? data(f.aberturaDe) : '…'} a ${f.aberturaAte ? data(f.aberturaAte) : '…'}`
-    add(f.aberturaDe === f.aberturaAte ? `Prazo em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Prazo: próximos ${rapido} dias (${datas})` : `Prazo: ${datas}`, { aberturaDe: '', aberturaAte: '' })
+    add(f.aberturaDe === f.aberturaAte ? `Prazo em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Prazo: próximos ${rapido} dias (${datas})` : `Prazo: ${datas}`, { aberturaDe: '', aberturaAte: '', incluirEncerradosNoIntervalo: false })
   } else add('Prazo: todo o período')
   if (f.diasUteis) add('Só dias úteis', { diasUteis: false })
   if (f.modalidades.includes('-1')) {

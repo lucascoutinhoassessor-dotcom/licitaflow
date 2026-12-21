@@ -1029,8 +1029,13 @@ export function montarFiltros(f, agora = agoraIso()) {
   // Período: "por data de publicação" (qualquer situação) ou "por data de abertura". Na abertura, um início antes de
   // hoje (Brasília) traz também os encerrados guardados no histórico; sem início, ou a partir de hoje, só os abertos.
   const porPublicacao = f.situacao === 'publicacoes'
-  let historico = porPublicacao
-  if (porPublicacao) {
+  const janelaEncerramento = !porPublicacao && f.incluirEncerradosNoIntervalo === true
+  let historico = porPublicacao || janelaEncerramento
+  if (janelaEncerramento) {
+    const valida = d => d && Number.isFinite(Date.parse(`${d}T00:00:00-03:00`)) && inicioDiaSP(d).slice(0, 10) === d
+    if (!valida(abDe) || !valida(abAte)) throw new FiltroInvalido('Informe as duas datas válidas de encerramento')
+    onde.push('e.encerramento >= ?', 'e.encerramento < ?', 'e.situacao = 1'); args.push(inicioDiaSP(abDe), fimDiaSP(abAte))
+  } else if (porPublicacao) {
     const de = DATA.test(f.inicio ?? '') ? f.inicio : null, ate = DATA.test(f.fim ?? '') ? f.fim : null
     if (!de || !ate || de > ate) throw new FiltroInvalido('Período de publicação inválido')
     onde.push('e.publicacao >= ?', 'e.publicacao < ?'); args.push(inicioDiaSP(de), fimDiaSP(ate))
