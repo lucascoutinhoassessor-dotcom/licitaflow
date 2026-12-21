@@ -22,7 +22,9 @@ export function artefatoPcaConfirmado(resultado) {
   const alterados = (c?.novosItens ?? 0) + (c?.itensAtualizados ?? 0)
   if (!c || (c.itensRecusados > 0 && !alterados) ||
       (!c.consultados && !(c.parciais > 0 && alterados > 0))) {
-    throw new Error('O PNCP não confirmou uma consulta completa nem itens novos verificáveis do PCA.')
+    const erro=new Error('O PNCP não confirmou uma consulta completa nem itens novos verificáveis do PCA.')
+    erro.diagnosticoFonte=c?.limiteAtingido?'pca_limite':'pca_sem_confirmacao'
+    throw erro
   }
   return { indice: resultado.indice }
 }

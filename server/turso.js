@@ -235,6 +235,7 @@ export function clienteTurso(env = process.env, fetcher = fetch) {
     const erro = b?.step_errors?.find(Boolean)
     if (erro) throw falha(erro)
     if (!b?.step_results?.[n + 1]) throw Object.assign(new Error('Turso: transação não confirmada'), { status: 502 })
+    return b.step_results.slice(1, n + 1).map(r => r?.affected_row_count)
   }
   async function pipeline(comandos, { descarregar = false } = {}) {
     const j = await enviar(comandos.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(valor) } })), 25000, descarregar)
@@ -285,16 +286,23 @@ export async function compactarBase(turso, cursor = 0) {
 const dia = (d) => d.toISOString().slice(0, 10).replace(/-/g, '')
 const guardar = (chave, valor) => ['insert into coleta_estado(chave,valor,atualizado_em) values(?,?,?) on conflict(chave) do update set valor=excluded.valor, atualizado_em=excluded.atualizado_em', [chave, String(valor), agoraIso()]]
 
+// Zero é um valor informado. Ausência e valores inválidos continuam nulos.
+function valorEstimadoEdital(valor) {
+  if (typeof valor !== 'number' && (typeof valor !== 'string' || !valor.trim())) return null
+  const numero = Number(valor)
+  return Number.isFinite(numero) ? numero : null
+}
+
 /** Colunas de um edital do PNCP. null se faltar identificação. */
 export function linhaEdital(c) {
   const controle = c?.numeroControlePNCP, cnpj = c?.orgaoEntidade?.cnpj
-  if (!/^\d{14}-\d-\d+\/\d{4}$/.test(controle ?? '') || !/^\d{14}$/.test(cnpj ?? '') || c.objetoCompra == null) return null
+  if (!/^\d{14}-1-\d+\/\d{4}$/.test(controle ?? '') || !/^\d{14}$/.test(cnpj ?? '') || c.objetoCompra == null) return null
   const encerramento = tempo(c.dataEncerramentoProposta)
   return {
     controle, cnpj, ano: Number(c.anoCompra) || 0, sequencial: Number(c.sequencialCompra) || 0, modalidade: Number(c.modalidadeId) || 0,
     portal: portalDe(c), uf: c.unidadeOrgao?.ufSigla ?? '', situacao: Number(c.situacaoCompraId) || null, srp: c.srp === true ? 1 : c.srp === false ? 0 : null,
     modo_disputa: /^\d{1,2}$/.test(String(c.modoDisputaId ?? '')) ? Number(c.modoDisputaId) : null,
-    valor: Number(c.valorTotalEstimado) || null, orgao_cnpj: cnpj, orgao_nome: c.orgaoEntidade?.razaoSocial ?? '',
+    valor: valorEstimadoEdital(c.valorTotalEstimado), orgao_cnpj: cnpj, orgao_nome: c.orgaoEntidade?.razaoSocial ?? '',
     publicacao: tempo(c.dataPublicacaoPncp), encerramento, tipo_objeto: tipoPeloObjeto(c.objetoCompra), dia_util: diaUtil(encerramento),
     atualizado_pncp: tempo(c.dataAtualizacaoGlobal ?? c.dataAtualizacao), compra: JSON.stringify(compraEnxuta(c)), texto: textoEdital(c),
   }
@@ -329,11 +337,12 @@ export async function gravarEditais(turso, lista, agora = agoraIso(), metricas =
   const existentes = new Map((await turso.consultar(`select controle, atualizado_pncp, hash from editais where controle in (${novos.map(() => '?').join(',')})`, novos.map((n) => n.controle))).map((l) => [l.controle, l]))
   const mudaram = novos.filter((n) => !existentes.has(n.controle) || (n.atualizado_pncp ?? '') > (existentes.get(n.controle).atualizado_pncp ?? ''))
   if (!mudaram.length) return 0
-  const comandos = []
+  const comandos = [], passosDosEditais = []
   for (const n of mudaram) {
+    passosDosEditais.push(comandos.length)
     n.hash = hashEdital(n)
     if (existentes.get(n.controle)?.hash === n.hash) {
-      comandos.push(['update editais set atualizado_pncp = ?, coletado_em = ?, itens_completos = case when itens_completos = 0 then 0 else 2 end, itens_tentativas = 0 where controle = ?', [n.atualizado_pncp, agora, n.controle]])
+      comandos.push(['update editais set atualizado_pncp = ?, coletado_em = ?, itens_completos = case when itens_completos = 0 then 0 else 2 end, itens_tentativas = 0 where controle = ? and hash = ? and coalesce(atualizado_pncp, \'\') < coalesce(?, \'\')', [n.atualizado_pncp, agora, n.controle, n.hash, n.atualizado_pncp]])
       continue
     }
     comandos.push([`insert into editais(controle,cnpj,ano,sequencial,modalidade,portal,uf,situacao,srp,modo_disputa,valor,orgao_cnpj,orgao_nome,publicacao,encerramento,tipo_objeto,dia_util,atualizado_pncp,coletado_em,compra,hash)
@@ -342,19 +351,31 @@ export async function gravarEditais(turso, lista, agora = agoraIso(), metricas =
         modo_disputa=coalesce(excluded.modo_disputa,editais.modo_disputa),valor=excluded.valor,orgao_nome=excluded.orgao_nome,publicacao=excluded.publicacao,
         encerramento=excluded.encerramento,tipo_objeto=excluded.tipo_objeto,dia_util=excluded.dia_util,atualizado_pncp=excluded.atualizado_pncp,
         coletado_em=excluded.coletado_em,compra=excluded.compra,hash=excluded.hash,
-        itens_completos=case when editais.itens_completos = 0 then 0 else 2 end,itens_tentativas=0`,
+        itens_completos=case when editais.itens_completos = 0 then 0 else 2 end,itens_tentativas=0
+      where coalesce(excluded.atualizado_pncp, '') > coalesce(editais.atualizado_pncp, '')`,
     [n.controle, n.cnpj, n.ano, n.sequencial, n.modalidade, n.portal, n.uf, n.situacao, n.srp, n.modo_disputa, n.valor, n.orgao_cnpj, n.orgao_nome, n.publicacao, n.encerramento, n.tipo_objeto, n.dia_util, n.atualizado_pncp, agora, compactarCompra(n.compra), n.hash]])
-    // As linhas do FTS usam o rowid do edital: apagar por "controle" (coluna sem índice) lia a tabela inteira a cada edital.
-    comandos.push(['delete from editais_fts where rowid = (select rowid from editais where controle = ?)', [n.controle]],
-      ['insert into editais_fts(rowid, controle, texto) select rowid, controle, ? from editais where controle = ?', [n.texto, n.controle]])
+    // A revisão do FTS depende da linha que venceu o upsert. Um coletor atrasado
+    // não pode trocar o texto de uma revisão já confirmada por outra execução.
+    const revisao = [n.controle, n.hash, n.atualizado_pncp]
+    comandos.push([
+      `delete from editais_fts
+       where rowid = (select rowid from editais where controle = ? and hash = ? and atualizado_pncp is ?)
+         and (texto is not ? or controle is not ?)`, [...revisao, n.texto, n.controle],
+    ], [
+      `insert into editais_fts(rowid, controle, texto)
+       select e.rowid, e.controle, ? from editais e
+       where e.controle = ? and e.hash = ? and e.atualizado_pncp is ?
+         and not exists(select 1 from editais_fts f where f.rowid = e.rowid)`, [n.texto, ...revisao],
+    ])
   }
   // Registro e índice precisam confirmar juntos. Se o índice falhar depois do insert,
   // a próxima rodada veria a mesma data da fonte e nunca tentaria indexar o edital de novo.
-  await turso.transacao(comandos)
-  metricas.inseridos = mudaram.filter(n => !existentes.has(n.controle)).length
-  metricas.atualizados = mudaram.length - metricas.inseridos
-  metricas.ignorados -= mudaram.length
-  return mudaram.length
+  const escritas = await turso.transacao(comandos)
+  const gravados = mudaram.filter((_, i) => escritas?.[passosDosEditais[i]] !== 0)
+  metricas.inseridos = gravados.filter(n => !existentes.has(n.controle)).length
+  metricas.atualizados = gravados.length - metricas.inseridos
+  metricas.ignorados -= gravados.length
+  return gravados.length
 }
 
 // O PNCP leva de 15 a 40 s numa página de 50 nas horas de pico (medido em 04/12/2026). Com 20 s de espera as
@@ -976,9 +997,9 @@ export function montarFiltros(f, agora = agoraIso()) {
     onde.push('e.publicacao >= ?', 'e.publicacao < ?'); args.push(inicioDiaSP(de), fimDiaSP(ate))
   } else {
     historico = !!abDe && abDe < diaSP(agora)
-    // Início hoje: inclui as sessões que já começaram hoje e seguem em andamento (situação "divulgada"),
-    // como no "Aberta há 3 h" dos outros portais; sem início, continua só o que ainda vai abrir.
-    const desde = historico || abDe === diaSP(agora) ? inicioDiaSP(abDe) : abDe && inicioDiaSP(abDe) > agora ? inicioDiaSP(abDe) : agora
+    // O prazo vencido hoje pertence ao histórico, mesmo quando o PNCP ainda indica "divulgada".
+    const inicio = abDe ? inicioDiaSP(abDe) : agora
+    const desde = historico || inicio > agora ? inicio : agora
     onde.push('e.encerramento >= ?'); args.push(desde)
     if (abAte) { onde.push('e.encerramento < ?'); args.push(fimDiaSP(abAte)) }
     if (historico) { onde.push('(e.encerramento < ? or coalesce(e.situacao, 1) = 1)'); args.push(agora) }

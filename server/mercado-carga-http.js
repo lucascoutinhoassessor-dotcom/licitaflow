@@ -28,7 +28,11 @@ export function coletorComPrazo(coletar, fim=Date.now()+85_000) {
     const controller=new AbortController()
     let timer
     const prazo=new Promise((_,reject)=>{
-      timer=setTimeout(()=>{controller.abort();reject(new Error('prazo da fonte'))},Math.max(1,fim-Date.now()))
+      timer=setTimeout(()=>{
+        const erro = new DOMException('Prazo da fonte', 'TimeoutError')
+        reject(erro)
+        controller.abort(erro)
+      },Math.max(1,fim-Date.now()))
     })
     try { return await Promise.race([Promise.resolve().then(()=>coletar(...args,controller.signal)),prazo]) }
     finally { clearTimeout(timer) }
@@ -41,14 +45,17 @@ const eq = (cabecalho,s) => {
   return candidato.length===esperado.length && timingSafeEqual(candidato,esperado)
 }
 async function jsonLimitado(res) {
-  if(!res.ok || !res.body)throw new Error('fonte')
+  if(!res.ok || !res.body)throw Object.assign(new Error('fonte'),{diagnosticoFonte:'homologadas_http'})
   const reader=res.body.getReader(), chunks=[]
   let total=0
   for(;;){
     const { done,value }=await reader.read()
     if(done)break
     total+=value.length
-    if(total>4_000_000){ await reader.cancel(); throw new Error('volume') }
+    if(total>4_000_000){
+      await reader.cancel().catch(() => undefined)
+      throw Object.assign(new Error('volume'),{diagnosticoFonte:'homologadas_volume'})
+    }
     chunks.push(value)
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))

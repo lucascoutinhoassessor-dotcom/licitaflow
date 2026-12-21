@@ -107,13 +107,15 @@ describe('resumoFiltros', () => {
   })
 
   it('padrões não têm X; os demais voltam ao padrão ao serem tirados', () => {
-    expect(r.map((x) => x.rotulo)).toEqual(['Brasil inteiro', 'Abertura: 22/11/2026 a 07/12/2026', 'Só dias úteis', '1 portal', 'Somente materiais'])
+    expect(r.map((x) => x.rotulo)).toEqual(['Brasil inteiro', 'Prazo: 22/11/2026 a 07/12/2026', 'Só dias úteis', '1 portal', 'Somente materiais'])
     expect(achar('Brasil inteiro')?.remover).toBeUndefined()
     expect(achar('Só dias úteis')?.remover).toEqual({ diasUteis: false })
     expect(achar('1 portal')?.remover).toEqual({ portais: filtrosExtras.portais })
+    expect(resumoFiltros({ ...base, portais: ['comprasnet'] }, MODALIDADES.length, PORTAIS.length)
+      .find(x => x.rotulo === 'Comprasnet')?.remover).toEqual({ portais: filtrosExtras.portais })
     expect(achar('Somente materiais')?.remover).toEqual({ tipoItem: '' })
-    const semPeriodo = { ...base, ...achar('Abertura: 22/11/2026 a 07/12/2026')!.remover }
-    expect(resumoFiltros(semPeriodo, MODALIDADES.length, PORTAIS.length).find((x) => x.rotulo === 'Abertura: todo o período')?.remover).toBeUndefined()
+    const semPeriodo = { ...base, ...achar('Prazo: 22/11/2026 a 07/12/2026')!.remover }
+    expect(resumoFiltros(semPeriodo, MODALIDADES.length, PORTAIS.length).find((x) => x.rotulo === 'Prazo: todo o período')?.remover).toBeUndefined()
   })
 })
 

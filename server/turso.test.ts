@@ -20,7 +20,16 @@ function tursoLocal() {
   }
   async function transacao(comandos: [string, unknown[]?][]) {
     db.exec('begin')
-    try { await pipeline(comandos); db.exec('commit') } catch (e) { db.exec('rollback'); throw e }
+    try {
+      const escritas: number[] = []
+      for (const comando of comandos) {
+        await pipeline([comando])
+        const { n } = db.prepare('select changes() n').get() as { n: number }
+        escritas.push(n)
+      }
+      db.exec('commit')
+      return escritas
+    } catch (e) { db.exec('rollback'); throw e }
   }
   return {
     db, pipeline, transacao,
@@ -97,11 +106,11 @@ describe('regras da base rápida', () => {
     expect(corpos[0]).not.toMatch(/\\ud83d/i)
     expect(JSON.parse(corpos[0]).requests[0].stmt.args[0].value).toBe('papel \ufffd')
   })
-  it('abertura a partir de hoje inclui as sessões que já começaram hoje', () => {
+  it('prazo a partir de hoje inclui apenas editais com prazo em andamento', () => {
     const agora = '2026-12-17T22:00:00.000Z' // 19h em Brasília
     const hoje = montarFiltros({ aberturaDe: '2026-12-17', aberturaAte: '2026-12-31' }, agora)
-    expect(hoje.args).toContain('2026-12-17T03:00:00.000Z')
-    expect(hoje.args).not.toContain(agora)
+    expect(hoje.args).not.toContain('2026-12-17T03:00:00.000Z')
+    expect(hoje.args).toContain(agora)
     expect(hoje.onde).toContain('coalesce(e.situacao, 1) = 1')
     const semInicio = montarFiltros({}, agora)
     expect(semInicio.args).toContain(agora)
@@ -292,6 +301,36 @@ describe('coleta e busca no Turso', () => {
     expect((await buscarTurso(turso as never, { ufs: ['SP'] })).totalRegistros).toBe(1)
     const plano = turso.db.prepare("explain query plan select count(*) from editais e where e.uf = 'AC' and e.encerramento >= '2026'").all() as { detail: string }[]
     expect(plano.map((p) => p.detail).join(' ')).toContain('editais_uf_abertos')
+  })
+
+  it('conserva revisão e índice do coletor que gravou primeiro a versão mais recente', async () => {
+    const { gravarEditais } = await import('./turso.js')
+    const t = tursoLocal()
+    await t.prepararEsquema()
+    const recente = edital(9910, { objetoCompra: 'Aquisição de notebooks', valorTotalEstimado: 0, dataAtualizacaoGlobal: pncpData(dias(1)) })
+    const antiga = edital(9910, { objetoCompra: 'Aquisição de cadeiras', dataAtualizacaoGlobal: pncpData(dias(0)) })
+    const concorrente = {
+      ...t,
+      async transacao(comandos: [string, unknown[]?][]) {
+        await gravarEditais(t as never, [recente])
+        return t.transacao(comandos)
+      },
+    }
+    const metricas = {}
+    expect(await gravarEditais(concorrente as never, [antiga], undefined, metricas)).toBe(0)
+    expect(metricas).toMatchObject({ inseridos: 0, atualizados: 0, ignorados: 1 })
+    expect(await t.consultar('select valor from editais')).toEqual([{ valor: 0 }])
+    expect(await t.consultar('select texto from editais_fts')).toEqual([expect.objectContaining({ texto: expect.stringContaining('notebooks') })])
+  })
+
+  it('exclui o prazo vencido hoje e inclui a última noite em Brasília', () => {
+    const agora = '2026-12-21T02:31:01.000Z'
+    const { onde, args } = montarFiltros({ aberturaDe: '2026-12-20', aberturaAte: '2027-01-03' }, agora)
+    expect(onde).toContain('e.encerramento >= ?')
+    expect(onde).toContain('e.encerramento < ?')
+    expect(args).toContain(agora)
+    expect(args).toContain('2027-01-04T03:00:00.000Z')
+    expect(args).not.toContain('2026-12-20T03:00:00.000Z')
   })
 
   it('histórico: data passada traz os encerrados, sem limitar a contagem dos abertos', async () => {

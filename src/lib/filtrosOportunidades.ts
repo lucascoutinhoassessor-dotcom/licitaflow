@@ -18,7 +18,7 @@ export interface FiltrosOportunidades extends FiltrosPNCP {
   tipoItem: '' | 'M' | 'S'
   /** Vazio = todos os modos. */
   modosDisputa: string[]
-  /** Período de abertura (sessão / fim das propostas), AAAA-MM-DD; vazio = sem limite. */
+  /** Período do prazo de propostas, AAAA-MM-DD; vazio = sem limite. */
   aberturaDe: string; aberturaAte: string
   /** Só sessões em dias úteis (seg. a sex., fora de feriados nacionais). */
   diasUteis: boolean
@@ -160,8 +160,8 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
     if (f.inicio || f.fim) add(typeof rapido === 'number' ? `Publicação: últimos ${rapido} dias (${datas})` : rapido === null ? `Publicação: últimos 3 anos` : `Publicação: ${datas}`)
   } else if (f.aberturaDe || f.aberturaAte) {
     const datas = `${f.aberturaDe ? data(f.aberturaDe) : '…'} a ${f.aberturaAte ? data(f.aberturaAte) : '…'}`
-    add(f.aberturaDe === f.aberturaAte ? `Abertura em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Abertura: próximos ${rapido} dias (${datas})` : `Abertura: ${datas}`, { aberturaDe: '', aberturaAte: '' })
-  } else add('Abertura: todo o período')
+    add(f.aberturaDe === f.aberturaAte ? `Prazo em ${data(f.aberturaDe)}` : typeof rapido === 'number' ? `Prazo: próximos ${rapido} dias (${datas})` : `Prazo: ${datas}`, { aberturaDe: '', aberturaAte: '' })
+  } else add('Prazo: todo o período')
   if (f.diasUteis) add('Só dias úteis', { diasUteis: false })
   if (f.modalidades.includes('-1')) {
     add('Sem modalidade aplicável', modalidadesPossiveis > 0 ? { modalidades: filtrosExtras.modalidades } : undefined)
@@ -172,7 +172,7 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
     if (podeAmpliar) add(rotulo, { modalidades: filtrosExtras.modalidades })
     else add(nomes.length <= 2 ? `Modalidades disponíveis: ${rotulo}` : `${rotulo} disponíveis`)
   }
-  if (f.portais.length && f.portais.length < portaisPossiveis) add(f.portais.length === 1 ? '1 portal' : `${f.portais.length} portais`, { portais: filtrosExtras.portais })
+  if (f.portais.length && f.portais.length < portaisPossiveis) add(f.portais.length === 1 ? PORTAIS.find(([id]) => id === f.portais[0])?.[1] ?? '1 portal' : `${f.portais.length} portais`, { portais: filtrosExtras.portais })
   if (f.orgao) add(`Órgão: ${f.orgao}`, { orgao: '' })
   if (f.minimo || f.maximo) add(`Valor do edital ${faixa(f.minimo, f.maximo)}`, { minimo: '', maximo: '' })
   if (f.itemMinimo || f.itemMaximo) add(`Valor do item ${faixa(f.itemMinimo, f.itemMaximo)}`, { itemMinimo: '', itemMaximo: '' })

@@ -46,7 +46,15 @@ export async function validarEAplicarCarga({base,rpc,coletar,basePublicada}) {
   try{dbref=await rpc('svc_dados_mercado_snapshot',{p_base:base});active=referenciaAtiva(dbref,base)}
   catch {await finalizar('validacao');return {estado:'mantida',motivo:'referência ativa indisponível'};}
   try{candidate=await coletar(base,active?.files ?? null)}
-  catch{await finalizar('fonte');return {estado:'mantida',motivo:'fonte indisponível'};}
+  catch(erro){
+    const permitidas=['pca_sem_confirmacao','pca_limite','homologadas_http','homologadas_volume']
+    const codigo=permitidas.includes(erro?.diagnosticoFonte)?erro.diagnosticoFonte:
+      erro?.name==='TimeoutError'?'prazo':erro?.name==='AbortError'?'cancelado':
+      erro?.name==='SyntaxError'?'resposta_invalida':'indeterminada'
+    await finalizar('fonte')
+    console.warn('mercado-carga-fonte',{base,codigo})
+    return {estado:'mantida',motivo:'fonte indisponível'}
+  }
   let referencia=active
   if(!referencia){
     try {
