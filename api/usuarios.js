@@ -7,6 +7,7 @@ import {iniciarCompra} from '../server/compra-publica.js'
 import {ACOES_PUBLICAS,contaPublica,normalizarWhatsapp} from '../server/conta-emails.js'
 import {ErroEmail,emailContaLiberada,emailRedefinirSenha,enviarEmail,montarSmtp,URL_SITE} from '../server/email.js'
 import {ACOES_SAUDE,atenderSaude} from '../server/saude.js'
+import {captarLead} from '../server/marketingLeads.js'
 
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DATA=/^\d{4}-\d{2}-\d{2}$/
@@ -108,6 +109,10 @@ export default async function handler(req,res) {
     catch(e) { return res.status(502).json({error:e instanceof ErroEmail?e.message:'Não foi possível enviar o e-mail agora. Tente de novo em instantes.'}) }
   }
   if(!base || !anon || !servico) return res.status(503).json({error:'Configuração Supabase ausente no servidor'})
+  if(pedido.acao==='captar_lead') {
+    try { return await captarLead(pedido,req,res,chamar) }
+    catch { return res.status(502).json({error:'Não foi possível enviar sua solicitação. Tente novamente.'}) }
+  }
   if(!/^Bearer \S+$/.test(token ?? '')) return res.status(401).json({error:'Entre na sua conta'})
 
   async function chamar(path,options={},comServico=true) {

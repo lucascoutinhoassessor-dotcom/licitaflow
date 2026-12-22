@@ -79,6 +79,8 @@ const MasterVisaoGeral = lazy(() => import('@/pages/master/VisaoGeral'))
 const MasterClientes = lazy(() => import('@/pages/master/Clientes'))
 const MasterConteudo = lazy(() => import('@/pages/master/Conteudo'))
 const MasterCampanhas = lazy(() => import('@/pages/master/Campanhas'))
+const MasterMarketingLeads = lazy(() => import('@/pages/master/MarketingLeads'))
+const MasterMarketingVisaoGeral = lazy(() => import('@/pages/master/MarketingVisaoGeral'))
 const MasterCliente = lazy(() => import('@/pages/master/ClienteDetalhe'))
 const MasterAuditoria = lazy(() => import('@/pages/master/Auditoria'))
 const Suporte = lazy(() => import('@/pages/relacionamento/Suporte'))
@@ -290,6 +292,8 @@ export default function App() {
             <Route path="organizacoes/:id" element={<MasterCliente />} />
             <Route path="conteudo" element={<MasterConteudo />} />
             <Route path="campanhas" element={<MasterCampanhas />} />
+            <Route path="marketing" element={<MasterMarketingVisaoGeral />} />
+            <Route path="marketing/leads" element={<MasterMarketingLeads />} />
             <Route path="auditoria" element={<MasterAuditoria />} />
             <Route path="suporte" element={<Suporte master />} />
             <Route path="avisos" element={<Avisos master />} />

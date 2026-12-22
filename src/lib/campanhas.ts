@@ -1,5 +1,7 @@
 import { PREFIXO_CLIENTE } from './pwa'
 import type { PlanoCatalogo } from '@/hooks/useCatalogoPlanos'
+import type { SecaoComercial } from './modeloVsl'
+import type { FormularioCampanha } from './formularioCampanha'
 
 export interface Campanha {
   titulo: string
@@ -13,6 +15,8 @@ export interface Campanha {
   ga4: string
   ads: string
   conversao: string
+  secoes?: SecaoComercial[]
+  formulario?: FormularioCampanha
 }
 
 export const campanhaVazia: Campanha = {
