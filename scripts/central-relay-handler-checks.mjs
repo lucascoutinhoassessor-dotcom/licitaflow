@@ -15,6 +15,7 @@ function fixture(op={}){
  const eventos=[],envios=[],salas=[]
  const padrao={id:grupo,size:2,participants:[m(autor,{lid:'a1@lid'}),m(servico)]}
  const relay=criarRelayCentral({grupo,servico,recibosIndividuais:true,token:'1'.repeat(64),agora:()=>now,
+  diagnosticar:op.diagnosticar,
   identidade:async()=>jid(op.conta??servico),
   consultar:async()=>{salas.push(true);return op.grupos?.[salas.length-1]??padrao},
   chamar:async(b,token)=>{
@@ -87,4 +88,18 @@ test('timeout sem retry; recibo só após evento de entrega correlacionado e ded
  assert.equal(await f.executar(update('DELIVERY_ACK')),false)
  assert.equal(f.eventos.filter(x=>x.tipo==='recibo').length,1)
  assert.equal(f.eventos.at(-1).estado,'entrega')
+})
+
+test('diagnostico registra etapa e codigo HTTP sem dados identificaveis, sem reenvio',async()=>{
+ const sinais=[]
+ const f=fixture({diagnosticar:(...args)=>sinais.push(args),responder:()=>{throw Error('HTTP 404')}})
+ assert.equal(await f.executar(ev()),false)
+ assert.equal(await f.executar(ev()),false)
+ assert.deepEqual(sinais,[['acesso_http','404']])
+ assert.equal(f.envios.length,0)
+
+ const privado=fixture({diagnosticar:(...args)=>sinais.push(args),responder:()=>{throw Error('segredo-ficticio')}})
+ assert.equal(await privado.executar(ev()),false)
+ assert.deepEqual(sinais.at(-1),['acesso_http',undefined])
+ assert.equal(privado.envios.length,0)
 })

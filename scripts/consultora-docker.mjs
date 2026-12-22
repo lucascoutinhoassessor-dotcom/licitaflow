@@ -90,7 +90,7 @@ const foneCentral = v => typeof v === 'string' && /^(55\d{10,11})(?::\d+)?@s\.wh
 const numeroBr = v => typeof v === 'string' && /^55\d{10,11}$/.test(v) ? numero(v) : ''
 const idMembro = p => [p.id,p.jid,p.lid,p.phoneNumber].filter(x=>typeof x==='string'&&x.length<=120)
 
-export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,agora=Date.now}) {
+export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,agora=Date.now,diagnosticar=()=>{}}) {
   const service = numeroBr(servico)
   if (!grupoCentral.test(grupo??'') || !service || !/^[a-f0-9]{64}$/.test(token??'') ||
       ![consultar,identidade,chamar,enviar,agora].every(f=>typeof f==='function')) return null
@@ -146,24 +146,48 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
         } finally {ack.registrando=false}
         return true
       }
-      if (k.fromMe!==false || !idEvento.test(k.id??'') || ids.has(k.id) || ids.size>=256 || acks.size>=256 ||
-          !Number.isFinite(Number(d.messageTimestamp)) || Math.abs(Number(d.messageTimestamp)*1000-agora())>300000) return false
+      // Diagnostico apenas por etapa. Nunca registrar mensagem, numero, token, URL ou ID.
+      const parar=(etapa,http)=>{
+        try { diagnosticar(etapa, http) } catch {}
+        return false
+      }
+      const classificar=e=>/^(?:HTTP )([1-5][0-9]{2})$/.exec(e?.message??'')?.[1]
+      const verificarComSinal=async(autorIds,etapa)=>{
+        try {
+          return await verificar(autorIds) || parar(etapa)
+        } catch(e) { return parar(etapa, classificar(e)) }
+      }
+      const chamarComSinal=async(tipo,corpo)=>{
+        try { return await cmd(tipo,k.id,corpo) }
+        catch(e) { return parar(tipo+'_http',classificar(e)) }
+      }
+      if (k.fromMe!==false || !idEvento.test(k.id??'') ||
+          !Number.isFinite(Number(d.messageTimestamp)) || Math.abs(Number(d.messageTimestamp)*1000-agora())>300000)
+        return parar('evento_invalido')
+      if (ids.has(k.id)) return false
+      if (ids.size>=256 || acks.size>=256) return parar('limite_local')
       const texto=d.message?.conversation??d.message?.extendedTextMessage?.text
       const pergunta=typeof texto==='string'?texto.replace(marcadorCentral,'').trim():''
-      if(!pergunta||pergunta.length>1200)return false
+      if(!pergunta||pergunta.length>1200)return parar('pergunta_invalida')
       ids.set(k.id,{expira:agora()+600000})
       const autorIds=[k.participant,k.participantAlt].filter(x=>typeof x==='string')
-      const escopo=await verificar(autorIds)
+      const escopo=await verificarComSinal(autorIds,'audiencia_inicial')
       if(!escopo)return false
-      const a=await cmd('acesso',k.id,escopo)
-      // O receptor do #229 não negocia audiência completa; não habilitar o relay contra ele.
+      const a=await chamarComSinal('acesso',escopo)
+      if(a===false)return false
+      // O receptor do #229 nao negocia audiencia completa.
       if (a?.central!==true || a.audiencia_protocolo!=='completa-v1' ||
-          !Array.isArray(a.numeros) || a.numeros.length!==1 || numeroBr(a.numeros[0])!==escopo.autor) return false
-      const r=await cmd('pergunta',k.id,{...escopo,pergunta})
-      if(typeof r?.texto!=='string'||!r.texto.trim()||r.texto.length>12000)return false
-      const antes=await verificar(autorIds)
-      if(!antes || JSON.stringify(antes)!==JSON.stringify(escopo))return false
-      if ((await cmd('validar_envio',k.id,escopo))?.ok!==true) return false
+          !Array.isArray(a.numeros) || a.numeros.length!==1 || numeroBr(a.numeros[0])!==escopo.autor)
+        return parar('acesso_nao_confirmado')
+      const r=await chamarComSinal('pergunta',{...escopo,pergunta})
+      if(r===false)return false
+      if(typeof r?.texto!=='string'||!r.texto.trim()||r.texto.length>12000)return parar('sem_resposta')
+      const antes=await verificarComSinal(autorIds,'audiencia_final')
+      if(!antes)return false
+      if(JSON.stringify(antes)!==JSON.stringify(escopo))return parar('audiencia_alterada')
+      const validar=await chamarComSinal('validar_envio',escopo)
+      if(validar===false)return false
+      if(validar?.ok!==true)return parar('envio_nao_autorizado')
       let resultado_envio='desconhecido', id
       try {
         const resposta=await enviar('message/sendText/'+instancia,{number:grupo,text:r.texto})
@@ -172,7 +196,8 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
           else if (idEvento.test(resposta.key.id??'')) {id=resposta.key.id;resultado_envio='aceito'}
         }
       } catch {/* não repetir envio incerto */}
-      await cmd('resultado',k.id,{...escopo,id,resultado_envio,enviada:resultado_envio==='aceito'})
+      if(resultado_envio!=='aceito')parar('envio_'+resultado_envio)
+      await chamarComSinal('resultado',{...escopo,id,resultado_envio,enviada:resultado_envio==='aceito'})
       if(id&&recibosIndividuais)acks.set(id,{evento:k.id,autor:escopo.autor,autorIds,expira:agora()+600000})
       return resultado_envio
     },
@@ -196,6 +221,7 @@ function relayConfigurado(env=process.env) {
     },
     // Evolution 2.3.8 não exporta o recibo individual de grupo; não assinar MESSAGES_UPDATE.
     recibosIndividuais:false,
+    diagnosticar:(etapa,http)=>console.info('Central WhatsApp:',etapa,http??''),
     enviar:evo,
     chamar:(body,token)=>json(api,{method:'POST',headers:{'content-type':'application/json','x-central-pilot':token},
       body:JSON.stringify(body)},10000)})
