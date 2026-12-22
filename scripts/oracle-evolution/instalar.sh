@@ -44,7 +44,7 @@ fi
 cat > docker-compose.yml <<'EOF'
 services:
   evolution:
-    image: evoapicloud/evolution-api:latest
+    image: evoapicloud/evolution-api:v2.3.8
     restart: always
     environment:
       SERVER_URL: https://${DOMINIO}
@@ -126,4 +126,4 @@ echo "  Endereço da Evolution: https://$DOMINIO"
 echo "  Chave:                 $CHAVE"
 echo
 echo "Guarde a chave. Para ver de novo: sudo cat $PASTA/.env"
-echo "Atualizar a Evolution depois: cd $PASTA && sudo docker compose pull && sudo docker compose up -d"
+echo "A versão fica fixa em 2.3.8: a 2.4 exige cadastro de licença."

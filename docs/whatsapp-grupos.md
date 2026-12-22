@@ -35,7 +35,7 @@ Fluxo: a IA de engajamento marca uma mensagem como `enviada` → o gatilho põe 
 1. Crie a conta em oracle.com/cloud/free. Eles pedem cartão só para verificar a identidade e não cobram no plano Always Free. Escolha a região **Brazil East (São Paulo)** ou **Vinhedo**. A região não muda depois.
 2. **Computação → Instâncias → Criar instância**
    - Imagem: **Canonical Ubuntu 24.04** (ou 22.04).
-   - Forma: **VM.Standard.A1.Flex** (Ampere), com 1 OCPU e 6 GB de memória. Se aparecer "sem capacidade", tente outro domínio de disponibilidade ou a forma **VM.Standard.E2.1.Micro**.
+   - Forma: **VM.Standard.A1.Flex** (Ampere), com 1 OCPU e 6 GB de memória. Se aparecer "sem capacidade", rode `scripts/oracle-evolution/conseguir-maquina.sh` no Cloud Shell da Oracle: ele tenta até haver vaga. A **VM.Standard.E2.1.Micro** tem só 1 GB, pouco para a Evolution.
    - Rede: deixe criar a VCN, com IP público.
    - Chave SSH: baixe a chave privada.
 3. **Abrir as portas 80 e 443**: na página da instância → Sub-rede → Lista de segurança padrão → *Adicionar regras de entrada*: origem `0.0.0.0/0`, TCP, porta de destino `80`. Repita para a `443`.
@@ -54,7 +54,7 @@ Fluxo: a IA de engajamento marca uma mensagem como `enviada` → o gatilho põe 
 6. No LicitaForce → Master → **WhatsApp e grupos**: cole o endereço e a chave, salve e clique em **Gerar QR Code**. No celular do chip: WhatsApp → Aparelhos conectados → Conectar um aparelho.
 7. Preencha o seu WhatsApp, clique em **Enviar teste**, crie o grupo de uma empresa à mão para conferir e só depois ligue a criação automática.
 
-Manutenção: `cd /opt/evolution && sudo docker compose pull && sudo docker compose up -d` atualiza a Evolution. A chave fica em `/opt/evolution/.env`.
+A Evolution fica fixa na 2.3.8, porque a 2.4 exige cadastro de licença. A chave fica em `/opt/evolution/.env`.
 
 ## Cuidados
 
