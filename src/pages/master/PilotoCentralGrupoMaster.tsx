@@ -7,7 +7,10 @@ const estados={sem_autorizacao:'Sem autorização',autorizado:'Autorizado, sem v
   pausado:'Pausado',revogado:'Revogado',expirado:'Autorização expirada',indisponivel:'Indisponível',grupo_indisponivel:'Grupo indisponível'}
 type Estado=keyof typeof estados
 type Vista={estado:Estado;assistenteConfigurado?:boolean;expiraEm?:string|null;atividadeEm?:string|null;entregaEm?:string|null}
-type Operacao='status'|'autorizar'|'vincular'|'pausar'|'retomar'|'revogar'
+type Operacao='status'|'autorizar'|'autorizar_continuo'|'vincular'|'pausar'|'retomar'|'revogar'
+
+// O banco representa a autorização sem prazo por um vencimento muito distante.
+const semPrazo=(expira:string)=>Date.parse(expira)>Date.now()+366*86_400_000
 
 export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const [vista,setVista]=useState<Vista>()
@@ -39,7 +42,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const revogavel=vista&&['autorizado','vinculado','pausado','expirado','indisponivel'].includes(vista.estado)
   return <div className="mt-3 space-y-2">
     {vista&&<Badge>{estados[vista.estado]}</Badge>}
-    {vista?.expiraEm&&<p>Autorização até {formatarDataHora(vista.expiraEm)}.</p>}
+    {vista?.expiraEm&&<p>{semPrazo(vista.expiraEm)?'Autorização sem prazo, até você revogar.':`Autorização até ${formatarDataHora(vista.expiraEm)}.`}</p>}
     {vista&&<p>Atividade: {vista.atividadeEm?formatarDataHora(vista.atividadeEm):'não observada'}. Entrega confirmada: {vista.entregaEm?formatarDataHora(vista.entregaEm):'não observada'}.</p>}
     {vista&&!vista.assistenteConfigurado&&<p>Para vincular, salve a configuração ativa para Oportunidades, sem ações proativas, na Central de Assistentes.</p>}
     <p className="text-xs text-muted-foreground">Piloto somente para Oportunidades. Não altera a conexão do WhatsApp nem a Consultora. Vínculo não confirma entrega.</p>
@@ -48,6 +51,8 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
       <Button variante="contorno" disabled={carregando} type="button" onClick={()=>void fazer('status')}>Consultar piloto</Button>
       {acao&&<Button variante="contorno" disabled={carregando||(acao[0]==='vincular'&&!vista?.assistenteConfigurado)}
         type="button" onClick={()=>void fazer(acao[0])}>{acao[1]}</Button>}
+      {acao?.[0]==='autorizar'&&<Button variante="contorno" disabled={carregando} type="button"
+        onClick={()=>void fazer('autorizar_continuo')}>Autorizar sem prazo</Button>}
       {revogavel&&!confirmar&&<Button variante="contorno" disabled={carregando} type="button" onClick={()=>setConfirmar(true)}>Revogar piloto</Button>}
       {confirmar&&<>
         <p className="w-full" role="status">A revogação é só da Central neste grupo. Não desconecta o WhatsApp nem remove o grupo.</p>

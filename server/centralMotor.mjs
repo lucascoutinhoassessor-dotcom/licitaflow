@@ -12,7 +12,7 @@ const ferramentasConhecidas=['oportunidades','edital','precos','pca']
 
 
 // Serviço de aplicação: recebe o envelope já verificado pelo callback existente.
-import { planoOportunidadePiloto } from './centralWhatsAppIndividual.mjs'
+import { FALAS, interpretarConversa } from './centralConversa.mjs'
 
 export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatalogo = pesquisarCentralCatalogo,
   fetcher = fetch, agora = Date.now, versao, registrarModelo, umaTentativaModelo = false, perfilCotaGratuita, pilotoOportunidades=false, envPca = ambientePca() } = {}) {
@@ -20,9 +20,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
 
   return async ({entrada,canal,chamar,signal})=>{
     const {ator,evento,grupo,instancia,pergunta}=entrada
-    const planoPiloto=pilotoOportunidades?planoOportunidadePiloto(pergunta):null
     const posicaoLink=String(pergunta??'').trim().match(/^repita o link oficial da (primeira|segunda|terceira) op[cç][aã]o[.!?]?$/iu)?.[1]?.toLowerCase()
-    if(pilotoOportunidades&&!planoPiloto&&!posicaoLink)return null
     const turno=await chamar('central_abrir_turno',{p_evento:evento,p_ator:ator,p_grupo:grupo,p_instancia:instancia})
     if(!turno||!Array.isArray(turno.ferramentas))return null
     const ferramentas=ferramentasConhecidas.filter(k=>turno.ferramentas.includes(k))
@@ -51,10 +49,15 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const planoReferencia=posicaoLink&&ferramentas.includes('edital')?{modo:'continuar',
       passos:[{tool:'edital',args:{posicao:{primeira:1,segunda:2,terceira:3}[posicaoLink]}}]}:null
     if(posicaoLink&&!planoReferencia)return null
-    const planoLocal=planoPiloto??planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
+    // Conversa individual: frases comuns são resolvidas aqui, sem IA. O que sobrar segue
+    // para o planejador gratuito, se o Master o tiver habilitado; nunca fica sem resposta.
+    const buscaAnterior=anterior?.filtros?.oportunidades
+    const conversa=pilotoOportunidades&&!planoReferencia?interpretarConversa(pergunta,{
+      temBusca:!!buscaAnterior,aguardaTermo:buscaAnterior?.confirmacao_pendente===true}):null
+    const planoLocal=conversa?.plano??planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
     let config, perfil=perfilCotaGratuita
     const fonteExclusiva=typeof perfilCotaGratuita==='function'?perfilCotaGratuita:null
-    if(!planoLocal)try {
+    if(!planoLocal&&!conversa?.fala)try {
       if(fonteExclusiva){
         const r=await fonteExclusiva(escopo)
         config=r?.config;perfil=r?.perfil
@@ -110,9 +113,10 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       throw Error('Planejamento indisponível')
     }
     const planejamentoSeguro=config&&perfilCotaGratuita!==undefined?criarPlanejamentoGratuito({config,perfil,revalidarCredencial:fonteExclusiva?async()=>{const atual=await fonteExclusiva(escopo);return atual?.perfil?.impressao===perfil.impressao&&atual.perfil.projeto_ref===perfil.projeto_ref}:undefined,interacao:p_interacao,chamar,fetcher:comPrazo,signal,registrarModelo,agora}):planejamento
-    let consultado=false
-    const r=(planoLocal||config)?await executarOrquestrador({pergunta,escopo,anterior,agora:agora(),
-      planejar:planoLocal?async()=>planoLocal:planejamentoSeguro, atualizar:async({tool})=>tool&&!await consultaOk(tool)?null:
+    let consultado=false, planejou=!!planoLocal
+    const planejarModelo=async pedido=>{const p=await planejamentoSeguro(pedido);planejou=true;return p}
+    let r=conversa?.fala?{codigo:'conversa',texto:conversa.fala}:(planoLocal||config)?await executarOrquestrador({pergunta,escopo,anterior,agora:agora(),
+      planejar:planoLocal?async()=>planoLocal:planejarModelo, atualizar:async({tool})=>tool&&!await consultaOk(tool)?null:
        {escopo,ativo:true,participante:true,canal:true,plano:true,limiteRestante:3,ferramentas},
       contaConsulta:({ferramentas})=>selar(ferramentas),
       servicos:{oportunidades:async({args})=>{
@@ -152,6 +156,8 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
         consultado=true
         return {escopo,lista:r.orgaos,ano:r.ano,dataColeta:r.dataColeta}
       }}}):{codigo:'indisponivel',texto:reservaRecusada?'Não consegui reservar o uso de IA para esta pergunta. Você pode consultar os dados no painel.':'Não consegui interpretar a pergunta agora. Tente novamente em instantes.'}
+    if(pilotoOportunidades&&!consultado&&((r.codigo==='indisponivel'&&!planejou)||(r.codigo==='esclarecer'&&!planoLocal&&!r.memoria)))
+      r={codigo:'conversa',texto:FALAS.naoEntendi}
     if(!usadas.length&&!await selar([r.ferramentaEsclarecimento??ferramentas[0]],'resposta'))return null
     const validar=async()=> (await Promise.all(usadas.map(consultaOk))).every(Boolean)
     if(r.codigo==='negado'||!await validar())return null
@@ -159,7 +165,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const fase = consultado ? 'consulta_executada' : 'resposta_sem_consulta'
     if(await marco(fase)!==true)return null
     if((r.codigo==='respondida'||(r.codigo==='esclarecer'&&r.ferramentaEsclarecimento))&&r.memoria){
-      const memoria=projetarMemoriaDuravel(r.memoria)
+      const memoria=projetarMemoriaDuravel(r.memoria,{guardarBusca:pilotoOportunidades})
       if(!await lerMemoria('preparar',memoria))return null
     }
     return {interacao:p_interacao,texto:r.texto,assunto:r.assunto,filtro:r.filtro,validar,marco,confirmarMemoria:()=>lerMemoria('confirmar')}

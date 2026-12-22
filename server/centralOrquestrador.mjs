@@ -69,10 +69,15 @@ function confirmarFiltroRedigido(pergunta,valor){
   const texto=normaliza(pergunta), filtro=normaliza(valor)
   return Boolean(filtro)&&(' '+texto+' ').includes(' '+filtro+' ')
 }
-export function projetarMemoriaDuravel(m){
+// guardarBusca: na conversa individual o produto e o município pesquisados acompanham os
+// marcadores, para "e em MG?" manter o assunto. O banco só os aceita em formato restrito
+// e os descarta em 24 h; sem essa liberação restam os marcadores e a pergunta é refeita.
+const buscaSimples=x=>typeof x==='string'&&/^[\p{L}\d][\p{L}\d .,/()+-]{1,79}$/u.test(x)&&!/\d{5,}/.test(x)
+export function projetarMemoriaDuravel(m,{guardarBusca=false}={}){
  const resumir=(tool,a)=>{
    const {termo,municipio,...resto}=a
-   return {...resto,...(termo&&['oportunidades','pca'].includes(tool)?{requer_termo:true}:{}),
+   const guarda=guardarBusca===true&&tool==='oportunidades'
+   return {...resto,...(guarda&&buscaSimples(termo)?{termo}:{}),...(guarda&&buscaSimples(municipio)?{municipio}:{}),...(termo&&['oportunidades','pca'].includes(tool)?{requer_termo:true}:{}),
      ...(municipio&&['oportunidades','precos'].includes(tool)?{requer_municipio:true}:{})}
  }
  return {
@@ -85,11 +90,13 @@ export function projetarMemoriaDuravel(m){
  }
 }
 
+// O marcador só exige nova confirmação quando o valor correspondente não foi guardado.
+const faltantes=(a,r)=>({...r,...(a.termo?{requer_termo:undefined}:{}),...(a.municipio?{requer_municipio:undefined}:{})})
 function memoriaValida(m,s,agora,visiveis){
  if(!m||!igual(m.escopo,s)||!Number.isSafeInteger(m.em)||m.em>agora||agora-m.em>JANELA||!obj(m.filtros))return null
  const filtros={}, requisitos={}
  for(const k of Object.keys(ferramentas))if(visiveis.has(k)&&Object.hasOwn(m.filtros,k)){
-  const {requer_termo,requer_municipio,confirmacao_pendente,...args}=m.filtros[k]??{};const a=validarArgs(k,args);if(a){filtros[k]=a;requisitos[k]={requer_termo,requer_municipio,confirmacao_pendente}}
+  const {requer_termo,requer_municipio,confirmacao_pendente,...args}=m.filtros[k]??{};const a=validarArgs(k,args);if(a){filtros[k]=a;requisitos[k]=faltantes(a,{requer_termo,requer_municipio,confirmacao_pendente})}
  }
  // Não compartilhar nomes de documentos, textos ou IDs privados com o planejador.
  const itens=(visiveis.has('edital')&&Array.isArray(m.itens)?m.itens:[]).filter(eValido).slice(0,3)
@@ -98,7 +105,7 @@ function memoriaValida(m,s,agora,visiveis){
   const t=m.salvos[k]
   if(!obj(t)||!Number.isSafeInteger(t.em)||t.em>agora||agora-t.em>JANELA)continue
   const {requer_termo,requer_municipio,...args}=t.args??{};const a=validarArgs(k,args)
-  if(a)salvos[k]={em:t.em,args:a,requisitos:{requer_termo,requer_municipio},itens:k==='oportunidades'&&visiveis.has('edital')&&Array.isArray(t.itens)?t.itens.filter(eValido).slice(0,3):[]}
+  if(a)salvos[k]={em:t.em,args:a,requisitos:faltantes(a,{requer_termo,requer_municipio}),itens:k==='oportunidades'&&visiveis.has('edital')&&Array.isArray(t.itens)?t.itens.filter(eValido).slice(0,3):[]}
  }
  return {filtros,itens,salvos,requisitos,ultima:visiveis.has(m.ultima)?m.ultima:null}
 }
@@ -177,13 +184,16 @@ const juntarBlocosWhats=blocos=>{
  }
  return [...couberam,aviso].join('\n\n')
 }
+const nomesModalidade={4:'concorrência eletrônica',5:'concorrência presencial',6:'pregão eletrônico',7:'pregão presencial',8:'dispensa',9:'inexigibilidade',12:'credenciamento'}
+const nomesDia=['hoje','amanhã','próxima semana','próximo mês','esta semana'].map(d=>'abertura '+d)
 function formata(tool,x,arg){
  if(tool==='oportunidades'){
   if(!Number.isSafeInteger(x.total)||x.total<0||!corpoOk(x))return null
   const esf={F:'esfera federal',E:'esfera estadual',M:'esfera municipal',D:'esfera distrital'}
   const fonte=horarioConfirmado(x.referencia)
   const teto=arg.max!=null?'até '+arg.max.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):null
-  const legivel=[trechoWhats(arg.termo,120)||(arg.categoria==='informatica'?'informática':null),trechoWhats(arg.municipio,100),arg.uf,esf[arg.esfera],teto].filter(Boolean).join(' · ')
+  const piso=arg.min!=null?'a partir de '+arg.min.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):null
+  const legivel=[trechoWhats(arg.termo,120)||(arg.categoria==='informatica'?'informática':null),trechoWhats(arg.municipio,100),arg.uf,esf[arg.esfera],nomesModalidade[arg.modalidade],nomesDia[arg.dia],piso,teto].filter(Boolean).join(' · ')
   if(x.total===0)return (x.parcial?'Não encontrei oportunidades na parte consultada. A cobertura é parcial.':'Não encontrei oportunidades'+(legivel?' para '+legivel+'.':' para esses filtros.'))+(fonte?' Última coleta: '+fonte+' (Brasília).':'')
   const a=[(x.totalLimitado?'Pelo menos ':'')+String(x.total)+' '+(x.total===1?'resultado':'resultados')+
     (legivel?' para '+legivel:'')+(x.parcial?' (cobertura parcial).':'.')]
@@ -306,7 +316,12 @@ export async function executarOrquestrador({pergunta,escopo,anterior,agora=Date.
   if(await contaConsulta({escopo,quantidade:p.passos.length,ferramentas:p.passos.map(p=>p.tool)})!==true)return resposta('limite','Não consegui reservar o limite para essa consulta.')
   for(const {tool,args:delta} of p.passos){
    if(!await acesso(atualizar,escopo,tool))return resposta('negado','A permissão mudou antes da consulta ser concluída.')
-   const args=validarArgs(tool,{...(m.filtros[tool]||{}),...delta})
+   const base={...(m.filtros[tool]||{})}
+   // Trocar o estado solta a cidade antiga; um novo teto solta um piso incompatível, e vice-versa.
+   if(delta.uf&&delta.uf!==base.uf&&!delta.municipio)delete base.municipio
+   if(delta.max!=null&&base.min>delta.max)delete base.min
+   if(delta.min!=null&&base.max<delta.min)delete base.max
+   const args=validarArgs(tool,{...base,...delta})
    if(args?.termo&&delta.termo)delete args.categoria
    if(args?.categoria&&delta.categoria)delete args.termo
    if(tool==='precos'&&args?.codigo){

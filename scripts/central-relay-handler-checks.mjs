@@ -14,7 +14,7 @@ function ev(text='Central: buscar oportunidades de mouse em RJ hoje', opts={}){
 function fixture(op={}){
  const eventos=[],envios=[],salas=[]
  const padrao={id:grupo,size:2,participants:[m(autor,{lid:'a1@lid'}),m(servico)]}
- const relay=criarRelayCentral({grupo,servico,recibosIndividuais:true,token:'1'.repeat(64),agora:()=>now,
+ const relay=criarRelayCentral({grupo,servico,recibosIndividuais:true,conversaLivre:op.conversaLivre,token:'1'.repeat(64),agora:()=>now,
   diagnosticar:op.diagnosticar,
   identidade:async()=>jid(op.conta??servico),
   consultar:async()=>{salas.push(true);return op.grupos?.[salas.length-1]??padrao},
@@ -39,6 +39,15 @@ test('desligado tem exatamente o fluxo legado; outras mensagens e grupos nunca s
  }
  assert.equal(selecionarEventoConsultora(ev(undefined,{remoteJid:outro}),f.relay),null)
  assert.deepEqual(f.eventos,[])
+})
+test('conversa livre atende qualquer texto do cliente só no grupo exato, sem eco nem captura da Consultora',async()=>{
+ const f=fixture({conversaLivre:true})
+ assert.equal(await f.executar(ev('oi, tem algo de cadeira em MG?')),'aceito')
+ assert.equal(f.eventos.find(x=>x.tipo==='pergunta').pergunta,'oi, tem algo de cadeira em MG?')
+ for(const e of [ev('resposta do próprio assistente',{fromMe:true}),ev('oi',{remoteJid:outro}),ev('   '),ev('LicitaForce: status'),ev('IA, prazos')])
+  assert.equal(f.relay.reservar(e),false)
+ const padrao=fixture()
+ assert.equal(padrao.relay.reservar(ev('oi, tem algo de cadeira em MG?')),false)
 })
 test('valida audiência completa duas vezes e mantém serviço separado sem omitir a lista',async()=>{
  const f=fixture()
