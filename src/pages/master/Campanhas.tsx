@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCatalogoPlanos } from '@/hooks/useCatalogoPlanos'
 import { supabase } from '@/lib/supabase'
-import { adsValido, campanhaVazia, conversaoValida, ga4Valido, metaValido, planoDeCampanha, slugValido, videoCampanha, type Campanha } from '@/lib/campanhas'
+import { adsValido, campanhaVazia, caminhoCampanha, conversaoValida, ga4Valido, metaValido, planoDeCampanha, slugValido, videoCampanha, type Campanha } from '@/lib/campanhas'
 import { modeloVsl, sugerirSlug } from '@/lib/modeloVsl'
 import { Oferta } from '@/pages/landing/CampanhaPublica'
 import { EditorSecoesComerciais } from './landing/EditorSecoesComerciais'
@@ -203,7 +203,7 @@ export default function Campanhas() {
           <button className={botao} disabled={salvar.isPending}>Salvar rascunho</button>
           <button className={botao + ' bg-primary text-primary-foreground'} value="publicar" disabled={salvar.isPending || (!!conteudo.plano && !planos)}>Publicar</button>
           {publicada && <>
-            <a className="text-sm underline" href={`/campanha/${slug}`} target="_blank" rel="noreferrer">Abrir página publicada</a>
+            <a className="text-sm underline" href={caminhoCampanha(slug)} target="_blank" rel="noreferrer">Abrir página publicada</a>
             <button type="button" className={botao} disabled={salvar.isPending} onClick={() => {
               setErro('')
               setMensagem('')

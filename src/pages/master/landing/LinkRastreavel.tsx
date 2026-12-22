@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { caminhoCampanha } from '@/lib/campanhas'
 
 const chaves = {
   utm_source: 'Origem', utm_medium: 'Canal', utm_campaign: 'Campanha',
@@ -8,7 +9,7 @@ const chaves = {
 export function LinkRastreavel({ slug }: { slug: string }) {
   const [valores, setValores] = useState<Partial<Record<keyof typeof chaves, string>>>({})
   const [copiado, setCopiado] = useState(false)
-  const url = new URL(`/campanha/${slug}`, 'https://licitaforce.com.br')
+  const url = new URL(caminhoCampanha(slug), 'https://licitaforce.com.br')
   for (const chave of Object.keys(chaves) as (keyof typeof chaves)[]) {
     const valor = valores[chave]?.trim()
     if (valor) url.searchParams.set(chave, valor)

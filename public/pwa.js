@@ -11,6 +11,7 @@
   var host = location.hostname, path = location.pathname, resto = location.search + location.hash;
   // O Master e as campanhas públicas usam URLs fora do escopo do app do cliente.
   var campanha = /^\/campanha\/[a-z0-9-]+\/?$/;
+  var aliasCampanha = /^\/(?!(?:api|app|assets|baixar|cadastro|campanha|celular|checkout|cliente|cobrancas|confirmar-email|convite|entrar|guias|icons|master|mercados|obrigado|onboarding|oportunidade|pdfjs|pncp-arquivos|recuperar-senha|redefinir-senha|sb|social|sons|suporte)(?:\/|$))(?=[a-z0-9-]{1,64}\/?$)[a-z0-9]+(?:-[a-z0-9]+)*\/?$/;
   if (/^\/cliente\/master(\/|$)/.test(path) || campanha.test(path.slice(8)) && path.indexOf('/cliente/') === 0) {
     return location.replace(path.slice(8) + resto);
   }
@@ -52,7 +53,7 @@
   // A área do cliente mora em /cliente/ (o escopo do app do usuário), assim ela não cobre o /master e o
   // Master pode ser instalado. Os endereços de antes (/app, /entrar, links de e-mail e push, o app instalado
   // antes da mudança) levam para /cliente com o resto do endereço. A landing continua em "/".
-  if (!rotaMaster && !rotaCliente && path !== '/' && !campanha.test(path)) return location.replace('/cliente' + path + resto);
+  if (!rotaMaster && !rotaCliente && path !== '/' && !campanha.test(path) && !aliasCampanha.test(path)) return location.replace('/cliente' + path + resto);
   // O pedido vale para o app cujo manifesto estava ativo quando o Chrome o disparou.
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); lembrarInstalacao(false); window.__lfInstalar = e; window.__lfInstalarMaster = rotaMaster; });
   window.addEventListener('appinstalled', function () { lembrarInstalacao(true); window.__lfInstalar = null; });
