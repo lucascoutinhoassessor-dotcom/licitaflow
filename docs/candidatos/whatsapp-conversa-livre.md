@@ -30,6 +30,12 @@ Evolução do piloto do #244. Continua restrita a Oportunidades, ao grupo exato 
 
 Para voltar atrás: retirar `LF_PONTE_CENTRAL_CONVERSA` ou revogar no Master.
 
+## Transporte do grupo piloto
+
+A Evolution 2.3.8 usa o armazenamento da mensagem na recuperação nativa e não expõe o recibo individual de grupo no webhook atual. `scripts/evolution-grupo-transporte.cjs` acrescenta cache em memória por até dez minutos para textos enviados no grupo verificado e registra o recibo individual por uma referência de correlação. Os textos e identificadores dos participantes ficam fora dos logs.
+
+Gere o bundle com `node scripts/evolution-grupo-transporte.cjs <main-original.js> <main-candidato.js>`. O script exige o checksum da Evolution 2.3.8 validada. O módulo deve ficar em `/evolution/dist/lf-grupo-transporte.cjs`. Configure `/evolution/lf-grupo-transporte.json` com `grupo`, `instancia` e os `destinatarios` verificados, com acesso restrito ao contêiner. Preserve o bundle original para rollback. Se o contêiner for recriado, valide novamente o checksum e a audiência antes de reaplicar.
+
 ## O que não resolve
 
 A Evolution e a ponte ainda rodam no computador do escritório: com ele desligado, não há atendimento.
