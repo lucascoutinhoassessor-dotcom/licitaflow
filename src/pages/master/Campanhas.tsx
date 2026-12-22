@@ -11,13 +11,19 @@ import { formularioInicial, formularioValido } from '@/lib/formularioCampanha'
 import { Link } from 'react-router-dom'
 import { LinkRastreavel } from './landing/LinkRastreavel'
 
-interface Registro { slug: string; publicada: boolean; conteudo: Campanha }
-type Acao = 'rascunho' | 'publicar' | 'retirar' | 'excluir'
+interface Registro { slug: string; publicada: boolean; conteudo: Campanha; publicar_em: string | null; encerrar_em: string | null; arquivada: boolean }
+type Acao = 'rascunho' | 'publicar' | 'retirar' | 'excluir' | 'arquivar' | 'restaurar'
 type CampoTexto = Exclude<keyof Campanha, 'ciclo' | 'plano' | 'secoes' | 'formulario'>
 
 const campo = 'mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
 const botao = 'rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-50'
 const porPagina = 24
+const formatarData = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+function dataLocal(iso: string | null) {
+  if (!iso) return ''
+  const data = new Date(iso)
+  return new Date(+data - data.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
 
 export default function Campanhas() {
   const [slug, setSlug] = useState('')
@@ -28,14 +34,20 @@ export default function Campanhas() {
   const [pagina, setPagina] = useState(0)
   const [previa, setPrevia] = useState(false)
   const [largura, setLargura] = useState('100%')
+  const [mostrarArquivadas, setMostrarArquivadas] = useState(false)
+  const [arquivada, setArquivada] = useState(false)
+  const [inicio, setInicio] = useState('')
+  const [fim, setFim] = useState('')
+  const [verHistorico, setVerHistorico] = useState(false)
   const queryClient = useQueryClient()
   const catalogo = useCatalogoPlanos(true)
   const planos = catalogo.data?.filter(planoDeCampanha)
   const lista = useQuery({
-    queryKey: ['campanhas-master', pagina],
+    queryKey: ['campanhas-master', pagina, mostrarArquivadas],
     queryFn: async ({ signal }) => {
       const { data, error, count } = await supabase.from('landing_campanhas')
-        .select('slug,publicada,conteudo', { count: 'exact' }).eq('publicada', false).order('slug')
+        .select('slug,publicada,conteudo,publicar_em,encerrar_em,arquivada', { count: 'exact' })
+        .eq('publicada', false).eq('arquivada', mostrarArquivadas).order('slug')
         .range(pagina * porPagina, (pagina + 1) * porPagina - 1).abortSignal(signal)
       if (error) throw error
       return { registros: data as Registro[], total: count ?? 0 }
@@ -45,33 +57,48 @@ export default function Campanhas() {
     queryKey: ['campanhas-master', 'publicada', slug],
     enabled: existente,
     queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.from('landing_campanhas').select('slug')
+      const { data, error } = await supabase.from('landing_campanhas').select('publicar_em,encerrar_em')
         .eq('slug', slug).eq('publicada', true).abortSignal(signal).maybeSingle()
       if (error) throw error
-      return !!data
+      return data
     },
   })
   const publicada = statusPublicacao.data
+  const historico = useQuery({
+    queryKey: ['campanhas-master', 'versoes', slug],
+    enabled: existente && verHistorico,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.from('marketing_versoes').select('id,criado_em,conteudo')
+        .eq('slug', slug).order('id', { ascending: false }).limit(10).abortSignal(signal)
+      if (error) throw error
+      return data as { id: number; criado_em: string; conteudo: Campanha }[]
+    },
+  })
   const salvar = useMutation({
     mutationFn: async ({ acao, dados }: { acao: Acao; dados: Campanha }) => {
       const tabela = supabase.from('landing_campanhas')
-      const rascunho = { slug, publicada: false, conteudo: dados }
+      const rascunho = { slug, publicada: false, conteudo: dados,
+        publicar_em: inicio ? new Date(inicio).toISOString() : null, encerrar_em: fim ? new Date(fim).toISOString() : null }
       const registros = acao === 'publicar' ? [rascunho, { ...rascunho, publicada: true }] : [rascunho]
-      const { error } = acao === 'excluir' ? await tabela.delete().eq('slug', slug)
+      const { error } = acao === 'arquivar' || acao === 'restaurar'
+        ? await supabase.rpc('marketing_arquivar_campanha', { p_slug: slug, p_arquivada: acao === 'arquivar' })
+        : acao === 'excluir' ? await tabela.delete().eq('slug', slug)
         : acao === 'retirar'
         ? await tabela.delete().eq('slug', slug).eq('publicada', true)
         : await (existente ? tabela.upsert(registros, { onConflict: 'slug,publicada' }) : tabela.insert(registros))
       if (error) throw new Error(error.code === '23505' ? 'Já existe uma campanha com esse endereço.' : error.message)
     },
     onSuccess: async (_, { acao, dados }) => {
-      if (acao === 'excluir') {
+      if (acao === 'excluir' || acao === 'arquivar' || acao === 'restaurar') {
         editar()
         setPagina(0)
       } else if (acao !== 'retirar') {
         setExistente(true)
         setConteudo(dados)
       }
-      setMensagem({ publicar: 'Campanha publicada.', retirar: 'Campanha retirada do ar.', rascunho: 'Rascunho salvo.', excluir: 'Campanha excluída.' }[acao])
+      setMensagem({ publicar: inicio && new Date(inicio) > new Date() ? 'Publicação agendada.' : 'Campanha publicada.',
+        retirar: 'Campanha retirada do ar.', rascunho: 'Rascunho salvo.', excluir: 'Campanha excluída.',
+        arquivar: 'Campanha arquivada e retirada do ar.', restaurar: 'Campanha restaurada como rascunho.' }[acao])
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['campanhas-master'] }),
         queryClient.invalidateQueries({ queryKey: ['campanha-publica', slug] }),
@@ -87,6 +114,10 @@ export default function Campanhas() {
     setErro('')
     setMensagem('')
     setPrevia(false)
+    setArquivada(registro?.arquivada ?? false)
+    setInicio(dataLocal(registro?.publicar_em ?? null))
+    setFim(dataLocal(registro?.encerrar_em ?? null))
+    setVerHistorico(false)
   }
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
@@ -104,6 +135,8 @@ export default function Campanhas() {
     }
     setMensagem('')
     const invalidos = !slugValido(slug) ? 'Use letras minúsculas, números e hífens no endereço.'
+      : inicio && fim && new Date(fim) <= new Date(inicio) ? 'O encerramento deve vir depois da publicação.'
+      : acao === 'publicar' && fim && new Date(fim) <= new Date() ? 'Escolha um encerramento no futuro.'
       : new TextEncoder().encode(JSON.stringify(dados)).length > 22000 ? 'A página excedeu o tamanho disponível. Reduza o texto de algumas seções.'
       : dados.video && !videoCampanha(dados.video) ? 'Informe um link válido do YouTube ou Vimeo.'
       : dados.meta && !metaValido(dados.meta) ? 'O ID do Pixel da Meta deve conter apenas números.'
@@ -139,6 +172,13 @@ export default function Campanhas() {
       </div>
       {lista.isError && <p role="alert">Não foi possível carregar as campanhas. <button className="underline" onClick={() => void lista.refetch()}>Tentar novamente</button></p>}
       {lista.isPending && <p role="status">Carregando campanhas…</p>}
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={mostrarArquivadas} onChange={e => {
+          setMostrarArquivadas(e.target.checked)
+          setPagina(0)
+          editar()
+        }} /> Mostrar campanhas arquivadas
+      </label>
       <div className="flex flex-wrap gap-2">
         {lista.data?.registros.map(item => <button key={item.slug} type="button"
           className={botao} aria-pressed={existente && item.slug === slug} disabled={salvar.isPending}
@@ -161,6 +201,10 @@ export default function Campanhas() {
             {existente && <button type="button" className={botao} onClick={() => {
               setSlug(sugerirSlug(slug.slice(0, 57) + '-copia'))
               setExistente(false)
+              setArquivada(false)
+              setInicio('')
+              setFim('')
+              setVerHistorico(false)
               setMensagem('Cópia pronta para salvar como nova página.')
               setErro('')
             }}>Duplicar página</button>}
@@ -189,6 +233,12 @@ export default function Campanhas() {
           </div>
           {catalogo.isError && <p role="alert">Não foi possível carregar os planos. <button type="button" className="underline" onClick={() => void catalogo.refetch()}>Tentar novamente</button></p>}
           {texto('Texto do botão de assinatura', 'botao', 64)}
+          <fieldset className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2">
+            <legend className="px-2 font-semibold">Agendamento de publicação</legend>
+            <label className="block text-sm">Publicar a partir de<input className={campo} type="datetime-local" value={inicio} onChange={e => setInicio(e.target.value)} /></label>
+            <label className="block text-sm">Encerrar em<input className={campo} type="datetime-local" value={fim} onChange={e => setFim(e.target.value)} /></label>
+            <p className="text-sm text-muted-foreground sm:col-span-2">Os horários seguem o fuso deste dispositivo. Sem data de início, a publicação é imediata.</p>
+          </fieldset>
           <EditorSecoesComerciais secoes={conteudo.secoes ?? []} alterar={secoes => setConteudo(atual => ({ ...atual, secoes }))} />
           <EditorFormularioCampanha valor={conteudo.formulario ?? formularioInicial} salvar={formulario => setConteudo(atual => ({ ...atual, formulario }))} />
           <fieldset className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2">
@@ -201,7 +251,7 @@ export default function Campanhas() {
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           <button className={botao} disabled={salvar.isPending}>Salvar rascunho</button>
-          <button className={botao + ' bg-primary text-primary-foreground'} value="publicar" disabled={salvar.isPending || (!!conteudo.plano && !planos)}>Publicar</button>
+          <button className={botao + ' bg-primary text-primary-foreground'} value="publicar" disabled={arquivada || salvar.isPending || (!!conteudo.plano && !planos)}>Publicar</button>
           {publicada && <>
             <a className="text-sm underline" href={caminhoCampanha(slug)} target="_blank" rel="noreferrer">Abrir página publicada</a>
             <button type="button" className={botao} disabled={salvar.isPending} onClick={() => {
@@ -210,6 +260,12 @@ export default function Campanhas() {
               salvar.mutate({ acao: 'retirar', dados: conteudo })
             }}>Retirar do ar</button>
           </>}
+          {existente && <button type="button" className={botao} disabled={salvar.isPending} onClick={() => {
+            if (!arquivada && !window.confirm('Arquivar a campanha e retirar a página do ar?')) return
+            setErro('')
+            setMensagem('')
+            salvar.mutate({ acao: arquivada ? 'restaurar' : 'arquivar', dados: conteudo })
+          }}>{arquivada ? 'Restaurar do arquivo' : 'Arquivar'}</button>}
           {existente && <button type="button" className={botao + ' text-destructive'} disabled={salvar.isPending} onClick={() => {
             if (!window.confirm(`Excluir a campanha “${slug}”, incluindo a página publicada?`)) return
             setErro('')
@@ -221,6 +277,23 @@ export default function Campanhas() {
         {existente && statusPublicacao.isError && <p role="alert">Não foi possível consultar a publicação. <button type="button" className="underline" onClick={() => void statusPublicacao.refetch()}>Tentar novamente</button></p>}
         {mensagem && <p role="status" className="text-sm">{mensagem}</p>}
       </form>
+      {publicada?.publicar_em && <p className="text-sm">Início da publicação em {formatarData.format(new Date(publicada.publicar_em))}</p>}
+      {publicada?.encerrar_em && <p className="text-sm">Encerramento em {formatarData.format(new Date(publicada.encerrar_em))}</p>}
+      {existente && <details className="rounded-xl border p-4" onToggle={e => setVerHistorico(e.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold">Histórico de publicações</summary>
+        {historico.isPending && verHistorico && <p role="status" className="mt-2">Carregando versões…</p>}
+        {historico.isError && <p role="alert" className="mt-2">Não foi possível consultar o histórico. <button type="button" className="underline" onClick={() => void historico.refetch()}>Tentar novamente</button></p>}
+        {historico.data?.length === 0 && <p className="mt-2 text-sm">Nenhuma versão registrada.</p>}
+        {historico.data?.map(versao => <div key={versao.id} className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          <span>{formatarData.format(new Date(versao.criado_em))} · {versao.conteudo.titulo}</span>
+          <button type="button" className={botao} disabled={salvar.isPending} onClick={() => {
+            if (!window.confirm('Carregar este conteúdo no editor e substituir as alterações atuais do rascunho?')) return
+            setConteudo(versao.conteudo)
+            setMensagem('Versão carregada no editor. Salve o rascunho ou publique para aplicar.')
+            setErro('')
+          }}>Carregar no editor</button>
+        </div>)}
+      </details>}
       {publicada && <LinkRastreavel key={slug} slug={slug} />}
       {previa && <section className="space-y-4 rounded-xl border p-4" aria-label="Prévia privada da campanha">
         <label className="block text-sm font-medium">Largura da prévia

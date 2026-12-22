@@ -43,6 +43,17 @@ describe('captação de campanha', () => {
     expect(chamar).toHaveBeenCalledTimes(1)
   })
 
+  it('recusa captação antes do início e depois do encerramento', async () => {
+    for (const janela of [{ publicar_em: '2099-01-01T00:00:00Z' }, { encerrar_em: '2000-01-01T00:00:00Z' }]) {
+      const req = { headers: {}, socket: { remoteAddress: '127.0.0.1' } }
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn() }
+      const chamar = vi.fn().mockResolvedValueOnce([{ conteudo: { formulario }, ...janela }])
+      await captarLead(pedido, req, res, chamar)
+      expect(res.status).toHaveBeenCalledWith(404)
+      expect(chamar).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('não grava submissão preenchida no campo anti-spam', async () => {
     const { req, res, chamar } = ambiente()
     await captarLead({ ...pedido, site: 'robô' }, req, res, chamar)

@@ -32,9 +32,11 @@ export async function captarLead(pedido, req, res, chamar) {
     return res.status(400).json({ error: 'Dados do formulário inválidos.' })
   }
   if (pedido.site) return res.json({ ok: true })
-  const [pagina] = await chamar(`/rest/v1/landing_campanhas?select=conteudo&slug=eq.${slug}&publicada=eq.true&limit=1`)
+  const [pagina] = await chamar(`/rest/v1/landing_campanhas?select=conteudo,publicar_em,encerrar_em&slug=eq.${slug}&publicada=eq.true&limit=1`)
   const formulario = pagina?.conteudo?.formulario
-  if (!formulario?.ativo || !Array.isArray(formulario.campos) || typeof formulario.finalidade !== 'string') {
+  const agora = Date.now()
+  if (!formulario?.ativo || !Array.isArray(formulario.campos) || typeof formulario.finalidade !== 'string'
+    || (pagina.publicar_em && Date.parse(pagina.publicar_em) > agora) || (pagina.encerrar_em && Date.parse(pagina.encerrar_em) <= agora)) {
     return res.status(404).json({ error: 'Formulário indisponível.' })
   }
   const dados = validarRespostas(formulario, pedido)
