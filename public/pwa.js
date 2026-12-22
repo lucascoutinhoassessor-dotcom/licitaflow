@@ -9,8 +9,11 @@
   var HOSTS_SITE = ['licitaforce-app.vercel.app', 'licitaflow-prod.vercel.app'];
   var HOSTS_MASTER = ['licitaforce-master.vercel.app', 'licitaflow-master.vercel.app'];
   var host = location.hostname, path = location.pathname, resto = location.search + location.hash;
-  // /cliente/master não existe: o master mora fora do app do usuário.
-  if (/^\/cliente\/master(\/|$)/.test(path)) return location.replace(path.slice(8) + resto);
+  // O Master e as campanhas públicas usam URLs fora do escopo do app do cliente.
+  var campanha = /^\/campanha\/[a-z0-9-]+\/?$/;
+  if (/^\/cliente\/master(\/|$)/.test(path) || campanha.test(path.slice(8)) && path.indexOf('/cliente/') === 0) {
+    return location.replace(path.slice(8) + resto);
+  }
   var rotaMaster = /^\/master(\/|$)/.test(path);
   var rotaCliente = path === '/cliente' || path.indexOf('/cliente/') === 0;
   var instalado = navigator.standalone === true || ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay']
@@ -49,7 +52,7 @@
   // A área do cliente mora em /cliente/ (o escopo do app do usuário), assim ela não cobre o /master e o
   // Master pode ser instalado. Os endereços de antes (/app, /entrar, links de e-mail e push, o app instalado
   // antes da mudança) levam para /cliente com o resto do endereço. A landing continua em "/".
-  if (!rotaMaster && !rotaCliente && path !== '/') return location.replace('/cliente' + path + resto);
+  if (!rotaMaster && !rotaCliente && path !== '/' && !campanha.test(path)) return location.replace('/cliente' + path + resto);
   // O pedido vale para o app cujo manifesto estava ativo quando o Chrome o disparou.
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); lembrarInstalacao(false); window.__lfInstalar = e; window.__lfInstalarMaster = rotaMaster; });
   window.addEventListener('appinstalled', function () { lembrarInstalacao(true); window.__lfInstalar = null; });
