@@ -56,7 +56,10 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/whatsapp', rotulo: 'WhatsApp e grupos', icone: MessageCircle },
     { rota: '/master/som-aviso', rotulo: 'Som do aviso', icone: Volume2 },
     { rota: '/master/conteudo', rotulo: 'Landing page', icone: FileText },
-    { rota: '/master/campanhas', rotulo: 'Campanhas', icone: FileText },
+  ] },
+  { titulo: 'Marketing e Conversão', abas: [
+    { rota: '/master/campanhas', rotulo: 'Campanhas', icone: Megaphone, end: true },
+    { rota: '/master/marketing/leads', rotulo: 'Central de Leads', icone: Users },
   ] },
   { titulo: 'Governança', abas: [
     { rota: '/master/auditoria', rotulo: 'Auditoria', icone: History },
