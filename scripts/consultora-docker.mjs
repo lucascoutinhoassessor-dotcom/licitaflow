@@ -84,6 +84,7 @@ async function configurar() {
 }
 
 const marcadorCentral = /^\s*central(?:[\s,:!?-]+|$)/i
+const conversaCentral = /^(?:tem edit(?:al|ais) de |(?:e )?at[eé]\s+(?:R\$\s*)?\d)/iu
 const grupoCentral = /^[0-9-]{10,60}@g\.us$/
 const idEvento = /^[\w-]{4,128}$/
 const foneCentral = v => typeof v === 'string' && /^(55\d{10,11})(?::\d+)?@s\.whatsapp\.net$/.exec(v)?.[1]
@@ -126,7 +127,8 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
       if(ev?.instance!==instancia || dados?.key?.remoteJid!==grupo) return false
       if(ev.event==='messages.update') return recibosIndividuais
       const texto=dados?.message?.conversation??dados?.message?.extendedTextMessage?.text
-      return ev.event==='messages.upsert'&&typeof texto==='string'&&marcadorCentral.test(texto)
+      return ev.event==='messages.upsert'&&typeof texto==='string'&&
+        (marcadorCentral.test(texto)||conversaCentral.test(texto.trim()))
     },
     async atender(ev) {
       const d=ev.data, k=d.key

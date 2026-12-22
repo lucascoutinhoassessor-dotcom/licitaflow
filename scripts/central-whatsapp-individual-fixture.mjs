@@ -28,9 +28,10 @@ const honrar=async (path,opt,serv=true)=>{
  finally{if(rpc)await q('reset role')}
 }
 let catalogo=0
-const compra={controle:'12345678000190-1-000001/2026',objeto:'Papel reciclado',uf:'RJ',orgao:'Ente local'}
+const compra={controle:'12345678000190-1-000001/2026',objeto:'Equipamentos de informática',uf:'RJ',orgao:'Ente local',valor:4500}
 const pesquisarCatalogo=async ({a:acesso,f})=>{
  catalogo++;assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);assert.equal(f.uf,'RJ');assert.equal(f.dia,1)
+ assert.equal(f.categoria,'informatica');assert.equal(f.max,catalogo===2?5000:undefined)
  return {lista:[compra],total:1,parcial:false,catalogo:true}
 }
 const fetcher=async (url,opt)=>{
@@ -94,7 +95,7 @@ try{
  assert.equal((await wa('acesso',{numero_servico:numero})).c,404)
  assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:numero})).c,404)
  assert.equal((await wa('acesso',{},{LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO:''})).c,404)
- const id=evento(),pergunta='buscar oportunidades de papel em RJ amanhã'
+ const id=evento(),pergunta='Tem edital de informática no RJ amanhã?'
  for(const x of [{grupo:alheio},{autor:'5511999000333'},{presentes:[numero,'5511999000333']},{protocolo_grupo:'legado'}]){
    const r=await wa('pergunta',{evento:id,autor:numero,pergunta,presentes:[numero],...x})
    assert.ok(r.c===404||r.j.ignorar)
@@ -110,7 +111,7 @@ try{
  assert.equal(catalogo,0)
  // Limpeza apenas da leitura sintética, para exercitar entrega e cota do fluxo normal abaixo.
  await q('delete from licitaflow_central.leituras_privadas_uso where evento=$1',[eventoPrivado])
- await q('update licitaflow_central.assistentes set limite_diario=2 where empresa_id=$1',[a.empresa])
+ await q('update licitaflow_central.assistentes set limite_diario=3 where empresa_id=$1',[a.empresa])
  const idProvedor=evento(), jid=n=>n+'@s.whatsapp.net'
  let envios=0
  const textos=[]
@@ -128,11 +129,11 @@ try{
   },
  })
  const upsert={instance:instancia,event:'messages.upsert',data:{messageTimestamp:Date.now()/1000,
-  key:{remoteJid:grupo,id,fromMe:false,participant:jid(numero)},message:{conversation:'Central: '+pergunta}}}
+  key:{remoteJid:grupo,id,fromMe:false,participant:jid(numero)},message:{conversation:pergunta}}}
  assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),'aceito')
  assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),false)
  assert.equal(envios,1);assert.equal(catalogo,1)
- assert.match(textos[0],/papel/i)
+ assert.match(textos[0],/informática/i)
  assert.equal((await tela('status')).j.entregaEm,null)
  const valida=()=>wa('validar_envio',{evento:id})
  const enviarRecibo=(autor,extra={},e={})=>wa('recibo',{evento:id,id:idProvedor,autor,estado:'entrega',
@@ -146,13 +147,16 @@ try{
  assert.equal((await tela('status')).j.entregaEm,null)
  assert.equal((await enviarRecibo(numero,prova,recibos)).j.ok,true) // prova sintética de transporte futuro.
  assert.ok(Date.parse((await tela('status')).j.entregaEm)>0)
- const seguimento={...upsert,data:{...upsert.data,key:{...upsert.data.key,id:evento()},
-  message:{conversation:'Central: repita o link oficial da primeira opção'}}}
+ const seguir=conversation=>({...upsert,data:{...upsert.data,key:{...upsert.data.key,id:evento()},message:{conversation}}})
+ const seguimento=seguir('E até R$ 5 mil?')
  assert.equal(await selecionarEventoConsultora(seguimento,relay).executar(),'aceito')
- assert.equal(envios,2);assert.equal(catalogo,1)
- assert.match(textos[1],/https:\/\/pncp\.gov\.br\/app\/editais\/12345678000190\/2026\/1/)
+ assert.equal(envios,2);assert.equal(catalogo,2)
+ assert.match(textos[1],/informática.*RJ.*5\.000,00/)
+ assert.equal(await selecionarEventoConsultora(seguir('Central: repita o link oficial da primeira opção'),relay).executar(),'aceito')
+ assert.equal(envios,3);assert.equal(catalogo,2)
+ assert.match(textos[2],/https:\/\/pncp\.gov\.br\/app\/editais\/12345678000190\/2026\/1/)
  const limite=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
- assert.ok(limite.c===404||limite.j.ignorar);assert.equal(catalogo,1)
+ assert.ok(limite.c===404||limite.j.ignorar);assert.equal(catalogo,2)
  const linhas=async tabela=>(await q('select count(*)::int n from licitaflow_central.'+tabela))[0].n
  const [{id:assistenteOutro}]=await q("insert into licitaflow_central.assistentes(org_id,empresa_id,nome) values($1,$2,'Outros') returning id",[outro.org,outro.empresa])
  const [{id:conectorOutro}]=await q("insert into licitaflow_central.conectores(assistente_id,org_id,empresa_id,instancia,grupo,segredo_sha256,expira_em) values($1,$2,$3,$4,$5,sha256(convert_to('sintetico','UTF8')),now()+interval '1 hour') returning id",[assistenteOutro,outro.org,outro.empresa,instancia,alheio])
@@ -169,7 +173,7 @@ try{
  assert.equal((await master('vincular')).c,200)
  const revisaoNova=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
  assert.ok(revisaoNova.c===404||revisaoNova.j.ignorar)
- assert.equal(catalogo,1)
- console.log('PASS /api/push: autorização, vínculo, pausa e retomada, consulta e confirmação simuladas, referência na segunda resposta, cota compartilhada e revogação com preservação da memória de terceiros')
+ assert.equal(catalogo,2)
+ console.log('PASS /api/push: autorização, vínculo, pausa e retomada, pergunta sem prefixo, teto em pergunta complementar, referência a edital, cota compartilhada e revogação com preservação da memória de terceiros')
 } finally {await db.close()}
 
