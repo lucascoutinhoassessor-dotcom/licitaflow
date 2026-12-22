@@ -13,9 +13,9 @@ export function filtrosCatalogo(f, agora = new Date()) {
     [primeiro,new Date(Date.UTC(hoje.getUTCFullYear(),hoje.getUTCMonth()+2,0,12))],[hoje,soma(hoje,7-dow)]]
   const [de,ate] = intervalos[f.dia] || []
   return {
-    situacao:'abertas', busca:informatica.test(f.termo || '') ? 'informatica; computador; notebook; monitor; mouse; teclado; periferico; impressora' : f.termo || '',
+    situacao:'abertas', busca:f.categoria==='informatica'||informatica.test(norm(f.termo)) ? 'informatica; computador; notebook; monitor; mouse; teclado; periferico; impressora' : f.termo || '',
     uf:f.uf || '', ufs:f.uf ? [f.uf] : [], modalidades:f.modalidade ? [String(f.modalidade)] : [], portais:[],
-    minimo:f.min == null ? '' : String(f.min), aberturaDe:de ? iso(de) : '', aberturaAte:ate ? iso(ate) : '',
+    minimo:f.min == null ? '' : String(f.min), maximo:f.max == null ? '' : String(f.max), aberturaDe:de ? iso(de) : '', aberturaAte:ate ? iso(ate) : '',
   }
 }
 const utcBrasilia = valor => {

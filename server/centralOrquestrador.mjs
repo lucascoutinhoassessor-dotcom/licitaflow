@@ -3,7 +3,7 @@
 import {links} from './centralFerramentasCatalogo.mjs'
 const ferramentas=Object.freeze({
  oportunidades:{titulo:'Oportunidades',descricao:'Pesquisar licitações abertas no mesmo catálogo da plataforma',interno:false,
-  args:{termo:'produto ou serviço (texto)',uf:'sigla da UF',dia:'0 hoje, 1 amanhã, 2 próxima semana, 3 próximo mês, 4 esta semana',municipio:'município (texto)',modalidade:'código da modalidade',esfera:'F federal, E estadual, M municipal, D distrital',min:'valor mínimo estimado em reais (número)'}},
+  args:{termo:'produto ou serviço (texto)',categoria:'categoria pública de informática: informatica',uf:'sigla da UF',dia:'0 hoje, 1 amanhã, 2 próxima semana, 3 próximo mês, 4 esta semana',municipio:'município (texto)',modalidade:'código da modalidade',esfera:'F federal, E estadual, M municipal, D distrital',min:'valor mínimo estimado em reais (número)',max:'valor máximo estimado em reais (número)'}},
  precos:{titulo:'Histórico de preços',descricao:'Consultar preços unitários homologados por código verificado. Não invente código a partir de descrição; peça CATMAT, CATSER ou PDM quando faltar.',interno:false,
   args:{analise:'opcional, frequências no recorte de homologações: fornecedor | marca | orgao',tipo:'catmat | catser | pdm',codigo:'código numérico confirmado pelo cliente ou no contexto',uf:'sigla da UF',de:'data inicial YYYY-MM-DD',ate:'data final YYYY-MM-DD',municipio:'município (texto)',modalidade:'código de modalidade do Compras.gov'}},
  pca:{titulo:'Contratações futuras',descricao:'Consultar intenções de compra em PCA por produto ou serviço; não são editais abertos.',interno:false,
@@ -43,7 +43,8 @@ function validarArgs(tool,a,parcial=false){
   else if(k==='modalidade'&&Number.isInteger(v)&&v>=1&&v<=13)r[k]=v
   else if(k==='posicao'&&Number.isInteger(v)&&v>=1&&v<=3)r[k]=v
   else if(k==='situacao'&&(tool==='certidoes'?['todas','vencidas','a_vencer','sem_validade']:['todos','proximos','atrasados','hoje','amanha']).includes(v))r[k]=v
-  else if(k==='min'&&typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12)r[k]=v
+  else if((k==='min'||k==='max')&&typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12)r[k]=v
+  else if(k==='categoria'&&v==='informatica')r[k]=v
   else if(k==='ano'&&Number.isInteger(v)&&v>=2021&&v<=2099)r[k]=v
   else if(k==='esfera'&&['F','E','M','D'].includes(v))r[k]=v
   else if(k==='analise'&&['fornecedor','marca','orgao'].includes(v))r[k]=v
@@ -55,6 +56,7 @@ function validarArgs(tool,a,parcial=false){
  }
  if(tool==='edital'&&!parcial&&!r.posicao)return null
  if(!!r.de&&!!r.ate&&r.de>r.ate)return null
+ if(r.min!=null&&r.max!=null&&r.min>r.max)return null
  return r
 }
 const dataISO=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))
@@ -180,7 +182,8 @@ function formata(tool,x,arg){
   if(!Number.isSafeInteger(x.total)||x.total<0||!corpoOk(x))return null
   const esf={F:'esfera federal',E:'esfera estadual',M:'esfera municipal',D:'esfera distrital'}
   const fonte=horarioConfirmado(x.referencia)
-  const legivel=[trechoWhats(arg.termo,120),trechoWhats(arg.municipio,100),arg.uf,esf[arg.esfera]].filter(Boolean).join(' · ')
+  const teto=arg.max!=null?'até '+arg.max.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):null
+  const legivel=[trechoWhats(arg.termo,120)||(arg.categoria==='informatica'?'informática':null),trechoWhats(arg.municipio,100),arg.uf,esf[arg.esfera],teto].filter(Boolean).join(' · ')
   if(x.total===0)return (x.parcial?'Não encontrei oportunidades na parte consultada. A cobertura é parcial.':'Não encontrei oportunidades'+(legivel?' para '+legivel+'.':' para esses filtros.'))+(fonte?' Última coleta: '+fonte+' (Brasília).':'')
   const a=[(x.totalLimitado?'Pelo menos ':'')+String(x.total)+' '+(x.total===1?'resultado':'resultados')+
     (legivel?' para '+legivel:'')+(x.parcial?' (cobertura parcial).':'.')]
@@ -265,7 +268,9 @@ export async function executarOrquestrador({pergunta,escopo,anterior,agora=Date.
   for(const {tool,args} of p.passos){
    const exigidos=retomada&&tool===p.assunto?retomada.requisitos:p.modo==='continuar'?prev?.requisitos?.[tool]:null
    const anteriores=retomada&&tool===p.assunto?retomada.args:p.modo==='continuar'?prev?.filtros?.[tool]:null
-   const ausenteAoReclassificar=p.modo==='nova'&&prev?.requisitos?.[tool]?.requer_termo&&!args.termo
+   if(p.modo==='continuar'&&tool==='oportunidades'&&args.max!=null&&!anteriores)
+    return resposta('esclarecer','Qual busca de oportunidades você quer refinar por valor?')
+   const ausenteAoReclassificar=p.modo==='nova'&&prev?.requisitos?.[tool]?.requer_termo&&!args.termo&&!args.categoria
    const municipioAusenteAoReclassificar=p.modo==='nova'&&prev?.requisitos?.[tool]?.requer_municipio&&!args.municipio
    const faltaTermo=ausenteAoReclassificar||(exigidos?.requer_termo&&!confirmarFiltroRedigido(pergunta,args.termo))
    const faltaMunicipio=municipioAusenteAoReclassificar||(exigidos?.requer_municipio&&!confirmarFiltroRedigido(pergunta,args.municipio))
@@ -302,6 +307,8 @@ export async function executarOrquestrador({pergunta,escopo,anterior,agora=Date.
   for(const {tool,args:delta} of p.passos){
    if(!await acesso(atualizar,escopo,tool))return resposta('negado','A permissão mudou antes da consulta ser concluída.')
    const args=validarArgs(tool,{...(m.filtros[tool]||{}),...delta})
+   if(args?.termo&&delta.termo)delete args.categoria
+   if(args?.categoria&&delta.categoria)delete args.termo
    if(tool==='precos'&&args?.codigo){
     const confirmado=prev?.salvos?.precos?.args
     const pares=[...pergunta.matchAll(/\b(catmat|catser|pdm)\s*[:#-]?\s*([1-9][0-9]{1,9})\b/gi)]
