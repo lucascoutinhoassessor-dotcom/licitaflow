@@ -53,20 +53,3 @@ export async function eventoWhatsAppIndividual(b,{env,chave,chamar,rotear,agora=
     return negar() // erro de RPC, permissão ou conector não aciona Consultora nem IA alternativa.
   }
 }
-
-const UFS=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '))
-/** Consultas de catálogo do piloto que dispensam o uso do modelo. */
-export function planoOportunidadePiloto(pergunta){
-  if(typeof pergunta!=='string')return null
-  const texto=pergunta.trim().normalize('NFC')
-  const teto=/^(?:e )?at[eé]\s+(?:R\$\s*)?(\d{1,9})(?:,(\d{2}))?(\s+mil)?\??$/iu.exec(texto)
-  if(teto){
-    const valor=(Number(teto[1])+Number(teto[2]??0)/100)*(teto[3]?1000:1)
-    return {modo:'continuar',passos:[{tool:'oportunidades',args:{max:valor}}]}
-  }
-  const m=/^(?:buscar oportunidades|tem edit(?:al|ais)) de ([\p{L}\p{N}]+(?:[ -][\p{L}\p{N}]+){0,7}) (?:em|no|na) ([a-z]{2}) (hoje|amanh[ãa])\??$/iu.exec(texto)
-  if(!m||m[1].length>80||!UFS.has(m[2].toUpperCase()))return null
-  const termo=/^inform[aá]tica$/iu.test(m[1])?{categoria:'informatica'}:{termo:m[1]}
-  return {modo:'nova',passos:[{tool:'oportunidades',args:{...termo,uf:m[2].toUpperCase(),dia:m[3].toLowerCase()==='hoje'?0:1}}]}
-}
-

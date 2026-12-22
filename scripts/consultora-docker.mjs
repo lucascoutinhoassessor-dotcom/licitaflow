@@ -84,6 +84,7 @@ async function configurar() {
 }
 
 const marcadorCentral = /^\s*central(?:[\s,:!?-]+|$)/i
+const marcadorConsultora = /^(?:@?licitaforce|\/?ia)(?:[\s,:!?-]+|$)/i
 const conversaCentral = /^(?:tem edit(?:al|ais) de |(?:e )?at[eé]\s+(?:R\$\s*)?\d)/iu
 const grupoCentral = /^[0-9-]{10,60}@g\.us$/
 const idEvento = /^[\w-]{4,128}$/
@@ -91,7 +92,7 @@ const foneCentral = v => typeof v === 'string' && /^(55\d{10,11})(?::\d+)?@s\.wh
 const numeroBr = v => typeof v === 'string' && /^55\d{10,11}$/.test(v) ? numero(v) : ''
 const idMembro = p => [p.id,p.jid,p.lid,p.phoneNumber].filter(x=>typeof x==='string'&&x.length<=120)
 
-export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,agora=Date.now,diagnosticar=()=>{}}) {
+export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,conversaLivre=false,agora=Date.now,diagnosticar=()=>{}}) {
   const service = numeroBr(servico)
   if (!grupoCentral.test(grupo??'') || !service || !/^[a-f0-9]{64}$/.test(token??'') ||
       ![consultar,identidade,chamar,enviar,agora].every(f=>typeof f==='function')) return null
@@ -127,8 +128,11 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
       if(ev?.instance!==instancia || dados?.key?.remoteJid!==grupo) return false
       if(ev.event==='messages.update') return recibosIndividuais
       const texto=dados?.message?.conversation??dados?.message?.extendedTextMessage?.text
-      return ev.event==='messages.upsert'&&typeof texto==='string'&&
-        (marcadorCentral.test(texto)||conversaCentral.test(texto.trim()))
+      if(ev.event!=='messages.upsert'||typeof texto!=='string')return false
+      if(marcadorCentral.test(texto)||conversaCentral.test(texto.trim()))return true
+      // Só neste grupo exato, de duas pessoas: toda mensagem de texto do cliente é conversa,
+      // menos o chamado explícito da Consultora. As próprias respostas nunca voltam ao assistente.
+      return conversaLivre&&dados.key.fromMe===false&&!!texto.trim()&&!marcadorConsultora.test(texto.trim())
     },
     async atender(ev) {
       const d=ev.data, k=d.key
@@ -223,10 +227,11 @@ function relayConfigurado(env=process.env) {
     },
     // Evolution 2.3.8 não exporta o recibo individual de grupo; não assinar MESSAGES_UPDATE.
     recibosIndividuais:false,
+    conversaLivre:env.LF_PONTE_CENTRAL_CONVERSA==='1',
     diagnosticar:(etapa,http)=>console.info('Central WhatsApp:',etapa,http??''),
     enviar:evo,
     chamar:(body,token)=>json(api,{method:'POST',headers:{'content-type':'application/json','x-central-pilot':token},
-      body:JSON.stringify(body)},10000)})
+      body:JSON.stringify(body)},body.tipo==='pergunta'?55000:10000)})
 }
 
 export async function diagnostico(grupo) {

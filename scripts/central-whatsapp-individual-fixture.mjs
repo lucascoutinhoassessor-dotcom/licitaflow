@@ -29,7 +29,10 @@ const honrar=async (path,opt,serv=true)=>{
 }
 let catalogo=0
 const compra={controle:'12345678000190-1-000001/2026',objeto:'Equipamentos de informática',uf:'RJ',orgao:'Ente local',valor:4500}
+const buscasLivres=[]
+let livre=false
 const pesquisarCatalogo=async ({a:acesso,f})=>{
+ if(livre){assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);buscasLivres.push(f);return {lista:[compra],total:1,parcial:false,catalogo:true}}
  catalogo++;assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);assert.equal(f.uf,'RJ');assert.equal(f.dia,1)
  assert.equal(f.categoria,'informatica');assert.equal(f.max,catalogo===2?5000:undefined)
  return {lista:[compra],total:1,parcial:false,catalogo:true}
@@ -174,6 +177,55 @@ try{
  const revisaoNova=await wa('pergunta',{evento:evento(),autor:numero,pergunta,presentes:[numero]})
  assert.ok(revisaoNova.c===404||revisaoNova.j.ignorar)
  assert.equal(catalogo,2)
+ // Autorização contínua: só o Master, sem prazo curto, com a cota da empresa e memória do assunto.
+ livre=true
+ assert.equal((await master('autorizar_continuo')).c,409) // sem a migração candidata, nada muda
+ await db.exec(readFileSync('docs/candidatos/whatsapp-autorizacao-continua.sql','utf8'))
+ assert.equal((await master('autorizar_continuo')).c,409) // ainda há uma autorização temporária aberta
+ assert.equal((await master('revogar')).c,200)
+ cred.auth=false
+ assert.equal((await master('autorizar_continuo')).c,403)
+ cred.auth=true
+ assert.equal((await master('autorizar_continuo',{usuario:outro.uid})).c,409)
+ assert.equal((await master('autorizar_continuo')).c,200)
+ await assert.rejects(q("update licitaflow_central.piloto_whatsapp_individual set expira=criado+interval '30 days'"))
+ await q('update licitaflow_central.assistentes set limite_diario=14 where empresa_id=$1',[a.empresa])
+ assert.equal((await master('vincular')).c,200)
+ const continuo=await tela('status')
+ assert.equal(continuo.j.estado,'vinculado')
+ assert.ok(Date.parse(continuo.j.expiraEm)>Date.now()+99*365*86400000)
+ const conversaLivre=criarRelayCentral({grupo,servico:numeroServico,token:chave,conversaLivre:true,identidade:async()=>jid(numeroServico),
+  consultar:async()=>({id:grupo,size:2,participants:[{id:jid(numero)},{id:jid(numeroServico)}]}),
+  chamar:async ({acao,...dados})=>(await req(acao,dados)).j,
+  enviar:async (_rota,corpo)=>{textos.push(corpo.text);return {key:{id:evento(),remoteJid:grupo,fromMe:true},status:'PENDING'}}})
+ const dizer=async frase=>{
+  assert.equal(await selecionarEventoConsultora(seguir(frase),conversaLivre).executar(),'aceito',frase)
+  return textos.at(-1)
+ }
+ assert.match(await dizer('Oi, bom dia!'),/Olá!/)
+ assert.equal(buscasLivres.length,0)
+ assert.match(await dizer('tem alguma licitação de cadeira de escritório em Curitiba essa semana?'),/cadeira de escritório/)
+ assert.deepEqual(buscasLivres.at(-1),{termo:'cadeira de escritório',municipio:'Curitiba',uf:'PR',dia:4})
+ await dizer('e em MG?')
+ assert.deepEqual(buscasLivres.at(-1),{termo:'cadeira de escritório',uf:'MG',dia:4})
+ await dizer('acima de 100 mil')
+ await dizer('até 20 mil')
+ assert.deepEqual(buscasLivres.at(-1),{termo:'cadeira de escritório',uf:'MG',dia:4,max:20000})
+ assert.match(await dizer('obrigado'),/Por nada/)
+ assert.match(await dizer('me manda o link do primeiro'),/pncp\.gov\.br\/app\/editais/)
+ assert.match(await dizer('minhas certidões vencidas'),/licitaforce\.com\.br\/app\/agentes\/whatsapp\?assistente=certidoes/)
+ assert.equal(buscasLivres.length,4)
+ assert.match(await dizer('qual a previsão do tempo?'),/Não entendi/)
+ await dizer('agora só dispensa')
+ assert.deepEqual(buscasLivres.at(-1),{termo:'cadeira de escritório',uf:'MG',dia:4,max:20000,modalidade:8})
+ assert.equal((await q("select licitaflow_central.filtros_memoria('oportunidades',$1) v",[{termo:'cpf 12345678900',municipio:'<b>x',uf:'MG'}]))[0].v.termo,undefined)
+ assert.equal((await q("select licitaflow_central.filtros_memoria('precos',$1) v",[{termo:'mouse'}]))[0].v.termo,undefined)
+ await dizer('e no PR?')
+ assert.equal(await selecionarEventoConsultora(seguir('e em SP?'),conversaLivre).executar(),false) // cota do dia: 3 do teste temporário + 11 desta conversa
+ assert.equal((await master('revogar')).c,200)
+ assert.equal((await wa('acesso')).c,404)
+ assert.equal((await q('select count(*)::int n from licitaflow_central.contextos where conector_id<>$1',[conectorOutro]))[0].n,0)
+ console.log('PASS conversa livre: autorização contínua revogável, cota da empresa, contexto mantido e apagado na revogação')
  console.log('PASS /api/push: autorização, vínculo, pausa e retomada, pergunta sem prefixo, teto em pergunta complementar, referência a edital, cota compartilhada e revogação com preservação da memória de terceiros')
 } finally {await db.close()}
 
