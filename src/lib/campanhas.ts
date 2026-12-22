@@ -25,6 +25,20 @@ export const campanhaVazia: Campanha = {
 }
 
 export const slugValido = (slug: string) => slug.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)
+export const segmentosReservados = new Set([
+  'api', 'app', 'assets', 'baixar', 'cadastro', 'campanha', 'celular', 'checkout', 'cliente', 'cobrancas',
+  'confirmar-email', 'convite', 'entrar', 'guias', 'icons', 'master', 'mercados', 'obrigado', 'onboarding',
+  'oportunidade', 'pdfjs', 'pncp-arquivos', 'recuperar-senha', 'redefinir-senha', 'sb', 'social', 'sons', 'suporte',
+])
+
+export function aliasPublicoCampanha(path: string) {
+  const slug = /^\/([a-z0-9-]+)\/?$/.exec(path)?.[1]
+  return !!slug && slugValido(slug) && !segmentosReservados.has(slug)
+}
+
+export function caminhoCampanha(slug: string) {
+  return aliasPublicoCampanha('/' + slug) ? '/' + slug : '/campanha/' + slug
+}
 export const metaValido = (id: string) => /^\d{5,25}$/.test(id)
 export const ga4Valido = (id: string) => /^G-[A-Z0-9]+$/.test(id)
 export const adsValido = (id: string) => /^AW-\d+$/.test(id)

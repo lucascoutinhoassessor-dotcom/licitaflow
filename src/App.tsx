@@ -15,6 +15,7 @@ import { useAuth } from '@/providers/AuthProvider'
 import { OrgProvider, useOrg } from '@/providers/OrgProvider'
 import { supabaseNaoConfigurado } from '@/lib/supabase'
 import { baseDoRoteador, emAppInstalado, enderecoCorreto, PREFIXO_CLIENTE } from '@/lib/pwa'
+import { aliasPublicoCampanha } from '@/lib/campanhas'
 import { useEhAdmin } from '@/hooks/useAdmin'
 import { Carregando } from '@/components/ui'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -186,8 +187,8 @@ function TrocaDeEndereco() {
     // Master e área do cliente são apps (escopos) diferentes: cruzar a fronteira recarrega no endereço certo.
     // Dentro de /cliente o master sai para /master; fora dele (landing → entrar) a área do cliente vai para /cliente.
     const master = /^\/master(\/|$)/.test(pathname)
-    const campanha = /^\/campanha\/[a-z0-9-]+\/?$/.test(pathname)
     const base = baseDoRoteador()
+    const campanha = /^\/campanha\/[a-z0-9-]+\/?$/.test(pathname) || (!base && aliasPublicoCampanha(pathname))
     if (base && (master || campanha)) { window.location.replace(pathname + search + hash); return }
     if (!base && !master && !campanha && pathname !== '/') { window.location.replace(PREFIXO_CLIENTE + pathname + search + hash); return }
     const destino = enderecoCorreto(window.location.hostname, pathname, search + hash, emAppInstalado())
@@ -214,6 +215,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/campanha/:slug" element={<CampanhaPublica />} />
+          {!baseDoRoteador() && <Route path="/:slug" element={<CampanhaPublica alias />} />}
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/obrigado" element={<Checkout obrigado />} />
           <Route path="/entrar" element={<SoVisitante><Entrar /></SoVisitante>} />

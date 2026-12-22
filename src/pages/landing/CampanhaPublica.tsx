@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { supabasePublico } from '@/lib/supabase'
 import { useCatalogoPlanos } from '@/hooks/useCatalogoPlanos'
-import { checkoutCampanha, planoDeCampanha, slugValido, videoCampanha, type Campanha } from '@/lib/campanhas'
+import { aliasPublicoCampanha, checkoutCampanha, planoDeCampanha, slugValido, videoCampanha, type Campanha } from '@/lib/campanhas'
 import { pixelsCampanha } from '@/lib/pixelsCampanha'
 import { precoCiclo } from '@/lib/checkout'
 import { SecoesComerciais } from './SecoesComerciais'
@@ -100,9 +100,9 @@ export function Oferta({ slug, campanha, previa = false }: { slug: string; campa
   )
 }
 
-export default function CampanhaPublica() {
+export default function CampanhaPublica({ alias = false }: { alias?: boolean }) {
   const { slug = '' } = useParams()
-  const valida = slugValido(slug)
+  const valida = slugValido(slug) && (!alias || aliasPublicoCampanha('/' + slug))
   const consulta = useQuery({
     queryKey: ['campanha-publica', slug],
     enabled: valida,
@@ -111,7 +111,7 @@ export default function CampanhaPublica() {
       const { data, error } = await supabasePublico.from('landing_campanhas').select('conteudo')
         .eq('slug', slug).eq('publicada', true).abortSignal(signal).maybeSingle()
       if (error) throw error
-      return data?.conteudo as Campanha | undefined
+      return (data?.conteudo as Campanha | undefined) ?? null
     },
   })
   if (valida && consulta.isPending) return <p className="p-8" role="status">Carregando página…</p>
