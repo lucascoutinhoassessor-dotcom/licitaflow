@@ -56,6 +56,7 @@ const grupos: { titulo: string; abas: { rota: string; rotulo: string; icone: typ
     { rota: '/master/whatsapp', rotulo: 'WhatsApp e grupos', icone: MessageCircle },
     { rota: '/master/som-aviso', rotulo: 'Som do aviso', icone: Volume2 },
     { rota: '/master/conteudo', rotulo: 'Landing page', icone: FileText },
+    { rota: '/master/campanhas', rotulo: 'Campanhas', icone: FileText },
   ] },
   { titulo: 'Governança', abas: [
     { rota: '/master/auditoria', rotulo: 'Auditoria', icone: History },

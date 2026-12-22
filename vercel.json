@@ -51,6 +51,19 @@
   ],
   "headers": [
     {
+      "source": "/((?!campanha(?:/|$)).*)",
+      "headers": [
+        {"key":"Content-Security-Policy","value":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pncp.gov.br https://www.pncp.gov.br https://brasilapi.com.br https://arquivos.portaldecompraspublicas.com.br; frame-src 'self' blob: https://cnetmobile.estaleiro.serpro.gov.br; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob: https://*.supabase.co"}
+      ]
+    },
+    {
+      "source": "/campanha/:caminho*",
+      "headers": [
+        {"key":"Content-Security-Policy","value":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://connect.facebook.net https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pncp.gov.br https://www.pncp.gov.br https://brasilapi.com.br https://arquivos.portaldecompraspublicas.com.br https://www.facebook.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://www.google.com.br https://*.googleadservices.com https://*.doubleclick.net; frame-src 'self' blob: https://cnetmobile.estaleiro.serpro.gov.br https://www.youtube-nocookie.com https://player.vimeo.com https://www.googletagmanager.com https://*.doubleclick.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob: https://*.supabase.co"},
+        { "key": "X-Robots-Tag", "value": "noindex" }
+      ]
+    },
+    {
       "source": "/",
       "headers": [
         { "key": "Link", "value": "<https://licitaforce.com.br/>; rel=\"canonical\"" }
@@ -96,10 +109,6 @@
         {
           "key": "Strict-Transport-Security",
           "value": "max-age=31536000; includeSubDomains"
-        },
-        {
-          "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pncp.gov.br https://www.pncp.gov.br https://brasilapi.com.br https://arquivos.portaldecompraspublicas.com.br; frame-src 'self' blob: https://cnetmobile.estaleiro.serpro.gov.br; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob: https://*.supabase.co"
         },
         {
           "key": "Cross-Origin-Opener-Policy",

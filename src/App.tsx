@@ -28,6 +28,7 @@ import { AplicarCupomPendente } from '@/components/CupomPendente'
 import { AcessoNegadoMaster } from '@/pages/master/AcessoNegado'
 
 const Landing = lazy(() => import('@/pages/landing/Landing'))
+const CampanhaPublica = lazy(() => import('@/pages/landing/CampanhaPublica'))
 const Entrar = lazy(() => import('@/pages/auth/Entrar'))
 const Cadastro = lazy(() => import('@/pages/auth/Cadastro'))
 const Checkout = lazy(() => import('@/pages/Checkout'))
@@ -77,6 +78,7 @@ const MasterLayout = lazy(() => import('@/pages/master/MasterLayout'))
 const MasterVisaoGeral = lazy(() => import('@/pages/master/VisaoGeral'))
 const MasterClientes = lazy(() => import('@/pages/master/Clientes'))
 const MasterConteudo = lazy(() => import('@/pages/master/Conteudo'))
+const MasterCampanhas = lazy(() => import('@/pages/master/Campanhas'))
 const MasterCliente = lazy(() => import('@/pages/master/ClienteDetalhe'))
 const MasterAuditoria = lazy(() => import('@/pages/master/Auditoria'))
 const Suporte = lazy(() => import('@/pages/relacionamento/Suporte'))
@@ -182,9 +184,10 @@ function TrocaDeEndereco() {
     // Master e área do cliente são apps (escopos) diferentes: cruzar a fronteira recarrega no endereço certo.
     // Dentro de /cliente o master sai para /master; fora dele (landing → entrar) a área do cliente vai para /cliente.
     const master = /^\/master(\/|$)/.test(pathname)
+    const campanha = /^\/campanha\/[a-z0-9-]+\/?$/.test(pathname)
     const base = baseDoRoteador()
-    if (base && master) { window.location.replace(pathname + search + hash); return }
-    if (!base && !master && pathname !== '/') { window.location.replace(PREFIXO_CLIENTE + pathname + search + hash); return }
+    if (base && (master || campanha)) { window.location.replace(pathname + search + hash); return }
+    if (!base && !master && !campanha && pathname !== '/') { window.location.replace(PREFIXO_CLIENTE + pathname + search + hash); return }
     const destino = enderecoCorreto(window.location.hostname, pathname, search + hash, emAppInstalado())
     if (destino) window.location.replace(destino)
   }, [pathname, search, hash])
@@ -208,6 +211,7 @@ export default function App() {
       <Suspense fallback={<Carregando telaCheia />}>
         <Routes>
           <Route path="/" element={<Landing />} />
+          <Route path="/campanha/:slug" element={<CampanhaPublica />} />
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/obrigado" element={<Checkout obrigado />} />
           <Route path="/entrar" element={<SoVisitante><Entrar /></SoVisitante>} />
@@ -285,6 +289,7 @@ export default function App() {
             <Route path="usuarios" element={<Navigate to="/master/clientes" replace />} />
             <Route path="organizacoes/:id" element={<MasterCliente />} />
             <Route path="conteudo" element={<MasterConteudo />} />
+            <Route path="campanhas" element={<MasterCampanhas />} />
             <Route path="auditoria" element={<MasterAuditoria />} />
             <Route path="suporte" element={<Suporte master />} />
             <Route path="avisos" element={<Avisos master />} />
