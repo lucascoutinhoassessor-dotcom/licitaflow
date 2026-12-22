@@ -111,7 +111,7 @@ export default function CampanhaPublica({ alias = false }: { alias?: boolean }) 
       const { data, error } = await supabasePublico.from('landing_campanhas').select('conteudo')
         .eq('slug', slug).eq('publicada', true).abortSignal(signal).maybeSingle()
       if (error) throw error
-      return data?.conteudo as Campanha | undefined
+      return (data?.conteudo as Campanha | undefined) ?? null
     },
   })
   if (valida && consulta.isPending) return <p className="p-8" role="status">Carregando página…</p>
