@@ -199,7 +199,7 @@ function MenuCartao({
               <span className="flex-1">
                 Monitorar com IA
                 {estadoMonitor === 'em_breve' ? (
-                  <span className="block text-[11px] text-muted-foreground">Em breve</span>
+                  <span className="block text-[11px] font-medium text-amber-600 dark:text-amber-400">Em breve</span>
                 ) : motivo ? (
                   <span className="block text-[11px] text-muted-foreground">{motivo}</span>
                 ) : sentinela ? (

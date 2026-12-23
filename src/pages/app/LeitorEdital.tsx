@@ -318,7 +318,7 @@ export default function LeitorEdital() {
     <>
       {voltar}
       <Ficha f={leitura?.resultado.ficha ?? ficha.data ?? null} controle={controle} leitura={leitura} />
-      {termometro === 'em_breve' && (ficha.data ?? leitura?.resultado.ficha) && <Card className="mb-5 flex items-center justify-between gap-2 p-4 text-sm"><span className="font-semibold">Saúde financeira do órgão</span><Badge cor="azul">Em breve</Badge></Card>}
+      {termometro === 'em_breve' && (ficha.data ?? leitura?.resultado.ficha) && <Card className="mb-5 flex items-center justify-between gap-2 p-4 text-sm"><span className="font-semibold">Saúde financeira do órgão</span><Badge cor="amarelo">Em breve</Badge></Card>}
       {termometro === 'liberado' && (() => {
         const f = ficha.data ?? leitura?.resultado.ficha ?? null
         if (!f) return null

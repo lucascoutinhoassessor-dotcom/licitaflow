@@ -37,7 +37,7 @@ export default function MercadosLayout() {
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10"><Store className="h-7 w-7 text-primary" /></div>
         <h1 className="text-xl font-semibold">Mercados especializados</h1>
         <p className="mt-2 text-sm text-muted-foreground">Imóveis, leilões e outros segmentos, contratados à parte do plano de licitações.</p>
-        <div className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground"><Hourglass className="h-3.5 w-3.5" /><Badge cor="azul">Em breve</Badge> Estamos finalizando esta área.</div>
+        <div className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground"><Hourglass className="h-3.5 w-3.5" /><Badge cor="amarelo">Em breve</Badge> Estamos finalizando esta área.</div>
         <Link to="/app"><Button variante="contorno" className="mt-6">Voltar ao painel</Button></Link>
       </Card>
     </div>

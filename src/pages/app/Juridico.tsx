@@ -99,8 +99,8 @@ export default function Juridico() {
           atual={aba}
           aoTrocar={(a) => navigate(`/app/juridico/${def.id}${a === 'minuta' ? '?aba=minuta' : ''}`, { state: estadoOrigem })}
         />}
-        {modelos === 'em_breve' && <Badge>Modelos publicados · Em breve</Badge>}
-        {minuta === 'em_breve' && <Badge>Escrever minuta · Em breve</Badge>}
+        {modelos === 'em_breve' && <Badge cor="amarelo">Modelos publicados · Em breve</Badge>}
+        {minuta === 'em_breve' && <Badge cor="amarelo">Escrever minuta · Em breve</Badge>}
       </div>
       {aba === 'minuta' && (
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Tipo de peça">

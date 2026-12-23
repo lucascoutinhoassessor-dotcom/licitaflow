@@ -50,7 +50,7 @@ describe('liberação individual na Central de assistentes', () => {
     recursos.valores[id] = 'em_breve'
     const breve = tela()
     expect(breve).toContain(`<span class="min-w-0 break-words">${nome}</span>`)
-    expect(breve).toContain('Em breve')
+    expect(breve).toMatch(/<span class="[^"]*amber[^"]*">Em breve<\/span>/)
     expect(breve).not.toContain(`href="${rota}"`)
     expect(breve).not.toContain(acao)
 

@@ -67,7 +67,7 @@ export default function OportunidadesDesertas({atalho}:{atalho?:AtalhoDesertas})
                 <ChipFiltro key={u} ativo={f.uf===u} onClick={()=>aplicar({...f,uf:u})} className="rounded-md px-1">{u}</ChipFiltro>)}</div>
             </SecaoFiltro>
             <RecursoLiberado id="recurso-sem-vencedor-portal"><SecaoFiltro icone={Globe} cor="verde" titulo="Portal" descricao="Onde a compra foi publicada">
-              <div className="grid grid-cols-2 gap-1.5"><ChipFiltro ativo={!f.portal} onClick={()=>aplicar({...f,portal:''})} className="justify-start rounded-md">Todos os portais</ChipFiltro>{PORTAIS.filter(([id])=>estadoPortal(estados,id)!=='oculto').map(([id,nome])=>estadoPortal(estados,id)==='em_breve' ? <span key={id} aria-disabled="true" className="px-2 py-2 text-xs text-muted-foreground">{nome} · Em breve</span> :
+              <div className="grid grid-cols-2 gap-1.5"><ChipFiltro ativo={!f.portal} onClick={()=>aplicar({...f,portal:''})} className="justify-start rounded-md">Todos os portais</ChipFiltro>{PORTAIS.filter(([id])=>estadoPortal(estados,id)!=='oculto').map(([id,nome])=>estadoPortal(estados,id)==='em_breve' ? <span key={id} aria-disabled="true" className="px-2 py-2 text-xs text-muted-foreground">{nome} <span className="rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Em breve</span></span> :
                 <ChipFiltro key={id} title={nome} ativo={f.portal===id} onClick={()=>aplicar({...f,portal:id})} className="justify-start rounded-md text-left"><IconePortal id={id} nome={nome} /><span className="line-clamp-2 min-w-0 leading-tight">{nome}</span></ChipFiltro>)}</div>
             </SecaoFiltro></RecursoLiberado>
           </MenuFiltros>

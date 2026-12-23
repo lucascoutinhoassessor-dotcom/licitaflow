@@ -23,7 +23,7 @@ export function GuardaModulo({ children }: { children: ReactNode }) {
       <h1 className="text-xl font-semibold">{item?.rotulo ?? 'Em breve'}</h1>
       {item?.descricao && <p className="mt-2 text-sm text-muted-foreground">{item.descricao}</p>}
       <div className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-        <Hammer className="h-3.5 w-3.5" /> <Badge cor="azul">Em breve</Badge> Estamos finalizando esta funcionalidade.
+        <Hammer className="h-3.5 w-3.5" /> <Badge cor="amarelo">Em breve</Badge> Estamos finalizando esta funcionalidade.
       </div>
       <Link to="/app"><Button variante="contorno" className="mt-6">Voltar ao painel</Button></Link>
     </Card>

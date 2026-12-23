@@ -31,7 +31,7 @@ export default function Planilhas() {
       {engenharia === 'liberado' && <Suspense fallback={<Carregando />}><PlanilhasEngenharia /></Suspense>}
       {engenharia === 'em_breve' && (
         <Card className="p-5">
-          <h2 className="flex items-center gap-2 font-semibold"><FileSpreadsheet className="h-4 w-4 text-primary" />Planilhas de engenharia <Badge cor="azul">Em breve</Badge></h2>
+          <h2 className="flex items-center gap-2 font-semibold"><FileSpreadsheet className="h-4 w-4 text-primary" />Planilhas de engenharia <Badge cor="amarelo">Em breve</Badge></h2>
           <p className="mt-1 text-sm text-muted-foreground">Orçamento de obras e serviços com e sem BDI, curva ABC e cronograma por etapas, com exportação para Excel e PDF.</p>
         </Card>
       )}
