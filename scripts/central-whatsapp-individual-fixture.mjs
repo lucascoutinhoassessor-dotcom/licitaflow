@@ -272,7 +272,7 @@ try{
   assert.equal((await receber(seguir('Oi'))).j.resultado,'respondida')
   const antes=enviados.length
   assert.notEqual((await receber(seguir('Oi'))).j.resultado,'respondida') // cota do dia
-  assert.equal(enviados.length,antes+1);assert.match(enviados.at(-1),/limite de perguntas/)
+  assert.equal(enviados.length,antes+1);assert.match(enviados.at(-1),/limite de perguntas de hoje acabou, ou falta um ajuste/)
   linha.ativo=false
   assert.equal((await receber(seguir('Oi'))).j.resultado,'desligado');assert.equal(enviados.length,antes+1)
   linha.ativo=true
@@ -281,6 +281,20 @@ try{
   assert.equal((await tela('retomar')).j.estado,'vinculado')
   // A mesma mensagem respondida por outra entrega (ponte ou outra instância do site) não gera aviso de falha.
   await q('update licitaflow_central.assistentes set limite_diario=60 where empresa_id=$1',[a.empresa])
+  // O quadro do grupo ajusta o assistente certo e desfaz a configuração que bloqueia as respostas.
+  const doGrupo=(x={})=>req('wpp_central_piloto_individual',{org:a.org,origem:'master_whatsapp',operacao:'assistente',...x})
+  await q("update licitaflow_central.assistentes set proativas=true,ferramentas=ferramentas||array['notificacao_proativa'] where empresa_id=$1",[a.empresa])
+  assert.equal((await receber(seguir('Oi'))).j.resultado,'limite');assert.match(enviados.at(-1),/falta um ajuste/)
+  const visto=(await doGrupo()).j
+  assert.equal(visto.assistente.proativas,true);assert.equal(visto.assistente.limite,60);assert.ok(visto.assistente.hoje>0)
+  assert.equal(visto.piloto.estado,'indisponivel')
+  for(const limite of [0,61,'20',1.5])assert.equal((await doGrupo({limite})).c,400)
+  cred.auth=false;assert.equal((await doGrupo({limite:50})).c,403);cred.auth=true
+  assert.equal((await doGrupo({limite:50,org:outro.org})).c,409)
+  const salvo=(await doGrupo({limite:60})).j
+  assert.equal(salvo.assistente.proativas,false);assert.equal(salvo.assistente.oportunidades,true);assert.equal(salvo.piloto.estado,'vinculado')
+  assert.equal((await q('select limite_diario n from licitaflow_central.assistentes where id=$1',[assistenteOutro]))[0].n,15)
+  assert.equal((await receber(seguir('Oi'))).j.resultado,'respondida')
   const dobrada=seguir('Oi'), quantos=enviados.length
   assert.equal(await selecionarEventoConsultora(dobrada,conversaLivre).executar(),'aceito')
   assert.equal((await receber(dobrada)).j.resultado,'repetida')

@@ -43,7 +43,8 @@ const avisos = {
   audiencia_inicial: 'Só converso aqui com duas pessoas no grupo: você e o meu número. Confira os participantes.',
   acesso_http: 'Recebi sua mensagem, mas minha autorização neste grupo não está ativa. Confira em Master → WhatsApp e grupos.',
   acesso_nao_confirmado: 'Recebi sua mensagem, mas minha autorização neste grupo não está ativa. Confira em Master → WhatsApp e grupos.',
-  limite: 'Você chegou ao limite de perguntas de hoje. Amanhã eu volto a responder. O limite pode ser ajustado no Master, em Agentes de IA.',
+  // O banco recusa sem dizer o motivo; o aviso não pode afirmar que foi o limite.
+  limite: 'Não pude responder: ou o limite de perguntas de hoje acabou, ou falta um ajuste no assistente. Veja o motivo em Master → WhatsApp e grupos, no quadro Assistente deste grupo.',
   falha: 'Recebi sua mensagem, mas a consulta falhou. Tente de novo em alguns minutos.',
 }
 

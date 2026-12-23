@@ -112,6 +112,7 @@ function EditorAssistente({ empresa, assistente, onSalvando, recarregar }: {
         disabled={!config.ferramentas.includes('notificacao_proativa')}
         onChange={e => alterar({ proativas: e.target.checked })} />Permitir notificações proativas na configuração</label>
     </fieldset>
+    {config.proativas && <Aviso>Com as notificações proativas ligadas, o assistente não responde no grupo do WhatsApp. Desmarque e salve para ele voltar.</Aviso>}
     {versaoMudou && <Aviso>A configuração da empresa mudou. Recarregue antes de salvar.</Aviso>}
     {erro && <Aviso>{erro}</Aviso>}
     {salva && <p role="status" className="text-sm">Configuração salva. Consulte abaixo o que o backend confirmou para esta empresa.</p>}

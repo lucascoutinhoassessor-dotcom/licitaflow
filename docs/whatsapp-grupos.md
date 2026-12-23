@@ -106,6 +106,12 @@ Em Master → WhatsApp e grupos, selecione a empresa em Consultora no grupo. Ati
 - Para restaurar a ponte no PC, copie scripts/consultora-compose.yml para docker-compose.override.yml junto ao Compose do LicitaForce e scripts/consultora-docker.mjs para consultora.mjs. Preserve o arquivo local .env.consultora com CONSULTORA_TOKEN (32 bytes aleatórios em hexadecimal). Só a impressão digital SHA-256 da cadeia hexadecimal fica em consultora_ponte.assinatura. Nunca versione credenciais.
 - Rode docker compose up -d --no-deps consultora. O serviço usa a rede interna sem publicar porta, habilita MESSAGES_UPSERT, desmarca groupsIgnore e recusa substituir webhooks alheios. A verificação de participantes usa a lista atual da Evolution e os números da empresa, do administrador e do aparelho conectado. Se o número ou o grupo mudar, confira o vínculo e as permissões antes de reativar.
 
+## Limite de perguntas do assistente do grupo individual
+
+Master → WhatsApp e grupos → Central de Inteligência por grupo → Assistente deste grupo mostra a empresa ligada ao grupo,
+o uso de hoje e o que impede as respostas. O limite vai de 1 a 60 por dia. Salvar ali também desliga as notificações
+proativas, que bloqueiam as respostas do grupo. O limite da Consultora é outro e não vale para este assistente.
+
 ## Dados da empresa no assistente do grupo individual
 
 Certidões, agenda, processos e finanças respondem no WhatsApp só depois de aplicar

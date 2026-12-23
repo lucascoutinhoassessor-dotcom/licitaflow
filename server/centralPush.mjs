@@ -33,7 +33,7 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
     const operacao=corpo.operacao
     const painel=corpo.origem==='master_whatsapp'
     const explicito=corpo.empresa===escopo?.empresa&&corpo.usuario===escopo?.usuario&&corpo.grupo===escopo?.grupo&&corpo.instancia===escopo?.instancia
-    if (!escopo || !['status','autorizar','autorizar_continuo','vincular','pausar','retomar','revogar','dados'].includes(operacao)
+    if (!escopo || !['status','autorizar','autorizar_continuo','vincular','pausar','retomar','revogar','dados','assistente'].includes(operacao)
         || corpo.org !== escopo.org || (!painel && !explicito))
       return res.status(409).json({error:'Piloto individual indisponível para este escopo.'})
     const dados={p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,p_grupo:escopo.grupo,p_instancia:escopo.instancia}
@@ -49,6 +49,28 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
       const lista=await rpc('master_central_whatsapp_dados',{p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,
         p_assunto:assunto??null,p_autorizado:autorizado??null},true).catch(()=>null)
       return Array.isArray(lista)?res.status(200).json({dados:lista}):res.status(409).json({error:'Não foi possível confirmar a liberação.'})
+    }
+    if (operacao==='assistente') {
+      // Mostra (ou ajusta) justamente o assistente que responde neste grupo, sem depender de escolher a empresa certa.
+      const {limite}=corpo
+      if (limite!==undefined&&(!Number.isInteger(limite)||limite<1||limite>60)) return res.status(400).json({error:'Use um limite de 1 a 60.'})
+      const lista=await rpc('master_central_assistentes',{p_org:escopo.org},true).catch(()=>null)
+      let a=Array.isArray(lista)?lista.find(x=>x?.empresa_id===escopo.empresa):null
+      if (!a) return res.status(409).json({error:'O assistente deste grupo não foi encontrado.'})
+      if (limite!==undefined) {
+        // As notificações proativas bloqueiam as respostas do grupo; por isso salvar aqui também as desliga.
+        a=await rpc('master_salvar_assistente',{p_empresa:escopo.empresa,p_config:{nome:a.nome,status:a.status,personalidade:a.personalidade,
+          instrucoes:a.instrucoes,limite_diario:limite,ferramentas:a.ferramentas,proativas:false,versao:a.versao}},true).catch(()=>null)
+        if (a?.empresa_id!==escopo.empresa||a.limite_diario!==limite) return res.status(409).json({error:'Não foi possível confirmar o limite.'})
+      }
+      const [piloto,atividade]=await Promise.all([
+        rpc('master_central_whatsapp_piloto_painel',{...dados,p_operacao:'status'},true).catch(()=>null),
+        rpc('master_central_operacao',{p_empresa:escopo.empresa},true).catch(()=>null)])
+      const dia=d=>new Date(d).toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'})
+      return res.status(200).json({piloto,assistente:{empresa:a.empresa_nome??null,limite:a.limite_diario,ativo:a.status==='ativo',
+        proativas:a.proativas===true,oportunidades:Array.isArray(a.ferramentas)&&a.ferramentas.includes('oportunidades'),
+        // O histórico devolve no máximo 30 registros.
+        hoje:Array.isArray(atividade)?atividade.filter(i=>dia(i.criado_em)===dia(Date.now())).length:null}})
     }
     if (operacao==='autorizar_continuo') {
       // Exige a migração candidata; sem ela o banco recusa e nada muda.

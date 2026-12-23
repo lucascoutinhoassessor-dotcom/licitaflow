@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Aviso, Badge, Button } from '@/components/ui'
+import { useEffect, useState } from 'react'
+import { Aviso, Badge, Button, Campo, Input } from '@/components/ui'
 import { fetchComSessao } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/format'
 
@@ -12,6 +12,22 @@ type Operacao='status'|'autorizar'|'autorizar_continuo'|'vincular'|'pausar'|'ret
 const assuntos={certidoes:'Certidões',agenda:'Agenda',processos:'Processos',projecoes:'Finanças'}
 type Dado={assunto:keyof typeof assuntos;autorizado:boolean;disponivel:boolean}
 
+type Assistente={empresa:string|null;limite:number;ativo:boolean;proativas:boolean;oportunidades:boolean;hoje:number|null}
+
+/** O que impede o assistente de responder agora, em ordem de quem resolve primeiro. */
+export function motivosParado(a:Assistente,vista?:Vista) {
+  const teto=vista?.expiraEm&&!semPrazo(vista.expiraEm)?Math.min(3,a.limite):a.limite
+  return [
+    a.proativas&&'As notificações proativas estão ligadas e bloqueiam as respostas. Clique em Salvar para desligar.',
+    !a.ativo&&'O assistente está pausado ou desativado. Ative em IA dos agentes.',
+    !a.oportunidades&&'Falta marcar Pesquisar oportunidades em IA dos agentes.',
+    vista?.estado==='pausado'&&'O piloto está pausado.',
+    vista?.estado==='expirado'&&'A autorização do grupo venceu.',
+    a.hoje!==null&&a.hoje>=teto&&(teto<a.limite?'A autorização temporária permite só 3 perguntas por dia. Revogue e autorize sem prazo.'
+      :'O limite de hoje acabou. Aumente e salve para continuar agora.'),
+  ].filter((m):m is string=>typeof m==='string')
+}
+
 // O banco representa a autorização sem prazo por um vencimento muito distante.
 const semPrazo=(expira:string)=>Date.parse(expira)>Date.now()+366*86_400_000
 
@@ -22,11 +38,34 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const [confirmar,setConfirmar]=useState(false)
   const [dados,setDados]=useState<Dado[]>()
   const [avisoDados,setAvisoDados]=useState('')
-  const chamada=async (operacao:Operacao|'dados',extra:{assunto?:string;autorizado?:boolean}={})=>{
+  const [assistente,setAssistente]=useState<Assistente>()
+  const [limite,setLimite]=useState('')
+  const [avisoLimite,setAvisoLimite]=useState('')
+  const chamada=async (operacao:Operacao|'dados'|'assistente',extra:{assunto?:string;autorizado?:boolean;limite?:number}={})=>{
     const r=await fetchComSessao('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({acao:'wpp_central_piloto_individual',origem:'master_whatsapp',org,operacao,...extra})})
     if(!r.ok)throw new Error('Piloto indisponível')
     return r.json()
+  }
+  function mostrarAssistente(r:{assistente?:Assistente;piloto?:Vista|null}){
+    if(!r?.assistente)throw new Error('Assistente não confirmado')
+    setAssistente(r.assistente);setLimite(String(r.assistente.limite))
+    if(r.piloto?.estado&&Object.prototype.hasOwnProperty.call(estados,r.piloto.estado))setVista(r.piloto)
+  }
+  useEffect(()=>{
+    let vivo=true
+    // Só o grupo da Central responde aqui; nos demais grupos o quadro simplesmente não aparece.
+    chamada('assistente').then(r=>{if(vivo)mostrarAssistente(r)}).catch(()=>undefined)
+    return ()=>{vivo=false}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[org])
+  async function salvarLimite(){
+    setCarregando(true);setAvisoLimite('')
+    try {
+      mostrarAssistente(await chamada('assistente',{limite:Number(limite)}))
+      setAvisoLimite('Salvo. Já vale para a próxima pergunta.')
+    } catch {setAvisoLimite('Não foi possível salvar. Recarregue a página e tente de novo.')}
+    finally {setCarregando(false)}
   }
   async function fazer(operacao:Operacao){
     setCarregando(true);setErro(false);setConfirmar(false)
@@ -56,7 +95,19 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   }
   const acao=vista?operacoes[vista.estado]:undefined
   const revogavel=vista&&['autorizado','vinculado','pausado','expirado','indisponivel'].includes(vista.estado)
+  const limiteOk=/^\d{1,2}$/.test(limite)&&Number(limite)>=1&&Number(limite)<=60
+  const motivos=assistente?motivosParado(assistente,vista):[]
   return <div className="mt-3 space-y-2">
+    {assistente&&<div className="space-y-2 rounded-lg border p-3">
+      <strong>Assistente deste grupo</strong>
+      <p>{assistente.empresa??'Empresa do grupo'}{assistente.hoje!==null&&` · ${assistente.hoje}${assistente.hoje>=30?' ou mais':''} de ${assistente.limite} perguntas hoje`}</p>
+      {motivos.map(m=><Aviso key={m}>{m}</Aviso>)}
+      <Campo rotulo="Perguntas por dia (1 a 60)" htmlFor={'limite-central-'+org}>
+        <Input id={'limite-central-'+org} type="number" min={1} max={60} step={1} value={limite} onChange={e=>setLimite(e.target.value)}/>
+      </Campo>
+      <Button type="button" disabled={carregando||!limiteOk} onClick={()=>void salvarLimite()}>Salvar</Button>
+      {avisoLimite&&<p role="status">{avisoLimite}</p>}
+    </div>}
     {vista&&<Badge>{estados[vista.estado]}</Badge>}
     {vista?.expiraEm&&<p>{semPrazo(vista.expiraEm)?'Autorização sem prazo, até você revogar.':`Autorização até ${formatarDataHora(vista.expiraEm)}.`}</p>}
     {vista&&<p>Atividade: {vista.atividadeEm?formatarDataHora(vista.atividadeEm):'não observada'}. Entrega confirmada: {vista.entregaEm?formatarDataHora(vista.entregaEm):'não observada'}.</p>}
