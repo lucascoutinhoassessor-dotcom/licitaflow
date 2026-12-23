@@ -227,7 +227,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
 export function selecionarEventoConsultora(ev, relay) {
   if (relay?.reservar(ev)) return {grupo:ev.data.key.remoteJid, central:true, executar:()=>relay.atender(ev)}
   const d=extrair(ev)
-  return d?{grupo:d.grupo,executar:(legado=atender)=>legado(d)}:null
+  return d?{grupo:d.grupo,dados:d,executar:(legado=atender)=>legado(d)}:null
 }
 
 function relayConfigurado(env=process.env) {

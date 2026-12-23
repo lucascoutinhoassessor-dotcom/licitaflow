@@ -156,6 +156,12 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
       if (req.method === 'GET') return res.status(200).json({ chave: (await chaves()).publica })
       if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
       const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+      // Evolution hospedada fora do PC: ela mesma entrega a mensagem aqui, sem ponte (server/whatsappDireto.mjs).
+      if (req.headers['x-lf-whatsapp'] !== undefined) {
+        const { receberWhatsappDireto } = await import('./whatsappDireto.mjs')
+        const r = await receberWhatsappDireto(corpo, { senha: req.headers['x-lf-whatsapp'], chamar, env, servico, fetcher, pesquisarCatalogo, obterChave: iaDosAgentes })
+        return res.status(r.status).json(r.json)
+      }
       // Dispatch opt-in para ações novas exatas; não interceptar nenhum callback comercial.
       if (['whatsapp-central-piloto','central-chat','central_credencial_gratuita','wpp_central_canal','wpp_central_piloto_individual'].includes(corpo?.acao)) {
         const fixture=fixtureCentralSemCota===true&&fetcher!==fetch&&base==='https://teste.invalid'&&env.VERCEL_ENV!=='production'
@@ -520,7 +526,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
         if (admin !== true) return res.status(403).json({ error: 'Acesso restrito ao master' })
         const r = body.acao === 'wpp_consultora'
           ? await administrarConsultora(body, { chamar, obterChave: iaDosAgentes, fetcher })
-          : await executarWhatsappMaster(body, { chamar, fetcher })
+          : await executarWhatsappMaster(body, { chamar, fetcher, env, servico })
         return res.status(r.status).json(r.json)
       }
 

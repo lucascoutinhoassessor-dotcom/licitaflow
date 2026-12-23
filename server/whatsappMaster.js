@@ -7,6 +7,7 @@ import {
   JID_GRUPO, conectarEvolution, desconectarEvolution, enviarTexto, estadoEvolution, montarEvolution, montarGrupoEmpresa,
   participantes, sairDoGrupo,
 } from './evolution.js'
+import { garantirWebhookDireto } from './whatsappDireto.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ok = (json = { ok: true }) => ({ status: 200, json })
@@ -39,7 +40,7 @@ export function dadosConfig(body, linha, env = process.env) {
     }
   }
   const chave = String(body.chave ?? '').trim()
-  if (chave) { if (!/^[A-Za-z0-9_-]{16,200}$/.test(chave)) throw new Error('Chave da Evolution inválida'); d.chave_cifrada = cifrar(chave, env) }
+  if (chave) { if (!/^[A-Za-z0-9_+/=-]{16,200}$/.test(chave)) throw new Error('Chave da Evolution inválida'); d.chave_cifrada = cifrar(chave, env) }
   if (body.instancia !== undefined) {
     const i = String(body.instancia).trim()
     if (!/^[A-Za-z0-9_-]{3,60}$/.test(i)) throw new Error('Nome da instância: letras, números, _ ou -')
@@ -83,7 +84,7 @@ export async function atualizarEnderecoEvolution({ url, chave, chamar, fetcher =
   return ok({ ok: true, mudou: true })
 }
 
-export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, env = process.env }) {
+export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, env = process.env, servico = env.SUPABASE_SERVICE_ROLE_KEY }) {
   const [linha] = (await chamar('/rest/v1/whatsapp_config?select=*&id=eq.true')) ?? []
   if (!linha) return erro('Aplique a migração do WhatsApp (20261221120000) no banco', 503)
   const gravar = (dados) => chamar('/rest/v1/whatsapp_config?id=eq.true', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(dados) })
@@ -109,7 +110,9 @@ export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, en
       const agora = new Date().toISOString()
       const numero = r.numero ?? (r.conectado ? linha.numero_conectado : null)
       await gravar({ verificado_em: agora, numero_conectado: r.conectado ? numero : null, conectado_em: r.conectado ? (linha.conectado_em ?? agora) : null })
-      return ok({ conectado: !!r.conectado, numero, nome: r.nome ?? null, qr: r.qr ?? null, codigo: r.codigo ?? null, existe: r.existe ?? true })
+      // Conectado num servidor hospedado: a Evolution passa a entregar as mensagens direto ao site.
+      const respostas = r.conectado ? await garantirWebhookDireto(cfg, { servico, fetcher }).catch(() => 'falha') : null
+      return ok({ respostas, conectado: !!r.conectado, numero, nome: r.nome ?? null, qr: r.qr ?? null, codigo: r.codigo ?? null, existe: r.existe ?? true })
     }
     if (body.acao === 'wpp_desconectar') {
       await desconectarEvolution(cfg, fetcher).catch((e) => { if (e.status !== 404) throw e })

@@ -222,6 +222,62 @@ try{
  assert.equal((await q("select licitaflow_central.filtros_memoria('precos',$1) v",[{termo:'mouse'}]))[0].v.termo,undefined)
  await dizer('e no PR?')
  assert.equal(await selecionarEventoConsultora(seguir('e em SP?'),conversaLivre).executar(),false) // cota do dia: 3 do teste temporário + 11 desta conversa
+ // Canal direto: a Evolution hospedada chama /api/push e o site responde, sem ponte.
+ {
+  const {cifrar}=await import('../server/asaas.js'), {senhaWhatsappDireto}=await import('../server/whatsappDireto.mjs')
+  await q("update licitaflow_central.assistentes set limite_diario=17 where empresa_id=$1",[a.empresa])
+  const ambiente={CREDENCIAIS_CHAVE:'c'.repeat(64)}
+  const linha={ativo:true,url:'https://zap.teste.invalid',instancia,chave_cifrada:cifrar('chave-evolution-teste',{...process.env,...ambiente})}
+  const enviados=[];let membros=[{id:jid(numero)},{id:jid(numeroServico)}]
+  const viaEvolution=async (url,opt)=>{
+   const u=new URL(url)
+   if(u.hostname==='teste.invalid'&&u.pathname==='/rest/v1/whatsapp_config')return Response.json([linha])
+   if(u.hostname!=='zap.teste.invalid')return fetcher(url,opt)
+   assert.equal(opt.headers.apikey,'chave-evolution-teste')
+   if(u.pathname.startsWith('/group/findGroupInfos'))return Response.json({id:grupo,size:membros.length,participants:membros})
+   if(u.pathname.startsWith('/instance/fetchInstances'))return Response.json([{name:instancia,connectionStatus:'open',ownerJid:jid(numeroServico)}])
+   assert.ok(u.pathname.startsWith('/message/sendText/'))
+   const b=JSON.parse(opt.body);assert.equal(b.number,grupo);enviados.push(b.text)
+   return Response.json({key:{id:'3EB0'+randomUUID().replaceAll('-','').toUpperCase().slice(0,18),remoteJid:grupo,fromMe:true},status:'PENDING'})
+  }
+  const direto=criarHandler({fetcher:viaEvolution,pesquisarCatalogo})
+  const receber=async (ev,senha=senhaWhatsappDireto(servico,instancia))=>{
+   let saida;const res={setHeader(){},status(c){return {json(j){saida={c,j};return saida}}}}
+   Object.assign(process.env,{...env,...ambiente,SUPABASE_URL:'https://teste.invalid',SUPABASE_ANON_KEY:'anon-sintetico',SUPABASE_SERVICE_ROLE_KEY:servico})
+   try{await direto({method:'POST',headers:{'x-lf-whatsapp':senha},body:ev},res);return saida}
+   finally{for(const k of Object.keys(process.env))if(!Object.hasOwn(ambienteInicial,k))delete process.env[k];Object.assign(process.env,ambienteInicial)}
+  }
+  assert.equal((await receber(seguir('Oi'),'f'.repeat(64))).c,403)
+  assert.equal((await receber(seguir('Oi'),'')).c,403)
+  assert.equal((await receber({...seguir('Oi'),instance:'outra'})).c,403)
+  assert.equal(enviados.length,0)
+  const oi=seguir('Oi')
+  assert.equal((await receber(oi)).j.resultado,'respondida');assert.match(enviados.at(-1),/Olá/)
+  const doCelular={...seguir('tem edital de cadeira em MG?')}
+  doCelular.data={...doCelular.data,key:{...doCelular.data.key,id:'3A'+'B'.repeat(18),fromMe:true,participant:jid(numeroServico)}}
+  assert.equal((await receber(doCelular)).j.resultado,'respondida')
+  assert.equal(enviados.length,2)
+  const eco={...oi,data:{...oi.data,key:{...oi.data.key,id:'3EB0'+'A'.repeat(18),fromMe:true}}}
+  assert.equal((await receber(eco)).j.resultado,'ignorado')
+  const alheia=seguir('Oi');alheia.data={...alheia.data,key:{...alheia.data.key,remoteJid:alheio}}
+  assert.equal((await receber(alheia)).j.resultado,'ignorado')
+  assert.equal(enviados.length,2)
+  membros=[...membros,{id:jid('5511999000333')}]
+  assert.equal((await receber(seguir('Oi'))).j.resultado,'audiencia_inicial')
+  assert.match(enviados.at(-1),/duas pessoas/)
+  membros=membros.slice(0,2)
+  assert.equal((await receber(seguir('Oi'))).j.resultado,'respondida')
+  const antes=enviados.length
+  assert.notEqual((await receber(seguir('Oi'))).j.resultado,'respondida') // cota do dia
+  assert.equal(enviados.length,antes+1);assert.match(enviados.at(-1),/limite de perguntas/)
+  linha.ativo=false
+  assert.equal((await receber(seguir('Oi'))).j.resultado,'desligado');assert.equal(enviados.length,antes+1)
+  linha.ativo=true
+  assert.equal((await tela('pausar')).j.estado,'pausado')
+  assert.equal((await receber(seguir('Oi'))).c,200);assert.match(enviados.at(-1),/autorização neste grupo não está ativa/)
+  assert.equal((await tela('retomar')).j.estado,'vinculado')
+  console.log('PASS canal direto: senha, resposta sem ponte, celular do próprio número, eco ignorado, participantes, cota e pausa com aviso')
+ }
  assert.equal((await master('revogar')).c,200)
  assert.equal((await wa('acesso')).c,404)
  assert.equal((await q('select count(*)::int n from licitaflow_central.contextos where conector_id<>$1',[conectorOutro]))[0].n,0)
