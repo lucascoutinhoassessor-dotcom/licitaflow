@@ -39,6 +39,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const [dados,setDados]=useState<Dado[]>()
   const [avisoDados,setAvisoDados]=useState('')
   const [assistente,setAssistente]=useState<Assistente>()
+  const [semAssistente,setSemAssistente]=useState(false)
   const [limite,setLimite]=useState('')
   const [avisoLimite,setAvisoLimite]=useState('')
   const chamada=async (operacao:Operacao|'dados'|'assistente',extra:{assunto?:string;autorizado?:boolean;limite?:number}={})=>{
@@ -54,8 +55,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   }
   useEffect(()=>{
     let vivo=true
-    // Só o grupo da Central responde aqui; nos demais grupos o quadro simplesmente não aparece.
-    chamada('assistente').then(r=>{if(vivo)mostrarAssistente(r)}).catch(()=>undefined)
+    chamada('assistente').then(r=>{if(vivo)mostrarAssistente(r)}).catch(()=>{if(vivo)setSemAssistente(true)})
     return ()=>{vivo=false}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[org])
@@ -98,6 +98,8 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const limiteOk=/^\d{1,2}$/.test(limite)&&Number(limite)>=1&&Number(limite)<=60
   const motivos=assistente?motivosParado(assistente,vista):[]
   return <div className="mt-3 space-y-2">
+    {!assistente&&<p role="status" className="rounded-lg border p-3"><strong>Assistente deste grupo:</strong> {semAssistente
+      ?'este não é o grupo ligado ao assistente, ou a consulta falhou. Recarregue para tentar de novo.':'consultando…'}</p>}
     {assistente&&<div className="space-y-2 rounded-lg border p-3">
       <strong>Assistente deste grupo</strong>
       <p>{assistente.empresa??'Empresa do grupo'}{assistente.hoje!==null&&` · ${assistente.hoje}${assistente.hoje>=30?' ou mais':''} de ${assistente.limite} perguntas hoje`}</p>

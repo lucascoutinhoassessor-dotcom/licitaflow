@@ -30,6 +30,22 @@ describe('recuperação antes de carregar o React', () => {
     expect(segunda.body.appendChild).toHaveBeenCalledTimes(1)
     expect(segunda.splash.remove).toHaveBeenCalled()
   })
+  it('pede de novo ao servidor os arquivos do app antes de recarregar', async () => {
+    const eventos: Record<string, () => void> = {}, reload = vi.fn(), buscar = vi.fn(async (_u: string, _o?: RequestInit) => ({}))
+    const origem = 'https://site.test'
+    runInNewContext(codigo, {
+      window: { addEventListener: (nome: string, fn: () => void) => { eventos[nome] = fn } }, navigator: { onLine: true },
+      document: { querySelector: () => null, querySelectorAll: () => [{ src: origem + '/assets/index-1.js' }, { href: 'https://fonts.test/a.css' }, { href: origem + '/favicon.svg' }] },
+      performance: { getEntriesByType: () => [{ name: origem + '/assets/index-1.js' }, { name: origem + '/assets/react-1.js' }] },
+      location: { reload, origin: origem, pathname: '/' }, setTimeout: () => 0, fetch: buscar,
+      sessionStorage: { getItem: () => null, setItem: vi.fn() },
+    })
+    eventos['vite:preloadError']()
+    expect(reload).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(buscar.mock.calls.map(c => c[0])).toEqual([origem + '/assets/index-1.js', origem + '/assets/react-1.js'])
+    expect(buscar.mock.calls.every(c => c[1]?.cache === 'no-cache')).toBe(true)
+  })
   it('remove o splash e oferece recuperação quando o bundle nunca inicia', () => {
     const t = preparar()
     t.expirar()
