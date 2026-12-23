@@ -23,6 +23,7 @@ import { alvoPeloNome } from '@/lib/termometro'
 import { notaDe, useCapag, useTermometroLiberado } from '@/hooks/useTermometro'
 import { SeloTermometro } from '@/components/Termometro'
 import { Aviso, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 import Paginacao, { POR_PAGINA } from '@/components/Paginacao'
 import IdentificacaoRadar from '@/components/IdentificacaoRadar'
 import { fetchPncp } from '@/lib/pncpFetch'
@@ -301,7 +302,7 @@ export default function Radar() {
       <Card className="mb-5 p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="flex items-center gap-2 text-xl font-semibold"><IconeRadar className="h-6 w-6 text-primary" />Radar <Badge cor="azul">Beta</Badge></h1>
+            <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold"><IconeRadar className="h-6 w-6 text-primary" />Radar<EtiquetaDaTela /></h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Todo dia às 7h o Radar cruza os editais abertos com o perfil de cada empresa e sugere os que combinam, com o motivo.
               As oportunidades também chegam ao e-mail da sua conta. Você decide o que vai para o funil.

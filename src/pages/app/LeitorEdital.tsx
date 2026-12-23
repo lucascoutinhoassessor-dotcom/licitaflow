@@ -6,6 +6,7 @@ import {
   AlertTriangle, CalendarClock, CheckCircle2, ClipboardCopy, ExternalLink, FileSearch, FileText, Gavel, Lightbulb, ListChecks, ShieldAlert, Users,
 } from 'lucide-react'
 import { Aviso, Badge, Button, Card, Carregando, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 import { VoltarAssistente } from '@/components/VoltarAssistente'
 import { destinoVoltarAssistente, origemVoltarAssistente } from '@/lib/voltarAssistente'
 import { useOrg } from '@/providers/OrgProvider'
@@ -112,7 +113,7 @@ function Ficha({ f, controle, leitura }: { f: FichaCompra | null; controle: stri
   const [seq, ano] = (resto ?? '').split('/')
   return (
     <Card className="mb-5 p-5 sm:p-6">
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><FileSearch className="h-4 w-4" />Leitor de editais · relatório <Badge cor="azul">Beta</Badge></p>
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><FileSearch className="h-4 w-4" />Leitor de editais · relatório<EtiquetaDaTela /></p>
       <h1 className="mt-2 text-xl font-bold leading-tight sm:text-2xl">{f ? [f.modalidade?.replace(/\s*-\s*/, ' '), f.numero && `nº ${f.numero}`].filter(Boolean).join(' ') : `Compra ${controle}`}</h1>
       {f?.orgao && <p className="mt-1 text-sm font-medium text-muted-foreground">{f.orgao}{f.municipio ? ` · ${f.municipio}` : ''}{f.uf ? `/${f.uf}` : ''}</p>}
       {(f?.objeto ?? leitura?.objeto) && <p className="mt-3 text-sm">{f?.objeto ?? leitura?.objeto}</p>}

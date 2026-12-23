@@ -1,4 +1,5 @@
 import { EtiquetaFuncionalidade } from '@/components/EtiquetaFuncionalidade'
+import { ProvedorEtiquetaDaTela } from '@/components/EtiquetaDaTela'
 import ArquivoConta from '@/components/ArquivoConta'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
@@ -300,7 +301,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-        <div className="painel-conteudo mx-auto w-full min-w-0 max-w-6xl p-4 lg:p-8">{children}</div>
+        <div className="painel-conteudo mx-auto w-full min-w-0 max-w-6xl p-4 lg:p-8"><ProvedorEtiquetaDaTela>{children}</ProvedorEtiquetaDaTela></div>
         <PedirNotificacoes />
 
         <RastreioAparelho />

@@ -18,6 +18,7 @@ import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
 import { Aviso, Badge, Button, Card, Carregando, Input, Modal, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const num = (s: string) => { const t = s.trim(); if (!t) return null; const n = Number(t.replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : undefined }
@@ -456,7 +457,7 @@ export default function Cotador() {
     <>
       <Link to="/app/agentes/cotador" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Cotador</Link>
       <Card className="mb-5 p-5 sm:p-6">
-        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Calculator className="h-4 w-4" />Estudo de preços</p>
+        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Calculator className="h-4 w-4" />Estudo de preços<EtiquetaDaTela /></p>
         <h1 className="mt-1 text-xl font-bold leading-tight">{p.numero ? `${p.numero} · ` : ''}{p.objeto}</h1>
         {p.orgao_nome && <p className="mt-1 text-sm text-muted-foreground">{p.orgao_nome}</p>}
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
