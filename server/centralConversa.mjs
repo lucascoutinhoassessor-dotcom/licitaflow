@@ -1,4 +1,4 @@
-import {assuntoInterno, corrigirEscrita, semCortesia} from './centralIntencoes.mjs'
+import {assuntoInterno, corrigirEscrita, PEDE_SEGMENTO, SEGMENTO, semCortesia} from './centralIntencoes.mjs'
 
 // Interpretação local da conversa do WhatsApp. Só propõe consultas do catálogo
 // público ou uma fala fixa: não lê dados, não autoriza nada e não chama modelos.
@@ -64,13 +64,14 @@ const CAUDA=/(?:[\s,.:;!?-]+|(?:^|\s)(?:estao|(?:pro|(?:para|pra)(?: o)?) govern
 const NAO_TERMO=/\b(?:eu|vou|estou|to|fui|sou|voce|vc|ele|ela|eles|elas|nos|nao|sim|como|porque|por que|quando|onde|quem|quanto|qual|quais|que|meu|minha|meus|minhas|nosso|nossa|explica\w*|significa|funciona\w*|envi\w+|adicion\w+|colo[cq]\w+|cri[ae]r?|agend[ae]r|piada|lembr\w+|avis\w+|liga(?:r)?|apag\w+|exclu\w+|cancel\w+|mostr\w+|ignor\w+|ganh\w+|vend\w+|particip\w+|depois|ontem|passad[ao]|ultim[ao]s?|entre|exceto|menos|acho|sera|seria|pregoeiro|recurso|impugna\w+)\b/
 
 const SAUDACAO=/^(?:(?:oi+e?|ola|opa|e ai|eai|bom dia|boa tarde|boa noite|alo|hey|tudo bem|tudo bom|td bem|como vai|blz)(?=[\s,.!?-]|$)[\s,.!?-]*)+/
-const EXEMPLOS='• notebooks em SP amanhã\n• pregões de limpeza no Rio Grande do Sul esta semana\n• material de escritório até 50 mil'
+const EXEMPLOS='• notebooks em SP amanhã\n• pregões de limpeza no Rio Grande do Sul esta semana\n• material de escritório até 50 mil\n• editais do meu segmento esta semana'
 export const FALAS=Object.freeze({
   saudacao:'Olá! Diga o produto ou serviço e, se quiser, o estado, o período e o valor. Eu procuro os editais abertos. Por exemplo:\n\n'+EXEMPLOS,
   ajuda:'Eu procuro editais abertos na base do LicitaForce. Você pode pedir por produto, estado, período, modalidade e valor. Por exemplo:\n\n'+EXEMPLOS+'\n\nDepois é só ajustar: “e em MG?”, “até 20 mil”, “só dispensa” ou “link do segundo”.\n\nCom a liberação do Master, também respondo sobre certidões, agenda, processos e finanças da empresa.',
   agradecimento:'Por nada! Quando quiser outra busca, é só escrever.',
   identidade:'Sou o assistente automatizado do LicitaForce. Procuro editais abertos para você por aqui.',
   semProduto:'Qual produto ou serviço devo procurar? Pode incluir o estado e o período, como “notebooks em SP amanhã”.',
+  semSegmento:'Ainda não sei o que a sua empresa vende. Cadastre as palavras-chave dela em https://licitaforce.com.br/app/empresas e eu passo a procurar no seu segmento.',
   mais:'Por aqui eu mostro até três editais por busca. A lista completa está em https://licitaforce.com.br/app/oportunidades. Se preferir, ajuste o estado, o período ou o valor que eu procuro de novo.',
   plataformaRestrita:'Os números da plataforma são restritos à administração do LicitaForce.',
   dadosIndisponiveis:'Não consegui consultar isso agora. Tente de novo em instantes.',
@@ -108,10 +109,11 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
     return plano('continuar','oportunidades',{})
 
   const trocaExplicita=/^\s*(?:e|agora|entao|mas)\b/.test(t)
-  const procura=BUSCA.test(t)||PROCURA.test(t.trim())
+  const pediuBusca=BUSCA.test(t)||PROCURA.test(t.trim())
   const pediuEditais=/\b(?:edita(?:l|is)|licitac(?:ao|oes)|oportunidades?|certames?)\b/.test(t)
-  const interno=assuntoInterno(t,procura)
+  const interno=assuntoInterno(t,pediuBusca)
   if(interno)return {plano:interno}
+  const segmento=!!tirar(PEDE_SEGMENTO), procura=pediuBusca||segmento
   // Exclusões e outros períodos mudam o sentido: não responder uma busca diferente da pedida.
   if(/\b(?:depois de amanha|ontem|passad[ao]s?|ultim[ao]s|exceto|menos (?:em|no|na)|sem ser)\b/.test(t))return null
 
@@ -177,6 +179,8 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
     if(/^(?:(?:produtos|equipamentos|suprimentos|materiais) de )?informatica$/.test(resto)){args.categoria='informatica'}
     else args.termo=termo
   }
+  // Um produto escrito na frase vale mais que o segmento inteiro.
+  if(segmento&&!termo&&!args.categoria)args.termo=termo=SEGMENTO
   const filtros=Object.keys(args).length
   if(!filtros)return procura?fala('semProduto'):saudou?fala('saudacao'):null
   // "No Brasil todo" vale para busca nova; não há como retirar o estado de uma busca em andamento.

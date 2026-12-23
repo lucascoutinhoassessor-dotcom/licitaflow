@@ -3,7 +3,7 @@ import { ambientePca, carregarIndicePca, lerConsultaPca } from './mercado-pca.js
 import { buscarIndicePca } from './mercado-pca-produto.js'
 import { chaveDosAgentes } from './iaPlataforma.js'
 import { conversarIA } from './iaCliente.js'
-import {credencialGratuitaValida, criarPlanejamentoGratuito, planoPrecoDireto} from './centralCotaGratuita.mjs'
+import {credencialGratuitaValida, criarPlanejamentoGratuito, planoPrecoDireto, reservadoNoPlanejador} from './centralCotaGratuita.mjs'
 import { buscarCompras, filtrarLinhas, lerFiltrosPreco, linhaDeCompra, precoValido, precosPorUnidade } from './precos.js'
 import { pesquisarCentralCatalogo } from './centralCatalogo.mjs'
 import { executarOrquestrador, planejarComSdk, projetarMemoriaDuravel } from './centralOrquestrador.mjs'
@@ -13,6 +13,7 @@ const ferramentasConhecidas=['oportunidades','edital','precos','pca']
 
 // Serviço de aplicação: recebe o envelope já verificado pelo callback existente.
 import { FALAS, interpretarConversa } from './centralConversa.mjs'
+import { SEGMENTO } from './centralIntencoes.mjs'
 import { ASSUNTOS_WHATSAPP, formatarDadosEmpresa } from './centralDadosEmpresa.mjs'
 
 export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatalogo = pesquisarCentralCatalogo,
@@ -57,10 +58,10 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       temBusca:!!buscaAnterior,aguardaTermo:buscaAnterior?.confirmacao_pendente===true}):null
     // Dados da empresa: o banco decide pela pessoa da pergunta e pela liberação do Master. Sem
     // liberação (ou sem a função instalada), segue o encaminhamento ao painel, como antes.
-    const interno=conversa?.plano?.modo==='privado'&&ASSUNTOS_WHATSAPP.includes(conversa.plano.assunto)?conversa.plano:null
+    let interno=conversa?.plano?.modo==='privado'&&ASSUNTOS_WHATSAPP.includes(conversa.plano.assunto)?conversa.plano:null
     const lerDados=()=>chamar('central_whatsapp_dados',{p_interacao,p_assunto:interno.assunto,p_filtro:interno.filtro??null}).catch(()=>null)
     const dado=interno?await lerDados():null
-    const textoDados=formatarDadosEmpresa(dado)
+    let textoDados=formatarDadosEmpresa(dado)
     const falaLocal=conversa?.fala??textoDados??(['plataforma','empresas'].includes(interno?.assunto)
       ?dado?.estado==='nao_liberado'?FALAS.plataformaRestrita:FALAS.dadosIndisponiveis:null)
     const planoLocal=conversa?.plano??planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
@@ -74,8 +75,21 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     } catch {}
     const comPrazo=(url,op={})=>fetcher(url,{...op,signal:op.signal?AbortSignal.any([signal,op.signal]):signal})
     if(perfilCotaGratuita!==undefined&&!credencialGratuitaValida(config,perfil,agora()))config=null
-    const reservaRecusada=!!config&&await chamar('central_reservar_modelo',{p_interacao,p_provedor:config.provedor,p_modelo:config.modelo})!==true
+    const reservar=async()=>await chamar('central_reservar_modelo',{p_interacao,p_provedor:config.provedor,p_modelo:config.modelo})===true
+    let reservaRecusada=!!config&&!await reservar()
     if(reservaRecusada)config=null
+    // Conversa individual sem a chave gratuita exclusiva: vale a IA que o Master já ativou para os agentes,
+    // com o limite mensal dela e a liberação do Gemini por empresa.
+    let peloAgente=false
+    if(!config&&fonteExclusiva&&pilotoOportunidades&&!planoLocal&&!falaLocal&&!reservadoNoPlanejador({pergunta})){
+      config=await chaveDosAgentes({banco:bancoAgentes,segredo:segredoAgentes,org:escopo.org}).catch(()=>null)
+      if(config){
+        reservaRecusada=!await reservar()
+        if(reservaRecusada)config=null
+        // Modelos que raciocinam gastam parte do teto antes de escrever o plano.
+        else{peloAgente=true;config={...config,folga:true}}
+      }
+    }
     const tetoTentativas=umaTentativaModelo===true?1:2
     const planejamento=async pedido=>{
       const fim=Date.now()+50_000
@@ -121,7 +135,14 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       }
       throw Error('Planejamento indisponível')
     }
-    const planejamentoSeguro=config&&perfilCotaGratuita!==undefined?criarPlanejamentoGratuito({config,perfil,revalidarCredencial:fonteExclusiva?async()=>{const atual=await fonteExclusiva(escopo);return atual?.perfil?.impressao===perfil.impressao&&atual.perfil.projeto_ref===perfil.projeto_ref}:undefined,interacao:p_interacao,chamar,fetcher:comPrazo,signal,registrarModelo,agora}):planejamento
+    const planejamentoSeguro=config&&!peloAgente&&perfilCotaGratuita!==undefined?criarPlanejamentoGratuito({config,perfil,revalidarCredencial:fonteExclusiva?async()=>{const atual=await fonteExclusiva(escopo);return atual?.perfil?.impressao===perfil.impressao&&atual.perfil.projeto_ref===perfil.projeto_ref}:undefined,interacao:p_interacao,chamar,fetcher:comPrazo,signal,registrarModelo,agora}):planejamento
+    // Só a empresa do turno, já conferida pelo banco. Falha de leitura não vira "sem palavras-chave".
+    let palavras=null
+    const lerPalavras=async()=>{
+      const [e]=await (await bancoAgentes('empresas?id=eq.'+escopo.empresa+'&org_id=eq.'+escopo.org+'&ativa=is.true&select=palavras_chave&limit=1')).json()
+      if(!Array.isArray(e?.palavras_chave))throw Error('empresa_indisponivel')
+      return [...new Set(e.palavras_chave.map(x=>String(x??'').replace(/[;,]/g,' ').replace(/\s+/g,' ').trim()).filter(x=>x.length>1))].slice(0,10)
+    }
     let consultado=false, planejou=!!planoLocal
     const planejarModelo=async pedido=>{const p=await planejamentoSeguro(pedido);planejou=true;return p}
     let r=falaLocal?{codigo:'conversa',texto:falaLocal}:(planoLocal||config)?await executarOrquestrador({pergunta,escopo,anterior,agora:agora(),
@@ -129,7 +150,13 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
        {escopo,ativo:true,participante:true,canal:true,plano:true,limiteRestante:3,ferramentas},
       contaConsulta:({ferramentas})=>selar(ferramentas),
       servicos:{oportunidades:async({args})=>{
-        const dado=await pesquisarCatalogo({a:{org_id:escopo.org,grupo},interacao:p_interacao,chamar,fetcher:comPrazo,f:args,agora:new Date(agora())})
+        let f=args
+        if(args.termo===SEGMENTO){
+          palavras=await lerPalavras()
+          if(!palavras.length)return {indisponivel:true}
+          f={...args,termo:palavras.join('; ')}
+        }
+        const dado=await pesquisarCatalogo({a:{org_id:escopo.org,grupo},interacao:p_interacao,chamar,fetcher:comPrazo,f,agora:new Date(agora())})
         if(!dado||dado.refinar||dado.indisponivel)return {indisponivel:true}
         consultado ||= Array.isArray(dado.lista)&&Number.isSafeInteger(dado.total)
         return {...dado,escopo}
@@ -167,6 +194,19 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       }}}):{codigo:'indisponivel',texto:reservaRecusada?'Não consegui reservar o uso de IA para esta pergunta. Você pode consultar os dados no painel.':'Não consegui interpretar a pergunta agora. Tente novamente em instantes.'}
     if(pilotoOportunidades&&!consultado&&((r.codigo==='indisponivel'&&!planejou)||(r.codigo==='esclarecer'&&!planoLocal&&!r.memoria)))
       r={codigo:'conversa',texto:FALAS.naoEntendi}
+    // A IA também reconhece assuntos da conta: a resposta passa pela mesma liberação do Master.
+    if(pilotoOportunidades&&!interno&&r.codigo==='encaminhada'){
+      const assunto=r.assunto==='minhas_empresas'?'empresas':r.assunto==='funil'?'processos':r.assunto==='empresas'?null:r.assunto
+      if(ASSUNTOS_WHATSAPP.includes(assunto)){
+        interno={assunto,filtro:r.filtro}
+        const lido=await lerDados()
+        textoDados=formatarDadosEmpresa(lido)
+        if(textoDados)r={codigo:'conversa',texto:textoDados}
+        else if(assunto==='plataforma')r={codigo:'conversa',texto:lido?.estado==='nao_liberado'?FALAS.plataformaRestrita:FALAS.dadosIndisponiveis}
+      }
+    }
+    if(palavras&&!palavras.length)r={codigo:'conversa',texto:FALAS.semSegmento}
+    else if(palavras&&r.codigo==='respondida')r={...r,texto:r.texto+'\n\nBusquei pelas palavras-chave da empresa: '+palavras.slice(0,6).join(', ')+(palavras.length>6?' e mais '+(palavras.length-6):'')+'.'}
     if(!usadas.length&&!await selar([r.ferramentaEsclarecimento??ferramentas[0]],'resposta'))return null
     // Liberação desligada no meio do caminho impede a entrega.
     const validar=async()=> (await Promise.all([...usadas.map(consultaOk),
