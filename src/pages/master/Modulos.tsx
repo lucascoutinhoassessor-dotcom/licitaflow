@@ -59,12 +59,19 @@ export default function Modulos() {
   const qc = useQueryClient()
   const salvarEtiqueta = useMutation({
     mutationFn: async ({ id, etiqueta }: { id: string; etiqueta: TipoEtiqueta | null }) => {
+      // Liberada por padrão e nunca salva: grava o mesmo estado atual, porque a etiqueta precisa do registro.
+      if (!q.data?.[id]) {
+        if (!etiqueta || estadoPadraoDoItem(id) !== 'liberado') return
+        const { error } = await consultarComLimite(signal =>
+          supabase.rpc('admin_salvar_modulo', { p_id: id, p_estado: 'liberado', p_orgs: [] }).abortSignal(signal))
+        if (error) throw error
+      }
       const { error } = await consultarComLimite(signal =>
         supabase.rpc('admin_salvar_etiqueta_funcionalidade', { p_id: id, p_etiqueta: etiqueta }).abortSignal(signal))
       if (error) throw error
     },
     onSuccess: async () => {
-      await Promise.all([qc.invalidateQueries({ queryKey: ['admin-modulos'] }), qc.invalidateQueries({ queryKey: ['etiquetas-org'] })])
+      await Promise.all([qc.invalidateQueries({ queryKey: ['admin-modulos'] }), qc.invalidateQueries({ queryKey: ['modulos-org'] }), qc.invalidateQueries({ queryKey: ['etiquetas-org'] })])
       toast.success('Etiqueta atualizada. As permissões não foram alteradas.')
     },
     onError: erro => toast.error(mensagemErro(erro)),
@@ -92,6 +99,7 @@ export default function Modulos() {
         : mods] as const)
       .filter(([, mods]) => mods.length > 0)
   }, [grupos, categoria, filtro])
+  const etiquetasNoBanco = Object.values(q.data ?? {}).some((r) => Object.prototype.hasOwnProperty.call(r, 'etiqueta'))
   const contagem = (e: string) => ITENS.filter((m) => lib.estado(m.id) === e).length
   const filtros = <FiltrosFuncionalidades categorias={categorias} categoria={categoria} filtro={filtro} aoCategoria={setCategoria} aoFiltro={setFiltro} />
   const semResultados = !gruposVisiveis.length && <Card className="p-4 text-sm text-muted-foreground">
@@ -116,20 +124,20 @@ export default function Modulos() {
         <Card className="divide-y">{mods.map((mod) => {
           const atual = lib.estado(mod.id)
           const registro = q.data[mod.id]
-          const etiquetaDisponivel = registro && Object.prototype.hasOwnProperty.call(registro, 'etiqueta')
+          const etiquetaDisponivel = (registro ? Object.prototype.hasOwnProperty.call(registro, 'etiqueta') : etiquetasNoBanco)
             && (atual === 'liberado' || atual === 'teste')
           return <div key={mod.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
             <div className="flex min-w-0 flex-1 gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted"><mod.icone className="h-4 w-4" /></div>
               <div className="min-w-0">
-                <p className="font-medium">{mod.rotulo}{etiquetaDisponivel && <EtiquetaFuncionalidade tipo={registro.etiqueta ?? undefined} className="ml-2" />}{!registro && <Badge className="ml-2">Sem configuração</Badge>}</p>
+                <p className="font-medium">{mod.rotulo}{etiquetaDisponivel && <EtiquetaFuncionalidade tipo={registro?.etiqueta ?? undefined} className="ml-2" />}{!registro && <Badge className="ml-2">Sem configuração</Badge>}</p>
                 {mod.descricao && <p className="line-clamp-2 text-sm text-muted-foreground">{mod.descricao}</p>}
                 {atual === 'teste' && <button className="mt-1 text-left text-xs text-sky-600 hover:underline dark:text-sky-300" onClick={() => lib.abrirTeste(mod)}>{lib.resumo(mod.id)} · alterar</button>}
               </div>
             </div>
             {etiquetaDisponivel && <label className="space-y-1 text-xs font-medium">
               <span>Etiqueta para clientes</span>
-              <Select aria-label={`Etiqueta de ${mod.rotulo}`} value={registro.etiqueta ?? ''} disabled={salvarEtiqueta.isPending || !!lib.ocupado}
+              <Select aria-label={`Etiqueta de ${mod.rotulo}`} value={registro?.etiqueta ?? ''} disabled={salvarEtiqueta.isPending || !!lib.ocupado}
                 onChange={e => salvarEtiqueta.mutate({ id: mod.id, etiqueta: etiquetaValida(e.target.value) ? e.target.value : null })}>
                 <option value="">Sem etiqueta</option><option value="beta">Beta</option><option value="novo">Novo</option>
               </Select>
