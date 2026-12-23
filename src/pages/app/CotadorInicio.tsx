@@ -8,7 +8,8 @@ import { textoLimite, type LimiteIA } from '@/lib/agentesIA'
 import { ETAPAS_FINAIS } from '@/lib/dominio'
 import { formatarDataHora } from '@/lib/format'
 import type { Processo } from '@/types/db'
-import { Badge, Card, Carregando, Vazio } from '@/components/ui'
+import { Card, Carregando, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 
 /** Escolha do processo para cotar. */
 export default function CotadorInicio() {
@@ -23,7 +24,7 @@ export default function CotadorInicio() {
     <>
       <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
       <Card className="mb-5 p-5 sm:p-6">
-        <h1 className="flex items-center gap-2 text-xl font-semibold"><Calculator className="h-6 w-6 text-primary" />Cotador <Badge cor="azul">Beta</Badge></h1>
+        <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold"><Calculator className="h-6 w-6 text-primary" />Cotador<EtiquetaDaTela /></h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Importa itens do edital e pesquisa compras homologadas comparáveis. Usa esse histórico para sugerir preço; seus custos e sua margem calculam um piso separado. Você pode revisar a proposta e baixar a planilha.
         </p>

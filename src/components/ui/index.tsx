@@ -1,7 +1,8 @@
 import type React from 'react'
-import { forwardRef, useId, useState, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { forwardRef, useContext, useId, useState, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { SeloTelaContext } from './seloTela'
 
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'contorno'
 type Tamanho = 'sm' | 'md' | 'lg' | 'icone'
@@ -202,6 +203,8 @@ export function Carregando({ texto = 'Carregando…', telaCheia }: { texto?: str
 }
 
 export function CabecalhoPagina({ titulo, descricao, acoes, selo }: { titulo: string; descricao?: string; acoes?: ReactNode; selo?: ReactNode }) {
+  const seloTela = useContext(SeloTelaContext)
+  selo ??= seloTela
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, FileSearch } from 'lucide-react'
 import { Button, Card, Carregando, Input, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 import { useLista } from '@/hooks/useDados'
 import { useRecursos } from '@/hooks/useModulos'
 import { controleDe, rotaLeitor } from '@/lib/leitor'
@@ -51,7 +52,7 @@ export default function LeitorInicio() {
     <VoltarAssistente />
     <Card className="mb-5 space-y-4 p-4 sm:p-6">
       <header>
-        <h1 className="flex items-center gap-2 text-xl font-semibold"><FileSearch aria-hidden="true" className="h-6 w-6 shrink-0 text-primary" />Leitor de editais</h1>
+        <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold"><FileSearch aria-hidden="true" className="h-6 w-6 shrink-0 text-primary" />Leitor de editais<EtiquetaDaTela /></h1>
         <p className="mt-1 text-sm text-muted-foreground">Selecione um edital para conferir exigências, documentos, prazos e riscos com os trechos originais.</p>
       </header>
       <form onSubmit={abrir} className="flex flex-col gap-3 sm:flex-row sm:items-start">

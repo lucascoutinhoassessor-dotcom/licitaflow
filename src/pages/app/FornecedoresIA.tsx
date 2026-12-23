@@ -20,6 +20,7 @@ import { itensDoProcessoComEdital } from '@/lib/fornecedoresItens'
 import type { Processo, ProcessoItem } from '@/types/db'
 import { cn } from '@/lib/utils'
 import { Abas, Aviso, Badge, Button, Card, Carregando, Input, Select, Textarea, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 
 type Origem = 'processo' | 'oportunidade' | 'livre'
 
@@ -173,7 +174,7 @@ function BuscaDeFornecedores() {
     <>
       <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Central de assistentes</Link>
       <Card className="mb-5 p-5 sm:p-6">
-        <h1 className="flex items-center gap-2 text-xl font-semibold"><Users className="h-6 w-6 text-primary" />Fornecedores com IA</h1>
+        <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold"><Users className="h-6 w-6 text-primary" />Fornecedores com IA<EtiquetaDaTela /></h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Encontra fabricantes, distribuidores, atacadistas, importadores e revendas, no Brasil e no exterior, tenham ou não vendido ao governo. Mostra de onde veio cada informação, o que foi verificado e por que cada fornecedor foi recomendado.</p>
         {u && <p className="mt-3 text-xs text-muted-foreground">{u.limite === 0 ? 'Não incluído no seu plano.' : `Buscas neste mês: ${u.usadas ?? 0}${u.limite == null ? '' : ` de ${textoLimite(u.limite).replace(' por mês', '')}`}. Cada busca conta uma; repetir a mesma pesquisa em 24 h não conta. Renova no dia 1º.`}</p>}
       </Card>

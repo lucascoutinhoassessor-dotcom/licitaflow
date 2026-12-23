@@ -7,6 +7,7 @@ import { classificar, nomeBusca, type CapagEnte } from '@/lib/termometro'
 import { useTermometroLiberado } from '@/hooks/useTermometro'
 import { CartaoTermometro } from '@/components/Termometro'
 import { Aviso, Badge, Card, Carregando, Input } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 
 /** Consulta da nota CAPAG de qualquer município ou estado e do prazo de pagamento de qualquer unidade federal. */
 export default function TermometroPagamento() {
@@ -36,7 +37,7 @@ export default function TermometroPagamento() {
     <>
       <Link to="/app/agentes" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Agentes de IA</Link>
       <Card className="mb-5 p-5 sm:p-6">
-        <h1 className="flex items-center gap-2 text-xl font-semibold"><Gauge className="h-6 w-6 text-primary" />Termômetro de Pagamento <Badge cor="azul">Beta</Badge></h1>
+        <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold"><Gauge className="h-6 w-6 text-primary" />Termômetro de Pagamento<EtiquetaDaTela /></h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Mostra a saúde financeira do órgão comprador pela nota CAPAG (Capacidade de Pagamento) que o Tesouro Nacional dá a
           estados e municípios. Nos órgãos federais, mede quantos dias cada unidade leva para pagar o fornecedor, pelos dados do

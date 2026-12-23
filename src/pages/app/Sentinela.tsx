@@ -10,6 +10,7 @@ import { textoLimite, type LimiteIA } from '@/lib/agentesIA'
 import { haQuanto } from '@/lib/agentesProcesso'
 import { cn } from '@/lib/utils'
 import { Abas, Aviso, Badge, Card, Carregando, Vazio } from '@/components/ui'
+import { EtiquetaDaTela } from '@/components/EtiquetaDaTela'
 import { AcompanhamentoSentinela, type Vigiado } from '@/components/AcompanhamentoSentinela'
 import { TriadeVigia } from '@/components/TriadeVigia'
 import { linkTutorialAjuda, TUTORIAL_SENTINELA } from '@/lib/centralAjuda'
@@ -117,7 +118,7 @@ export default function Sentinela() {
       <Card className="mb-5 p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="flex items-center gap-2 text-xl font-semibold"><ScanEye className="h-6 w-6 text-primary" />Sentinela</h1>
+            <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold"><ScanEye className="h-6 w-6 text-primary" />Sentinela<EtiquetaDaTela /></h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Acompanha publicações, resultados e avisos dos portais. O acompanhamento de chat depende da fonte e, quando necessário, do programa conectado.
             </p>
