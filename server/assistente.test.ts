@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FERRAMENTAS, rodarAssistente } from './assistente.js'
+import { corrida, FERRAMENTAS, rodarAssistente } from './assistente.js'
 import { atenderChat } from './chatIA.js'
 
 const json = (corpo: unknown, status = 200) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
@@ -119,5 +119,30 @@ describe('assistente com ferramentas', () => {
       : json({ choices: [{ message: { content: 'Processo criado.' } }] })))
     await rodarAssistente({ propria: { provedor: 'openai', modelo: 'gpt-5', chave: 'sk-x' }, sistema: 'S', mensagens, ctx: conta.ctx, fetcher: f as unknown as typeof fetch, pausa: 0 })
     expect(conta.gravados[0]).toMatchObject({ metodo: 'POST', caminho: 'processos', corpo: { org_id: ORG, empresa_id: EMP, objeto: 'Papel A4', numero: '9/2026' } })
+  })
+})
+
+describe('corrida entre modelos', () => {
+  const dorme = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
+  it('aciona o próximo quando o primeiro demora e interrompe quem perdeu', async () => {
+    let interrompido = false
+    const r = await corrida({ modelos: ['lento', 'rapido'], prazo: 2000, reserva: 30 }, async (m: string, s: AbortSignal) => {
+      if (m === 'rapido') return m
+      s.addEventListener('abort', () => { interrompido = true })
+      await dorme(500); return m
+    })
+    expect(r).toBe('rapido'); expect(interrompido).toBe(true)
+  })
+  it('repete os sobrecarregados, tira os sem cota e para na chave recusada ou no prazo', async () => {
+    const usados: string[] = []
+    const r = await corrida({ modelos: ['a', 'b'], prazo: 2000, pausa: 5 }, async (m: string) => {
+      usados.push(m)
+      if (m === 'a') throw Object.assign(new Error('cota'), { sobrecarga: true, cota: true })
+      if (usados.length < 4) throw Object.assign(new Error('ocupado'), { sobrecarga: true })
+      return m
+    })
+    expect(r).toBe('b'); expect(usados).toEqual(['a', 'b', 'b', 'b'].slice(0, usados.length)); expect(usados.length).toBe(4)
+    await expect(corrida({ modelos: ['a', 'b'], prazo: 2000 }, async () => { throw Object.assign(new Error('x'), { recusada: true }) })).rejects.toMatchObject({ recusada: true })
+    await expect(corrida({ modelos: ['a'], prazo: 30 }, () => dorme(300))).rejects.toMatchObject({ tempo: true })
   })
 })
