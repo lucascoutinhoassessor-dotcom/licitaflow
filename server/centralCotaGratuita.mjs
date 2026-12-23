@@ -38,7 +38,7 @@ const textoReservado = v => {
   /\b(?:senha|token|segredo|chave(?: de)? api|credencial|cpf|cnpj|telefone|e-?mail)\s*[:=]\s*\S/i.test(t) ||
   /\b(?:dados? (?:sigilosos?|confidenciais?|privados?|pessoais?)|informacao (?:sigilosa|confidencial|privada)|segredo comercial|numero de cartao|conta bancaria|chave pix)\b/i.test(t)
 }
-const reservadoNoPlanejador = (pedido) => {
+export const reservadoNoPlanejador = (pedido) => {
  if(textoReservado(pedido?.pergunta))return true
  const filtros=pedido?.contexto?.filtros
  if(!filtros||typeof filtros!=='object'||Array.isArray(filtros))return false

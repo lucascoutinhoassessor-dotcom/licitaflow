@@ -40,7 +40,7 @@ export async function prepararBanco(grupo,dono,usuario,exemplos=false,{consultor
    const campo=k=>{if(!/^[a-z_]+$/.test(k))throw Error('Campo inválido');return k}
    const valor=v=>{valores.push(v);return '$'+valores.length}
    if(url.pathname.includes('/rpc/')){
-     if(!/^(consultora|central|master_central|master_salvar)_[a-z_]+$/.test(nome))throw Error('RPC inválido')
+     if(nome!=='ia_gemini_liberado'&&!/^(consultora|central|master_central|master_salvar)_[a-z_]+$/.test(nome))throw Error('RPC inválido')
      const args=Object.entries(dados).map(([k,v])=>campo(k)+'=>'+valor(['p_dados','p_usuarios','p_uso'].includes(k)&&v!=null?JSON.stringify(v):v))
      return (await q('select public.'+nome+'('+args.join(',')+') r',valores))[0].r
    }

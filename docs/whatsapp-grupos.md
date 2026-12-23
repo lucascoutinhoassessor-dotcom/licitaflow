@@ -120,3 +120,11 @@ jeitos novos de perguntar, veja `scripts/central-frases.mjs`) e ligar cada assun
 Dados da empresa no WhatsApp. Cada assunto nasce desligado, vale para a pessoa autorizada naquela empresa e
 continua sujeito ao plano. Finanças exige dono ou administrador. Tudo é somente leitura.
 A contagem de empresas do LicitaForce responde apenas a administradores da plataforma.
+
+### Frases que as regras não reconhecem
+
+O assistente do grupo individual tenta primeiro as regras locais, sem custo. O que sobra vai para a IA ativa em
+Master → IA dos agentes, dentro do limite mensal dela (o Gemini também precisa estar autorizado para a empresa).
+A IA recebe a pergunta e os filtros da conversa, nunca os dados da empresa, e só escolhe uma consulta permitida.
+O quadro "Assistente deste grupo" mostra se ela está ligada e o que falta. "Meu segmento" usa as palavras-chave
+cadastradas na empresa.

@@ -14,6 +14,14 @@ type Dado={assunto:keyof typeof assuntos;autorizado:boolean;disponivel:boolean}
 
 type Assistente={empresa:string|null;limite:number;ativo:boolean;proativas:boolean;oportunidades:boolean;hoje:number|null}
 
+type IA={estado:keyof typeof textoIA}
+const textoIA={
+  ligada:'ligada. Usa a conexão dos agentes e o limite mensal dela.',
+  sem_conexao:'desligada. Falta ativar uma conexão de IA para os agentes.',
+  sem_limite:'desligada. Falta definir o limite mensal da conexão dos agentes.',
+  nao_liberada:'desligada. Falta autorizar esta empresa a usar o Gemini dos agentes.',
+}
+
 /** O que impede o assistente de responder agora, em ordem de quem resolve primeiro. */
 export function motivosParado(a:Assistente,vista?:Vista) {
   const teto=vista?.expiraEm&&!semPrazo(vista.expiraEm)?Math.min(3,a.limite):a.limite
@@ -40,6 +48,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const [avisoDados,setAvisoDados]=useState('')
   const [assistente,setAssistente]=useState<Assistente>()
   const [semAssistente,setSemAssistente]=useState(false)
+  const [ia,setIA]=useState<IA|null>(null)
   const [limite,setLimite]=useState('')
   const [avisoLimite,setAvisoLimite]=useState('')
   const chamada=async (operacao:Operacao|'dados'|'assistente',extra:{assunto?:string;autorizado?:boolean;limite?:number}={})=>{
@@ -48,9 +57,9 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
     if(!r.ok)throw new Error('Piloto indisponível')
     return r.json()
   }
-  function mostrarAssistente(r:{assistente?:Assistente;piloto?:Vista|null}){
+  function mostrarAssistente(r:{assistente?:Assistente;piloto?:Vista|null;ia?:IA|null}){
     if(!r?.assistente)throw new Error('Assistente não confirmado')
-    setAssistente(r.assistente);setLimite(String(r.assistente.limite))
+    setAssistente(r.assistente);setLimite(String(r.assistente.limite));setIA(r.ia??null)
     if(r.piloto?.estado&&Object.prototype.hasOwnProperty.call(estados,r.piloto.estado))setVista(r.piloto)
   }
   useEffect(()=>{
@@ -103,6 +112,8 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
     {assistente&&<div className="space-y-2 rounded-lg border p-3">
       <strong>Assistente deste grupo</strong>
       <p>{assistente.empresa??'Empresa do grupo'}{assistente.hoje!==null&&` · ${assistente.hoje}${assistente.hoje>=30?' ou mais':''} de ${assistente.limite} perguntas hoje`}</p>
+      {ia&&<p><strong>IA para entender qualquer frase:</strong> {textoIA[ia.estado]??'não confirmada.'}{' '}
+        {ia.estado!=='ligada'&&<a className="underline" href="/master/ias-agentes">Abrir IA dos agentes</a>}</p>}
       {motivos.map(m=><Aviso key={m}>{m}</Aviso>)}
       <Campo rotulo="Perguntas por dia (1 a 60)" htmlFor={'limite-central-'+org}>
         <Input id={'limite-central-'+org} type="number" min={1} max={60} step={1} value={limite} onChange={e=>setLimite(e.target.value)}/>

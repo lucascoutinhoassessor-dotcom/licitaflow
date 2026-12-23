@@ -27,6 +27,13 @@ export function semCortesia(t){
   return ' '.repeat(de)+t.slice(de,ate)+' '.repeat(t.length-ate)
 }
 
+// "Dentro do meu segmento": a busca usa as palavras-chave da empresa (centralMotor.mjs). Este texto é o
+// termo guardado na conversa; assim "e em MG?" continua no segmento.
+export const SEGMENTO='seu segmento'
+const RAMO='(?:segmentos?|ramos?|setor|nicho|perfil|negocio|atividades?|produtos|servicos)(?: de atuacao)?(?: da (?:minha |nossa )?empresa)?'
+const MINHA='(?:minha|nossa) (?:empresa|area(?: de atuacao)?|atividade)'
+export const PEDE_SEGMENTO=new RegExp('\\b(?:(?:que )?(?:sejam?|sao|estao|esta|estejam|combin(?:a|am|em)|serv(?:e|em)|encaix(?:a|am|em)|tem a ver|compative(?:l|is)|indicad[ao]s?|dentro)\\s+)*(?:(?:do|no|pro|ao|com o|para o|pra o|para|pra|dos|nos|com|o|os)\\s+)?(?:(?:meus?|nossos?) '+RAMO+'|(?:da|na|a) (?:minha|nossa) (?:area|atividade)(?: de atuacao)?|(?:para|pra|com|na|a)(?: a)? '+MINHA+')\\b|\\b(?:o )?que (?:eu |a gente |nos |minha empresa |a minha empresa )?(?:vendo|vendemos|vende|forneco|fornecemos|fornece|trabalho|trabalhamos)\\b(?=\\s*(?:$|[?!.,]|hoje|amanha|esta|essa|semana|em|no|na|para|pra))|\\brecomend(?:a|e|ar|acao|acoes|ad[ao]s?)\\b')
+
 const PERTO='(?:(?: marcad[ao])?(?: (?:pra|para|de|em|na))?(?: a)? (?:hoje|amanha|(?:ess[ae] |est[ae] |ness[ae] |nest[ae] )?semana))'
 const ASSUNTOS=[
   [/\b(?:certid(?:ao|oes)|cnds?|cndt|meus documentos|documentos? (?:da (?:minha |nossa )?empresa|vencid[ao]s?|vencendo|a vencer))\b/,'certidoes'],
