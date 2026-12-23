@@ -1,4 +1,4 @@
-import { PROVEDORES, MODELO_VALIDO, SERVICOS_FILA, alternar, chamar, comAlternativa, geminiGerar, lerFila, naFila, partesAnthropic, partesGemini, partesOpenAI } from './iaCliente.js'
+import { PROVEDORES, MODELO_VALIDO, SERVICOS_FILA, alternar, chamar, comAlternativa, ordenarParaTeste, geminiGerar, lerFila, naFila, partesAnthropic, partesGemini, partesOpenAI } from './iaCliente.js'
 import { portalDe } from './turso-regras.js'
 // Assistente da Minha IA: a IA do próprio cliente (Claude, Gemini ou ChatGPT) recebe ferramentas para agir no
 // LicitaForce — consultar, criar, alterar, arquivar e excluir processos, prazos e tarefas, ler editais, prospectar
@@ -260,6 +260,8 @@ Você tem ferramentas para agir no LicitaForce com o login do usuário. Use-as s
 // ---------- formato de cada provedor ----------
 const declaracoes = (ferramentas) => ferramentas.map((f) => ({ name: f.nome, description: f.descricao, parameters: f.parametros }))
 
+// Gemini 3 em diante aceita o nível de raciocínio; os 2.x usam outro campo e ficam no padrão.
+const RACIOCINIO_CURTO = /^gemini-(?:[3-9](?:\.\d+)?-flash(?:-lite)?|flash(?:-lite)?-latest)$/
 const compativel = (provedor) => provedor === 'openai' || provedor === 'compativel'
 const usoDe = (entrada, saida) => ({ entrada: Number.isSafeInteger(entrada) ? entrada : 0, saida: Number.isSafeInteger(saida) ? saida : 0 })
 
@@ -267,7 +269,7 @@ const usoDe = (entrada, saida) => ({ entrada: Number.isSafeInteger(entrada) ? en
  * Uma rodada com o provedor: devolve o texto, as chamadas de ferramenta e como guardar a resposta no histórico.
  * `semFerramentas` pede só o texto final. `compativel` é um serviço da fila no formato da OpenAI.
  */
-async function rodada({ provedor, chave, modelo, sistema, historico, fetcher, ferramentas, maxTokens, semFerramentas, servico }) {
+async function rodada({ provedor, chave, modelo, sistema, historico, fetcher, ferramentas, maxTokens, semFerramentas, servico, rapida }) {
   if (provedor === 'anthropic') {
     const j = await chamar(fetcher, 'https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
@@ -297,7 +299,7 @@ async function rodada({ provedor, chave, modelo, sistema, historico, fetcher, fe
   if (provedor === 'google') {
     const j = await geminiGerar(fetcher, chave, modelo, {
       systemInstruction: { parts: [{ text: sistema }] }, contents: historico,
-      tools: [{ functionDeclarations: declaracoes(ferramentas) }], ...(semFerramentas ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}), generationConfig: { maxOutputTokens: maxTokens },
+      tools: [{ functionDeclarations: declaracoes(ferramentas) }], ...(semFerramentas ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}), generationConfig: { maxOutputTokens: maxTokens, ...(rapida && RACIOCINIO_CURTO.test(modelo) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}) },
     })
     const partes = j?.candidates?.[0]?.content?.parts ?? []
     return {
@@ -337,34 +339,75 @@ export async function rodarAssistente(pedido) {
     propria: e.servico === 'google' ? { provedor: 'google', chave: e.chave, modelo: e.modelo } : { provedor: 'compativel', chave: e.chave, modelo: e.modelo, servico: e } }))
 }
 
+/** Raciocínio de outro modelo não vale no próximo: a documentação do Gemini pede este marcador no lugar. */
+const semAssinaturas = (historico) => historico.map((c) => ({ ...c, parts: c.parts.map(({ thoughtSignature: _t, ...p }) => p.functionCall ? { ...p, thoughtSignature: 'skip_thought_signature_validator' } : p) }))
+
+/**
+ * Primeiro modelo que responder ganha. Se um demora mais que `reserva` ms ou falha, o próximo começa; quem perde é
+ * interrompido. Modelo com cota esgotada ou indisponível sai da lista; os sobrecarregados ganham nova volta.
+ */
+export function corrida({ modelos, prazo, reserva = 6000, voltas = 3, pausa = 800 }, fazer) {
+  return new Promise((ok, falhar) => {
+    const ativos = new Set(), fora = new Set(), relogios = new Set()
+    let fila = [...modelos], volta = 1, ultimo = null, fim = false
+    const depois = (ms, f) => { if (!Number.isFinite(ms)) return; const t = setTimeout(() => { relogios.delete(t); f() }, ms); relogios.add(t) }
+    const encerrar = (f, v) => { if (fim) return; fim = true; for (const t of relogios) clearTimeout(t); for (const c of ativos) c.abort(); f(v) }
+    const lancar = () => {
+      if (fim || ativos.size >= 3) return
+      const m = fila.shift()
+      if (m === undefined) {
+        if (ativos.size) return
+        fila = modelos.filter((x) => !fora.has(x))
+        if (!fila.length || ++volta > voltas) return encerrar(falhar, ultimo ?? erro(503, 'A IA não respondeu.'))
+        return depois(pausa * volta, lancar)
+      }
+      const c = new AbortController()
+      ativos.add(c)
+      depois(reserva, () => { if (ativos.has(c)) lancar() })
+      fazer(m, c.signal).then((v) => encerrar(ok, v), (e) => {
+        ativos.delete(c)
+        if (fim) return
+        ultimo = e
+        if (e?.recusada) return encerrar(falhar, e)
+        if (!e?.sobrecarga || e.cota || e.indisponivel) fora.add(m)
+        lancar()
+      })
+    }
+    depois(Math.max(1, prazo), () => encerrar(falhar, Object.assign(erro(504, 'A IA demorou demais para responder.'), { sobrecarga: true, tempo: true })))
+    lancar()
+  })
+}
+
 async function conversarComFerramentas({ propria, sistema, mensagens, anexos = [], ctx, fetcher = fetch, maxPassos = 6, maxTokens = 4000, pausa, prazoTotal, encerrar = false, ferramentas = FERRAMENTAS }) {
   const porNome = ferramentas === FERRAMENTAS ? POR_NOME : Object.fromEntries(ferramentas.map((f) => [f.nome, f]))
   const base = { provedor: propria.provedor, chave: propria.chave, sistema, fetcher, ferramentas, maxTokens, servico: propria.servico }
   const m0 = propria.servico || MODELO_VALIDO.test(propria.modelo ?? '') ? propria.modelo : PROVEDORES[propria.provedor]?.modeloPadrao
   const historico = historicoInicial(propria.provedor, mensagens, anexos)
+  const modelos = [...new Set([m0, ...(propria.servico ? [] : ordenarParaTeste(propria.provedor, propria.modelosPermitidos ?? []))])]
+  const fim = Date.now() + (prazoTotal ?? 0)
+  const passada = async (semFerramentas) => {
+    if (!encerrar) return { r: await rodada({ ...base, modelo, historico, semFerramentas }), modelo }
+    return corrida({ modelos: [modelo, ...modelos.filter((m) => m !== modelo)], prazo: fim - Date.now(), pausa,
+      // Só o Gemini corre em paralelo; nos provedores pagos, um modelo por vez.
+      reserva: propria.provedor === 'google' ? 6000 : Infinity, voltas: propria.servico ? 1 : 3 }, async (m, signal) => {
+      const r = await rodada({ ...base, rapida: true, modelo: m, historico: propria.provedor === 'google' && m !== modelo ? semAssinaturas(historico) : historico, semFerramentas,
+        fetcher: (u, op = {}) => fetcher(u, { ...op, signal: op.signal ? AbortSignal.any([op.signal, signal]) : signal }) })
+      // Resposta vazia (sem texto e sem ferramenta) acontece no Gemini; outra tentativa costuma resolver.
+      if (!r.texto && !r.chamadas.length) throw Object.assign(erro(503, 'A IA devolveu uma resposta vazia.'), { sobrecarga: true, vazia: true })
+      return { r, modelo: m }
+    })
+  }
+  let modelo = m0
+  let r
+  if (encerrar) ({ r, modelo } = await passada(false))
+  else if (propria.servico) r = await rodada({ ...base, modelo, historico })
   // A primeira rodada escolhe um modelo que responde (troca se o salvo estiver com limite ou fora do ar).
-  const primeira = propria.servico ? { r: await rodada({ ...base, modelo: m0, historico }), modeloUsado: m0 }
-    : await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa, modelosPermitidos: propria.modelosPermitidos, ...(prazoTotal ? { prazoTotal } : {}) }, async (mm) => ({ r: await rodada({ ...base, modelo: mm, historico }) }))
-  const uso = { ...primeira.r.uso }
-  let modelo = primeira.modeloUsado
-  let r = primeira.r
+  else ({ r, modeloUsado: modelo } = await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa, modelosPermitidos: propria.modelosPermitidos }, async (mm) => ({ r: await rodada({ ...base, modelo: mm, historico }) })))
+  const uso = { ...r.uso }
   const acoes = []
   const links = []
   const oportunidades = []
   let abrir = null
-  // Nas rodadas seguintes os dados já foram consultados: um soluço do provedor ganha mais uma tentativa.
-  const continuar = async (semFerramentas) => {
-    try { return await rodada({ ...base, modelo, historico, semFerramentas }) } catch (e) {
-      const outro = e.cota ? (propria.modelosPermitidos ?? []).find((m) => m !== modelo) : modelo
-      if (!encerrar || !e.sobrecarga || e.tempo || !outro) throw e
-      await new Promise((ok) => setTimeout(ok, pausa ?? 1200))
-      modelo = outro
-      return rodada({ ...base, modelo, historico, semFerramentas })
-    }
-  }
-  // Resposta vazia (sem texto e sem ferramenta) acontece no Gemini; repetir costuma resolver.
-  const vazia = () => encerrar && !r.texto && !r.chamadas.length
-  if (vazia()) { r = await continuar(false); uso.entrada += r.uso.entrada; uso.saida += r.uso.saida }
   for (let passo = 0; passo < maxPassos && r.chamadas.length; passo++) {
     const resultados = []
     for (const c of r.chamadas.slice(0, 6)) {
@@ -387,10 +430,10 @@ async function conversarComFerramentas({ propria, sistema, mensagens, anexos = [
       resultados.push({ ...c, resultado })
     }
     historico.push(...r.guardar(resultados))
-    const ultima = encerrar && passo === maxPassos - 1
-    r = await continuar(ultima)
+    const anterior = modelo
+    ;({ r, modelo } = await passada(encerrar && passo === maxPassos - 1))
+    if (modelo !== anterior && propria.provedor === 'google') historico.splice(0, historico.length, ...semAssinaturas(historico))
     uso.entrada += r.uso.entrada; uso.saida += r.uso.saida
-    if (vazia()) { r = await continuar(ultima); uso.entrada += r.uso.entrada; uso.saida += r.uso.saida }
   }
   return { texto: r.texto, uso, acoes, abrir, links, oportunidades, modelo, trocouModelo: modelo !== m0 ? modelo : null, pendente: null }
 }

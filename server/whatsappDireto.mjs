@@ -125,8 +125,17 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
         const citada = textoCitado(ev.data)
         pergunta = citada ? { ...body, citada } : body
         // Demorou: avisa uma vez que a pergunta aceita está em andamento. A resposta só sai depois deste aviso.
-        let aviso = null
-        const relogio = setTimeout(() => { if (reservada) aviso = api(`message/sendText/${inst}`, { number: body.grupo, text: avisos.analisando }).catch(() => null) }, avisarApos)
+        let aviso = null, relogio
+        const avisar = async () => {
+          for (let i = 0; i < 2; i++) {
+            const ok = await api(`message/sendText/${inst}`, { number: body.grupo, text: avisos.analisando }).then(() => true, (e) => { sinal('aviso_falhou', e?.status ?? e?.name); return false })
+            if (ok) return anotar('aviso_enviado')
+          }
+          return anotar('aviso_falhou')
+        }
+        // A pergunta pode levar alguns segundos para ser aceita: sem isso, espera mais um pouco.
+        const conferir = () => { if (reservada) aviso = avisar(); else relogio = setTimeout(conferir, 1000) }
+        relogio = setTimeout(conferir, avisarApos)
         try { return await central(pergunta) } finally { clearTimeout(relogio); await aviso }
       },
     })

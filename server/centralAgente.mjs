@@ -336,6 +336,7 @@ ${ctx.citada ? `A pessoa respondeu citando esta mensagem do grupo (é a ela que 
 /** Por que a IA não respondeu, em uma etapa que o Master entende. Nunca leva a mensagem do provedor. */
 export function motivoDaFalha(e) {
   const m = semAcento(e?.message)
+  if (e?.vazia) return 'ia_sem_texto'
   if (e?.recusada || /nao autorizou|chave recusada/.test(m)) return 'ia_chave_recusada'
   if (e?.cota || /limite|limitou|limit|quota|sem credito|\b429\b/.test(m)) return 'ia_limite_provedor'
   if (e?.tempo || /demorou|timeout|abort/.test(m) || ['TimeoutError', 'AbortError'].includes(e?.name)) return 'ia_demorou'
@@ -353,9 +354,9 @@ export function resumirAchados(a) {
 export async function conversarComAgente({ pergunta, ia, ctx, ferramentas, fetcher, signal }) {
   const mensagens = [...ctx.estado.msgs.map((m) => ({ papel: m.p === 'a' ? 'ia' : 'usuario', texto: m.t })), { papel: 'usuario', texto: ocultarPessoais(pergunta) }]
   while (mensagens[0]?.papel === 'ia') mensagens.shift()
-  const total = AbortSignal.any([signal, AbortSignal.timeout(40_000)])
-  const r = await rodarAssistente({ propria: ia, sistema: instrucoesDaConversa(ctx), mensagens, ctx, ferramentas, maxPassos: 4, maxTokens: 4000, pausa: 300, encerrar: true, prazoTotal: 30_000,
-    fetcher: (url, op = {}) => { total.throwIfAborted(); return fetcher(url, { ...op, signal: AbortSignal.any([total, AbortSignal.timeout(20_000), ...(op.signal ? [op.signal] : [])]) }) } })
+  const total = AbortSignal.any([signal, AbortSignal.timeout(42_000)])
+  const r = await rodarAssistente({ propria: ia, sistema: instrucoesDaConversa(ctx), mensagens, ctx, ferramentas, maxPassos: 4, maxTokens: 4000, pausa: 800, encerrar: true, prazoTotal: 41_000,
+    fetcher: (url, op = {}) => { total.throwIfAborted(); return fetcher(url, { ...op, signal: AbortSignal.any([total, AbortSignal.timeout(30_000), ...(op.signal ? [op.signal] : [])]) }) } })
   const texto = limparResposta(r.texto, [...ctx.estado.itens, ...(ctx.linksExtras ?? [])], { fez: !!ctx.executada?.feitos.length })
   return texto ? { texto, uso: r.uso, modelo: r.modelo } : null
 }

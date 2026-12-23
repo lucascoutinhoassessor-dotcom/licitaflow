@@ -138,5 +138,7 @@ uma falha. Sem IA, sem limite ou com falha, as regras locais respondem ao que é
 - **Edital:** se o Leitor ainda não leu, os documentos do PNCP são abertos na hora e só os trechos do assunto vão para a
   IA, com a página. PDF escaneado não é lido por aqui, e a resposta diz isso.
 - **Espera:** passou de 7 segundos, o grupo recebe um aviso de que a análise está em andamento.
+- **Gemini lento ou sobrecarregado:** depois de 6 segundos, o próximo modelo marcado na conexão começa em paralelo e vale o
+  primeiro que responder. Marque ao menos três, incluindo um Flash Lite.
 - **Falha da IA:** o Master mostra o motivo (limite do provedor, sobrecarga, demora, chave ou resposta vazia).
 - **Ainda não:** grupos com mais de duas pessoas, áudio, concorrentes, fornecedores, metas e preços por descrição.
