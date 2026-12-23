@@ -312,7 +312,8 @@ export const FERRAMENTAS_WHATSAPP = [
 
 // ---------- resposta ----------
 const AFIRMA = /\b(?:adicionei|coloquei|inclui|criei|cadastrei|agendei|marquei|registrei|salvei|(?:confirmei|fiz|conclui) (?:a|o) (?:inclusao|cadastro|registro|agendamento)|(?:inclusao|cadastro) (?:foi )?(?:feit|confirmad|realizad|concluid)[ao]|foram (?:adicionad|incluid|criad)[ao]s|foi (?:adicionad|incluid|criad|agendad)[ao])\b/
-const DA_POR_FEITO = /\bagora (?:sim|foi)\b|\bpront(?:o|inho)\b|\bfeito\b|\bja (?:esta|estao|foi|foram)\b|\besta(?:o)? no (?:seu |nosso )?funil\b/
+const DA_POR_FEITO = /\besta(?:o)? (?:\w+ )?(?:incluid|adicionad|cadastrad|criad|agendad|registrad)[ao]s?\b|\bagora (?:sim|foi)\b|\bpront(?:o|inho)\b|\bfeito\b|\bja (?:esta|estao|foi|foram)\b|\besta(?:o)? no (?:seu |nosso )?funil\b/
+const LUGAR = { funil: /funil/, tarefa: /taref/, compromisso: /compromisso|agenda/ }
 const ASSUNTO = { funil: /funil|inclu|processo/, tarefa: /taref|lembr/, compromisso: /compromisso|agend|marqu|marca|lembr/ }
 /**
  * A IA às vezes escreve que fez sem chamar a ferramenta. Vale o sistema: se a pessoa já tinha autorizado, a ação é
@@ -323,6 +324,9 @@ export async function garantirAcao(texto, ctx) {
   let p = ctx.estado.pendente
   if (p && ctx.agora - p.em > DIA) p = null
   const nova = p?.interacao === ctx.interacao
+  // Resposta solta ("Captação") não autoriza nem recusa: se a IA der por feito o que ainda aguarda, vale perguntar.
+  if (!ctx.executada && p && !nova && !aceitou(ctx.pergunta) && !/\b(?:nao|nem|cancela\w*|esquece)\b/.test(semAcento(ctx.pergunta)) && LUGAR[p.tipo].test(t) && !/\bnao\b/.test(t)
+    && (AFIRMA.test(t) || DA_POR_FEITO.test(t))) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
   if (ctx.executada || !(AFIRMA.test(t) || (nova || p && aceitou(ctx.pergunta) && ASSUNTO[p.tipo].test(t)) && DA_POR_FEITO.test(t))) return texto
   if (nova) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
   if (!aceitou(ctx.pergunta)) return texto

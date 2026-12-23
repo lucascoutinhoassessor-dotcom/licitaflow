@@ -107,6 +107,16 @@ describe('inclusão no funil', () => {
     for (const t of ['Já coloquei no funil, então é só acompanhar.', 'Suas certidões já estão em dia.']) expect(await garantirAcao(t, c)).toBe(t)
     expect(feitas).toHaveLength(0)
   })
+  it('resposta solta não vira inclusão nem falsa conclusão (conversa real)', async () => {
+    const casos: [string, string, boolean][] = [['Captação', 'Prontinho, agora está realmente incluída no seu funil!', true], ['qual é o portal?', 'O aviso foi incluído no portal.', false],
+      ['qual é o prazo?', 'Amanhã às 10:40. Ainda não está no seu funil.', false], ['esquece', 'Certo, já foi tirada do funil.', false]]
+    for (const [pergunta, resposta, troca] of casos) {
+      const { c, feitas } = montar(pergunta, 'Em qual etapa?')
+      c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'incluir no funil: Item 1', interacao: 'i1', em: c.agora }
+      expect(await garantirAcao(resposta, c), pergunta).toBe(troca ? 'Ainda não fiz, falta só a sua confirmação para incluir no funil: Item 1.\n\nPosso fazer?' : resposta)
+      expect(feitas).toHaveLength(0)
+    }
+  })
   it('inclui quando a pessoa aceita a oferta e a IA não chama nada', async () => {
     const { c, feitas } = montar('Sim, pode fazer.', OFERTA)
     expect(await garantirAcao('Prontinho! Já coloquei no seu funil.', c)).toMatch(/confirmei no sistema/)
