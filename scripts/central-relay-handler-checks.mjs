@@ -14,7 +14,7 @@ function ev(text='Central: buscar oportunidades de mouse em RJ hoje', opts={}){
 function fixture(op={}){
  const eventos=[],envios=[],salas=[]
  const padrao={id:grupo,size:2,participants:[m(autor,{lid:'a1@lid'}),m(servico)]}
- const relay=criarRelayCentral({grupo,servico,recibosIndividuais:true,conversaLivre:op.conversaLivre,token:'1'.repeat(64),agora:()=>now,
+ const relay=criarRelayCentral({grupo,servico,recibosIndividuais:true,conversaLivre:op.conversaLivre,proprioNumero:op.proprioNumero,token:'1'.repeat(64),agora:()=>now,
   diagnosticar:op.diagnosticar,
   identidade:async()=>jid(op.conta??servico),
   consultar:async()=>{salas.push(true);return op.grupos?.[salas.length-1]??padrao},
@@ -48,6 +48,28 @@ test('conversa livre atende qualquer texto do cliente só no grupo exato, sem ec
   assert.equal(f.relay.reservar(e),false)
  const padrao=fixture()
  assert.equal(padrao.relay.reservar(ev('oi, tem algo de cadeira em MG?')),false)
+})
+test('número conectado: só o digitado no celular vira pergunta; eco, avisos, Web e terceiros não',async()=>{
+ const android='A'.repeat(32), iphone='3A'+'0'.repeat(18), api='3EB0'+'A'.repeat(18), sinais=[]
+ const eu=(texto,id=android,op={})=>ev(texto,{fromMe:true,participant:jid(servico),participantAlt:undefined,id,...op})
+ const f=fixture({conversaLivre:true,proprioNumero:true,diagnosticar:(...a)=>sinais.push(a[0])})
+ assert.equal(await f.executar(eu('Oi')),'aceito')
+ assert.equal(await f.executar(eu('Oi')),false)
+ assert.equal(await f.executar(eu('e em MG?',iphone)),'aceito')
+ assert.equal(f.envios.length,2)
+ for(const x of f.eventos.slice(1,4)){assert.equal(x.autor,'552190000001');assert.deepEqual(x.presentes,['552190000001'])}
+ assert.deepEqual(sinais,[])
+ assert.equal(f.relay.reservar(eu('fixture','B'.repeat(32))),false) // eco do texto já enviado
+ for(const id of [api,'3EB0'+'A'.repeat(28)])assert.equal(f.relay.reservar(eu('Aviso automático',id)),false)
+ assert.equal(f.relay.reservar(eu('Oi',android,{remoteJid:outro})),false)
+ assert.equal(f.relay.reservar(eu('LicitaForce: status')),false)
+ assert.deepEqual(sinais,['ignorada_automatica_ou_whatsapp_web','ignorada_automatica_ou_whatsapp_web'])
+ const p=f.padrao
+ const tres=fixture({conversaLivre:true,proprioNumero:true,grupos:[{...p,size:3,participants:[...p.participants,m('5521990000003')]}]})
+ assert.equal(await tres.executar(eu('Oi')),false);assert.deepEqual(tres.eventos,[])
+ const desligado=fixture({conversaLivre:true,diagnosticar:(...a)=>sinais.push(a[0])})
+ assert.equal(desligado.relay.reservar(eu('Oi')),false)
+ assert.equal(sinais.at(-1),'ignorada_numero_do_assistente')
 })
 test('valida audiência completa duas vezes e mantém serviço separado sem omitir a lista',async()=>{
  const f=fixture()

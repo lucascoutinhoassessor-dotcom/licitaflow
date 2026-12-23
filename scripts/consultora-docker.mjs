@@ -88,21 +88,24 @@ const marcadorConsultora = /^(?:@?licitaforce|\/?ia)(?:[\s,:!?-]+|$)/i
 const conversaCentral = /^(?:tem edit(?:al|ais) de |(?:e )?at[eé]\s+(?:R\$\s*)?\d)/iu
 const grupoCentral = /^[0-9-]{10,60}@g\.us$/
 const idEvento = /^[\w-]{4,128}$/
+// Mensagens digitadas no celular (Android e iPhone). As enviadas pela Evolution ou pelo WhatsApp Web
+// começam com 3EB0 e não se distinguem entre si: nunca são tratadas como pergunta.
+const idCelular = /^(?:3A[0-9A-F]{18}|(?!3E)[0-9A-F]{32})$/i
 const foneCentral = v => typeof v === 'string' && /^(55\d{10,11})(?::\d+)?@s\.whatsapp\.net$/.exec(v)?.[1]
 const numeroBr = v => typeof v === 'string' && /^55\d{10,11}$/.test(v) ? numero(v) : ''
 const idMembro = p => [p.id,p.jid,p.lid,p.phoneNumber].filter(x=>typeof x==='string'&&x.length<=120)
 
-export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,conversaLivre=false,agora=Date.now,diagnosticar=()=>{}}) {
+export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,conversaLivre=false,proprioNumero=false,agora=Date.now,diagnosticar=()=>{}}) {
   const service = numeroBr(servico)
   if (!grupoCentral.test(grupo??'') || !service || !/^[a-f0-9]{64}$/.test(token??'') ||
       ![consultar,identidade,chamar,enviar,agora].every(f=>typeof f==='function')) return null
 
-  const ids = new Map(), acks = new Map()
+  const ids = new Map(), acks = new Map(), enviados = new Map()
   function expirar() {
     const t = agora()
-    for(const m of [ids,acks]) for(const [id,v] of m) if(v.expira<=t)m.delete(id)
+    for(const m of [ids,acks,enviados]) for(const [id,v] of m) if(v.expira<=t)m.delete(id)
   }
-  async function verificar(autorIds) {
+  async function verificar(autorIds,proprio) {
     const conta = await identidade()
     if (numeroBr(foneCentral(conta))!==service) return null
     const info = await consultar(grupo)
@@ -115,7 +118,8 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
     })
     if (pessoas.some(p=>!p) || new Set(pessoas.map(p=>p.numero)).size!==2) return null
     const contas = pessoas.filter(p=>p.numero===service)
-    const autores = pessoas.filter(p=>p.aliases.some(id=>autorIds.includes(id)))
+    // O dono do número conectado conversa em nome do único cliente autorizado deste grupo de duas pessoas.
+    const autores = pessoas.filter(p=>proprio?p.numero!==service:p.aliases.some(id=>autorIds.includes(id)))
     if (contas.length!==1 || autores.length!==1 || autores[0].numero===service) return null
     return {autor:autores[0].numero,presentes:[autores[0].numero],
       audiencia_grupo:pessoas.map(p=>p.numero).sort(),numero_servico:service}
@@ -130,6 +134,14 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
       const texto=dados?.message?.conversation??dados?.message?.extendedTextMessage?.text
       if(ev.event!=='messages.upsert'||typeof texto!=='string')return false
       if(marcadorCentral.test(texto)||conversaCentral.test(texto.trim()))return true
+      if(dados.key.fromMe===true) {
+        expirar()
+        if(!texto.trim()||enviados.has(texto.trim())||marcadorConsultora.test(texto.trim()))return false
+        const celular=idCelular.test(dados.key.id??'')
+        if(proprioNumero&&conversaLivre&&celular)return true
+        try { diagnosticar(celular?'ignorada_numero_do_assistente':'ignorada_automatica_ou_whatsapp_web') } catch {}
+        return false
+      }
       // Só neste grupo exato, de duas pessoas: toda mensagem de texto do cliente é conversa,
       // menos o chamado explícito da Consultora. As próprias respostas nunca voltam ao assistente.
       return conversaLivre&&dados.key.fromMe===false&&!!texto.trim()&&!marcadorConsultora.test(texto.trim())
@@ -153,6 +165,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
         return true
       }
       // Diagnostico apenas por etapa. Nunca registrar mensagem, numero, token, URL ou ID.
+      const proprio=proprioNumero&&conversaLivre&&k.fromMe===true&&idCelular.test(k.id??'')
       const parar=(etapa,http)=>{
         try { diagnosticar(etapa, http) } catch {}
         return false
@@ -160,14 +173,14 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
       const classificar=e=>/^(?:HTTP )([1-5][0-9]{2})$/.exec(e?.message??'')?.[1]
       const verificarComSinal=async(autorIds,etapa)=>{
         try {
-          return await verificar(autorIds) || parar(etapa)
+          return await verificar(autorIds,proprio) || parar(etapa)
         } catch(e) { return parar(etapa, classificar(e)) }
       }
       const chamarComSinal=async(tipo,corpo)=>{
         try { return await cmd(tipo,k.id,corpo) }
         catch(e) { return parar(tipo+'_http',classificar(e)) }
       }
-      if (k.fromMe!==false || !idEvento.test(k.id??'') ||
+      if ((k.fromMe!==false&&!proprio) || !idEvento.test(k.id??'') ||
           !Number.isFinite(Number(d.messageTimestamp)) || Math.abs(Number(d.messageTimestamp)*1000-agora())>300000)
         return parar('evento_invalido')
       if (ids.has(k.id)) return false
@@ -195,6 +208,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
       if(validar===false)return false
       if(validar?.ok!==true)return parar('envio_nao_autorizado')
       let resultado_envio='desconhecido', id
+      enviados.set(r.texto.trim(),{expira:agora()+600000})
       try {
         const resposta=await enviar('message/sendText/'+instancia,{number:grupo,text:r.texto})
         if(resposta?.key?.remoteJid===grupo&&resposta.key.fromMe===true){
@@ -211,7 +225,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
 }
 
 export function selecionarEventoConsultora(ev, relay) {
-  if (relay?.reservar(ev)) return {grupo:ev.data.key.remoteJid, executar:()=>relay.atender(ev)}
+  if (relay?.reservar(ev)) return {grupo:ev.data.key.remoteJid, central:true, executar:()=>relay.atender(ev)}
   const d=extrair(ev)
   return d?{grupo:d.grupo,executar:(legado=atender)=>legado(d)}:null
 }
@@ -228,6 +242,7 @@ function relayConfigurado(env=process.env) {
     // Evolution 2.3.8 não exporta o recibo individual de grupo; não assinar MESSAGES_UPDATE.
     recibosIndividuais:false,
     conversaLivre:env.LF_PONTE_CENTRAL_CONVERSA==='1',
+    proprioNumero:env.LF_PONTE_CENTRAL_PROPRIO==='1',
     diagnosticar:(etapa,http)=>console.info('Central WhatsApp:',etapa,http??''),
     enviar:evo,
     chamar:(body,token)=>json(api,{method:'POST',headers:{'content-type':'application/json','x-central-pilot':token},
@@ -260,7 +275,8 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
       const d=selecionarEventoConsultora(JSON.parse(Buffer.concat(partes).toString()),relay)
       res.writeHead(200).end('ok')
       if (!d) return
-      const f=(filas.get(d.grupo) || Promise.resolve()).then(()=>d.executar()).catch(e=>console.warn('Falha ao responder',e.name))
+      if (d.central) console.info('Central WhatsApp:','recebida')
+      const f=(filas.get(d.grupo) || Promise.resolve()).then(()=>d.executar()).then(r=>{if(d.central&&r==='aceito')console.info('Central WhatsApp:','respondida')}).catch(e=>console.warn('Falha ao responder',e.name))
       filas.set(d.grupo,f)
       await f
       if (filas.get(d.grupo)===f) filas.delete(d.grupo)

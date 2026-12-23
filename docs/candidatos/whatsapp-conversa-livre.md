@@ -28,6 +28,16 @@ Evolução do piloto do #244. Continua restrita a Oportunidades, ao grupo exato 
 4. Atualizar `consultora.mjs` no computador da ponte com `scripts/consultora-docker.mjs`, incluir
    `LF_PONTE_CENTRAL_CONVERSA=1` em `.env.consultora` e rodar `docker compose up -d --no-deps consultora`.
 
+## Escrever pelo próprio número conectado (opcional)
+
+`LF_PONTE_CENTRAL_PROPRIO=1` faz a ponte aceitar também o que o dono digita **no celular** do número
+conectado. A conversa conta como do único cliente autorizado do grupo (mesma cota e permissões), e o
+servidor recebe esse cliente como autor. Só vale no grupo exato de duas pessoas. Respostas do
+assistente, avisos automáticos e WhatsApp Web têm o mesmo tipo de identificador e são ignorados.
+
+A ponte registra, sem conteúdo nem números, `recebida`, `respondida` ou o motivo de ter ignorado:
+`docker compose logs --since 30m consultora`.
+
 Para voltar atrás: retirar `LF_PONTE_CENTRAL_CONVERSA` ou revogar no Master.
 
 ## O que não resolve
