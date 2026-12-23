@@ -13,6 +13,7 @@ const ferramentasConhecidas=['oportunidades','edital','precos','pca']
 
 // Serviço de aplicação: recebe o envelope já verificado pelo callback existente.
 import { FALAS, interpretarConversa } from './centralConversa.mjs'
+import { ASSUNTOS_WHATSAPP, formatarDadosEmpresa } from './centralDadosEmpresa.mjs'
 
 export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatalogo = pesquisarCentralCatalogo,
   fetcher = fetch, agora = Date.now, versao, registrarModelo, umaTentativaModelo = false, perfilCotaGratuita, pilotoOportunidades=false, envPca = ambientePca() } = {}) {
@@ -54,10 +55,18 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const buscaAnterior=anterior?.filtros?.oportunidades
     const conversa=pilotoOportunidades&&!planoReferencia?interpretarConversa(pergunta,{
       temBusca:!!buscaAnterior,aguardaTermo:buscaAnterior?.confirmacao_pendente===true}):null
+    // Dados da empresa: o banco decide pela pessoa da pergunta e pela liberação do Master. Sem
+    // liberação (ou sem a função instalada), segue o encaminhamento ao painel, como antes.
+    const interno=conversa?.plano?.modo==='privado'&&ASSUNTOS_WHATSAPP.includes(conversa.plano.assunto)?conversa.plano:null
+    const lerDados=()=>chamar('central_whatsapp_dados',{p_interacao,p_assunto:interno.assunto,p_filtro:interno.filtro??null}).catch(()=>null)
+    const dado=interno?await lerDados():null
+    const textoDados=formatarDadosEmpresa(dado)
+    const falaLocal=conversa?.fala??textoDados??(interno?.assunto==='plataforma'
+      ?dado?.estado==='nao_liberado'?FALAS.plataformaRestrita:FALAS.dadosIndisponiveis:null)
     const planoLocal=conversa?.plano??planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
     let config, perfil=perfilCotaGratuita
     const fonteExclusiva=typeof perfilCotaGratuita==='function'?perfilCotaGratuita:null
-    if(!planoLocal&&!conversa?.fala)try {
+    if(!planoLocal&&!falaLocal)try {
       if(fonteExclusiva){
         const r=await fonteExclusiva(escopo)
         config=r?.config;perfil=r?.perfil
@@ -115,7 +124,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const planejamentoSeguro=config&&perfilCotaGratuita!==undefined?criarPlanejamentoGratuito({config,perfil,revalidarCredencial:fonteExclusiva?async()=>{const atual=await fonteExclusiva(escopo);return atual?.perfil?.impressao===perfil.impressao&&atual.perfil.projeto_ref===perfil.projeto_ref}:undefined,interacao:p_interacao,chamar,fetcher:comPrazo,signal,registrarModelo,agora}):planejamento
     let consultado=false, planejou=!!planoLocal
     const planejarModelo=async pedido=>{const p=await planejamentoSeguro(pedido);planejou=true;return p}
-    let r=conversa?.fala?{codigo:'conversa',texto:conversa.fala}:(planoLocal||config)?await executarOrquestrador({pergunta,escopo,anterior,agora:agora(),
+    let r=falaLocal?{codigo:'conversa',texto:falaLocal}:(planoLocal||config)?await executarOrquestrador({pergunta,escopo,anterior,agora:agora(),
       planejar:planoLocal?async()=>planoLocal:planejarModelo, atualizar:async({tool})=>tool&&!await consultaOk(tool)?null:
        {escopo,ativo:true,participante:true,canal:true,plano:true,limiteRestante:3,ferramentas},
       contaConsulta:({ferramentas})=>selar(ferramentas),
@@ -159,7 +168,9 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     if(pilotoOportunidades&&!consultado&&((r.codigo==='indisponivel'&&!planejou)||(r.codigo==='esclarecer'&&!planoLocal&&!r.memoria)))
       r={codigo:'conversa',texto:FALAS.naoEntendi}
     if(!usadas.length&&!await selar([r.ferramentaEsclarecimento??ferramentas[0]],'resposta'))return null
-    const validar=async()=> (await Promise.all(usadas.map(consultaOk))).every(Boolean)
+    // Liberação desligada no meio do caminho impede a entrega.
+    const validar=async()=> (await Promise.all([...usadas.map(consultaOk),
+      ...(textoDados?[lerDados().then(d=>d?.estado==='consultado')]:[])])).every(Boolean)
     if(r.codigo==='negado'||!await validar())return null
     if(r.codigo==='indisponivel'||r.codigo==='parcial')await marco('falha_processamento').catch(()=>false)
     const fase = consultado ? 'consulta_executada' : 'resposta_sem_consulta'

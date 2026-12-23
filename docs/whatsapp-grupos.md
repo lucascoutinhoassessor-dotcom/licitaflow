@@ -105,3 +105,11 @@ Em Master → WhatsApp e grupos, selecione a empresa em Consultora no grupo. Ati
 - Uma pergunta é ignorada se houver participante desconhecido, grupo pausado, conta suspensa, teste encerrado, limite esgotado ou autorização ausente. A consultora usa a IA dos agentes com as liberações existentes. Quando a IA falha, tenta mostrar dados diretamente. As exigências vêm de trechos conferidos do Leitor ligados a processos ativos. Minutas precisam de revisão.
 - Para restaurar a ponte no PC, copie scripts/consultora-compose.yml para docker-compose.override.yml junto ao Compose do LicitaForce e scripts/consultora-docker.mjs para consultora.mjs. Preserve o arquivo local .env.consultora com CONSULTORA_TOKEN (32 bytes aleatórios em hexadecimal). Só a impressão digital SHA-256 da cadeia hexadecimal fica em consultora_ponte.assinatura. Nunca versione credenciais.
 - Rode docker compose up -d --no-deps consultora. O serviço usa a rede interna sem publicar porta, habilita MESSAGES_UPSERT, desmarca groupsIgnore e recusa substituir webhooks alheios. A verificação de participantes usa a lista atual da Evolution e os números da empresa, do administrador e do aparelho conectado. Se o número ou o grupo mudar, confira o vínculo e as permissões antes de reativar.
+
+## Dados da empresa no assistente do grupo individual
+
+Certidões, agenda, processos e finanças respondem no WhatsApp só depois de aplicar
+`docs/candidatos/whatsapp-dados-empresa.sql` e ligar cada assunto em Master → WhatsApp e grupos →
+Dados da empresa no WhatsApp. Cada assunto nasce desligado, vale para a pessoa autorizada naquela empresa e
+continua sujeito ao plano. Finanças exige dono ou administrador. Tudo é somente leitura.
+A contagem de empresas do LicitaForce responde apenas a administradores da plataforma.

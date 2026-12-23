@@ -11,7 +11,7 @@ export function formatarResumoDm(r){
   const inicio='O Radar tem '+quantidade(r.total,'recomendação aberta','recomendações abertas')+'. '+r.encerrando_amanha+' encerrando amanhã.'
   const itens=Array.isArray(r.lista)?r.lista.slice(0,3):[]
   const linhas=itens.flatMap(x=>{
-    const url=typeof x?.controle==='string'?links(x.controle)?.oficial:null
+    const url=typeof x?.controle==='string'?links(x.controle)?.app:null
     const texto=typeof x?.titulo==='string'?x.titulo.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120):''
     return url&&texto&&!/https?:|www\.|@/i.test(texto)?['• '+texto+'\n'+url]:[]
   })
