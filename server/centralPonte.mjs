@@ -83,7 +83,7 @@ export function criarRoteadorCentral({chamar,segredo,fetcher=fetch,pesquisarCata
    if(!ator||typeof b.pergunta!=='string'||!b.pergunta.trim()||b.pergunta.length>1200||!Array.isArray(b.presentes)||
       !b.presentes.some(n=>numero(n)===numero(b.autor))||!b.presentes.every(n=>a.numeros.some(x=>numero(x)===numero(n))))return ignorar()
    const motor=motorServidor({segredo,fetcher,pesquisarCatalogo,chamar,perfilCotaGratuita,pilotoOportunidades:!!revisaoPiloto})
-   const r=await motor({entrada:{grupo:a.grupo,instancia:a.instancia,evento:b.evento,pergunta:b.pergunta,ator},canal:rota.canal,
+   const r=await motor({entrada:{grupo:a.grupo,instancia:a.instancia,evento:b.evento,pergunta:b.pergunta,ator,...(typeof b.citada==='string'?{citada:b.citada.slice(0,1500)}:{})},canal:rota.canal,
       chamar:operacao,signal:AbortSignal.timeout(48000)})
    if(!r||!await r.validar()||!await r.marco('resposta_gerada')||!await r.marco('envio_solicitado')||!await r.validar())return ignorar()
    const texto=rota.tom==='formal'?r.texto.replace(/^Achei /,'Localizei '):r.texto

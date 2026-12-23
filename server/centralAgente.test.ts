@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, ocultarPessoais } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, ocultarPessoais, trechosDoEdital } from './centralAgente.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
 const ctx = () => ({ agora: Date.now(), pergunta: 'oi', interacao: 'i1', estado: { msgs: [], itens: [], seq: 0, pendente: null }, perfil: {}, assuntos: new Set(),
@@ -39,5 +39,22 @@ describe('conversa da Consultora no WhatsApp', () => {
   it('abre mensagens temporárias', () => {
     expect(abrirMensagem({ ephemeralMessage: { message: { conversation: 'oi' } } })).toEqual({ conversation: 'oi' })
     expect(abrirMensagem({ conversation: 'oi' })).toEqual({ conversation: 'oi' })
+  })
+})
+
+describe('edital e falhas da IA', () => {
+  it('escolhe os trechos do tema, com página e dentro do limite', () => {
+    const texto = '[Página 1]\nObjeto e preâmbulo. ' + 'x '.repeat(900) + '\n[Página 2]\nHabilitação: certidão do FGTS, CNDT e atestado.\n'
+    const r = trechosDoEdital([{ titulo: 'Edital', texto }, { titulo: 'Escaneado' }], 'habilitacao')
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ documento: 'Edital', pagina: 2 })
+    expect(trechosDoEdital([{ titulo: 'E', texto: ('certidão ' + 'y'.repeat(1191)).repeat(40) }], 'habilitacao').reduce((n: number, t: { texto: string }) => n + t.texto.length, 0)).toBeLessThanOrEqual(14_000)
+  })
+  it('classifica a falha sem repassar a mensagem do provedor', () => {
+    expect(motivoDaFalha({ cota: true, message: 'x' })).toBe('ia_limite_provedor')
+    expect(motivoDaFalha({ sobrecarga: true, message: 'Nenhuma IA da fila respondeu agora. Groq: limite por minuto' })).toBe('ia_limite_provedor')
+    expect(motivoDaFalha({ sobrecarga: true, message: 'alta demanda' })).toBe('ia_ocupada')
+    expect(motivoDaFalha({ recusada: true, message: 'x' })).toBe('ia_chave_recusada')
+    expect(motivoDaFalha(undefined)).toBe('ia_erro')
   })
 })

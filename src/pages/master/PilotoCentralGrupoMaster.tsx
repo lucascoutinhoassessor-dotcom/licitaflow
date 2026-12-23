@@ -28,7 +28,10 @@ const etapas:Record<string,string>={respondida:'respondida',repetida:'repetida, 
   ignorado:'ignorada (mensagem do sistema ou sem texto)',limite:'recusada: limite do dia ou ajuste pendente',falha:'falhou ao consultar ou enviar',
   audiencia_inicial:'recusada: o grupo precisa ter só a pessoa e o número do assistente',acesso_http:'recusada: autorização do grupo inativa',
   acesso_nao_confirmado:'recusada: autorização do grupo inativa',evento_invalido:'descartada: chegou atrasada mais de uma hora',
-  desligado:'recusada: WhatsApp desligado no Master',envio_desconhecido:'enviada sem confirmação do WhatsApp'}
+  desligado:'recusada: WhatsApp desligado no Master',envio_desconhecido:'enviada sem confirmação do WhatsApp',
+  ia_respondeu:'resposta escrita pela IA',ia_limite_mensal:'IA não usada: limite mensal da conexão ou outra cota atingida',
+  ia_limite_provedor:'IA falhou: limite ou crédito no provedor',ia_ocupada:'IA falhou: provedor sobrecarregado',ia_demorou:'IA falhou: demorou demais',
+  ia_chave_recusada:'IA falhou: chave recusada pelo provedor',ia_sem_texto:'IA falhou: resposta vazia',ia_erro:'IA falhou: erro no provedor'}
 
 /** O que impede o assistente de responder agora, em ordem de quem resolve primeiro. */
 export function motivosParado(a:Assistente,vista?:Vista) {

@@ -46,6 +46,7 @@ const avisos = {
   // O banco recusa sem dizer o motivo; o aviso não pode afirmar que foi o limite.
   limite: 'Não pude responder: ou o limite de perguntas de hoje acabou, ou falta um ajuste no assistente. Veja o motivo em Master → WhatsApp e grupos, no quadro Assistente deste grupo.',
   midia: 'Por aqui eu ainda leio só mensagens de texto. Pode me escrever o que você precisa?',
+  analisando: 'Só um instante, estou analisando para te responder. 🔎',
   falha: 'Recebi sua mensagem, mas a consulta falhou. Tente de novo em alguns minutos.',
 }
 
@@ -61,6 +62,13 @@ export function abrirMensagem(m) {
   }
   return m
 }
+/** Texto da mensagem que a pessoa citou ao responder. */
+export function textoCitado(data) {
+  const c = [data?.message?.extendedTextMessage?.contextInfo, data?.contextInfo].find((x) => x?.quotedMessage)
+  const m = abrirMensagem(c?.quotedMessage)
+  const t = m?.conversation ?? m?.extendedTextMessage?.text
+  return typeof t === 'string' && t.trim() ? t.replaceAll(MARCA_SISTEMA, '').trim().slice(0, 1500) : null
+}
 const midia = (m) => ['audioMessage', 'imageMessage', 'videoMessage', 'documentMessage', 'stickerMessage'].find((k) => m?.[k])
 
 // A mesma mensagem pode ser entregue mais de uma vez, inclusive a instâncias diferentes do site.
@@ -73,7 +81,7 @@ function repetida(id, t) {
   return false
 }
 
-export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, fetcher = fetch, pesquisarCatalogo, obterChave, agora = Date.now, registrar = console.info }) {
+export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, fetcher = fetch, pesquisarCatalogo, obterChave, avisarApos = 7000, agora = Date.now, registrar = console.info }) {
   const instancia = typeof ev?.instance === 'string' ? ev.instance : ''
   if (!servico || !instanciaOk.test(instancia) || !iguais(senha, senhaWhatsappDireto(servico, instancia)))
     return { status: 403, json: { error: 'Não autorizado' } }
@@ -113,8 +121,13 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
       },
       diagnosticar: (etapa, http) => { motivo ??= etapa; sinal(etapa, http) },
       chamar: async (body) => {
-        if (body.tipo === 'pergunta') pergunta = body
-        return central(body)
+        if (body.tipo !== 'pergunta') return central(body)
+        const citada = textoCitado(ev.data)
+        pergunta = citada ? { ...body, citada } : body
+        // Demorou: avisa uma vez que a pergunta aceita está em andamento. A resposta só sai depois deste aviso.
+        let aviso = null
+        const relogio = setTimeout(() => { if (reservada) aviso = api(`message/sendText/${inst}`, { number: body.grupo, text: avisos.analisando }).catch(() => null) }, avisarApos)
+        try { return await central(pergunta) } finally { clearTimeout(relogio); await aviso }
       },
     })
     async function central(body) {

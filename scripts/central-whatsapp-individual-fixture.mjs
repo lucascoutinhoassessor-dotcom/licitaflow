@@ -33,7 +33,7 @@ const honrarUma=async (path,opt,serv=true)=>{
 let catalogo=0
 const compra={controle:'12345678000190-1-000001/2026',objeto:'Equipamentos de informática',uf:'RJ',orgao:'Ente local',valor:4500}
 const buscasLivres=[]
-let livre=false, porCanalDireto=null, roteiro=[], erroRoteiro=null, iaFora=false, receberDireto=null
+let livre=false, porCanalDireto=null, roteiro=[], erroRoteiro=null, iaFora=false, demora=0, falhas=[], editalPdf=null, envios=null, receberDireto=null
 const pedidosIA=[], ambienteIA={CREDENCIAIS_CHAVE:'c'.repeat(64)}
 const pesquisarCatalogo=async ({a:acesso,f})=>{
  if(livre){assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);buscasLivres.push(f);return {lista:[compra],total:1,parcial:false,catalogo:true}}
@@ -245,17 +245,24 @@ try{
   await q("update licitaflow_central.assistentes set limite_diario=limite_diario+3 where empresa_id=$1",[a.empresa])
   const ambiente=ambienteIA
   const linha={ativo:true,url:'https://zap.teste.invalid',instancia,chave_cifrada:cifrar('chave-evolution-teste',{...process.env,...ambiente})}
-  const enviados=[];let membros=[{id:jid(numero)},{id:jid(numeroServico)}]
+  const enviados=[];envios=enviados;let membros=[{id:jid(numero)},{id:jid(numeroServico)}]
   const viaEvolution=async (url,opt)=>{
    const u=new URL(url)
    if(u.hostname==='teste.invalid'&&u.pathname==='/rest/v1/whatsapp_config')return Response.json([linha])
    if(u.hostname==='generativelanguage.googleapis.com'){
     assert.equal(opt.headers['x-goog-api-key'],'chave-gemini-de-teste-0001');pedidosIA.push(opt.body)
+    if(demora)await new Promise(r=>setTimeout(r,demora))
+    if(falhas.length)return falhas.shift()()
     if(iaFora)return Response.json({error:{message:'overloaded'}},{status:503})
     // Cada passo do roteiro é o texto final ou as ferramentas que a IA pediria, vendo o que recebeu.
     let passo=roteiro.shift();try{if(typeof passo==='function')passo=passo(JSON.parse(opt.body))}catch(e){erroRoteiro=e;throw e}
     assert.ok(passo,'IA chamada fora do roteiro')
     return Response.json({modelVersion:'gemini-3.8-flash',candidates:[{finishReason:'STOP',content:{role:'model',parts:typeof passo==='string'?[{text:passo}]:passo.map(([name,args])=>({functionCall:{name,args}}))}}],usageMetadata:{promptTokenCount:50,candidatesTokenCount:20}})
+   }
+   if(u.hostname.endsWith('pncp.gov.br')&&editalPdf){
+    if(u.pathname.endsWith('/arquivos'))return Response.json([{titulo:'Edital',tipoDocumentoNome:'Edital',url:'https://pncp.gov.br/arq/1',statusAtivo:true}])
+    if(u.pathname==='/arq/1')return new Response(editalPdf)
+    return Response.json({objetoCompra:'x'})
    }
    if(u.hostname!=='zap.teste.invalid')return fetcher(url,opt)
    assert.equal(opt.headers.apikey,'chave-evolution-teste')
@@ -449,6 +456,33 @@ try{
   // Dado pessoal vai oculto; senha não vai.
   roteiro=['Anotado.'];await porCanalDireto('meu cpf é 123.456.789-00 e o email x@y.com');assert.doesNotMatch(pedidosIA.at(-1),/456\.789|x@y\.com/)
   const antes=pedidosIA.length;await porCanalDireto('minha senha: abacaxi');assert.equal(pedidosIA.length,antes)
+  // Edital ainda não lido: abre os documentos oficiais na hora, a partir da mensagem citada.
+  {
+   const {PDFDocument}=await import('pdf-lib'),pdf=await PDFDocument.create(),pagina=pdf.addPage()
+   pagina.drawText('8. HABILITACAO. Certidao de regularidade do FGTS, CNDT e atestado de capacidade tecnica.',{x:20,y:700,size:9})
+   pagina.drawText('Balanco patrimonial do ultimo exercicio e contrato social atualizado.',{x:20,y:680,size:9})
+   editalPdf=await pdf.save()
+   const ev=seguir('nessa oportunidade, quais são as documentações exigidas?')
+   ev.data.message={extendedTextMessage:{text:'nessa oportunidade, quais são as documentações exigidas?',contextInfo:{quotedMessage:{conversation:'1 resultado para RJ\nhttps://licitaforce.com.br/app/oportunidades/99999999000199/2026/7'}}}}
+   roteiro=[c=>{assert.match(c.systemInstruction.parts[0].text,/citando esta mensagem[^]*99999999000199/);return [['ler_edital',{link:'https://licitaforce.com.br/app/oportunidades/99999999000199/2026/7',tema:'habilitacao'}]]},
+    c=>{const [r]=resultado(c);assert.equal(r.lido,true);assert.equal(r.trechos[0].pagina,1);assert.match(r.trechos[0].texto,/FGTS[^]*Balanco/);return 'Precisa de FGTS, CNDT e atestado (pág. 1).\n'+r.link}]
+   const r=await receberDireto(ev);if(erroRoteiro)throw erroRoteiro
+   assert.match(r.texto,/FGTS, CNDT[^]*oportunidades\/99999999000199\/2026\/7/)
+  }
+  // Demora: um aviso, depois a resposta. Resposta rápida não gera aviso.
+  {
+   demora=7600;roteiro=['Pronto, analisei.'];const n=envios.length
+   await porCanalDireto('compara as opções pra mim');demora=0
+   assert.equal(envios.length,n+2);assert.match(envios[n],/estou analisando/);assert.match(envios[n+1],/Pronto, analisei/)
+  }
+  // Soluço do provedor depois da consulta e resposta vazia: tenta de novo. Queda total: entrega o que achou.
+  const vazia=()=>Response.json({candidates:[{finishReason:'MALFORMED_FUNCTION_CALL',content:{}}]})
+  falhas=[vazia];roteiro=['Agora foi.'];assert.match((await porCanalDireto('tudo bem?')).texto,/Agora foi/)
+  roteiro=[()=>{falhas=[()=>Response.json({error:{message:'overloaded'}},{status:503})];return [['buscar_oportunidades',{termo:'toner'}]]},'Achei uma opção.']
+  assert.match((await porCanalDireto('procura toner')).texto,/Achei uma opção/)
+  roteiro=[()=>{iaFora=true;return [['buscar_oportunidades',{termo:'toner'}]]}]
+  assert.match((await porCanalDireto('procura toner')).texto,/^Encontrei 1 licitação:[^]*oportunidades\/12345678000190\/2026\/1/)
+  assert.ok((await grupoMaster()).recebidas.some(r=>r.etapa==='ia_ocupada'))
   // IA fora do ar: o que é comum segue pelas regras; o resto recebe um aviso natural.
   iaFora=true
   assert.match((await porCanalDireto('boa tarde')).texto,/Olá!/)
