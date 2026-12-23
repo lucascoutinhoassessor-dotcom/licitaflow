@@ -346,12 +346,25 @@ async function conversarComFerramentas({ propria, sistema, mensagens, anexos = [
   const primeira = propria.servico ? { r: await rodada({ ...base, modelo: m0, historico }), modeloUsado: m0 }
     : await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa, modelosPermitidos: propria.modelosPermitidos, ...(prazoTotal ? { prazoTotal } : {}) }, async (mm) => ({ r: await rodada({ ...base, modelo: mm, historico }) }))
   const uso = { ...primeira.r.uso }
-  const modelo = primeira.modeloUsado
+  let modelo = primeira.modeloUsado
   let r = primeira.r
   const acoes = []
   const links = []
   const oportunidades = []
   let abrir = null
+  // Nas rodadas seguintes os dados já foram consultados: um soluço do provedor ganha mais uma tentativa.
+  const continuar = async (semFerramentas) => {
+    try { return await rodada({ ...base, modelo, historico, semFerramentas }) } catch (e) {
+      const outro = e.cota ? (propria.modelosPermitidos ?? []).find((m) => m !== modelo) : modelo
+      if (!encerrar || !e.sobrecarga || e.tempo || !outro) throw e
+      await new Promise((ok) => setTimeout(ok, pausa ?? 1200))
+      modelo = outro
+      return rodada({ ...base, modelo, historico, semFerramentas })
+    }
+  }
+  // Resposta vazia (sem texto e sem ferramenta) acontece no Gemini; repetir costuma resolver.
+  const vazia = () => encerrar && !r.texto && !r.chamadas.length
+  if (vazia()) { r = await continuar(false); uso.entrada += r.uso.entrada; uso.saida += r.uso.saida }
   for (let passo = 0; passo < maxPassos && r.chamadas.length; passo++) {
     const resultados = []
     for (const c of r.chamadas.slice(0, 6)) {
@@ -374,8 +387,10 @@ async function conversarComFerramentas({ propria, sistema, mensagens, anexos = [
       resultados.push({ ...c, resultado })
     }
     historico.push(...r.guardar(resultados))
-    r = await rodada({ ...base, modelo, historico, semFerramentas: encerrar && passo === maxPassos - 1 })
+    const ultima = encerrar && passo === maxPassos - 1
+    r = await continuar(ultima)
     uso.entrada += r.uso.entrada; uso.saida += r.uso.saida
+    if (vazia()) { r = await continuar(ultima); uso.entrada += r.uso.entrada; uso.saida += r.uso.saida }
   }
   return { texto: r.texto, uso, acoes, abrir, links, oportunidades, modelo, trocouModelo: modelo !== m0 ? modelo : null, pendente: null }
 }

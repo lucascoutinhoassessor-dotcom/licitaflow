@@ -135,4 +135,8 @@ uma falha. Sem IA, sem limite ou com falha, as regras locais respondem ao que é
   mensagens no Master. Sem ele, a memória é curta e as ações ficam indisponíveis.
 - **Nada em silêncio:** mensagem do computador, temporária ou atrasada até uma hora é respondida; áudio e arquivo recebem
   um pedido para escrever. Textos do sistema levam um sinal invisível, para ele não responder a si mesmo.
+- **Edital:** se o Leitor ainda não leu, os documentos do PNCP são abertos na hora e só os trechos do assunto vão para a
+  IA, com a página. PDF escaneado não é lido por aqui, e a resposta diz isso.
+- **Espera:** passou de 7 segundos, o grupo recebe um aviso de que a análise está em andamento.
+- **Falha da IA:** o Master mostra o motivo (limite do provedor, sobrecarga, demora, chave ou resposta vazia).
 - **Ainda não:** grupos com mais de duas pessoas, áudio, concorrentes, fornecedores, metas e preços por descrição.

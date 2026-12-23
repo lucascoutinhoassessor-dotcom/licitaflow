@@ -6,6 +6,7 @@ import { conversarIA } from './iaCliente.js'
 import {credencialGratuitaValida, criarPlanejamentoGratuito, planoPrecoDireto} from './centralCotaGratuita.mjs'
 import { buscarCompras, filtrarLinhas, lerFiltrosPreco, linhaDeCompra, precoValido, precosPorUnidade } from './precos.js'
 import { pesquisarCentralCatalogo } from './centralCatalogo.mjs'
+import { comHostAlternativoPncp } from './pncpHost.js'
 import { executarOrquestrador, planejarComSdk, projetarMemoriaDuravel } from './centralOrquestrador.mjs'
 
 const ferramentasConhecidas=['oportunidades','edital','precos','pca']
@@ -15,14 +16,14 @@ const ferramentasConhecidas=['oportunidades','edital','precos','pca']
 import { FALAS, interpretarConversa } from './centralConversa.mjs'
 import { SEGMENTO } from './centralIntencoes.mjs'
 import { ASSUNTOS_WHATSAPP, formatarDadosEmpresa } from './centralDadosEmpresa.mjs'
-import { FERRAMENTAS_WHATSAPP, abrirConversa, contemSegredo, conversarComAgente } from './centralAgente.mjs'
+import { FERRAMENTAS_WHATSAPP, abrirConversa, contemSegredo, conversarComAgente, lembrar, motivoDaFalha, resumirAchados } from './centralAgente.mjs'
 
 export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatalogo = pesquisarCentralCatalogo,
   fetcher = fetch, agora = Date.now, versao, registrarModelo, umaTentativaModelo = false, perfilCotaGratuita, pilotoOportunidades=false, envPca = ambientePca() } = {}) {
   if(typeof bancoAgentes!=='function'||!segredoAgentes)throw new TypeError('Configuração do motor ausente')
 
   return async ({entrada,canal,chamar,signal})=>{
-    const {ator,evento,grupo,instancia,pergunta}=entrada
+    const {ator,evento,grupo,instancia,pergunta,citada}=entrada
     const posicaoLink=String(pergunta??'').trim().match(/^repita o link oficial da (primeira|segunda|terceira) op[cç][aã]o[.!?]?$/iu)?.[1]?.toLowerCase()
     const turno=await chamar('central_abrir_turno',{p_evento:evento,p_ator:ator,p_grupo:grupo,p_instancia:instancia})
     if(!turno||!Array.isArray(turno.ferramentas))return null
@@ -61,7 +62,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       return {nome:e.razao_social,municipio:e.municipio,uf:e.uf,palavras:[...new Set(e.palavras_chave.map(x=>String(x??'').replace(/[;,]/g,' ').replace(/\s+/g,' ').trim()).filter(x=>x.length>1))].slice(0,10)}
     }
     const lerPalavras=async()=>(await lerEmpresa()).palavras
-    let consultado=false
+    let consultado=false, mostradas=[]
     const servicos={oportunidades:async({args})=>{
       let f=args
       if(args.termo===SEGMENTO){
@@ -71,6 +72,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       }
       const dado=await pesquisarCatalogo({a:{org_id:escopo.org,grupo},interacao:p_interacao,chamar,fetcher:comPrazo,f,agora:new Date(agora())})
       if(!dado||dado.refinar||dado.indisponivel)return {indisponivel:true}
+      if(Array.isArray(dado.lista))mostradas=dado.lista
       consultado ||= Array.isArray(dado.lista)&&Number.isSafeInteger(dado.total)
       return {...dado,escopo}
     },precos:async({args})=>{
@@ -107,11 +109,14 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     }}
     // Conversa individual: a IA ativa dos agentes conduz, com ferramentas e memória. As regras abaixo respondem
     // sozinhas quando não há IA, quando o limite dela acabou ou quando ela falha.
+    // O Master vê por que a IA não respondeu; só a etapa, nunca o conteúdo.
+    const sinalIA=p_etapa=>bancoAgentes('rpc/central_whatsapp_evento',{metodo:'POST',corpo:{p_grupo:grupo,p_etapa}}).catch(()=>null)
     let memoria=null, agente=null, reservou=false, iaFalhou=false
     if(pilotoOportunidades&&!planoReferencia){
       memoria=await abrirConversa({chamar,interacao:p_interacao,chaveLocal:JSON.stringify([escopo.org,escopo.empresa,canal,ator]),agora:agora()})
       const ia=contemSegredo(pergunta)?null:await chaveDosAgentes({banco:bancoAgentes,segredo:segredoAgentes,org:escopo.org}).catch(()=>null)
       reservou=!!ia&&await chamar('central_reservar_modelo',{p_interacao,p_provedor:ia.provedor,p_modelo:ia.modelo}).catch(()=>false)===true
+      if(ia&&!reservou)await sinalIA('ia_limite_mensal')
       if(reservou&&await chamar('central_fisica',{p_interacao,p_num:1,p_fim:false,p_http:null,p_motivo:null,p_uso:{}}).catch(()=>false)===true){
         const publicas=['oportunidades','precos','pca'].filter(f=>ferramentas.includes(f))
         const consultar=f=>async args=>{
@@ -119,17 +124,24 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
           try{const {escopo:_,...dado}=await servicos[f]({args});return dado}catch{return {indisponivel:true}}
         }
         const ctx={escopo,interacao:p_interacao,pergunta,agora:agora(),estado:memoria.estado,perfil:memoria.perfil,assuntos:new Set(),
-          empresa:await lerEmpresa().catch(()=>({palavras:[]})),dito:[pergunta,...memoria.estado.msgs.filter(m=>m.p==='u').map(m=>m.t)].join(' '),
+          empresa:await lerEmpresa().catch(()=>({palavras:[]})),citada,dito:[pergunta,citada??'',...memoria.estado.msgs.filter(m=>m.p==='u').map(m=>m.t)].join(' '),
           pesquisar:consultar('oportunidades'),precos:consultar('precos'),pca:consultar('pca'),banco:bancoAgentes,
+          edital:async controle=>{
+            const {prepararDocumentos}=await import('./agentes.js')
+            const buscar=comHostAlternativoPncp(fetcher), prazo=AbortSignal.any([signal,AbortSignal.timeout(20_000)])
+            return prepararDocumentos(controle,(url,op={})=>buscar(url,{...op,signal:op.signal?AbortSignal.any([prazo,op.signal]):prazo}))
+          },
           dados:(p_assunto,p_filtro)=>chamar('central_whatsapp_dados',{p_interacao,p_assunto,p_filtro:p_filtro??null}).catch(()=>null),
           agir:(p_tipo,p_dados)=>chamar('central_whatsapp_acao',{p_interacao,p_tipo,p_dados})}
-        const dita=await conversarComAgente({pergunta,ia,ctx,fetcher,signal,ferramentas:FERRAMENTAS_WHATSAPP.filter(f=>!f.usa||publicas.includes(f.usa))}).catch(()=>null)
+        let motivoIA='ia_sem_texto'
+        const dita=await conversarComAgente({pergunta,ia,ctx,fetcher,signal,ferramentas:FERRAMENTAS_WHATSAPP.filter(f=>!f.usa||publicas.includes(f.usa))}).catch(e=>{motivoIA=motivoDaFalha(e);return null})
+        await sinalIA(dita?'ia_respondeu':motivoIA)
         await chamar('central_fisica',{p_interacao,p_num:1,p_fim:true,p_http:dita?200:null,p_motivo:dita?null:'transporte',p_uso:dita?.uso??{}}).catch(()=>{})
         if(dita)await chamar('central_modelo_utilizado',{p_interacao,p_modelo:dita.modelo,p_entrada:dita.uso.entrada,p_saida:dita.uso.saida}).catch(()=>{})
         iaFalhou=!dita
         // Uma ação já executada é sempre informada, mesmo que a IA caia antes de escrever a resposta.
         const feito=ctx.executada?.feitos.length?'Pronto:\n'+ctx.executada.feitos.map(x=>'• '+x.nome+' ('+x.situacao+')').join('\n'):null
-        if(dita||feito||usadas.length)agente={texto:dita?.texto??feito??FALAS.instavel,assuntos:[...ctx.assuntos]}
+        if(dita||feito||usadas.length)agente={texto:dita?.texto??feito??resumirAchados(ctx.achados)??FALAS.instavel,assuntos:[...ctx.assuntos]}
       }
     }
     // Sem a IA: frases comuns são resolvidas aqui. O que sobrar segue para o planejador
@@ -240,6 +252,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       if(!await lerMemoria('preparar',filtrosDuraveis))return null
     }
     // Dados da empresa mostrados sem a IA não entram no histórico que ela lê.
+    if(memoria&&!agente)lembrar({estado:memoria.estado},mostradas.slice(0,5))
     if(memoria)await memoria.guardar(pergunta,textoDados?'[Mostrei os dados pedidos sobre '+interno.assunto+'.]':r.texto)
     return {interacao:p_interacao,texto:r.texto,assunto:r.assunto,filtro:r.filtro,validar,marco,confirmarMemoria:()=>lerMemoria('confirmar')}
   }
