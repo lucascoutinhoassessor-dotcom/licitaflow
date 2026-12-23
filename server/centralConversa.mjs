@@ -1,3 +1,5 @@
+import {assuntoInterno, corrigirEscrita, semCortesia} from './centralIntencoes.mjs'
+
 // Interpretação local da conversa do WhatsApp. Só propõe consultas do catálogo
 // público ou uma fala fixa: não lê dados, não autoriza nada e não chama modelos.
 // Retorna {plano} | {fala} | null. Com null, quem chama decide se usa o planejador de IA.
@@ -53,13 +55,13 @@ const valor=(n,un)=>{
 }
 
 const BUSCA=/\b(?:edita(?:l|is)|licitac(?:ao|oes)|oportunidades?|certames?|preg(?:ao|oes)|dispensas?|inexigibilidades?|concorrencias?|credenciamentos?)\b/
-const PROCURA=/^(?:(?:pode|consegue|poderia|quero|queria|preciso)\s+)?(?:busc|procur|pesquis|encontr|ach)(?:a|e|ar|ue|que)\b|\b(?:vend(?:o|er|emos)|forne(?:co|cer|cemos)|trabalh(?:o|amos) com|atu(?:o|amos) com)\b/
+const PROCURA=/^(?:(?:pode|consegue|poderia|quero|queria|preciso)\s+)?(?:busc|procur|pesquis|encontr|ach)(?:a|e|ar|ue|que)\b|^(?:busco|procuro|pesquiso)\b|\b(?:vend(?:o|er|emos)|forne(?:co|cer|cemos)|trabalh(?:o|amos) com|atu(?:o|amos) com)\b/
 const PERGUNTA=/\b(?:qual|quais|quant[oa]s?|o que|como|quando|onde|quem|por ?que)\b/
 const NUMERO_SOLTO=/\b(?:ate|mais de|menos de|acima de|abaixo de|a partir de|no maximo|no minimo)\s+(?:r\$\s*)?\d/
-const CABECA=/^(?:[\s,.:;!?-]+|(?:e|agora|entao|mas|tambem|ai|eu|nos|a gente|minha empresa|nossa empresa|vend(?:o|e|er|emos)|forne(?:co|ce|cer|cemos)|trabalh(?:o|a|amos)|atu(?:o|a|amos)|a|o|as|os|um|uma|uns|umas|por favor|pfv|pf|por gentileza|gostaria|queria|quero|preciso|pode(?:ria)?|consegue|conseguiria|voce|vc|me|mim|para mim|pra mim|ver|saber|se|tem|teria|temos|ha|existem?|quais|qual|quantos|quantas|sao|algum|alguma|alguns|algumas|algo|alguma coisa|alguma oportunidade|novos?|novas?|mais|todos|todas|busc(?:a|ar|ue|que)|procur(?:a|ar|e)|pesquis(?:a|ar|e)|encontr(?:a|ar|e)|ach(?:a|ar|e)|mostr(?:a|ar|e)|list(?:a|ar|e)|mand(?:a|ar|e)|traz(?:er)?|traga|edita(?:l|is)|licitac(?:ao|oes)|oportunidades?|certames?|abert[ao]s?|em aberto|disponive(?:l|is)|public[ao]s?|publicad[ao]s?|somente|so|apenas|com|sobre|relacionad[ao]s?|referentes?|ligad[ao]s?|de|do|da|dos|das|para|pra|pro|em|no|na|nos|nas|que|valor(?:es)?|preco|abertura|abrem|abrindo|vencendo)(?=[\s,.:;!?-]|$))/
-const CAUDA=/(?:[\s,.:;!?-]+|(?:^|\s)(?:e|de|do|da|dos|das|em|no|na|nos|nas|para|pra|pro|com|por favor|pfv|pf|por gentileza|abert[ao]s?|em aberto|disponive(?:l|is)|publicad[ao]s?|ai|tambem|somente|so|apenas|no estado|valor|valores|com valor|que abrem|abrindo|edita(?:l|is)|licitac(?:ao|oes)|para mim|pra mim|obrigad[ao]))$/
+const CABECA=/^(?:[\s,.:;!?-]+|(?:e|agora|entao|mas|tambem|ai|eu|nos|a gente|minha empresa|nossa empresa|vend(?:o|e|er|emos)|forne(?:co|ce|cer|cemos)|trabalh(?:o|a|amos)|atu(?:o|a|amos)|a|o|as|os|um|uma|uns|umas|por favor|pfv|pf|por gentileza|gostaria|queria|quero|preciso|pode(?:ria)?|consegue|conseguiria|voce|vc|me|mim|para mim|pra mim|ver|saber|se|tem|teria|temos|ha|existem?|quais|qual|quantos|quantas|sao|algum|alguma|alguns|algumas|algo|alguma coisa|alguma oportunidade|novos?|novas?|mais|todos|todas|busc(?:a|ar|o|ue|que)|procur(?:a|ar|e|o)|pesquis(?:a|ar|e)|encontr(?:a|ar|e)|ach(?:a|ar|e)|mostr(?:a|ar|e)|list(?:a|ar|e)|mand(?:a|ar|e)|traz(?:er)?|traga|edita(?:l|is)|licitac(?:ao|oes)|oportunidades?|certames?|abert[ao]s?|em aberto|disponive(?:l|is)|public[ao]s?|publicad[ao]s?|somente|so|apenas|com|sobre|relacionad[ao]s?|referentes?|ligad[ao]s?|de|do|da|dos|das|para|pra|pro|em|no|na|nos|nas|que|valor(?:es)?|preco|abertura|abrem|abrindo|vencendo)(?=[\s,.:;!?-]|$))/
+const CAUDA=/(?:[\s,.:;!?-]+|(?:^|\s)(?:estao|(?:pro|(?:para|pra)(?: o)?) governo|e|de|do|da|dos|das|em|no|na|nos|nas|para|pra|pro|com|por favor|pfv|pf|por gentileza|abert[ao]s?|em aberto|disponive(?:l|is)|publicad[ao]s?|ai|tambem|somente|so|apenas|no estado|valor|valores|com valor|que abrem|abrindo|edita(?:l|is)|licitac(?:ao|oes)|para mim|pra mim|obrigad[ao]))$/
 // Frases sobre pessoas, dúvidas ou ações não viram termo de busca.
-const NAO_TERMO=/\b(?:eu|vou|estou|to|fui|sou|voce|vc|ele|ela|eles|elas|nos|nao|sim|como|porque|por que|quando|onde|quem|quanto|qual|quais|que|meu|minha|meus|minhas|nosso|nossa|explica\w*|significa|funciona\w*|envi\w+|adicion\w+|colo[cq]\w+|cri[ae]r?|agend\w+|lembr\w+|avis\w+|liga(?:r)?|apag\w+|exclu\w+|cancel\w+|mostr\w+|ignor\w+|ganh\w+|vend\w+|particip\w+|depois|ontem|passad[ao]|ultim[ao]s?|entre|exceto|menos|acho|sera|seria|pregoeiro|recurso|impugna\w+)\b/
+const NAO_TERMO=/\b(?:eu|vou|estou|to|fui|sou|voce|vc|ele|ela|eles|elas|nos|nao|sim|como|porque|por que|quando|onde|quem|quanto|qual|quais|que|meu|minha|meus|minhas|nosso|nossa|explica\w*|significa|funciona\w*|envi\w+|adicion\w+|colo[cq]\w+|cri[ae]r?|agend[ae]r|piada|lembr\w+|avis\w+|liga(?:r)?|apag\w+|exclu\w+|cancel\w+|mostr\w+|ignor\w+|ganh\w+|vend\w+|particip\w+|depois|ontem|passad[ao]|ultim[ao]s?|entre|exceto|menos|acho|sera|seria|pregoeiro|recurso|impugna\w+)\b/
 
 const SAUDACAO=/^(?:(?:oi+e?|ola|opa|e ai|eai|bom dia|boa tarde|boa noite|alo|hey|tudo bem|tudo bom|td bem|como vai|blz)(?=[\s,.!?-]|$)[\s,.!?-]*)+/
 const EXEMPLOS='• notebooks em SP amanhã\n• pregões de limpeza no Rio Grande do Sul esta semana\n• material de escritório até 50 mil'
@@ -72,46 +74,16 @@ export const FALAS=Object.freeze({
   mais:'Por aqui eu mostro até três editais por busca. A lista completa está em https://licitaforce.com.br/app/oportunidades. Se preferir, ajuste o estado, o período ou o valor que eu procuro de novo.',
   plataformaRestrita:'Os números da plataforma são restritos à administração do LicitaForce.',
   dadosIndisponiveis:'Não consegui consultar isso agora. Tente de novo em instantes.',
-  naoEntendi:'Não entendi bem o pedido. Por aqui eu procuro editais abertos. Tente algo como:\n\n'+EXEMPLOS,
+  naoEntendi:'Não entendi bem o pedido. Posso procurar editais abertos ou responder sobre a sua conta. Tente algo como:\n\n'+EXEMPLOS+'\n• minhas empresas\n• certidões vencidas\n• minha agenda de hoje',
 })
-// Assuntos internos: o orquestrador responde só com o link autenticado, sem consultar nada.
-const PRIVADOS=[
-  [/\b(?:certid(?:ao|oes)|cnds?|cndt)\b/,'certidoes'],
-  [/\b(?:agenda|compromissos?|prazos?)\b|\bo que (?:eu |a gente |nos )?(?:tenho|temos|tem)(?: (?:pra|para|marcado|de))* (?:hoje|amanha)\b/,'agenda'],
-  [/\b(?:tarefas?|pendencias?)\b/,'tarefas'],
-  [/\b(?:funil|kanban)\b/,'funil'],
-  [/\b(?:(?:meus?|nossos?|quant[oa]s|quais(?: sao)?(?: os)?|os) processos?|processos? (?:da|em|parados?|ativos?))\b|^\s*processos?[\s?.!]*$/,'processos'],
-  [/\b(?:faturamento|faturei|faturamos|faturas?|financeiro|financas?|a receber|recebi|recebemos|recebimentos?|projec(?:ao|oes)|lucro|receita)\b/,'projecoes'],
-  [/\b(?:minhas?|nossas?|as) metas?\b/,'metas'],
-  [/\b(?:meu radar|radar da empresa)\b/,'radar'],
-  [/\b(?:fornecedor(?:es)?|distribuidor(?:es)?)\b/,'fornecedores'],
-  [/\b(?:cotac(?:ao|oes)|cotar|preco medio|historico de precos?|precos? (?:homologados?|praticados?))\b/,'cotador'],
-  [/\b(?:recursos?|impugnac(?:ao|oes)|contrarrazo(?:es))\b/,'juridico'],
-]
-// Recorte do assunto, com os mesmos nomes aceitos pelo painel e pelo banco. Sem recorte claro, nada é acrescentado.
-const RECORTES={
-  certidoes:[[/\bsem (?:data|validade|vencimento)\b/,'sem_validade'],[/\bvencid[ao]s?\b|\bvenceu|\bvenceram\b/,'vencidas'],[/\bvenc(?:e|em|er|endo|erao)\b/,'a_vencer']],
-  agenda:[[/\bhoje\b/,'hoje'],[/\bamanha\b/,'amanha']],
-  processos:[[/\bparad[ao]s?\b/,'parados'],[/\bpropostas?\b/,'proposta'],[/\bdisputas?\b/,'disputa'],[/\bhabilitac(?:ao|oes)\b/,'habilitacao'],[/\brecursos?\b/,'recurso']],
-}
-const ACAO=/\b(?:coloc\w+|adicion\w+|mov[ae]\w*|cri[ae]r?|inclu\w+|bot[ae]r?|poe|por|exclu\w+|apag\w+|remov\w+|marc[ae]r?|agend[ae]r|cadastr[ae]r?|renov\w+|envi\w+|mand\w+)\b/
-const privado=(t,assunto)=>{
-  // Pedido de ação continua no painel: por aqui só há leitura.
-  if(ACAO.test(t))return {modo:'privado',assunto}
-  const alvo=assunto==='funil'?'processos':assunto
-  const filtro=RECORTES[alvo]?.find(([re])=>re.test(t))?.[1]
-  return {modo:'privado',assunto:alvo,...(filtro?{filtro}:{})}
-}
-// "Quantas empresas tem no LicitaForce?": só quando a frase inteira é sobre a plataforma.
-const CONTAGEM=/\b(?:quant[oa]s|numero de|total de)\s+(?:sao\s+)?(?:os\s+|as\s+)?(?:empresas?|clientes?|contas?|organizac(?:ao|oes)|usuari[oa]s?|assinantes?|pagantes?)\b/
-const PALAVRAS_CONTAGEM=/^(?:\s|[?!.,]|\b(?:e|me|diz|diga|fala|saber|quero|queria|voce|sabe|qual|o|a|os|as|ja|eu|nos|a gente|tem|temos|tenho|ha|existem?|estao|sao|sendo|usam|usando|no|na|do|da|de|em|meu|minha|nosso|nossa|licita ?force|licita ?flow|plataforma|sistema|site|app|aplicativo|base|cadastrad[ao]s?|registrad[ao]s?|ativ[ao]s?|pagantes?|assinantes?|clientes?|empresas?|usuari[oa]s?|teste|suspens[ao]s?|hoje|agora|atualmente|ao todo|total|la|ai|aqui|tinham?)\b)*$/
 const POSICAO=/^(?:(?:e|agora|por favor|quero|queria|ver|abr(?:e|a|ir)|mostr(?:a|e|ar)|mand(?:a|e|ar)|repita|envi(?:a|e|ar)|me|o|a|os|link|url|oficial|pncp|edital|detalhes?|do|da|de|no|numero|opcao|item)\s+)*(primeir[ao]|segund[ao]|terceir[ao]|[123])(?:\s+(?:edital|opcao|link|item|resultado|por favor))*[\s.!?]*$/
 
 /** @param {{aguardaTermo?:boolean,temBusca?:boolean}} contexto estado da última busca desta conversa */
 export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}={}){
   if(typeof pergunta!=='string')return null
-  const original=pergunta.normalize('NFC').replace(/\s+/gu,' ').trim()
-  if(!original||original.length>300||/https?:|www\.|@/i.test(original))return null
+  const escrita=pergunta.normalize('NFC').replace(/\s+/gu,' ').trim()
+  if(!escrita||escrita.length>300||/https?:|www\.|@/i.test(escrita))return null
+  const original=corrigirEscrita(escrita)
   const plano=(modo,tool,args)=>({plano:{modo,passos:[{tool,args}]}})
   const fala=k=>({fala:FALAS[k]})
   let t=semAcento(original)
@@ -123,6 +95,8 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
   if(/^(?:oi[\s,]*)?(?:quem (?:e|eh) voce|voce (?:e|eh) (?:um |uma )?(?:robo|ia|humano|pessoa|bot))\b/.test(t))return fala('identidade')
   const saudou=!!tirar(SAUDACAO)
   if(!t.trim())return fala('saudacao')
+  t=semCortesia(t)
+  if(!t.trim())return saudou?fala('saudacao'):null
   if(/^\s*(?:ajuda|help|menu|(?:o )?que (?:voce|vc) (?:faz|sabe|consegue)|como (?:funciona|(?:te )?uso|usar)|(?:me|pode me|voce pode me) ajuda(?:r)?)\b[^,]{0,25}[?.!\s]*$/.test(t))return fala('ajuda')
 
   const pos=POSICAO.exec(t.trim())?.[1]
@@ -136,8 +110,8 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
   const trocaExplicita=/^\s*(?:e|agora|entao|mas)\b/.test(t)
   const procura=BUSCA.test(t)||PROCURA.test(t.trim())
   const pediuEditais=/\b(?:edita(?:l|is)|licitac(?:ao|oes)|oportunidades?|certames?)\b/.test(t)
-  if(CONTAGEM.test(t)&&PALAVRAS_CONTAGEM.test(t.replace(CONTAGEM,' ')))return {plano:{modo:'privado',assunto:'plataforma'}}
-  if(!procura)for(const [re,assunto] of PRIVADOS)if(re.test(t))return {plano:privado(t,assunto)}
+  const interno=assuntoInterno(t,procura)
+  if(interno)return {plano:interno}
   // Exclusões e outros períodos mudam o sentido: não responder uma busca diferente da pedida.
   if(/\b(?:depois de amanha|ontem|passad[ao]s?|ultim[ao]s|exceto|menos (?:em|no|na)|sem ser)\b/.test(t))return null
 

@@ -11,7 +11,7 @@ const limpo=x=>String(x??'').replace(/(?:https?:\/\/|www\.)\S+/giu,' ').replace(
 const painel='https://licitaforce.com.br/app/'
 const etapas={captacao:'captação',analise:'análise',proposta:'proposta',disputa:'disputa',habilitacao:'habilitação',recurso:'recurso'}
 
-export const ASSUNTOS_WHATSAPP=Object.freeze(['certidoes','agenda','processos','projecoes','plataforma'])
+export const ASSUNTOS_WHATSAPP=Object.freeze(['certidoes','agenda','processos','projecoes','plataforma','empresas'])
 const montar=(titulo,linhas,total,link)=>[titulo,linhas.map(x=>'• '+x).join('\n'),
   (total>linhas.length?'Mais '+(total-linhas.length)+' no painel: ':'Ver no LicitaForce: ')+painel+link].filter(Boolean).join('\n\n')
 
@@ -29,6 +29,12 @@ export function formatarDadosEmpresa(r){
    '\n• A receber até dezembro: '+reais.format(r.previsto)+'\n• Em atraso: '+reais.format(r.atrasado)
  }
  if(!n(r.total)||!Array.isArray(r.lista)||r.lista.length>r.total)return null
+ if(r.assunto==='empresas'){
+  if(!r.total)return 'Não encontrei empresa ativa na sua conta.'
+  return montar('Você tem '+qtd(r.total,'empresa cadastrada','empresas cadastradas')+' no LicitaForce:',
+   r.lista.map(x=>(limpo(x?.nome)||'Empresa sem nome')+(x?.deste_grupo===true?' (ligada a este grupo)':'')),r.total,'empresas')+
+   (n(r.plataforma)?'\n\nNa plataforma inteira há '+qtd(r.plataforma,'empresa cadastrada','empresas cadastradas')+'.':'')
+ }
  if(r.assunto==='certidoes'){
   const tipo={vencidas:['certidão vencida','certidões vencidas'],a_vencer:['certidão que vence em até 15 dias','certidões que vencem em até 15 dias'],
    sem_validade:['certidão sem data de validade','certidões sem data de validade']}[r.filtro]??['certidão cadastrada','certidões cadastradas']

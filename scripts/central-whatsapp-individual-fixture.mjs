@@ -306,6 +306,7 @@ try{
  {
   const dados=(assunto,autorizado)=>tela('dados').then(async r=>assunto?req('wpp_central_piloto_individual',{org:a.org,origem:'master_whatsapp',operacao:'dados',assunto,autorizado}):r)
   assert.equal((await dados()).c,409) // sem a migração, nada muda
+  assert.match(await dizer('Qual empresa está no LicitaForce'),/Não consegui consultar/)
   assert.match(await dizer('quantas empresas tem no LicitaForce?'),/Não consegui consultar/)
   await db.exec(readFileSync('docs/candidatos/whatsapp-dados-empresa.sql','utf8'))
   const [{hoje}]=await q("select (now() at time zone 'America/Sao_Paulo')::date::text hoje")
@@ -339,7 +340,13 @@ try{
   assert.match(await dizer('minha agenda'),/abra seu painel/)
   const [{n:contas}]=await q('select count(*)::int n from public.organizations')
   assert.match(await dizer('quantas empresas tinha no LicitaForce?'),new RegExp(contas+' contas de clientes'))
+  for(const [o,s] of [[a.org,'NOSSA'],[outro.org,'ALHEIA']])await q("update public.empresas set razao_social='Empresa '||$2||' '||left(id::text,8) where org_id=$1",[o,s])
+  const nomes=await q('select org_id,razao_social nome from public.empresas where org_id=any($1)',[[a.org,outro.org]])
+  const minhas=await dizer('Quero saber qual empresa minha está no sistema')
+  assert.match(minhas,/ligada a este grupo[^]*Na plataforma inteira há \d+ empresas/)
+  for(const e of nomes)assert.equal(minhas.includes(e.nome),e.org_id===a.org,e.nome)
   await q('delete from public.platform_admins where user_id=$1',[a.uid])
+  assert.doesNotMatch(await dizer('Qual empresa está no LicitaForce'),/plataforma inteira/)
   assert.match(await dizer('quantas empresas tem no LicitaForce?'),/restritos à administração/)
   await q('insert into public.platform_admins(user_id) values($1)',[a.uid])
   await dizer('tem edital de toner no Comprasnet em SP?');await dizer('quais são os valores delas?')
