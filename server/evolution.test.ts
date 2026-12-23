@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cifrar } from './asaas.js'
 import { conectarEvolution, estadoEvolution, evo, montarGrupoEmpresa, preencher, processarWhatsapp } from './evolution.js'
+import { garantirWebhookDireto, senhaWhatsappDireto } from './whatsappDireto.mjs'
 import { dadosConfig, executarWhatsappMaster, urlEvolution } from './whatsappMaster.js'
 
 const env = { CREDENCIAIS_CHAVE: 'teste' } as Record<string, string>
@@ -176,5 +177,40 @@ describe('ações do master', () => {
     const r = await executarWhatsappMaster({ acao: 'wpp_grupo', operacao: 'criar', org: '11111111-1111-4111-8111-111111111111' }, { chamar, fetcher, env })
     expect(r.json.error).toContain('QR Code')
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('canal direto', () => {
+  const servico = 'servico-sintetico'
+  const senha = senhaWhatsappDireto(servico, 'licitaforce')
+  const simular = (webhook: unknown, groupsIgnore = true) => {
+    const enviados: [string, Record<string, unknown>][] = []
+    const fetcher = vi.fn(async (url: string, op: RequestInit) => {
+      const rota = new URL(url).pathname
+      if (op.method === 'POST') { enviados.push([rota, JSON.parse(String(op.body))]); return resposta({}) }
+      return resposta(rota.startsWith('/webhook/') ? webhook : { groupsIgnore, rejectCall: false })
+    })
+    return { enviados, fetcher: fetcher as never }
+  }
+  it('liga o aviso no servidor hospedado e libera grupos, inclusive no lugar da ponte antiga', async () => {
+    for (const webhook of [null, { enabled: true, url: 'http://consultora:8787/eventos/x', events: ['MESSAGES_UPSERT'] }]) {
+      const { enviados, fetcher } = simular(webhook)
+      expect(await garantirWebhookDireto(cfg, { servico, fetcher })).toBe('ligada')
+      expect(enviados[0]).toEqual(['/webhook/set/licitaforce', { webhook: { enabled: true, url: 'https://licitaforce.com.br/api/push',
+        headers: { 'x-lf-whatsapp': senha }, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] } }])
+      expect(enviados[1]).toEqual(['/settings/set/licitaforce', { groupsIgnore: false, rejectCall: false }])
+    }
+  })
+  it('não regrava o que já está certo, não toma webhook alheio e não mexe no PC', async () => {
+    const certo = simular({ enabled: true, url: 'https://licitaforce.com.br/api/push', headers: { 'x-lf-whatsapp': senha }, webhookByEvents: false, events: ['MESSAGES_UPSERT'] }, false)
+    expect(await garantirWebhookDireto(cfg, { servico, fetcher: certo.fetcher })).toBe('ligada')
+    const alheio = simular({ enabled: true, url: 'https://outro.example/x', events: [] })
+    expect(await garantirWebhookDireto(cfg, { servico, fetcher: alheio.fetcher })).toBe('outra')
+    const pc = simular(null)
+    expect(await garantirWebhookDireto({ ...cfg, url: 'https://a-b.trycloudflare.com' }, { servico, fetcher: pc.fetcher })).toBe('pc')
+    expect([...certo.enviados, ...alheio.enviados, ...pc.enviados]).toEqual([])
+  })
+  it('aceita a chave gerada pela hospedagem (base64)', () => {
+    expect(dadosConfig({ chave: 'Ab+/'.repeat(10) + 'Abc=' }, null, env).chave_cifrada).toBeTruthy()
   })
 })

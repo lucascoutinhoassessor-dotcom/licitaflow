@@ -35,7 +35,7 @@ Fluxo: a IA de engajamento marca uma mensagem como `enviada` → o gatilho põe 
 1. Crie a conta em oracle.com/cloud/free. Eles pedem cartão só para verificar a identidade e não cobram no plano Always Free. Escolha a região **Brazil East (São Paulo)** ou **Vinhedo**. A região não muda depois.
 2. **Computação → Instâncias → Criar instância**
    - Imagem: **Canonical Ubuntu 24.04** (ou 22.04).
-   - Forma: **VM.Standard.A1.Flex** (Ampere), com 1 OCPU e 6 GB de memória. Se aparecer "sem capacidade", tente outro domínio de disponibilidade ou a forma **VM.Standard.E2.1.Micro**.
+   - Forma: **VM.Standard.A1.Flex** (Ampere), com 1 OCPU e 6 GB de memória. Se aparecer "sem capacidade", rode `scripts/oracle-evolution/conseguir-maquina.sh` no Cloud Shell da Oracle: ele tenta até haver vaga. A **VM.Standard.E2.1.Micro** tem só 1 GB, pouco para a Evolution.
    - Rede: deixe criar a VCN, com IP público.
    - Chave SSH: baixe a chave privada.
 3. **Abrir as portas 80 e 443**: na página da instância → Sub-rede → Lista de segurança padrão → *Adicionar regras de entrada*: origem `0.0.0.0/0`, TCP, porta de destino `80`. Repita para a `443`.
@@ -54,7 +54,28 @@ Fluxo: a IA de engajamento marca uma mensagem como `enviada` → o gatilho põe 
 6. No LicitaForce → Master → **WhatsApp e grupos**: cole o endereço e a chave, salve e clique em **Gerar QR Code**. No celular do chip: WhatsApp → Aparelhos conectados → Conectar um aparelho.
 7. Preencha o seu WhatsApp, clique em **Enviar teste**, crie o grupo de uma empresa à mão para conferir e só depois ligue a criação automática.
 
-Manutenção: `cd /opt/evolution && sudo docker compose pull && sudo docker compose up -d` atualiza a Evolution. A chave fica em `/opt/evolution/.env`.
+A Evolution fica fixa na 2.3.8, porque a 2.4 exige cadastro de licença. A chave fica em `/opt/evolution/.env`.
+
+## Hospedagem gratuita, sem PC e sem ponte (recomendado)
+
+A Evolution fica no Render e a sessão do WhatsApp no banco do Neon. A cada mensagem, a própria Evolution chama
+`/api/push` com uma senha derivada da chave do servidor, e o site responde (`server/whatsappDireto.mjs`). Não há
+Docker, túnel nem ponte. Conferências de grupo, participantes, autorização e cota são as mesmas da ponte.
+
+1. **Neon** (neon.com): entrar com GitHub, criar um projeto e copiar a *Connection string* com *Connection pooling* desligado.
+2. **Render**: abrir `https://render.com/deploy?repo=https://github.com/lucascoutinhoassessor-dotcom/licitaflow`,
+   entrar com GitHub, colar a string em `DATABASE_CONNECTION_URI` e confirmar. A primeira subida leva alguns minutos.
+3. **Master → WhatsApp e grupos**: colar o endereço `https://….onrender.com` e a chave
+   (Render → Environment → `AUTHENTICATION_API_KEY`), salvar e clicar em Gerar QR Code. No celular, remover antes o
+   aparelho antigo em Aparelhos conectados: com os dois ativos, a ponte do PC também responderia.
+   Ao conectar, a tela confirma “Respostas do assistente: ligadas”.
+4. **Supabase**: aplicar `docs/candidatos/whatsapp-manter-acordado.sql`, para o plano gratuito não dormir.
+
+Medido em 23/12/2026 com a imagem 2.3.8 limitada a 512 MB e 0,1 CPU: cerca de 135 MB em repouso, pico de 251 MB,
+135 s para subir, e instância e webhook preservados após recriar o contêiner sem disco. Não foi medido com uma conta real
+do WhatsApp conectada. O plano gratuito pode reiniciar o serviço e mudar de regras.
+
+Com endereço `trycloudflare.com` (PC), o Master não altera o webhook: a ponte continua responsável.
 
 ## Cuidados
 

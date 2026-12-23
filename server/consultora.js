@@ -67,6 +67,11 @@ export async function eventoConsultora(b, { chave, chamar, obterChave, fetcher, 
   const [ponte] = await chamar('/rest/v1/consultora_ponte?select=assinatura&id=eq.true')
   if (!ponte || !timingSafeEqual(createHash('sha256').update(chave).digest(), Buffer.from(ponte.assinatura,'hex'))) return recusar()
   if (b.tipo === 'saude') return ok({ ok: true })
+  return processarConsultora(b, { chamar, obterChave, fetcher, conversar })
+}
+
+/** Etapas da Consultora depois de a origem ter sido autenticada (ponte do PC ou canal direto da Evolution). */
+export async function processarConsultora(b, { chamar, obterChave, fetcher, conversar }) {
   if (!jid.test(b.grupo)) return recusar()
   if (b.tipo === 'resultado' && evento.test(b.evento)) {
     await chamar('/rest/v1/consultora_historico?grupo=eq.' + b.grupo + '&evento=eq.' + b.evento + '&estado=eq.pronta',

@@ -64,6 +64,13 @@ export default function WhatsappGrupos() {
   </>
 }
 
+const textoRespostas = {
+  ligada: 'Respostas do assistente: ligadas, direto por este servidor.',
+  pc: 'Respostas do assistente: dependem do computador ligado, com a ponte do Docker.',
+  outra: 'As mensagens deste número já vão para outro sistema. Nada foi alterado.',
+  falha: 'Não consegui ligar as respostas do assistente. Clique em “Atualizar status” para tentar de novo.',
+}
+
 function Servidor({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () => void }) {
   const [f, setF] = useState({ url: config.url ?? '', chave: '', instancia: config.instancia })
   const [ocupado, setOcupado] = useState(false)
@@ -92,7 +99,7 @@ function Servidor({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () =
       <h2 className="flex-1 font-semibold">Servidor e número conectado</h2>
       <Badge cor={conectado ? 'verde' : 'vermelho'}>{conectado ? `Conectado${numero ? ` · ${celularLegivel(numero)}` : ''}` : 'Desconectado'}</Badge>
     </div>
-    <p className="text-xs text-muted-foreground">No Docker, o endereço do túnel é atualizado automaticamente. Com a chave guardada, clique direto em Gerar QR Code.</p>
+    <p className="text-xs text-muted-foreground">Cole o endereço e a chave do servidor, salve e clique em Gerar QR Code. No Docker, o endereço do túnel é atualizado automaticamente.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <Campo rotulo="Endereço da Evolution" htmlFor="wpp-url"><Input id="wpp-url" placeholder="https://150-230-1-2.sslip.io" value={f.url} onChange={e => setF({ ...f, url: e.target.value })} /></Campo>
       <Campo rotulo="Chave (AUTHENTICATION_API_KEY)" htmlFor="wpp-chave"><InputSenha id="wpp-chave" autoComplete="off" placeholder={config.tem_chave ? 'Guardada. Preencha só para trocar' : ''} value={f.chave} onChange={e => setF({ ...f, chave: e.target.value })} /></Campo>
@@ -112,6 +119,7 @@ function Servidor({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () =
       <Button variante="contorno" carregando={ocupado} disabled={!config.url || !config.tem_chave} onClick={() => void fazer(async () => setConexao(await statusWhatsapp()))}>Atualizar status</Button>
       {conectado && <Button variante="perigo" carregando={ocupado} onClick={() => { if (confirm('Desconectar o número? O envio para os grupos para até você conectar de novo.')) void fazer(async () => { await desconectarWhatsapp(); setConexao(null) }, 'Número desconectado.') }}>Desconectar</Button>}
     </div>
+    {conexao?.respostas && <p role="status" className="text-sm">{textoRespostas[conexao.respostas]}</p>}
     {esperandoLeitura && <div className="flex flex-col items-center gap-2 rounded-xl border p-4 text-center">
       <img src={conexao.qr!} alt="QR Code para conectar o WhatsApp" className="h-56 w-56 rounded bg-white p-2" />
       <p className="text-sm">No celular do chip: WhatsApp → Aparelhos conectados → Conectar um aparelho → leia o código.</p>
