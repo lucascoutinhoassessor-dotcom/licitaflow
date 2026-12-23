@@ -1,0 +1,48 @@
+:root{color-scheme:light;--azul:#1547cf;--fundo:#0f2f94;--tinta:#101a33;--suave:#4b5873;--linha:#d8dfec;--verde:#0b7a4b;--menta:#7ff0c4}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{font:17px/1.55 Inter,system-ui,sans-serif;color:var(--tinta);background:#fff;overflow-x:clip}
+.faixa{padding:clamp(48px,7vw,92px) max(5vw,20px)}
+.dentro{max-width:1160px;margin:auto}
+.azul{background:var(--azul);color:#fff}.clara{background:#edf2fd}
+header.faixa{padding-top:26px}
+.marca{display:flex;align-items:center;gap:11px;font-weight:800;font-size:20px;margin-bottom:clamp(28px,5vw,60px)}
+.marca img{border:2px solid #ffffff55;border-radius:11px}
+h1{font-size:clamp(36px,5vw,58px);line-height:1.05;letter-spacing:-.03em;font-weight:800;text-wrap:balance}
+h2{font-size:clamp(30px,4vw,44px);line-height:1.1;letter-spacing:-.025em;font-weight:800;text-wrap:balance}
+.abre{font-size:clamp(17px,1.6vw,20px);margin-top:16px;max-width:60ch}
+main .abre{color:var(--suave)}
+.palco{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(32px,5vw,76px);align-items:center}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:46px;text-align:left}
+button:focus-visible{outline:3px solid var(--menta);outline-offset:3px}main button:focus-visible{outline-color:var(--azul)}
+.ramos{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 30px}
+.ramos button{padding:8px 18px;border:2px solid #ffffff70;border-radius:12px;font-weight:600}
+.ramos button[aria-pressed=true]{background:#fff;color:var(--azul);border-color:#fff}
+.passos{list-style:none;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.passos button{width:100%;padding:12px 0;border-top:5px solid #ffffff4d;font-weight:600;font-size:16px}
+.passos .feito button{border-color:var(--menta)}.passos button:not([aria-current]){color:#dbe5ff}
+figcaption{margin-top:18px;font-size:14px;color:#dbe5ff}
+.folha{position:relative;background:#fff;color:var(--tinta);padding:clamp(22px,3vw,36px);min-height:510px;border-radius:4px 34px 4px 4px;transform:rotate(-1.4deg);box-shadow:14px 16px 0 var(--fundo);display:flex;flex-direction:column}
+.folha .orgao{font-size:14px;color:var(--suave);padding-bottom:14px;border-bottom:2px solid var(--tinta)}
+.folha h3{font-size:25px;line-height:1.2;letter-spacing:-.015em;margin:18px 0 6px}
+.folha .etapa{color:var(--suave);font-size:16px;margin-bottom:12px}
+.folha ul{list-style:none;padding:0}
+.folha li,.resumo li{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--linha);font-size:16px}
+.folha li span:last-child,.resumo li span:last-child{font-weight:600;text-align:right}
+.ok{color:var(--verde)}.at{color:#9b4d00}.ve{color:#b91c1c}
+.folha .pe{margin-top:auto;padding-top:18px}
+.avancar{width:100%;background:var(--azul);color:#fff;border-radius:12px;font-weight:600;text-align:center;padding:11px}
+.folha button:focus-visible{outline-color:var(--azul)}
+.carimbo{position:absolute;right:34px;top:16px;border:3px solid currentColor;border-radius:8px;padding:2px 11px;font-weight:800;color:var(--verde);transform:rotate(5deg);background:#fff;font-size:15px}
+.painel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);margin-top:36px;border:2px solid var(--tinta);border-radius:16px;overflow:hidden}
+.clientes{display:grid;border-right:2px solid var(--tinta)}
+.clientes button{padding:18px 22px;border-bottom:1px solid var(--linha)}.clientes button:last-child{border:0}
+.clientes b{display:block}.clientes small{font-size:15px;color:var(--suave)}
+.clientes [aria-pressed=true]{background:var(--azul);color:#fff}.clientes [aria-pressed=true] small{color:#fff}
+.resumo{padding:clamp(18px,3vw,32px)}.resumo ul{list-style:none;padding:0;margin-top:12px}.resumo h3{font-size:24px}
+.nota{font-size:14px;margin-top:16px}main .nota{color:var(--suave)}
+.duas{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(28px,5vw,80px)}
+dl div{padding:17px 0;border-top:1px solid #b9c7e8}dt{font-weight:600;font-size:19px}dd{color:var(--suave)}
+@media(max-width:820px){.palco,.duas,.painel{grid-template-columns:minmax(0,1fr)}.clientes{border-right:0;border-bottom:2px solid var(--tinta)}.folha{min-height:470px;margin-right:10px}}
+@media(max-width:480px){.passos button{font-size:13px}.folha li,.resumo li{font-size:15px;gap:10px}}
+@media(prefers-reduced-motion:no-preference){.carimbo{animation:c .25s ease-out}@keyframes c{from{transform:rotate(-6deg) scale(1.5);opacity:0}}}
+@media print{.azul{print-color-adjust:exact;-webkit-print-color-adjust:exact}}

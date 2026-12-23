@@ -22,6 +22,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/apresentacao", "destination": "/apresentacao/index.html" },
     { "source": "/baixar", "destination": "/baixar/index.html" },
     { "source": "/baixar/versoes.json", "destination": "/api/baixar-app?metadados=versoes" },
     {
@@ -45,13 +46,13 @@
       "destination": "/guias/encontrar-editais-pncp.html"
     },
     {
-      "source": "/((?!\\.well-known/|assets/|api/|sb/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|baixar/|celular/|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|bases-estaticas.json|robots\\.txt$|sitemap\\.xml$).*)",
+      "source": "/((?!\\.well-known/|assets/|api/|sb/|pdfjs/|pncp-arquivos/|icons/|social/|manifest.webmanifest|master.webmanifest|pwa.js|recuperar-acesso.js|coletor-propostas.js|licitaforce-extensao.zip|apresentacao/|baixar/|celular/|sw.js|offline.html|offline.js|favicon.svg|tema.js|versoes-assets.json|bases-estaticas.json|robots\\.txt$|sitemap\\.xml$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
     {
-      "source": "/((?!campanha(?:/|$)|(?!(?:api|app|assets|baixar|cadastro|campanha|celular|checkout|cliente|cobrancas|confirmar-email|convite|entrar|guias|icons|master|mercados|obrigado|onboarding|oportunidade|pdfjs|pncp-arquivos|recuperar-senha|redefinir-senha|sb|social|sons|suporte)(?:/|$))(?=[a-z0-9-]{1,64}/?$)[a-z0-9]+(?:-[a-z0-9]+)*/?$).*)",
+      "source": "/((?!campanha(?:/|$)|(?!(?:api|app|apresentacao|assets|baixar|cadastro|campanha|celular|checkout|cliente|cobrancas|confirmar-email|convite|entrar|guias|icons|master|mercados|obrigado|onboarding|oportunidade|pdfjs|pncp-arquivos|recuperar-senha|redefinir-senha|sb|social|sons|suporte)(?:/|$))(?=[a-z0-9-]{1,64}/?$)[a-z0-9]+(?:-[a-z0-9]+)*/?$).*)",
       "headers": [
         {"key":"Content-Security-Policy","value":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pncp.gov.br https://www.pncp.gov.br https://brasilapi.com.br https://arquivos.portaldecompraspublicas.com.br; frame-src 'self' blob: https://cnetmobile.estaleiro.serpro.gov.br; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob: https://*.supabase.co"}
       ]
@@ -76,7 +77,7 @@
       ]
     },
     {
-      "source": "/((?!(?:api|app|assets|baixar|cadastro|campanha|celular|checkout|cliente|cobrancas|confirmar-email|convite|entrar|guias|icons|master|mercados|obrigado|onboarding|oportunidade|pdfjs|pncp-arquivos|recuperar-senha|redefinir-senha|sb|social|sons|suporte)(?:/|$))(?=[a-z0-9-]{1,64}/?$)[a-z0-9]+(?:-[a-z0-9]+)*/?$)",
+      "source": "/((?!(?:api|app|apresentacao|assets|baixar|cadastro|campanha|celular|checkout|cliente|cobrancas|confirmar-email|convite|entrar|guias|icons|master|mercados|obrigado|onboarding|oportunidade|pdfjs|pncp-arquivos|recuperar-senha|redefinir-senha|sb|social|sons|suporte)(?:/|$))(?=[a-z0-9-]{1,64}/?$)[a-z0-9]+(?:-[a-z0-9]+)*/?$)",
       "headers": [
         {
           "key": "Content-Security-Policy",

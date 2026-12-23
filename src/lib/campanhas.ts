@@ -26,7 +26,7 @@ export const campanhaVazia: Campanha = {
 
 export const slugValido = (slug: string) => slug.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)
 export const segmentosReservados = new Set([
-  'api', 'app', 'assets', 'baixar', 'cadastro', 'campanha', 'celular', 'checkout', 'cliente', 'cobrancas',
+  'api', 'app', 'apresentacao', 'assets', 'baixar', 'cadastro', 'campanha', 'celular', 'checkout', 'cliente', 'cobrancas',
   'confirmar-email', 'convite', 'entrar', 'guias', 'icons', 'master', 'mercados', 'obrigado', 'onboarding',
   'oportunidade', 'pdfjs', 'pncp-arquivos', 'recuperar-senha', 'redefinir-senha', 'sb', 'social', 'sons', 'suporte',
 ])
