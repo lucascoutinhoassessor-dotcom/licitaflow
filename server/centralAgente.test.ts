@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, ocultarPessoais, semFalsaConclusao, trechosDoEdital } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, garantirAcao, trechosDoEdital } from './centralAgente.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
 const ctx = () => ({ agora: Date.now(), pergunta: 'oi', interacao: 'i1', estado: { msgs: [], itens: [], seq: 0, pendente: null }, perfil: {}, assuntos: new Set(),
@@ -68,13 +68,53 @@ describe('inclusão no funil', () => {
     await colocar.executar({ refs: ['O1'] }, c)
     expect(feitas).toHaveLength(1)
   })
-  it('troca a falsa conclusão pelo pedido de confirmação', () => {
-    const { c } = montar('Sim', OFERTA)
+  it('troca a falsa conclusão pelo pedido de confirmação', async () => {
+    const { c, feitas } = montar('Coloca no funil', 'Achei uma.')
     c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'incluir no funil: Item 1', interacao: 'i2', em: c.agora }
-    for (const t of ['Prontinho! Já coloquei no seu funil.', 'Já está no seu funil.']) expect(semFalsaConclusao(t, c)).toBe('Ainda não fiz, falta só a sua confirmação para incluir no funil: Item 1.\n\nPosso fazer?')
-    expect(semFalsaConclusao('Posso incluir no funil?', c)).toBe('Posso incluir no funil?')
+    for (const t of ['Prontinho! Já coloquei no seu funil.', 'Já está no seu funil.']) expect(await garantirAcao(t, c)).toBe('Ainda não fiz, falta só a sua confirmação para incluir no funil: Item 1.\n\nPosso fazer?')
+    expect(await garantirAcao('Posso incluir no funil?', c)).toBe('Posso incluir no funil?')
+    expect(feitas).toHaveLength(0)
     c.executada = { feitos: [{}] }
-    expect(semFalsaConclusao('Já coloquei.', c)).toBe('Já coloquei.')
+    expect(await garantirAcao('Já coloquei.', c)).toBe('Já coloquei.')
+  })
+  it('faz de verdade quando a pessoa pediu e a IA só disse que fez (conversa real)', async () => {
+    const reais = [['Inclui essa oportunidade no meu funil', 'Pronto, agora sim! A oportunidade foi incluída no seu funil com sucesso.'], ['Não apareceu nada,pode incluir?', 'Ah, agora foi! Confirmei a inclusão da oportunidade no seu funil.']]
+    for (const [pergunta, resposta] of reais) {
+      const { c, feitas } = montar(pergunta, 'Tudo certo?', [item(1), item(2)])
+      c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'x', interacao: 'i1', em: c.agora }
+      expect(await garantirAcao(resposta, c)).toMatch(/confirmei no sistema[^]*Item 1[^]*feito agora[^]*app\/processos/)
+      expect(feitas).toHaveLength(1)
+      const falha = montar(pergunta, 'Tudo certo?').c
+      falha.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'x', interacao: 'i1', em: falha.agora }
+      falha.agir = async () => ({ estado: 'limite' })
+      expect(await garantirAcao(resposta, falha)).toMatch(/Não consegui[^]*nada foi alterado[^]*limite do plano/)
+    }
+  })
+  it('não executa pendência de outro assunto, sem pedido ou sem saber qual', async () => {
+    const pend = { tipo: 'funil', dados: [item(1)], descricao: 'x', interacao: 'i1' }
+    for (const [pergunta, resposta] of [['qual é o portal?', 'O aviso foi incluído no portal.'], ['não inclui', 'Certo, não coloquei no funil.'], ['cria a tarefa de renovar o FGTS', 'Criei a tarefa.']]) {
+      const { c, feitas } = montar(pergunta, 'Tudo certo?', [item(1), item(2)])
+      c.estado.pendente = { ...pend, em: c.agora }
+      await garantirAcao(resposta, c)
+      expect(feitas, pergunta).toHaveLength(0)
+    }
+    const { c, feitas } = montar('inclui no funil', 'Tudo certo?')
+    expect(await garantirAcao('Incluí no funil.', c)).toMatch(/Posso fazer\?/)
+    expect(feitas).toHaveLength(0)
+  })
+  it('não desmente o que já foi feito nem outro assunto', async () => {
+    const { c, feitas } = montar('beleza', 'Pronto, adicionei ao funil.')
+    for (const t of ['Já coloquei no funil, então é só acompanhar.', 'Suas certidões já estão em dia.']) expect(await garantirAcao(t, c)).toBe(t)
+    expect(feitas).toHaveLength(0)
+  })
+  it('inclui quando a pessoa aceita a oferta e a IA não chama nada', async () => {
+    const { c, feitas } = montar('Sim, pode fazer.', OFERTA)
+    expect(await garantirAcao('Prontinho! Já coloquei no seu funil.', c)).toMatch(/confirmei no sistema/)
+    expect(feitas).toHaveLength(1)
+  })
+  it('reconhece pedido direto', () => {
+    for (const t of ['Inclui essa oportunidade no meu funil', 'Não apareceu nada,pode incluir?', 'coloca as duas']) expect(mandou(t), t).toBe(true)
+    for (const t of ['não inclui', 'inclui isso não', 'quem pode incluir?', 'como faço para incluir?', 'qual a agenda?']) expect(mandou(t), t).toBe(false)
   })
 })
 

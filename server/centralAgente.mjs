@@ -138,6 +138,14 @@ const quando = (v, nome) => {
 const SIM = /\b(?:sim|s|ss|isso|pode|confirm\w*|ok|okay|claro|certo|beleza|blz|bora|manda|vai|faz|faca|fechado|positivo|perfeito|coloca|adiciona|cria|quero|por favor|aham|uhum)\b/
 const NAO = /\b(?:nao|n|nem|cancela\w*|deixa|espera|para|pera|depois|esquece|nada)\b/
 export const confirmou = (t) => { const x = semAcento(t); return x.length <= 160 && !/\?/.test(x) && SIM.test(x) && !NAO.test(x) || /^\s*[👍✅👌]+\s*$/u.test(t) }
+const ORDEM = /\b(?:inclui|inclua|incluir|coloca|coloque|colocar|adiciona|adicione|adicionar|cria|crie|criar|agenda|agende|agendar|marca|marque|marcar)\b/
+/** Pedido direto na última frase: "inclui essa no meu funil", "não apareceu nada, pode incluir?". */
+export const mandou = (t) => {
+  const x = semAcento(t).split(/[.,;:!\n]+/).map((p) => p.trim()).filter(Boolean).at(-1) ?? ''
+  if (x.length > 160 || !ORDEM.test(x) || /\b(?:nao|nem|cancela\w*|depois|espera|esquece)\b/.test(x)) return false
+  return !x.includes('?') || /^(?:voce |vc )?(?:pode|consegue)\b/.test(x)
+}
+const aceitou = (t) => confirmou(t) || mandou(t)
 
 /** A última mensagem da Consultora terminou perguntando se podia incluir esta oportunidade, e só ela, no funil? */
 const ofereceuNoFunil = (ctx, item) => {
@@ -270,7 +278,7 @@ export const FERRAMENTAS_WHATSAPP = [
         antes.dados.map((d) => d.controle).sort().join() === itens.map((i) => i.controle).sort().join()
       const previa = preparar(ctx, 'funil', itens, `incluir no funil: ${itens.map((i) => curto(i.objeto, 70)).join(' | ')}`)
       // O "sim" pode responder a uma oferta feita só em texto, ou a IA pode preparar de novo o que já aguardava: a confirmação já foi dada.
-      return confirmou(ctx.pergunta) && (mesma || itens.length === 1 && ofereceuNoFunil(ctx, itens[0])) ? executarPendente(ctx) : previa
+      return aceitou(ctx.pergunta) && (mesma || itens.length === 1 && ofereceuNoFunil(ctx, itens[0])) ? executarPendente(ctx) : previa
     },
   },
   {
@@ -296,21 +304,41 @@ export const FERRAMENTAS_WHATSAPP = [
       if (ctx.executada) return ctx.executada
       const p = ctx.estado.pendente
       if (!p || ctx.agora - p.em > DIA) return { erro: 'Não há ação aguardando confirmação.' }
-      if (p.interacao === ctx.interacao || !confirmou(ctx.pergunta)) return { erro: 'A pessoa ainda não confirmou. Pergunte se pode fazer.' }
+      if (p.interacao === ctx.interacao || !aceitou(ctx.pergunta)) return { erro: 'A pessoa ainda não confirmou. Pergunte se pode fazer.' }
       return executarPendente(ctx)
     },
   },
 ]
 
 // ---------- resposta ----------
-const AFIRMA = /\b(?:adicionei|coloquei|inclui|criei|cadastrei|agendei|marquei|registrei|salvei|foram (?:adicionad|incluid|criad)[ao]s|foi (?:adicionad|incluid|criad|agendad)[ao])\b/
-const DA_POR_FEITO = /\bpront(?:o|inho)\b|\bfeito\b|\bja (?:esta|estao|foi|foram)\b|\besta(?:o)? no (?:seu |nosso )?funil\b/
-/** A pessoa ainda precisa confirmar, mas a IA escreveu como se já tivesse feito: vale o que o sistema sabe. */
-export function semFalsaConclusao(texto, ctx) {
-  const p = ctx.estado.pendente
+const AFIRMA = /\b(?:adicionei|coloquei|inclui|criei|cadastrei|agendei|marquei|registrei|salvei|(?:confirmei|fiz|conclui) (?:a|o) (?:inclusao|cadastro|registro|agendamento)|(?:inclusao|cadastro) (?:foi )?(?:feit|confirmad|realizad|concluid)[ao]|foram (?:adicionad|incluid|criad)[ao]s|foi (?:adicionad|incluid|criad|agendad)[ao])\b/
+const DA_POR_FEITO = /\bagora (?:sim|foi)\b|\bpront(?:o|inho)\b|\bfeito\b|\bja (?:esta|estao|foi|foram)\b|\besta(?:o)? no (?:seu |nosso )?funil\b/
+const ASSUNTO = { funil: /funil|inclu|processo/, tarefa: /taref|lembr/, compromisso: /compromisso|agend|marqu|marca|lembr/ }
+/**
+ * A IA às vezes escreve que fez sem chamar a ferramenta. Vale o sistema: se a pessoa já tinha autorizado, a ação é
+ * executada aqui e a resposta sai do resultado real; se falta autorizar, vira pedido de confirmação.
+ */
+export async function garantirAcao(texto, ctx) {
   const t = semAcento(texto)
-  if (ctx.executada || !p || ctx.agora - p.em > DIA || !(p.interacao === ctx.interacao ? AFIRMA.test(t) || DA_POR_FEITO.test(t) : confirmou(ctx.pergunta) && AFIRMA.test(t))) return texto
-  return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+  let p = ctx.estado.pendente
+  if (p && ctx.agora - p.em > DIA) p = null
+  const nova = p?.interacao === ctx.interacao
+  if (ctx.executada || !(AFIRMA.test(t) || (nova || p && aceitou(ctx.pergunta) && ASSUNTO[p.tipo].test(t)) && DA_POR_FEITO.test(t))) return texto
+  if (nova) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+  if (!aceitou(ctx.pergunta)) return texto
+  const tema = semAcento(ctx.pergunta) + ' ' + t
+  if (!p || !ASSUNTO[p.tipo].test(tema)) {
+    const [item] = ctx.estado.itens
+    // "Beleza" depois de algo já concluído não é um pedido novo.
+    if (!mandou(ctx.pergunta) && !(item && ofereceuNoFunil(ctx, item))) return texto
+    if (ctx.estado.itens.length !== 1 || !/funil/.test(tema)) return 'Ainda não fiz isso no sistema. Me diga exatamente o que devo incluir ou criar, que eu preparo e confirmo com você.'
+    preparar(ctx, 'funil', [item], `incluir no funil: ${curto(item.objeto, 70)}`)
+    p = ctx.estado.pendente
+    if (!ofereceuNoFunil(ctx, item)) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+  }
+  const r = await executarPendente(ctx)
+  const linhas = [...r.feitos.map((f) => `• *${f.nome}*: ${f.situacao}`), ...r.falhas.map((f) => `• *${f.nome}*: não consegui (${f.motivo})`)].join('\n')
+  return r.feitos.length ? `Pronto, confirmei no sistema:\n\n${linhas}${r.ver_em ? `\n\nVeja aqui: ${r.ver_em}` : ''}` : `Não consegui fazer agora, nada foi alterado:\n\n${linhas}`
 }
 export function limparResposta(texto, itens = [], { fez = false } = {}) {
   const conhecidos = new Set(itens.map((i) => links(i.controle)?.app).filter(Boolean))
@@ -383,6 +411,6 @@ export async function conversarComAgente({ pergunta, ia, ctx, ferramentas, fetch
   const total = AbortSignal.any([signal, AbortSignal.timeout(42_000)])
   const r = await rodarAssistente({ propria: ia, sistema: instrucoesDaConversa(ctx), mensagens, ctx, ferramentas, maxPassos: 4, maxTokens: 4000, pausa: 800, encerrar: true, prazoTotal: 41_000,
     fetcher: (url, op = {}) => { total.throwIfAborted(); return fetcher(url, { ...op, signal: AbortSignal.any([total, AbortSignal.timeout(30_000), ...(op.signal ? [op.signal] : [])]) }) } })
-  const texto = limparResposta(semFalsaConclusao(r.texto ?? '', ctx), [...ctx.estado.itens, ...(ctx.linksExtras ?? [])], { fez: !!ctx.executada?.feitos.length })
+  const texto = limparResposta(await garantirAcao(r.texto ?? '', ctx), [...ctx.estado.itens, ...(ctx.linksExtras ?? [])], { fez: !!ctx.executada?.feitos.length })
   return texto ? { texto, uso: r.uso, modelo: r.modelo } : null
 }
