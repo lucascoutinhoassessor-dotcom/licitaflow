@@ -115,7 +115,8 @@ proativas, que bloqueiam as respostas do grupo. O limite da Consultora é outro 
 ## Dados da empresa no assistente do grupo individual
 
 Certidões, agenda, processos e finanças respondem no WhatsApp só depois de aplicar
-`docs/candidatos/whatsapp-dados-empresa.sql` e ligar cada assunto em Master → WhatsApp e grupos →
+`docs/candidatos/whatsapp-dados-empresa.sql` (os nomes das empresas da própria conta respondem logo depois, sem ligar nada; para ensinar
+jeitos novos de perguntar, veja `scripts/central-frases.mjs`) e ligar cada assunto em Master → WhatsApp e grupos →
 Dados da empresa no WhatsApp. Cada assunto nasce desligado, vale para a pessoa autorizada naquela empresa e
 continua sujeito ao plano. Finanças exige dono ou administrador. Tudo é somente leitura.
 A contagem de empresas do LicitaForce responde apenas a administradores da plataforma.

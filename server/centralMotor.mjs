@@ -61,7 +61,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     const lerDados=()=>chamar('central_whatsapp_dados',{p_interacao,p_assunto:interno.assunto,p_filtro:interno.filtro??null}).catch(()=>null)
     const dado=interno?await lerDados():null
     const textoDados=formatarDadosEmpresa(dado)
-    const falaLocal=conversa?.fala??textoDados??(interno?.assunto==='plataforma'
+    const falaLocal=conversa?.fala??textoDados??(['plataforma','empresas'].includes(interno?.assunto)
       ?dado?.estado==='nao_liberado'?FALAS.plataformaRestrita:FALAS.dadosIndisponiveis:null)
     const planoLocal=conversa?.plano??planoReferencia??(perfilCotaGratuita!==undefined&&ferramentas.includes('precos')?planoPrecoDireto(pergunta):null)
     let config, perfil=perfilCotaGratuita

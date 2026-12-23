@@ -1,6 +1,7 @@
 -- CANDIDATO. Não colocar em supabase/migrations: depende de piloto-whatsapp-individual.sql.
 -- Permite ao assistente do grupo individual responder sobre certidões, agenda, processos e finanças.
 -- Não libera nada sozinho: cada assunto nasce desligado e só o Master liga, por pessoa e empresa.
+-- Os nomes das empresas da própria conta respondem a quem é membro dela, como na tela Empresas.
 -- A contagem de empresas da plataforma responde apenas a quem é administrador da plataforma.
 begin;
 
@@ -89,6 +90,16 @@ begin
      and plano in (select id from public.plataforma_planos where mensal_centavos>0)),
    'em_teste',(select count(*) from public.organizations where plano='trial' and trial_ate>=current_date and not suspensa),
    'suspensas',(select count(*) from public.organizations where suspensa));
+ end if;
+
+ if p_assunto='empresas' then
+  if not exists(select from public.memberships where org_id=g.org and user_id=g.usuario) then return jsonb_build_object('estado','nao_liberado'); end if;
+  return jsonb_build_object('estado','consultado','assunto',p_assunto,
+   'total',(select count(*) from public.empresas where org_id=g.org and ativa),
+   'lista',(select coalesce(jsonb_agg(jsonb_build_object('nome',l.razao_social,'deste_grupo',l.id=g.empresa) order by (l.id=g.empresa) desc,l.razao_social,l.id),'[]'::jsonb)
+    from (select id,left(razao_social,120) razao_social from public.empresas where org_id=g.org and ativa
+     order by (id=g.empresa) desc,razao_social,id limit 8) l),
+   'plataforma',case when exists(select from public.platform_admins where user_id=g.usuario) then (select count(*) from public.empresas) end);
  end if;
 
  if not coalesce((select d.autorizado from licitaflow_central.whatsapp_dados_permitidos d

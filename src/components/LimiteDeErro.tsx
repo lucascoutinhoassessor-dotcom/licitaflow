@@ -11,6 +11,13 @@ export function ehFalhaDeCarregamento(e: unknown): boolean {
   return (e as Error)?.name === 'PageLoadTimeoutError' || /dynamically imported module|Importing a module script failed|error loading dynamically imported|Failed to fetch|ChunkLoadError|Loading chunk|Unable to preload CSS/i.test(m)
 }
 
+/** Renova os arquivos guardados antes de recarregar (public/recuperar-acesso.js). */
+function recarregar() {
+  const renovar = (window as { lfRecarregar?: () => void }).lfRecarregar
+  if (renovar) renovar()
+  else window.location.reload()
+}
+
 /** Recarrega no máximo uma vez por versão nesta aba, sem repetir o laço em rede lenta.
  *  Nunca recarrega durante operação crítica (disputa ao vivo etc.). */
 export function recarregarParaVersaoNova(): boolean {
@@ -21,7 +28,7 @@ export function recarregarParaVersaoNova(): boolean {
     if (anterior === versao || (anterior && Number.isFinite(Number(anterior)) && Date.now() - Number(anterior) < 30_000)) return false
     sessionStorage.setItem(CHAVE, versao)
   } catch { return false } // Sem guardar a tentativa, um reload poderia se repetir para sempre.
-  window.location.reload()
+  recarregar()
   return true
 }
 
@@ -71,7 +78,7 @@ export class LimiteDeErro extends Component<Props, Estado> {
           <button
             type="button"
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            onClick={() => window.location.reload()}
+            onClick={recarregar}
           >
             Recarregar
           </button>
