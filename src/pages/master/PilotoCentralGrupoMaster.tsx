@@ -22,6 +22,14 @@ const textoIA={
   nao_liberada:'desligada. Falta autorizar esta empresa a usar o Gemini dos agentes.',
 }
 
+// O que aconteceu com as últimas mensagens que chegaram do WhatsApp. Sem conteúdo.
+type Recebida={etapa:string;em:string}
+const etapas:Record<string,string>={respondida:'respondida',repetida:'repetida, já respondida',midia:'áudio, imagem ou arquivo: pedi para escrever',
+  ignorado:'ignorada (mensagem do sistema ou sem texto)',limite:'recusada: limite do dia ou ajuste pendente',falha:'falhou ao consultar ou enviar',
+  audiencia_inicial:'recusada: o grupo precisa ter só a pessoa e o número do assistente',acesso_http:'recusada: autorização do grupo inativa',
+  acesso_nao_confirmado:'recusada: autorização do grupo inativa',evento_invalido:'descartada: chegou atrasada mais de uma hora',
+  desligado:'recusada: WhatsApp desligado no Master',envio_desconhecido:'enviada sem confirmação do WhatsApp'}
+
 /** O que impede o assistente de responder agora, em ordem de quem resolve primeiro. */
 export function motivosParado(a:Assistente,vista?:Vista) {
   const teto=vista?.expiraEm&&!semPrazo(vista.expiraEm)?Math.min(3,a.limite):a.limite
@@ -49,6 +57,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const [assistente,setAssistente]=useState<Assistente>()
   const [semAssistente,setSemAssistente]=useState(false)
   const [ia,setIA]=useState<IA|null>(null)
+  const [recebidas,setRecebidas]=useState<Recebida[]|null>(null)
   const [limite,setLimite]=useState('')
   const [avisoLimite,setAvisoLimite]=useState('')
   const chamada=async (operacao:Operacao|'dados'|'assistente',extra:{assunto?:string;autorizado?:boolean;limite?:number}={})=>{
@@ -57,9 +66,9 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
     if(!r.ok)throw new Error('Piloto indisponível')
     return r.json()
   }
-  function mostrarAssistente(r:{assistente?:Assistente;piloto?:Vista|null;ia?:IA|null}){
+  function mostrarAssistente(r:{assistente?:Assistente;piloto?:Vista|null;ia?:IA|null;recebidas?:Recebida[]|null}){
     if(!r?.assistente)throw new Error('Assistente não confirmado')
-    setAssistente(r.assistente);setLimite(String(r.assistente.limite));setIA(r.ia??null)
+    setAssistente(r.assistente);setLimite(String(r.assistente.limite));setIA(r.ia??null);setRecebidas(r.recebidas??null)
     if(r.piloto?.estado&&Object.prototype.hasOwnProperty.call(estados,r.piloto.estado))setVista(r.piloto)
   }
   useEffect(()=>{
@@ -112,8 +121,12 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
     {assistente&&<div className="space-y-2 rounded-lg border p-3">
       <strong>Assistente deste grupo</strong>
       <p>{assistente.empresa??'Empresa do grupo'}{assistente.hoje!==null&&` · ${assistente.hoje}${assistente.hoje>=30?' ou mais':''} de ${assistente.limite} perguntas hoje`}</p>
-      {ia&&<p><strong>IA para entender qualquer frase:</strong> {textoIA[ia.estado]??'não confirmada.'}{' '}
+      {ia&&<p><strong>IA da conversa:</strong> {textoIA[ia.estado]??'não confirmada.'}{' '}
         {ia.estado!=='ligada'&&<a className="underline" href="/master/ias-agentes">Abrir IA dos agentes</a>}</p>}
+      {recebidas
+        ?<div><strong>Últimas mensagens recebidas</strong>{recebidas.length===0?<p>Nenhuma registrada ainda.</p>
+          :<ul>{recebidas.map(r=><li key={r.etapa}>{formatarDataHora(r.em)}: {etapas[r.etapa]??'não respondida ('+r.etapa+')'}</li>)}</ul>}</div>
+        :<p className="text-xs text-muted-foreground">Memória, ações e registro de mensagens: aplique no Supabase o arquivo whatsapp-conversa-ia.sql.</p>}
       {motivos.map(m=><Aviso key={m}>{m}</Aviso>)}
       <Campo rotulo="Perguntas por dia (1 a 60)" htmlFor={'limite-central-'+org}>
         <Input id={'limite-central-'+org} type="number" min={1} max={60} step={1} value={limite} onChange={e=>setLimite(e.target.value)}/>
@@ -125,7 +138,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
     {vista?.expiraEm&&<p>{semPrazo(vista.expiraEm)?'Autorização sem prazo, até você revogar.':`Autorização até ${formatarDataHora(vista.expiraEm)}.`}</p>}
     {vista&&<p>Atividade: {vista.atividadeEm?formatarDataHora(vista.atividadeEm):'não observada'}. Entrega confirmada: {vista.entregaEm?formatarDataHora(vista.entregaEm):'não observada'}.</p>}
     {vista&&!vista.assistenteConfigurado&&<p>Para vincular, salve a configuração ativa para Oportunidades, sem ações proativas, na Central de Assistentes.</p>}
-    <p className="text-xs text-muted-foreground">O assistente procura oportunidades e, se você liberar abaixo, responde sobre os dados da empresa. Não altera a conexão do WhatsApp nem a Consultora. Vínculo não confirma entrega.</p>
+    <p className="text-xs text-muted-foreground">O assistente procura oportunidades e, se você liberar abaixo, consulta os dados da empresa. Com a IA ligada, os dados liberados são enviados a ela para montar a resposta; Processos também permite incluir no funil, e Agenda, criar tarefas e compromissos, sempre com confirmação na conversa. Não altera a conexão do WhatsApp nem a Consultora. Vínculo não confirma entrega.</p>
     <div className="space-y-2 rounded-lg border p-3">
       <strong>Dados da empresa no WhatsApp</strong>
       <p className="text-xs text-muted-foreground">Vale só para a pessoa autorizada neste grupo. As respostas aparecem na conversa do WhatsApp.</p>

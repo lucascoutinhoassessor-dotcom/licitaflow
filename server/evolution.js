@@ -15,7 +15,11 @@ export function montarEvolution(linha, env, { exigirAtivo = false } = {}) {
 }
 
 /** Chama uma rota da Evolution. Lança erro com a mensagem dela quando recusa. */
+/** Sinal invisível no fim de todo texto enviado pelo sistema: separa o que ele mandou do que a pessoa digita no mesmo número. */
+export const MARCA_SISTEMA = '\u2060'
+
 export async function evo(cfg, rota, { method = 'GET', body, fetcher = fetch, timeoutMs = 25000 } = {}) {
+  if (rota.startsWith('message/sendText/') && typeof body?.text === 'string' && !body.text.endsWith(MARCA_SISTEMA)) body = { ...body, text: body.text + MARCA_SISTEMA }
   const r = await fetcher(`${cfg.url}/${rota}`, {
     method, redirect: 'error', headers: { 'Content-Type': 'application/json', apikey: cfg.chave }, signal: AbortSignal.timeout(timeoutMs),
     ...(body ? { body: JSON.stringify(body) } : {}),

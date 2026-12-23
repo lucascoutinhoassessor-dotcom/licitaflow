@@ -1,4 +1,4 @@
-import { PROVEDORES, MODELO_VALIDO, alternar, chamar, comAlternativa, geminiGerar, partesAnthropic, partesGemini, partesOpenAI } from './iaCliente.js'
+import { PROVEDORES, MODELO_VALIDO, SERVICOS_FILA, alternar, chamar, comAlternativa, geminiGerar, lerFila, naFila, partesAnthropic, partesGemini, partesOpenAI } from './iaCliente.js'
 import { portalDe } from './turso-regras.js'
 // Assistente da Minha IA: a IA do próprio cliente (Claude, Gemini ou ChatGPT) recebe ferramentas para agir no
 // LicitaForce — consultar, criar, alterar, arquivar e excluir processos, prazos e tarefas, ler editais, prospectar
@@ -258,30 +258,38 @@ Você tem ferramentas para agir no LicitaForce com o login do usuário. Use-as s
 - Depois de agir, diga em poucas palavras o que foi feito.`
 
 // ---------- formato de cada provedor ----------
-const declaracoes = () => FERRAMENTAS.map((f) => ({ name: f.nome, description: f.descricao, parameters: f.parametros }))
+const declaracoes = (ferramentas) => ferramentas.map((f) => ({ name: f.nome, description: f.descricao, parameters: f.parametros }))
 
-/** Uma rodada com o provedor: devolve o texto, as chamadas de ferramenta e como guardar a resposta no histórico. */
-async function rodada({ provedor, chave, modelo, sistema, historico, fetcher }) {
+const compativel = (provedor) => provedor === 'openai' || provedor === 'compativel'
+const usoDe = (entrada, saida) => ({ entrada: Number.isSafeInteger(entrada) ? entrada : 0, saida: Number.isSafeInteger(saida) ? saida : 0 })
+
+/**
+ * Uma rodada com o provedor: devolve o texto, as chamadas de ferramenta e como guardar a resposta no histórico.
+ * `semFerramentas` pede só o texto final. `compativel` é um serviço da fila no formato da OpenAI.
+ */
+async function rodada({ provedor, chave, modelo, sistema, historico, fetcher, ferramentas, maxTokens, semFerramentas, servico }) {
   if (provedor === 'anthropic') {
     const j = await chamar(fetcher, 'https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: modelo, max_tokens: 4000, system: sistema, tools: declaracoes().map((d) => ({ name: d.name, description: d.description, input_schema: d.parameters })), messages: historico }),
+      body: JSON.stringify({ model: modelo, max_tokens: maxTokens, system: sistema, tools: declaracoes(ferramentas).map((d) => ({ name: d.name, description: d.description, input_schema: d.parameters })), ...(semFerramentas ? { tool_choice: { type: 'none' } } : {}), messages: historico }),
     }, PROVEDORES.anthropic.nome)
     const blocos = j?.content ?? []
     return {
+      uso: usoDe(j?.usage?.input_tokens, j?.usage?.output_tokens),
       texto: blocos.filter((x) => x.type === 'text').map((x) => x.text).join('\n').trim(),
       chamadas: blocos.filter((x) => x.type === 'tool_use').map((x) => ({ id: x.id, nome: x.name, args: x.input ?? {} })),
       guardar: (resultados) => [{ role: 'assistant', content: blocos }, { role: 'user', content: resultados.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: JSON.stringify(r.resultado).slice(0, 30000) })) }],
     }
   }
-  if (provedor === 'openai') {
-    const j = await chamar(fetcher, 'https://api.openai.com/v1/chat/completions', {
+  if (compativel(provedor)) {
+    const j = await chamar(fetcher, `${servico?.base ?? 'https://api.openai.com/v1'}/chat/completions`, {
       method: 'POST', headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: modelo, max_completion_tokens: 4000, messages: [{ role: 'system', content: sistema }, ...historico], tools: declaracoes().map((d) => ({ type: 'function', function: d })) }),
-    }, PROVEDORES.openai.nome)
+      body: JSON.stringify({ model: modelo, [servico ? 'max_tokens' : 'max_completion_tokens']: maxTokens, messages: [{ role: 'system', content: sistema }, ...historico], tools: declaracoes(ferramentas).map((d) => ({ type: 'function', function: d })), ...(semFerramentas ? { tool_choice: 'none' } : {}) }),
+    }, servico ? SERVICOS_FILA[servico.servico].nome : PROVEDORES.openai.nome)
     const msg = j?.choices?.[0]?.message ?? {}
     return {
-      texto: String(msg.content ?? msg.refusal ?? '').trim(),
+      uso: usoDe(j?.usage?.prompt_tokens, j?.usage?.completion_tokens),
+      texto: String(msg.content ?? msg.refusal ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(),
       chamadas: (msg.tool_calls ?? []).map((c) => { let args = {}; try { args = JSON.parse(c.function?.arguments || '{}') } catch { args = {} } return { id: c.id, nome: c.function?.name, args } }),
       guardar: (resultados) => [{ role: 'assistant', content: msg.content ?? null, tool_calls: msg.tool_calls }, ...resultados.map((r) => ({ role: 'tool', tool_call_id: r.id, content: JSON.stringify(r.resultado).slice(0, 30000) }))],
     }
@@ -289,10 +297,11 @@ async function rodada({ provedor, chave, modelo, sistema, historico, fetcher }) 
   if (provedor === 'google') {
     const j = await geminiGerar(fetcher, chave, modelo, {
       systemInstruction: { parts: [{ text: sistema }] }, contents: historico,
-      tools: [{ functionDeclarations: declaracoes() }], generationConfig: { maxOutputTokens: 4000 },
+      tools: [{ functionDeclarations: declaracoes(ferramentas) }], ...(semFerramentas ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}), generationConfig: { maxOutputTokens: maxTokens },
     })
     const partes = j?.candidates?.[0]?.content?.parts ?? []
     return {
+      uso: usoDe(j?.usageMetadata?.promptTokenCount, j?.usageMetadata?.candidatesTokenCount),
       texto: partes.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim(),
       chamadas: partes.filter((p) => p.functionCall).map((p, i) => ({ id: String(i), nome: p.functionCall.name, args: p.functionCall.args ?? {} })),
       guardar: (resultados) => [{ role: 'model', parts: partes }, { role: 'user', parts: resultados.map((r) => ({ functionResponse: { name: r.nome, response: { resultado: r.resultado } } })) }],
@@ -306,7 +315,7 @@ function historicoInicial(provedor, mensagens, anexos) {
   const lista = alternar(mensagens)
   const ultima = lista.length - 1
   if (provedor === 'anthropic') return lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? partesAnthropic(x.texto, anexos) : x.texto }))
-  if (provedor === 'openai') return lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? partesOpenAI(x.texto, anexos) : x.texto }))
+  if (compativel(provedor)) return lista.map((x, i) => ({ role: x.papel === 'ia' ? 'assistant' : 'user', content: i === ultima && anexos.length ? partesOpenAI(x.texto, anexos) : x.texto }))
   return lista.map((x, i) => ({ role: x.papel === 'ia' ? 'model' : 'user', parts: i === ultima && anexos.length ? partesGemini(x.texto, anexos) : [{ text: x.texto }] }))
 }
 
@@ -320,12 +329,23 @@ export async function executarFerramenta(nome, args, ctx) {
 /**
  * Conversa com ferramentas: a IA pede ferramentas, o servidor executa e devolve o resultado, até a resposta final
  * (no máximo `maxPassos` rodadas). Uma ferramenta de confirmação interrompe e volta como `pendente`.
+ * `encerrar` pede, na última rodada, uma resposta só em texto. Na fila de IAs, a próxima assume se uma falhar.
  */
-export async function rodarAssistente({ propria, sistema, mensagens, anexos = [], ctx, fetcher = fetch, maxPassos = 6, pausa }) {
-  const m0 = MODELO_VALIDO.test(propria.modelo ?? '') ? propria.modelo : PROVEDORES[propria.provedor]?.modeloPadrao
+export async function rodarAssistente(pedido) {
+  if (pedido.propria.provedor !== 'fila') return conversarComFerramentas(pedido)
+  return naFila(lerFila(pedido.propria.chave), (e) => conversarComFerramentas({ ...pedido,
+    propria: e.servico === 'google' ? { provedor: 'google', chave: e.chave, modelo: e.modelo } : { provedor: 'compativel', chave: e.chave, modelo: e.modelo, servico: e } }))
+}
+
+async function conversarComFerramentas({ propria, sistema, mensagens, anexos = [], ctx, fetcher = fetch, maxPassos = 6, maxTokens = 4000, pausa, prazoTotal, encerrar = false, ferramentas = FERRAMENTAS }) {
+  const porNome = ferramentas === FERRAMENTAS ? POR_NOME : Object.fromEntries(ferramentas.map((f) => [f.nome, f]))
+  const base = { provedor: propria.provedor, chave: propria.chave, sistema, fetcher, ferramentas, maxTokens, servico: propria.servico }
+  const m0 = propria.servico || MODELO_VALIDO.test(propria.modelo ?? '') ? propria.modelo : PROVEDORES[propria.provedor]?.modeloPadrao
   const historico = historicoInicial(propria.provedor, mensagens, anexos)
   // A primeira rodada escolhe um modelo que responde (troca se o salvo estiver com limite ou fora do ar).
-  const primeira = await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa, modelosPermitidos: propria.modelosPermitidos }, async (mm) => ({ r: await rodada({ provedor: propria.provedor, chave: propria.chave, modelo: mm, sistema, historico, fetcher }) }))
+  const primeira = propria.servico ? { r: await rodada({ ...base, modelo: m0, historico }), modeloUsado: m0 }
+    : await comAlternativa({ provedor: propria.provedor, chave: propria.chave, modelo: m0, fetcher, pausa, modelosPermitidos: propria.modelosPermitidos, ...(prazoTotal ? { prazoTotal } : {}) }, async (mm) => ({ r: await rodada({ ...base, modelo: mm, historico }) }))
+  const uso = { ...primeira.r.uso }
   const modelo = primeira.modeloUsado
   let r = primeira.r
   const acoes = []
@@ -335,7 +355,7 @@ export async function rodarAssistente({ propria, sistema, mensagens, anexos = []
   for (let passo = 0; passo < maxPassos && r.chamadas.length; passo++) {
     const resultados = []
     for (const c of r.chamadas.slice(0, 6)) {
-      const f = POR_NOME[c.nome]
+      const f = porNome[c.nome]
       if (f?.confirmar) {
         // Arquivar/excluir: não executa; volta para a tela pedir confirmação.
         let descricao
@@ -354,7 +374,8 @@ export async function rodarAssistente({ propria, sistema, mensagens, anexos = []
       resultados.push({ ...c, resultado })
     }
     historico.push(...r.guardar(resultados))
-    r = await rodada({ provedor: propria.provedor, chave: propria.chave, modelo, sistema, historico, fetcher })
+    r = await rodada({ ...base, modelo, historico, semFerramentas: encerrar && passo === maxPassos - 1 })
+    uso.entrada += r.uso.entrada; uso.saida += r.uso.saida
   }
-  return { texto: r.texto, acoes, abrir, links, oportunidades, modelo, trocouModelo: modelo !== m0 ? modelo : null, pendente: null }
+  return { texto: r.texto, uso, acoes, abrir, links, oportunidades, modelo, trocouModelo: modelo !== m0 ? modelo : null, pendente: null }
 }

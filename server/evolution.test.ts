@@ -77,7 +77,7 @@ describe('Evolution API', () => {
     expect(r).toEqual({ jid: '120363012345678901@g.us', convite: 'https://chat.whatsapp.com/AbC123', nome: 'LicitaForce · Acme Ltda', participantes: ['5521987654321', '5511999990000'] })
     expect(corpos['group/create']).toMatchObject({ subject: 'LicitaForce · Acme Ltda', participants: ['5521987654321', '5511999990000'] })
     expect(corpos['group/updateParticipant']).toEqual({ action: 'promote', participants: ['5511999990000'] })
-    expect(corpos['message/sendText']).toEqual({ number: '120363012345678901@g.us', text: 'Olá, Acme Ltda!' })
+    expect(corpos['message/sendText']).toEqual({ number: '120363012345678901@g.us', text: 'Olá, Acme Ltda!\u2060' })
   })
 
   it('não cria grupo de empresa sem celular', async () => {
