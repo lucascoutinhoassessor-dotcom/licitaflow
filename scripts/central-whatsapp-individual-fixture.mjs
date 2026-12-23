@@ -137,6 +137,9 @@ try{
  assert.equal(await selecionarEventoConsultora(upsert,relay).executar(),false)
  assert.equal(envios,1);assert.equal(catalogo,1)
  assert.match(textos[0],/informática/i)
+ assert.match(textos[0],/Valor estimado: R\$\s4\.500,00/)
+ assert.match(textos[0],/licitaforce\.com\.br\/app\/oportunidades\/12345678000190\/2026\/1/)
+ assert.doesNotMatch(textos[0],/pncp\.gov/)
  assert.equal((await tela('status')).j.entregaEm,null)
  const valida=()=>wa('validar_envio',{evento:id})
  const enviarRecibo=(autor,extra={},e={})=>wa('recibo',{evento:id,id:idProvedor,autor,estado:'entrega',
@@ -212,7 +215,7 @@ try{
  await dizer('até 20 mil')
  assert.deepEqual(buscasLivres.at(-1),{termo:'cadeira de escritório',uf:'MG',dia:4,max:20000})
  assert.match(await dizer('obrigado'),/Por nada/)
- assert.match(await dizer('me manda o link do primeiro'),/pncp\.gov\.br\/app\/editais/)
+ assert.match(await dizer('me manda o link do primeiro'),/https:\/\/licitaforce\.com\.br\/app\/oportunidades\/12345678000190\/2026\/1/)
  assert.match(await dizer('minhas certidões vencidas'),/licitaforce\.com\.br\/app\/agentes\/whatsapp\?assistente=certidoes/)
  assert.equal(buscasLivres.length,4)
  assert.match(await dizer('qual a previsão do tempo?'),/Não entendi/)
@@ -276,7 +279,60 @@ try{
   assert.equal((await tela('pausar')).j.estado,'pausado')
   assert.equal((await receber(seguir('Oi'))).c,200);assert.match(enviados.at(-1),/autorização neste grupo não está ativa/)
   assert.equal((await tela('retomar')).j.estado,'vinculado')
+  // A mesma mensagem respondida por outra entrega (ponte ou outra instância do site) não gera aviso de falha.
+  await q('update licitaflow_central.assistentes set limite_diario=60 where empresa_id=$1',[a.empresa])
+  const dobrada=seguir('Oi'), quantos=enviados.length
+  assert.equal(await selecionarEventoConsultora(dobrada,conversaLivre).executar(),'aceito')
+  assert.equal((await receber(dobrada)).j.resultado,'repetida')
+  assert.equal((await receber(dobrada)).j.resultado,'repetida')
+  assert.equal(enviados.length,quantos)
   console.log('PASS canal direto: senha, resposta sem ponte, celular do próprio número, eco ignorado, participantes, cota e pausa com aviso')
+ }
+ // Dados da empresa: nascem desligados, só o Master liga, e nunca saem de outra empresa.
+ {
+  const dados=(assunto,autorizado)=>tela('dados').then(async r=>assunto?req('wpp_central_piloto_individual',{org:a.org,origem:'master_whatsapp',operacao:'dados',assunto,autorizado}):r)
+  assert.equal((await dados()).c,409) // sem a migração, nada muda
+  assert.match(await dizer('quantas empresas tem no LicitaForce?'),/Não consegui consultar/)
+  await db.exec(readFileSync('docs/candidatos/whatsapp-dados-empresa.sql','utf8'))
+  const [{hoje}]=await q("select (now() at time zone 'America/Sao_Paulo')::date::text hoje")
+  for(const [o,e,s] of [[a.org,a.empresa,'nossa'],[outro.org,outro.empresa,'ALHEIA']]){
+   await q("insert into public.documentos(org_id,empresa_id,categoria,nome,validade) values($1,$2,'certidao',$3,$4::date-3),($1,$2,'certidao',$5,$4::date+10)",[o,e,'FGTS '+s,hoje,'CNDT '+s])
+   const [{id:pr}]=await q("insert into public.processos(org_id,empresa_id,objeto,etapa) values($1,$2,$3,'proposta') returning id",[o,e,'Cadeiras '+s])
+   await q("insert into public.prazos(org_id,empresa_id,processo_id,tipo,titulo,data_hora) values($1,$2,$3,'proposta',$4,now()+interval '2 days')",[o,e,pr,'Enviar proposta '+s])
+   const [{id:ct}]=await q("insert into public.contratos(org_id,empresa_id,numero) values($1,$2,'1') returning id",[o,e])
+   await q("insert into public.faturas(org_id,contrato_id,valor,status,data_emissao,data_pagamento) values($1,$2,$3,'paga',$4,$4)",[o,ct,s==='nossa'?1500:99999,hoje])
+  }
+  const modulos=['documentos','prazos','processos','financeiro']
+  await q("update public.plataforma_modulos set estado='liberado' where id=any($1)",[modulos])
+  assert.match(await dizer('minhas certidões vencidas'),/assistente=certidoes/) // desligado: só o painel
+  cred.auth=false;assert.equal((await dados('certidoes',true)).c,403);cred.auth=true
+  assert.equal((await dados('senhas',true)).c,409)
+  assert.equal((await dados('certidoes','sim')).c,400)
+  const lista=(await dados()).j.dados
+  assert.deepEqual(lista.map(d=>[d.assunto,d.autorizado,d.disponivel]),[['certidoes',false,true],['agenda',false,true],['processos',false,true],['projecoes',false,true]])
+  for(const k of ['certidoes','agenda','processos','projecoes'])assert.equal((await dados(k,true)).j.dados.find(d=>d.assunto===k).autorizado,true)
+  const vencidas=await dizer('minhas certidões vencidas')
+  assert.match(vencidas,/1 certidão vencida\.[^]*FGTS nossa · venceu em/);assert.doesNotMatch(vencidas,/CNDT/)
+  const respostas=[vencidas,await dizer('quais certidões estão vencendo?'),await dizer('minha agenda'),await dizer('meus processos'),await dizer('quanto faturei?')]
+  assert.match(respostas[1],/CNDT nossa · vale até/);assert.match(respostas[2],/1 compromisso nos próximos 7 dias[^]*Enviar proposta nossa/)
+  assert.match(respostas[3],/1 processo ativo: 1 em proposta[^]*Cadeiras nossa/);assert.match(respostas[4],/Recebido: R\$\s1\.500,00/)
+  for(const t of respostas)assert.doesNotMatch(t,/ALHEIA|99\.999/)
+  assert.match(await dizer('o que tenho hoje?'),/Não há compromissos hoje/)
+  await q("update public.memberships set papel='membro' where org_id=$1 and user_id=$2",[a.org,a.uid]) // papel perdido vale na hora
+  assert.match(await dizer('quanto faturei?'),/abra seu painel/)
+  await q("update public.memberships set papel='owner' where org_id=$1 and user_id=$2",[a.org,a.uid])
+  await dados('agenda',false)
+  assert.match(await dizer('minha agenda'),/abra seu painel/)
+  const [{n:contas}]=await q('select count(*)::int n from public.organizations')
+  assert.match(await dizer('quantas empresas tinha no LicitaForce?'),new RegExp(contas+' contas de clientes'))
+  await q('delete from public.platform_admins where user_id=$1',[a.uid])
+  assert.match(await dizer('quantas empresas tem no LicitaForce?'),/restritos à administração/)
+  await q('insert into public.platform_admins(user_id) values($1)',[a.uid])
+  await dizer('tem edital de toner no Comprasnet em SP?');await dizer('quais são os valores delas?')
+  assert.deepEqual(buscasLivres.at(-1),{termo:'toner',uf:'SP',portal:'comprasnet'})
+  const [acl]=await q("select has_function_privilege('anon','public.central_whatsapp_dados(text,uuid,text,text)','execute') a,has_function_privilege('authenticated','public.central_whatsapp_dados(text,uuid,text,text)','execute') b,has_function_privilege('anon','public.master_central_whatsapp_dados(uuid,uuid,uuid,text,boolean)','execute') c,has_table_privilege('service_role','licitaflow_central.whatsapp_dados_permitidos','select') d")
+  assert.deepEqual(acl,{a:false,b:false,c:false,d:false})
+  console.log('PASS dados da empresa: desligados por padrão, liberação do Master, isolamento, papel, contagem só para Master')
  }
  assert.equal((await master('revogar')).c,200)
  assert.equal((await wa('acesso')).c,404)

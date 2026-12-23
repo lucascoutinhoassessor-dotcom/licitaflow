@@ -3,7 +3,7 @@
 import {links} from './centralFerramentasCatalogo.mjs'
 const ferramentas=Object.freeze({
  oportunidades:{titulo:'Oportunidades',descricao:'Pesquisar licitações abertas no mesmo catálogo da plataforma',interno:false,
-  args:{termo:'produto ou serviço (texto)',categoria:'categoria pública de informática: informatica',uf:'sigla da UF',dia:'0 hoje, 1 amanhã, 2 próxima semana, 3 próximo mês, 4 esta semana',municipio:'município (texto)',modalidade:'código da modalidade',esfera:'F federal, E estadual, M municipal, D distrital',min:'valor mínimo estimado em reais (número)',max:'valor máximo estimado em reais (número)'}},
+  args:{termo:'produto ou serviço (texto)',categoria:'categoria pública de informática: informatica',uf:'sigla da UF',dia:'0 hoje, 1 amanhã, 2 próxima semana, 3 próximo mês, 4 esta semana',municipio:'município (texto)',modalidade:'código da modalidade',esfera:'F federal, E estadual, M municipal, D distrital',portal:'comprasnet | pcp | licitacoes-e | licitanet | bll | bnc | bbmnet | licitardigital | banrisul',min:'valor mínimo estimado em reais (número)',max:'valor máximo estimado em reais (número)'}},
  precos:{titulo:'Histórico de preços',descricao:'Consultar preços unitários homologados por código verificado. Não invente código a partir de descrição; peça CATMAT, CATSER ou PDM quando faltar.',interno:false,
   args:{analise:'opcional, frequências no recorte de homologações: fornecedor | marca | orgao',tipo:'catmat | catser | pdm',codigo:'código numérico confirmado pelo cliente ou no contexto',uf:'sigla da UF',de:'data inicial YYYY-MM-DD',ate:'data final YYYY-MM-DD',municipio:'município (texto)',modalidade:'código de modalidade do Compras.gov'}},
  pca:{titulo:'Contratações futuras',descricao:'Consultar intenções de compra em PCA por produto ou serviço; não são editais abertos.',interno:false,
@@ -14,9 +14,10 @@ const ferramentas=Object.freeze({
   args:{situacao:'todos | proximos | atrasados | hoje | amanha'}},
  processos:{titulo:'Processos',descricao:'Listar processos da empresa vinculada por etapa; não altera etapas',interno:true,
   args:{etapa:'captacao | analise | proposta | disputa | habilitacao | recurso | homologado | perdido | desistencia | concluido'}},
- edital:{titulo:'Edital',descricao:'Mostrar o link oficial de um edital encontrado nesta conversa',interno:false,
+ edital:{titulo:'Edital',descricao:'Mostrar o link de um edital encontrado nesta conversa',interno:false,
   args:{posicao:'posição 1, 2 ou 3 da última busca nesta conversa'}}
 })
+const nomesPortal=Object.freeze({comprasnet:'Comprasnet',pcp:'Portal de Compras Públicas','licitacoes-e':'Licitações-e',licitanet:'Licitanet',bll:'BLL',bnc:'BNC',bbmnet:'BBMNET',licitardigital:'Licitar Digital',banrisul:'Banrisul'})
 const chaves=['org','empresa','autor','conversa']
 const rotasPainel={radar:'agentes/radar',fornecedores:'agentes/fornecedores',cotador:'agentes/cotador',juridico:'juridico',sentinela:'agentes/sentinela',pregao:'pregao-ao-vivo',metas:'metas',mercado:'analise-mercado',empresas:'analise-empresas',projecoes:'agentes/whatsapp'}
 for(const nome of ['certidoes','agenda','processos','documentos','tarefa','funil','projecoes','radar','tarefas','metas'])rotasPainel[nome]='agentes/whatsapp?assistente='+nome
@@ -45,6 +46,7 @@ function validarArgs(tool,a,parcial=false){
   else if(k==='situacao'&&(tool==='certidoes'?['todas','vencidas','a_vencer','sem_validade']:['todos','proximos','atrasados','hoje','amanha']).includes(v))r[k]=v
   else if((k==='min'||k==='max')&&typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12)r[k]=v
   else if(k==='categoria'&&v==='informatica')r[k]=v
+  else if(k==='portal'&&typeof v==='string'&&Object.hasOwn(nomesPortal,v))r[k]=v
   else if(k==='ano'&&Number.isInteger(v)&&v>=2021&&v<=2099)r[k]=v
   else if(k==='esfera'&&['F','E','M','D'].includes(v))r[k]=v
   else if(k==='analise'&&['fornecedor','marca','orgao'].includes(v))r[k]=v
@@ -193,7 +195,7 @@ function formata(tool,x,arg){
   const fonte=horarioConfirmado(x.referencia)
   const teto=arg.max!=null?'até '+arg.max.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):null
   const piso=arg.min!=null?'a partir de '+arg.min.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):null
-  const legivel=[trechoWhats(arg.termo,120)||(arg.categoria==='informatica'?'informática':null),trechoWhats(arg.municipio,100),arg.uf,esf[arg.esfera],nomesModalidade[arg.modalidade],nomesDia[arg.dia],piso,teto].filter(Boolean).join(' · ')
+  const legivel=[trechoWhats(arg.termo,120)||(arg.categoria==='informatica'?'informática':null),trechoWhats(arg.municipio,100),arg.uf,esf[arg.esfera],nomesPortal[arg.portal],nomesModalidade[arg.modalidade],nomesDia[arg.dia],piso,teto].filter(Boolean).join(' · ')
   if(x.total===0)return (x.parcial?'Não encontrei oportunidades na parte consultada. A cobertura é parcial.':'Não encontrei oportunidades'+(legivel?' para '+legivel+'.':' para esses filtros.'))+(fonte?' Última coleta: '+fonte+' (Brasília).':'')
   const a=[(x.totalLimitado?'Pelo menos ':'')+String(x.total)+' '+(x.total===1?'resultado':'resultados')+
     (legivel?' para '+legivel:'')+(x.parcial?' (cobertura parcial).':'.')]
@@ -202,8 +204,10 @@ function formata(tool,x,arg){
    const titulo=trechoWhats(it.objeto,160)
    if(!titulo)continue
    const prazo=horarioConfirmado(it.encerramento)
-   a.push(['• '+titulo,prazo?'Propostas até: '+prazo+' (Brasília)':null,'Edital: '+links(it.controle).oficial].filter(Boolean).join('\n'))
+   const estimado=Number(it.valor)>0?Number(it.valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'não informado'
+   a.push(['• '+titulo,'Valor estimado: '+estimado,prazo?'Propostas até: '+prazo+' (Brasília)':null,'Ver no LicitaForce: '+links(it.controle).app].filter(Boolean).join('\n'))
   }
+  if(x.priorizouPrazo===true)a.push('Mostrei primeiro os que ainda dão pelo menos 2 dias para participar.')
   if(fonte)a.push('Última coleta: '+fonte+' (Brasília).')
   return a.join('\n\n')
  }
@@ -335,7 +339,7 @@ export async function executarOrquestrador({pergunta,escopo,anterior,agora=Date.
    if(!args){blocos.push('Indique qual resultado da busca você quer abrir.');continue}
    if(tool==='edital'){
     const l=links(m.itens[args.posicao-1]||'')
-    blocos.push(l?'Aqui está o edital:\n'+l.oficial:'Não tenho um edital verificado nessa posição. Escolha um resultado da busca.')
+    blocos.push(l?'Aqui está o edital:\n'+(/\b(?:pncp|oficial)\b/i.test(pergunta)?l.oficial:l.app):'Não tenho um edital verificado nessa posição. Escolha um resultado da busca.')
    }else{
     let data
     try{data=await servicos[tool]({escopo,args})}catch{}

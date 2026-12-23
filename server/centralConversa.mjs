@@ -27,6 +27,10 @@ const ESFERAS=[
   [/\b(?:(?:da|na|de)\s+)?(?:esfera\s+)?federa(?:l|is)\b/,'F'],
   [/\b(?:(?:da|na|de)\s+)?(?:esfera\s+)?distrita(?:l|is)\b/,'D'],
 ]
+const PORTAL='(?:(?:do|no|pelo|da|na|pela|em|de)\\s+)?(?:(?:portal|site|plataforma)\\s+(?:do\\s+|da\\s+)?)?'
+const PORTAIS=[['comprasnet','compras ?net|compras\\.gov(?:\\.br)?|compras ?gov'],['pcp','(?:portal de )?compras publicas'],['licitacoes-e','licitacoes-e'],
+  ['licitanet','licitanet'],['bll','bll(?: compras)?'],['bnc','bnc'],['bbmnet','bbmnet'],['licitardigital','licitar digital'],['banrisul','banrisul']]
+  .map(([id,re])=>[new RegExp('\\b'+PORTAL+'(?:'+re+')(?![\\w-])'),id])
 const ANTES='(?:(?:para|pra|pro|de|do|da|em|na|no|ate)\\s+(?:a\\s+|o\\s+)?)?'
 const PERIODOS=[
   [new RegExp('\\b'+ANTES+'(?:proxima semana|semana que vem)\\b'),2],
@@ -61,28 +65,47 @@ const SAUDACAO=/^(?:(?:oi+e?|ola|opa|e ai|eai|bom dia|boa tarde|boa noite|alo|he
 const EXEMPLOS='• notebooks em SP amanhã\n• pregões de limpeza no Rio Grande do Sul esta semana\n• material de escritório até 50 mil'
 export const FALAS=Object.freeze({
   saudacao:'Olá! Diga o produto ou serviço e, se quiser, o estado, o período e o valor. Eu procuro os editais abertos. Por exemplo:\n\n'+EXEMPLOS,
-  ajuda:'Eu procuro editais abertos na base do LicitaForce. Você pode pedir por produto, estado, período, modalidade e valor. Por exemplo:\n\n'+EXEMPLOS+'\n\nDepois é só ajustar: “e em MG?”, “até 20 mil”, “só dispensa” ou “link do segundo”.',
+  ajuda:'Eu procuro editais abertos na base do LicitaForce. Você pode pedir por produto, estado, período, modalidade e valor. Por exemplo:\n\n'+EXEMPLOS+'\n\nDepois é só ajustar: “e em MG?”, “até 20 mil”, “só dispensa” ou “link do segundo”.\n\nCom a liberação do Master, também respondo sobre certidões, agenda, processos e finanças da empresa.',
   agradecimento:'Por nada! Quando quiser outra busca, é só escrever.',
   identidade:'Sou o assistente automatizado do LicitaForce. Procuro editais abertos para você por aqui.',
   semProduto:'Qual produto ou serviço devo procurar? Pode incluir o estado e o período, como “notebooks em SP amanhã”.',
   mais:'Por aqui eu mostro até três editais por busca. A lista completa está em https://licitaforce.com.br/app/oportunidades. Se preferir, ajuste o estado, o período ou o valor que eu procuro de novo.',
+  plataformaRestrita:'Os números da plataforma são restritos à administração do LicitaForce.',
+  dadosIndisponiveis:'Não consegui consultar isso agora. Tente de novo em instantes.',
   naoEntendi:'Não entendi bem o pedido. Por aqui eu procuro editais abertos. Tente algo como:\n\n'+EXEMPLOS,
 })
 // Assuntos internos: o orquestrador responde só com o link autenticado, sem consultar nada.
 const PRIVADOS=[
   [/\b(?:certid(?:ao|oes)|cnds?|cndt)\b/,'certidoes'],
-  [/\b(?:agenda|compromissos?|prazos?)\b/,'agenda'],
+  [/\b(?:agenda|compromissos?|prazos?)\b|\bo que (?:eu |a gente |nos )?(?:tenho|temos|tem)(?: (?:pra|para|marcado|de))* (?:hoje|amanha)\b/,'agenda'],
   [/\b(?:tarefas?|pendencias?)\b/,'tarefas'],
   [/\b(?:funil|kanban)\b/,'funil'],
-  [/\b(?:meus? processos?|processos? (?:da|em|parados?|ativos?))\b/,'processos'],
-  [/\b(?:faturamento|faturei|financeiro|projec(?:ao|oes)|lucro|receita)\b/,'projecoes'],
+  [/\b(?:(?:meus?|nossos?|quant[oa]s|quais(?: sao)?(?: os)?|os) processos?|processos? (?:da|em|parados?|ativos?))\b|^\s*processos?[\s?.!]*$/,'processos'],
+  [/\b(?:faturamento|faturei|faturamos|faturas?|financeiro|financas?|a receber|recebi|recebemos|recebimentos?|projec(?:ao|oes)|lucro|receita)\b/,'projecoes'],
   [/\b(?:minhas?|nossas?|as) metas?\b/,'metas'],
   [/\b(?:meu radar|radar da empresa)\b/,'radar'],
   [/\b(?:fornecedor(?:es)?|distribuidor(?:es)?)\b/,'fornecedores'],
   [/\b(?:cotac(?:ao|oes)|cotar|preco medio|historico de precos?|precos? (?:homologados?|praticados?))\b/,'cotador'],
   [/\b(?:recursos?|impugnac(?:ao|oes)|contrarrazo(?:es))\b/,'juridico'],
 ]
-const POSICAO=/^(?:(?:e|agora|por favor|quero|queria|ver|abr(?:e|a|ir)|mostr(?:a|e|ar)|mand(?:a|e|ar)|repita|envi(?:a|e|ar)|me|o|a|os|link|url|oficial|edital|detalhes?|do|da|de|no|numero|opcao|item)\s+)*(primeir[ao]|segund[ao]|terceir[ao]|[123])(?:\s+(?:edital|opcao|link|item|resultado|por favor))*[\s.!?]*$/
+// Recorte do assunto, com os mesmos nomes aceitos pelo painel e pelo banco. Sem recorte claro, nada é acrescentado.
+const RECORTES={
+  certidoes:[[/\bsem (?:data|validade|vencimento)\b/,'sem_validade'],[/\bvencid[ao]s?\b|\bvenceu|\bvenceram\b/,'vencidas'],[/\bvenc(?:e|em|er|endo|erao)\b/,'a_vencer']],
+  agenda:[[/\bhoje\b/,'hoje'],[/\bamanha\b/,'amanha']],
+  processos:[[/\bparad[ao]s?\b/,'parados'],[/\bpropostas?\b/,'proposta'],[/\bdisputas?\b/,'disputa'],[/\bhabilitac(?:ao|oes)\b/,'habilitacao'],[/\brecursos?\b/,'recurso']],
+}
+const ACAO=/\b(?:coloc\w+|adicion\w+|mov[ae]\w*|cri[ae]r?|inclu\w+|bot[ae]r?|poe|por|exclu\w+|apag\w+|remov\w+|marc[ae]r?|agend[ae]r|cadastr[ae]r?|renov\w+|envi\w+|mand\w+)\b/
+const privado=(t,assunto)=>{
+  // Pedido de ação continua no painel: por aqui só há leitura.
+  if(ACAO.test(t))return {modo:'privado',assunto}
+  const alvo=assunto==='funil'?'processos':assunto
+  const filtro=RECORTES[alvo]?.find(([re])=>re.test(t))?.[1]
+  return {modo:'privado',assunto:alvo,...(filtro?{filtro}:{})}
+}
+// "Quantas empresas tem no LicitaForce?": só quando a frase inteira é sobre a plataforma.
+const CONTAGEM=/\b(?:quant[oa]s|numero de|total de)\s+(?:sao\s+)?(?:os\s+|as\s+)?(?:empresas?|clientes?|contas?|organizac(?:ao|oes)|usuari[oa]s?|assinantes?|pagantes?)\b/
+const PALAVRAS_CONTAGEM=/^(?:\s|[?!.,]|\b(?:e|me|diz|diga|fala|saber|quero|queria|voce|sabe|qual|o|a|os|as|ja|eu|nos|a gente|tem|temos|tenho|ha|existem?|estao|sao|sendo|usam|usando|no|na|do|da|de|em|meu|minha|nosso|nossa|licita ?force|licita ?flow|plataforma|sistema|site|app|aplicativo|base|cadastrad[ao]s?|registrad[ao]s?|ativ[ao]s?|pagantes?|assinantes?|clientes?|empresas?|usuari[oa]s?|teste|suspens[ao]s?|hoje|agora|atualmente|ao todo|total|la|ai|aqui|tinham?)\b)*$/
+const POSICAO=/^(?:(?:e|agora|por favor|quero|queria|ver|abr(?:e|a|ir)|mostr(?:a|e|ar)|mand(?:a|e|ar)|repita|envi(?:a|e|ar)|me|o|a|os|link|url|oficial|pncp|edital|detalhes?|do|da|de|no|numero|opcao|item)\s+)*(primeir[ao]|segund[ao]|terceir[ao]|[123])(?:\s+(?:edital|opcao|link|item|resultado|por favor))*[\s.!?]*$/
 
 /** @param {{aguardaTermo?:boolean,temBusca?:boolean}} contexto estado da última busca desta conversa */
 export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}={}){
@@ -106,10 +129,15 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
   if(pos)return plano('continuar','edital',{posicao:/^(?:p|1)/.test(pos)?1:/^(?:s|2)/.test(pos)?2:3})
   if(/^\s*(?:(?:e|tem|quero|mostr[ae]|manda|ver|me|os|as)\s+)*(?:mais|proxim[ao]s|outr[ao]s|restantes?|todos|todas)(?:\s+(?:resultados?|editais|opcoes|oportunidades))?[\s?.!]*$/.test(t))return fala('mais')
 
+  // Valor e prazo vêm em cada resultado: perguntar por eles repete a busca atual.
+  if(temBusca&&/^\s*(?:(?:e|qual|quais|quanto|me|diz|diga|mostra|manda|ver|sao|e|o|os|a|as|foi|seria)\s+)*(?:valor(?:es)?|precos?|prazos?|custam?|valem?|datas?)(?:\s+(?:estimados?|de abertura|de encerramento))?(?:\s+(?:d?el[ae]s?|d?ess[ae]s?|dest[ae]s?|d[ao]s?)(?:\s+(?:oportunidades?|edita(?:l|is)|licitac(?:ao|oes)|resultados?|dispensas?|preg(?:ao|oes)))?)[\s?.!]*$/.test(t))
+    return plano('continuar','oportunidades',{})
+
   const trocaExplicita=/^\s*(?:e|agora|entao|mas)\b/.test(t)
   const procura=BUSCA.test(t)||PROCURA.test(t.trim())
   const pediuEditais=/\b(?:edita(?:l|is)|licitac(?:ao|oes)|oportunidades?|certames?)\b/.test(t)
-  if(!procura)for(const [re,assunto] of PRIVADOS)if(re.test(t))return {plano:{modo:'privado',assunto}}
+  if(CONTAGEM.test(t)&&PALAVRAS_CONTAGEM.test(t.replace(CONTAGEM,' ')))return {plano:{modo:'privado',assunto:'plataforma'}}
+  if(!procura)for(const [re,assunto] of PRIVADOS)if(re.test(t))return {plano:privado(t,assunto)}
   // Exclusões e outros períodos mudam o sentido: não responder uma busca diferente da pedida.
   if(/\b(?:depois de amanha|ontem|passad[ao]s?|ultim[ao]s|exceto|menos (?:em|no|na)|sem ser)\b/.test(t))return null
 
@@ -127,6 +155,8 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
   }
   for(const [re,dia] of PERIODOS)if(tirar(re)){args.dia=dia;break}
   for(const [re] of PERIODOS)if(re.test(t))return null // dois períodos: ambíguo
+  for(const [re,p] of PORTAIS)if(tirar(re)){args.portal=p;break}
+  for(const [re] of PORTAIS)if(re.test(t))return null // só há um filtro de portal
   for(const [re,m] of MODALIDADES)if(tirar(re)){args.modalidade=m;break}
   for(const [re] of MODALIDADES)if(re.test(t))return null // só há um filtro de modalidade
 
@@ -179,7 +209,8 @@ export function interpretarConversa(pergunta,{aguardaTermo=false,temBusca=true}=
   if(pais&&(!termo||args.uf||trocaExplicita))return null
   if(aguardaTermo&&termo)return plano('continuar','oportunidades',args)
   // "só dispensa" ou "e pregão?" ajustam a busca atual; "editais em MG" começa outra.
-  const ajuste=!termo&&!pediuEditais||trocaExplicita&&!pediuEditais
+  const outraBusca=procura&&!trocaExplicita&&filtros>1&&/^\s*(?:tem|ha|existem?|quais)\b/.test(semAcento(original))
+  const ajuste=!outraBusca&&!termo&&!pediuEditais||trocaExplicita&&!pediuEditais
   if(ajuste&&temBusca)return plano('continuar','oportunidades',args)
   if(!termo&&!procura)return fala('semProduto')
   if(procura)return plano('nova','oportunidades',args)

@@ -43,8 +43,18 @@ const avisos = {
   audiencia_inicial: 'Só converso aqui com duas pessoas no grupo: você e o meu número. Confira os participantes.',
   acesso_http: 'Recebi sua mensagem, mas minha autorização neste grupo não está ativa. Confira em Master → WhatsApp e grupos.',
   acesso_nao_confirmado: 'Recebi sua mensagem, mas minha autorização neste grupo não está ativa. Confira em Master → WhatsApp e grupos.',
-  pergunta_http: 'Recebi sua mensagem, mas não consegui responder. Pode ser o limite de perguntas de hoje ou uma falha na busca. Tente de novo em alguns minutos.',
-  sem_resposta: 'Recebi sua mensagem, mas não consegui responder. Pode ser o limite de perguntas de hoje ou uma falha na busca. Tente de novo em alguns minutos.',
+  limite: 'Você chegou ao limite de perguntas de hoje. Amanhã eu volto a responder. O limite pode ser ajustado no Master, em Agentes de IA.',
+  falha: 'Recebi sua mensagem, mas a consulta falhou. Tente de novo em alguns minutos.',
+}
+
+// A mesma mensagem pode ser entregue mais de uma vez, inclusive a instâncias diferentes do site.
+// Aqui cai a repetição na mesma instância; nas demais, quem decide é a reserva única do banco.
+const vistos = new Map()
+function repetida(id, t) {
+  for (const [k, expira] of vistos) if (expira <= t) vistos.delete(k)
+  if (vistos.has(id)) return true
+  if (vistos.size < 500) vistos.set(id, t + 600000)
+  return false
 }
 
 export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, fetcher = fetch, pesquisarCatalogo, obterChave, agora = Date.now, registrar = console.info }) {
@@ -63,7 +73,13 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
     const api = (rota, body) => evo(cfg, rota, { fetcher, ...(body ? { method: 'POST', body } : {}) })
     const grupoInfo = (grupo) => api(`group/findGroupInfos/${inst}?groupJid=${encodeURIComponent(grupo)}`)
 
-    let motivo = null
+    let motivo = null, pergunta = null, reservada = false
+    // Saber se foi esta entrega que reservou a pergunta separa falha de verdade de mensagem repetida.
+    const chamarCentral = async (rota, op) => {
+      const r = await chamar(rota, op)
+      if (rota.endsWith('/rpc/central_abrir_turno') && r?.interacao) reservada = true
+      return r
+    }
     const chaveInterna = randomBytes(32).toString('hex')
     const relay = env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO !== '1' ? null : criarRelayCentral({
       grupo: env.LF_CENTRAL_GRUPO_PILOTO, servico: env.LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO, token: chaveInterna,
@@ -74,17 +90,21 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
       },
       diagnosticar: (etapa, http) => { motivo ??= etapa; sinal(etapa, http) },
       chamar: async (body) => {
+        if (body.tipo === 'pergunta') pergunta = body
+        return central(body)
+      },
+    })
+    async function central(body) {
         const [{ eventoWhatsAppIndividual }, { criarRoteadorCentral }, { criarCredencialCentral }] = await Promise.all([
           import('./centralWhatsAppIndividual.mjs'), import('./centralPonte.mjs'), import('./centralCredencialGratuita.mjs')])
-        const rotear = criarRoteadorCentral({ chamar, segredo: servico, fetcher, pesquisarCatalogo,
+        const rotear = criarRoteadorCentral({ chamar: chamarCentral, segredo: servico, fetcher, pesquisarCatalogo,
           perfilCotaGratuita: criarCredencialCentral({ chamar, env }).obter, grupoPiloto: env.LF_CENTRAL_GRUPO_PILOTO })
         // A origem já foi autenticada acima; a credencial da ponte do PC dá lugar a uma descartável, desta chamada.
         const r = await eventoWhatsAppIndividual(body, { chave: chaveInterna, chamar, rotear, agora,
           env: { ...env, LF_CENTRAL_PILOT_TOKEN_SHA256: createHash('sha256').update(chaveInterna).digest('hex') } })
         if (r.status !== 200) throw new Error('HTTP ' + r.status)
         return r.json
-      },
-    })
+    }
     const evento = selecionarEventoConsultora(ev, relay)
     if (!evento) return fim('ignorado')
     if (!evento.central) {
@@ -99,9 +119,15 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
       }, api)
       return fim('consultora')
     }
+    if (repetida(instancia + ':' + ev.data.key.id, agora())) return fim('repetida')
     sinal('recebida')
     const r = await evento.executar()
     if (r === 'aceito') { sinal('respondida'); return fim('respondida') }
+    if (['pergunta_http', 'sem_resposta'].includes(motivo)) {
+      // Já reservada por outra entrega da mesma mensagem: a resposta sai por lá e aqui não há o que avisar.
+      if (!reservada && pergunta && (await central({ ...pergunta, tipo: 'validar_envio' }).catch(() => null))?.ok === true) return fim('repetida')
+      motivo = reservada ? 'falha' : 'limite'
+    }
     // Sem silêncio: explica a falha no próprio grupo. Aviso antigo ou repetido não gera explicação.
     const recente = agora() - Number(ev.data?.messageTimestamp) * 1000 < 45000
     if (recente && avisos[motivo]) await api(`message/sendText/${inst}`, { number: evento.grupo, text: avisos[motivo] })

@@ -33,7 +33,7 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
     const operacao=corpo.operacao
     const painel=corpo.origem==='master_whatsapp'
     const explicito=corpo.empresa===escopo?.empresa&&corpo.usuario===escopo?.usuario&&corpo.grupo===escopo?.grupo&&corpo.instancia===escopo?.instancia
-    if (!escopo || !['status','autorizar','autorizar_continuo','vincular','pausar','retomar','revogar'].includes(operacao)
+    if (!escopo || !['status','autorizar','autorizar_continuo','vincular','pausar','retomar','revogar','dados'].includes(operacao)
         || corpo.org !== escopo.org || (!painel && !explicito))
       return res.status(409).json({error:'Piloto individual indisponível para este escopo.'})
     const dados={p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,p_grupo:escopo.grupo,p_instancia:escopo.instancia}
@@ -41,6 +41,14 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
     if (['status','pausar','retomar'].includes(operacao)) {
       const estado=await rpc('master_central_whatsapp_piloto_painel',{...dados,p_operacao:operacao},true)
       return estado?.estado?res.status(200).json(estado):res.status(409).json({error:'Não foi possível confirmar o piloto.'})
+    }
+    if (operacao==='dados') {
+      // Só lista ou liga/desliga um assunto; o banco confere Master, vínculo e plano.
+      const {assunto,autorizado}=corpo
+      if (assunto!==undefined&&(typeof assunto!=='string'||typeof autorizado!=='boolean')) return res.status(400).json({error:'Pedido inválido.'})
+      const lista=await rpc('master_central_whatsapp_dados',{p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,
+        p_assunto:assunto??null,p_autorizado:autorizado??null},true).catch(()=>null)
+      return Array.isArray(lista)?res.status(200).json({dados:lista}):res.status(409).json({error:'Não foi possível confirmar a liberação.'})
     }
     if (operacao==='autorizar_continuo') {
       // Exige a migração candidata; sem ela o banco recusa e nada muda.

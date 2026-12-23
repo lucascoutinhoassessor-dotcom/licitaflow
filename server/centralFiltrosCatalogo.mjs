@@ -14,7 +14,7 @@ export function filtrosCatalogo(f, agora = new Date()) {
   const [de,ate] = intervalos[f.dia] || []
   return {
     situacao:'abertas', busca:f.categoria==='informatica'||informatica.test(norm(f.termo)) ? 'informatica; computador; notebook; monitor; mouse; teclado; periferico; impressora' : f.termo || '',
-    uf:f.uf || '', ufs:f.uf ? [f.uf] : [], modalidades:f.modalidade ? [String(f.modalidade)] : [], portais:[],
+    uf:f.uf || '', ufs:f.uf ? [f.uf] : [], modalidades:f.modalidade ? [String(f.modalidade)] : [], portais:f.portal ? [f.portal] : [],
     minimo:f.min == null ? '' : String(f.min), maximo:f.max == null ? '' : String(f.max), aberturaDe:de ? iso(de) : '', aberturaAte:ate ? iso(ate) : '',
   }
 }
@@ -30,9 +30,31 @@ function item(c) {
     numero:c.numeroCompra, modalidade:c.modalidadeNome, valor:c.valorTotalEstimado}
 }
 const maxPaginas = 3
+const FOLGA = 48 * 3600_000 // abaixo disso quase não há tempo de montar a proposta
 const valido = x => x && Array.isArray(x.data) && Number.isSafeInteger(x.totalPaginas) && Number.isSafeInteger(x.totalRegistros)
+// Sem período pedido, a base vem na ordem de encerramento e os primeiros podem fechar em minutos.
+// O total não muda; só a ordem do que é mostrado. "Hoje" ou "esta semana" seguem a ordem original.
 export async function consultarOportunidadesWhatsApp(f, lerPagina, agora = new Date()) {
-  const filtros = filtrosCatalogo(f, agora)
+  const r = await consultarBase(f, lerPagina, agora)
+  if (f.dia != null || !r.lista.length) return r
+  const folgado = x => Date.parse(x.encerramento) - agora.getTime() >= FOLGA
+  if (r.lista.slice(0, 3).every(folgado)) return r
+  let bons = r.lista.filter(folgado)
+  if (bons.length < 3 && r.total > r.lista.length || f.esfera || f.municipio) {
+    try {
+      const de = iso(soma(new Date(agora.toLocaleDateString('sv-SE', { timeZone: brasilia }) + 'T12:00:00Z'), 3))
+      const mais = await consultarBase(f, lerPagina, agora, de)
+      const vistos = new Set(bons.map(x => x.controle))
+      bons = [...bons, ...mais.lista.filter(x => folgado(x) && !vistos.has(x.controle))]
+    } catch { /* a primeira consulta já responde; a melhora da ordem é opcional */ }
+  }
+  if (!bons.length) return r
+  const usados = new Set(bons.map(x => x.controle))
+  const lista = [...bons, ...r.lista.filter(x => !usados.has(x.controle))]
+  return { ...r, lista, total: Math.max(r.total, lista.length), priorizouPrazo: true }
+}
+async function consultarBase(f, lerPagina, agora, aberturaDe) {
+  const filtros = { ...filtrosCatalogo(f, agora), ...(aberturaDe ? { aberturaDe } : {}) }
   const extra = f.esfera || f.municipio
   const lista = []
   const vistos = new Set()

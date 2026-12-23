@@ -18,7 +18,14 @@ test('pedidos livres viram a mesma busca estruturada',()=>{
   ['editais da prefeitura de Campinas em SP de asfalto',{municipio:'Campinas',uf:'SP',termo:'asfalto'}],
   ['TEM EDITAL DE TONER EM SP?',{termo:'TONER',uf:'SP'}],
   ['cadeiras no Brasil todo',{termo:'cadeiras'}],
+  ['Tem alguma dispensa do Comprasnet no rio de janeiro',{portal:'comprasnet',modalidade:8,uf:'RJ'}],
+  ['editais de toner no portal de compras públicas',{termo:'toner',portal:'pcp'}],
  ]){assert.deepEqual(args(frase),esperado,frase);assert.equal(modo(frase),'nova',frase)}
+})
+test('valores e prazos repetem a busca atual, que já os mostra',()=>{
+ for(const t of ['Quais são os valores delas?','qual o valor deles?','e os prazos dessas licitações?'])
+  assert.deepEqual(interpretarConversa(t).plano,{modo:'continuar',passos:[{tool:'oportunidades',args:{}}]},t)
+ assert.equal(interpretarConversa('Quais são os valores delas?',{temBusca:false}),null)
 })
 test('Pará não se confunde com a preposição',()=>{
  assert.deepEqual(args('editais para pintura'),{termo:'pintura'})
@@ -39,8 +46,11 @@ test('conversa e assuntos internos têm resposta própria, sem consulta',()=>{
  assert.equal(interpretarConversa('muito obrigado!').fala,FALAS.agradecimento)
  assert.equal(interpretarConversa('o que você faz?').fala,FALAS.ajuda)
  assert.equal(interpretarConversa('tem edital?').fala,FALAS.semProduto)
- for(const [t,assunto] of [['minhas certidões vencidas','certidoes'],['quanto faturei esse mês?','projecoes'],['coloca a primeira no funil','funil']])
-  assert.deepEqual(interpretarConversa(t).plano,{modo:'privado',assunto})
+ for(const [t,assunto,filtro] of [['minhas certidões vencidas','certidoes','vencidas'],['quanto faturei esse mês?','projecoes'],['coloca a primeira no funil','funil'],
+  ['quais certidões estão vencendo?','certidoes','a_vencer'],['como está meu funil?','processos'],['quantos processos tenho em disputa?','processos','disputa'],
+  ['o que eu tenho para hoje?','agenda','hoje'],['minha agenda','agenda'],['quanto tenho a receber?','projecoes'],['renovar certidão vencida','certidoes'],
+  ['quantas empresas tem no licitaforce?','plataforma'],['Quantos clientes temos cadastrados hoje?','plataforma'],['quantos usuários tem na plataforma','plataforma']])
+  assert.deepEqual(interpretarConversa(t).plano,{modo:'privado',assunto,...(filtro?{filtro}:{})},t)
 })
 test('o que mudaria o sentido do pedido não é adivinhado',()=>{
  for(const t of ['editais em SP e RJ de toner','notebook depois de amanhã','mais de 100 cadeiras','pregão eletrônico e dispensa de toner',
