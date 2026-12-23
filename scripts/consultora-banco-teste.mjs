@@ -50,6 +50,10 @@ export async function prepararBanco(grupo,dono,usuario,exemplos=false,{consultor
      if(v.startsWith('in.('))where.push(campo(k)+' in ('+v.slice(4,-1).split(',').map(valor).join(',')+')')
      if(v.startsWith('eq.')||v.startsWith('gte.'))where.push(campo(k)+(v.startsWith('gte.')?'>=':'=')+valor(v==='eq.true'?true:v.slice(v.indexOf('.')+1)))
    }
+   for(const [k,v] of url.searchParams){
+     const m=/^(neq|gt)\.(.*)$/.exec(v);if(m)where.push(campo(k)+(m[1]==='gt'?'>':'<>')+valor(m[2]))
+   }
+   const ordem=(url.searchParams.get('order')||'').split(',').filter(Boolean).map(o=>{const [k,...d]=o.split('.');return campo(k)+(d.includes('desc')?' desc':'')+(d.includes('nullslast')?' nulls last':'')}).join(',')
    const cond=where.length?' where '+where.join(' and '):''
    if(op.method==='PATCH'){
      const set=Object.entries(dados).map(([k,v])=>campo(k)+'='+valor(k==='memoria'?JSON.stringify(v):v))
@@ -58,7 +62,7 @@ export async function prepararBanco(grupo,dono,usuario,exemplos=false,{consultor
    if(op.method==='POST'){
      return q('insert into '+table+'('+Object.keys(dados).map(campo).join(',')+') values('+Object.values(dados).map(valor).join(',')+') on conflict do nothing',valores)
    }
-   return q('select * from '+table+cond+(url.searchParams.has('order')?' order by criado_em desc':'')+' limit '+Number(url.searchParams.get('limit')||20),valores)
+   return q('select * from '+table+cond+(ordem?' order by '+ordem:'')+' limit '+Number(url.searchParams.get('limit')||20),valores)
  }
  return {org,empresa,uid,chave,chamar,q,obterChave:async()=>null}
 }

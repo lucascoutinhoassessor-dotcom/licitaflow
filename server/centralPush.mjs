@@ -3,7 +3,7 @@ import { eventoGrupoPiloto } from './centralGrupoPiloto.mjs'
 import { conversarPainel, criarRoteadorCentral, vincularCentral } from './centralPonte.mjs'
 import { criarCredencialCentral } from './centralCredencialGratuita.mjs'
 
-// O que falta para a IA interpretar as perguntas que as regras locais não reconhecem (server/centralMotor.mjs).
+// O que falta para a IA conduzir a conversa do WhatsApp (server/centralAgente.mjs).
 async function estadoIA(chamar,org){
   const [c]=await chamar('/rest/v1/ia_chaves_agentes?ativa=is.true&select=provedor,limite_mensal&limit=1')
   if(!c)return {estado:'sem_conexao'}
@@ -73,12 +73,13 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
           instrucoes:a.instrucoes,limite_diario:limite,ferramentas:a.ferramentas,proativas:false,versao:a.versao}},true).catch(()=>null)
         if (a?.empresa_id!==escopo.empresa||a.limite_diario!==limite) return res.status(409).json({error:'Não foi possível confirmar o limite.'})
       }
-      const [piloto,ia,atividade]=await Promise.all([
+      const [piloto,ia,recebidas,atividade]=await Promise.all([
         rpc('master_central_whatsapp_piloto_painel',{...dados,p_operacao:'status'},true).catch(()=>null),
         estadoIA(chamar,escopo.org).catch(()=>null),
+        rpc('central_whatsapp_evento',{p_grupo:escopo.grupo,p_etapa:null}).catch(()=>null),
         rpc('master_central_operacao',{p_empresa:escopo.empresa},true).catch(()=>null)])
       const dia=d=>new Date(d).toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'})
-      return res.status(200).json({piloto,ia,assistente:{empresa:a.empresa_nome??null,limite:a.limite_diario,ativo:a.status==='ativo',
+      return res.status(200).json({piloto,ia,recebidas:Array.isArray(recebidas)?recebidas:null,assistente:{empresa:a.empresa_nome??null,limite:a.limite_diario,ativo:a.status==='ativo',
         proativas:a.proativas===true,oportunidades:Array.isArray(a.ferramentas)&&a.ferramentas.includes('oportunidades'),
         // O histórico devolve no máximo 30 registros.
         hoje:Array.isArray(atividade)?atividade.filter(i=>dia(i.criado_em)===dia(Date.now())).length:null}})

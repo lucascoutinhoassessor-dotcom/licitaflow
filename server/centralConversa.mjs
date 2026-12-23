@@ -75,6 +75,7 @@ export const FALAS=Object.freeze({
   mais:'Por aqui eu mostro até três editais por busca. A lista completa está em https://licitaforce.com.br/app/oportunidades. Se preferir, ajuste o estado, o período ou o valor que eu procuro de novo.',
   plataformaRestrita:'Os números da plataforma são restritos à administração do LicitaForce.',
   dadosIndisponiveis:'Não consegui consultar isso agora. Tente de novo em instantes.',
+  instavel:'Tive uma dificuldade para responder agora. Pode me mandar de novo daqui a pouquinho?',
   naoEntendi:'Não entendi bem o pedido. Posso procurar editais abertos ou responder sobre a sua conta. Tente algo como:\n\n'+EXEMPLOS+'\n• minhas empresas\n• certidões vencidas\n• minha agenda de hoje',
 })
 const POSICAO=/^(?:(?:e|agora|por favor|quero|queria|ver|abr(?:e|a|ir)|mostr(?:a|e|ar)|mand(?:a|e|ar)|repita|envi(?:a|e|ar)|me|o|a|os|link|url|oficial|pncp|edital|detalhes?|do|da|de|no|numero|opcao|item)\s+)*(primeir[ao]|segund[ao]|terceir[ao]|[123])(?:\s+(?:edital|opcao|link|item|resultado|por favor))*[\s.!?]*$/

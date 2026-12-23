@@ -95,7 +95,7 @@ const foneCentral = v => typeof v === 'string' && /^(55\d{10,11})(?::\d+)?@s\.wh
 const numeroBr = v => typeof v === 'string' && /^55\d{10,11}$/.test(v) ? numero(v) : ''
 const idMembro = p => [p.id,p.jid,p.lid,p.phoneNumber].filter(x=>typeof x==='string'&&x.length<=120)
 
-export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,conversaLivre=false,proprioNumero=false,agora=Date.now,diagnosticar=()=>{}}) {
+export function criarRelayCentral({grupo,servico,token,consultar,identidade,chamar,enviar,recibosIndividuais=false,conversaLivre=false,proprioNumero=false,marca=null,atrasoMaximo=300000,agora=Date.now,diagnosticar=()=>{}}) {
   const service = numeroBr(servico)
   if (!grupoCentral.test(grupo??'') || !service || !/^[a-f0-9]{64}$/.test(token??'') ||
       ![consultar,identidade,chamar,enviar,agora].every(f=>typeof f==='function')) return null
@@ -124,6 +124,9 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
     return {autor:autores[0].numero,presentes:[autores[0].numero],
       audiencia_grupo:pessoas.map(p=>p.numero).sort(),numero_servico:service}
   }
+  // Computador ou WhatsApp Web usa o mesmo tipo de id dos envios automáticos: só conta como pessoa sem o sinal do sistema.
+  const digitadoNoComputador=d=>!!marca&&!idCelular.test(d.key.id??'')&&
+    !(d.message?.conversation??d.message?.extendedTextMessage?.text??marca).includes(marca)
   const cmd=(tipo,evento,body={})=>chamar({acao:'whatsapp-central-piloto',tipo,evento,grupo,instancia,
     protocolo_grupo:'central-piloto-v1',audiencia_protocolo:'completa-v1',...body},token)
   return {
@@ -138,7 +141,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
         expirar()
         if(!texto.trim()||enviados.has(texto.trim())||marcadorConsultora.test(texto.trim()))return false
         const celular=idCelular.test(dados.key.id??'')
-        if(proprioNumero&&conversaLivre&&celular)return true
+        if(proprioNumero&&conversaLivre&&(celular||digitadoNoComputador(dados)))return true
         try { diagnosticar(celular?'ignorada_numero_do_assistente':'ignorada_automatica_ou_whatsapp_web') } catch {}
         return false
       }
@@ -165,7 +168,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
         return true
       }
       // Diagnostico apenas por etapa. Nunca registrar mensagem, numero, token, URL ou ID.
-      const proprio=proprioNumero&&conversaLivre&&k.fromMe===true&&idCelular.test(k.id??'')
+      const proprio=proprioNumero&&conversaLivre&&k.fromMe===true&&(idCelular.test(k.id??'')||digitadoNoComputador(d))
       const parar=(etapa,http)=>{
         try { diagnosticar(etapa, http) } catch {}
         return false
@@ -181,7 +184,7 @@ export function criarRelayCentral({grupo,servico,token,consultar,identidade,cham
         catch(e) { return parar(tipo+'_http',classificar(e)) }
       }
       if ((k.fromMe!==false&&!proprio) || !idEvento.test(k.id??'') ||
-          !Number.isFinite(Number(d.messageTimestamp)) || Math.abs(Number(d.messageTimestamp)*1000-agora())>300000)
+          !Number.isFinite(Number(d.messageTimestamp)) || Number(d.messageTimestamp)*1000-agora()>300000||agora()-Number(d.messageTimestamp)*1000>atrasoMaximo)
         return parar('evento_invalido')
       if (ids.has(k.id)) return false
       if (ids.size>=256 || acks.size>=256) return parar('limite_local')

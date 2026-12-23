@@ -4,7 +4,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { atender, criarRelayCentral, selecionarEventoConsultora } from '../scripts/consultora-docker.mjs'
 import { processarConsultora } from './consultora.js'
-import { evo, montarEvolution } from './evolution.js'
+import { MARCA_SISTEMA, evo, montarEvolution } from './evolution.js'
 
 const DESTINO = 'https://licitaforce.com.br/api/push'
 const PONTE_DO_PC = /^http:\/\/consultora:8787\//
@@ -45,8 +45,23 @@ const avisos = {
   acesso_nao_confirmado: 'Recebi sua mensagem, mas minha autorização neste grupo não está ativa. Confira em Master → WhatsApp e grupos.',
   // O banco recusa sem dizer o motivo; o aviso não pode afirmar que foi o limite.
   limite: 'Não pude responder: ou o limite de perguntas de hoje acabou, ou falta um ajuste no assistente. Veja o motivo em Master → WhatsApp e grupos, no quadro Assistente deste grupo.',
+  midia: 'Por aqui eu ainda leio só mensagens de texto. Pode me escrever o que você precisa?',
   falha: 'Recebi sua mensagem, mas a consulta falhou. Tente de novo em alguns minutos.',
 }
+
+// Falhas depois de reservar a pergunta: a pessoa também precisa saber que não haverá resposta.
+const internas = ['audiencia_final', 'audiencia_alterada', 'validar_envio_http', 'envio_nao_autorizado', 'envio_rejeitado']
+
+/** Mensagens temporárias e de visualização única chegam embrulhadas; o texto fica dentro. */
+export function abrirMensagem(m) {
+  for (let i = 0; i < 4 && m && typeof m === 'object'; i++) {
+    const dentro = (m.ephemeralMessage ?? m.viewOnceMessage ?? m.viewOnceMessageV2 ?? m.deviceSentMessage ?? m.documentWithCaptionMessage)?.message
+    if (!dentro) break
+    m = dentro
+  }
+  return m
+}
+const midia = (m) => ['audioMessage', 'imageMessage', 'videoMessage', 'documentMessage', 'stickerMessage'].find((k) => m?.[k])
 
 // A mesma mensagem pode ser entregue mais de uma vez, inclusive a instâncias diferentes do site.
 // Aqui cai a repetição na mesma instância; nas demais, quem decide é a reserva única do banco.
@@ -63,8 +78,15 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
   if (!servico || !instanciaOk.test(instancia) || !iguais(senha, senhaWhatsappDireto(servico, instancia)))
     return { status: 403, json: { error: 'Não autorizado' } }
   // Daqui em diante sempre 200: a Evolution repete o aviso quando recebe erro, e repetir geraria respostas dobradas.
-  const fim = (resultado) => ({ status: 200, json: { ok: true, resultado } })
-  if (ev.event !== 'messages.upsert') return fim('ignorado')
+  const doAssistente = env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO === '1' && !!env.LF_CENTRAL_GRUPO_PILOTO && ev.data?.key?.remoteJid === env.LF_CENTRAL_GRUPO_PILOTO
+  // O Master vê o que aconteceu com a última mensagem; só a etapa, nunca o conteúdo.
+  const anotar = (etapa) => doAssistente ? chamar('/rest/v1/rpc/central_whatsapp_evento', { method: 'POST', body: JSON.stringify({ p_grupo: env.LF_CENTRAL_GRUPO_PILOTO, p_etapa: etapa }) }).catch(() => null) : null
+  const fim = async (resultado) => { await anotar(resultado); return { status: 200, json: { ok: true, resultado } } }
+  if (ev.event !== 'messages.upsert') return { status: 200, json: { ok: true, resultado: 'ignorado' } }
+  if (ev.data?.message) ev = { ...ev, data: { ...ev.data, message: abrirMensagem(ev.data.message) } }
+  const textoRecebido = ev.data?.message?.conversation ?? ev.data?.message?.extendedTextMessage?.text
+  // Eco dos próprios envios não é mensagem de ninguém.
+  if (doAssistente && ev.data.key.fromMe === true && String(textoRecebido ?? '').includes(MARCA_SISTEMA)) return { status: 200, json: { ok: true, resultado: 'ignorado' } }
   const sinal = (etapa, http) => registrar('WhatsApp direto:', etapa, http ?? '')
   try {
     const [linha] = (await chamar('/rest/v1/whatsapp_config?select=*&id=eq.true')) ?? []
@@ -84,7 +106,7 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
     const chaveInterna = randomBytes(32).toString('hex')
     const relay = env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO !== '1' ? null : criarRelayCentral({
       grupo: env.LF_CENTRAL_GRUPO_PILOTO, servico: env.LF_CENTRAL_WHATSAPP_PILOTO_NUMERO_SERVICO, token: chaveInterna,
-      consultar: grupoInfo, enviar: api, conversaLivre: true, proprioNumero: true, agora,
+      consultar: grupoInfo, enviar: api, conversaLivre: true, proprioNumero: true, marca: MARCA_SISTEMA, atrasoMaximo: 3600_000, agora,
       identidade: async () => {
         const dados = await api(`instance/fetchInstances?instanceName=${inst}`)
         return Array.isArray(dados) && dados.length === 1 && dados[0]?.name === instancia && dados[0].connectionStatus === 'open' ? dados[0].ownerJid : null
@@ -107,7 +129,13 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
         return r.json
     }
     const evento = selecionarEventoConsultora(ev, relay)
-    if (!evento) return fim('ignorado')
+    if (!evento) {
+      if (doAssistente && ev.data.key.fromMe === false && midia(ev.data.message) && !repetida(instancia + ':' + ev.data.key.id, agora())) {
+        if (agora() - Number(ev.data.messageTimestamp) * 1000 < 600_000) await api(`message/sendText/${inst}`, { number: ev.data.key.remoteJid, text: avisos.midia })
+        return fim('midia')
+      }
+      return fim('ignorado')
+    }
     if (!evento.central) {
       await atender(evento.dados, async (b) => {
         const r = await processarConsultora({ instancia, ...b }, { chamar, obterChave, fetcher })
@@ -129,6 +157,7 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
       if (!reservada && pergunta && (await central({ ...pergunta, tipo: 'validar_envio' }).catch(() => null))?.ok === true) return fim('repetida')
       motivo = reservada ? 'falha' : 'limite'
     }
+    if (internas.includes(motivo)) motivo = 'falha'
     // Sem silêncio: explica a falha no próprio grupo. Aviso antigo ou repetido não gera explicação.
     const recente = agora() - Number(ev.data?.messageTimestamp) * 1000 < 45000
     if (recente && avisos[motivo]) await api(`message/sendText/${inst}`, { number: evento.grupo, text: avisos[motivo] })

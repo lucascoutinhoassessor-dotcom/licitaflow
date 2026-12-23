@@ -121,10 +121,18 @@ Dados da empresa no WhatsApp. Cada assunto nasce desligado, vale para a pessoa a
 continua sujeito ao plano. Finanças exige dono ou administrador. Tudo é somente leitura.
 A contagem de empresas do LicitaForce responde apenas a administradores da plataforma.
 
-### Frases que as regras não reconhecem
+### Conversa com IA no grupo individual
 
-O assistente do grupo individual tenta primeiro as regras locais, sem custo. O que sobra vai para a IA ativa em
-Master → IA dos agentes, dentro do limite mensal dela (o Gemini também precisa estar autorizado para a empresa).
-A IA recebe a pergunta e os filtros da conversa, nunca os dados da empresa, e só escolhe uma consulta permitida.
-O quadro "Assistente deste grupo" mostra se ela está ligada e o que falta. "Meu segmento" usa as palavras-chave
-cadastradas na empresa.
+Com uma conexão ativa em Master → IA dos agentes (e, no Gemini, a empresa autorizada), a IA conduz toda a conversa
+(`server/centralAgente.mjs`): lê o histórico, chama uma ou várias ferramentas e escreve a resposta. Cada resposta conta
+uma vez no limite mensal da conexão e pode fazer até cinco chamadas ao provedor. Na fila de IAs, a próxima assume quando
+uma falha. Sem IA, sem limite ou com falha, as regras locais respondem ao que é comum.
+
+- **Dados da empresa:** só os assuntos liberados no Master chegam à IA. CPF, telefone e e-mail digitados vão ocultos.
+- **Ações:** incluir no funil (assunto Processos), criar tarefa e compromisso (assunto Agenda). A IA prepara, a pessoa
+  confirma na mensagem seguinte e o banco confere papel, liberação e limite do plano. Quem é leitor não altera nada.
+- **Supabase:** aplicar `docs/candidatos/whatsapp-conversa-ia.sql` para memória de 7 dias, ações e o registro das últimas
+  mensagens no Master. Sem ele, a memória é curta e as ações ficam indisponíveis.
+- **Nada em silêncio:** mensagem do computador, temporária ou atrasada até uma hora é respondida; áudio e arquivo recebem
+  um pedido para escrever. Textos do sistema levam um sinal invisível, para ele não responder a si mesmo.
+- **Ainda não:** grupos com mais de duas pessoas, áudio, concorrentes, fornecedores, metas e preços por descrição.
