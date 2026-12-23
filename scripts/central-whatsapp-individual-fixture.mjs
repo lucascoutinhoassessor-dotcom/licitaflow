@@ -428,7 +428,7 @@ try{
   // Funil: a mesma mensagem não prepara e executa; sem "sim" nada muda.
   const noFunil=async()=>(await q("select org_id,empresa_id,created_by,etapa from public.processos where pncp_controle=$1",[compra.controle]))
   roteiro=[[['colocar_no_funil',{refs:['O1']}],['executar_acao_confirmada',{}]],c=>{const r=resultado(c);assert.equal(r[0].nada_foi_feito_ainda,true);assert.match(r[1].erro,/ainda não confirmou/);return 'Coloquei no funil!'}]
-  assert.match((await porCanalDireto('coloca essa no meu funil')).texto,/Nada foi alterado no sistema/)
+  assert.match((await porCanalDireto('coloca essa no meu funil')).texto,/^Ainda não fiz[^]*Posso fazer\?/)
   assert.equal((await noFunil()).length,0)
   roteiro=[[['executar_acao_confirmada',{}]],c=>{assert.match(resultado(c)[0].erro,/não confirmou/);return 'Certo, espero.'}]
   await porCanalDireto('não, espera um pouco');assert.equal((await noFunil()).length,0)
@@ -437,6 +437,12 @@ try{
   assert.deepEqual(await noFunil(),[{org_id:a.org,empresa_id:a.empresa,created_by:a.uid,etapa:'captacao'}])
   roteiro=[[['executar_acao_confirmada',{}]],c=>{assert.match(resultado(c)[0].erro,/Não há ação/);return 'Já está lá.'}]
   await porCanalDireto('sim');assert.equal((await noFunil()).length,1)
+  // Oferta feita só em texto e aceita com "sim": inclui na hora, em vez de só preparar e dizer que fez.
+  await q('delete from public.processos where pncp_controle=$1',[compra.controle])
+  roteiro=['O link é https://licitaforce.com.br/app/oportunidades/12345678000190/2026/1\nQuer que eu prepare a inclusão desta oportunidade no seu funil para não perder o prazo?'];await porCanalDireto('e quanto tempo?')
+  roteiro=[[['colocar_no_funil',{refs:['O1']}]],c=>{const [r]=resultado(c);assert.equal(r.feitos[0].situacao,'feito agora');assert.match(r.ver_em,/processos$/);return 'Prontinho! Já coloquei no seu funil.'}]
+  assert.equal((await porCanalDireto('Sim, pode fazer.')).texto.replace(/\u2060/g,''),'Prontinho! Já coloquei no seu funil.')
+  assert.equal((await noFunil()).length,1)
   // Vários assuntos juntos, só desta empresa; o que o Master desligou não chega à IA.
   await liberar('agenda',false)
   roteiro=[[['dados_da_empresa',{assunto:'certidoes',filtro:'vencidas'}],['dados_da_empresa',{assunto:'projecoes'}],['dados_da_empresa',{assunto:'agenda'}],['listar_tarefas',{}],['listar_contratos',{}]],

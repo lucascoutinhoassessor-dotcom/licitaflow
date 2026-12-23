@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, ocultarPessoais, trechosDoEdital } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, ocultarPessoais, semFalsaConclusao, trechosDoEdital } from './centralAgente.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
 const ctx = () => ({ agora: Date.now(), pergunta: 'oi', interacao: 'i1', estado: { msgs: [], itens: [], seq: 0, pendente: null }, perfil: {}, assuntos: new Set(),
@@ -39,6 +39,42 @@ describe('conversa da Consultora no WhatsApp', () => {
   it('abre mensagens temporárias', () => {
     expect(abrirMensagem({ ephemeralMessage: { message: { conversation: 'oi' } } })).toEqual({ conversation: 'oi' })
     expect(abrirMensagem({ conversation: 'oi' })).toEqual({ conversation: 'oi' })
+  })
+})
+
+describe('inclusão no funil', () => {
+  const item = (n: number) => ({ ref: `O${n}`, objeto: `Item ${n}`, controle: `12345678000190-1-00000${n}/2026` })
+  const colocar = FERRAMENTAS_WHATSAPP.find((f) => f.nome === 'colocar_no_funil')!
+  const montar = (pergunta: string, oferta: string, itens = [item(1)]) => {
+    const feitas: unknown[] = []
+    const c = { ...ctx(), pergunta, interacao: 'i2', assuntos: new Set(['processos']), agir: async (_t: string, d: unknown) => { feitas.push(d); return { estado: 'feito' } } } as any
+    c.dados = async () => ({ estado: 'consultado' })
+    c.estado.itens = itens; c.estado.msgs = [{ p: 'a', t: oferta, em: c.agora }]
+    return { c, feitas }
+  }
+  const OFERTA = 'Vigência de 15 dias.\n\nQuer que eu prepare a inclusão desta oportunidade no seu funil para você não perder o prazo de amanhã?'
+  it('só executa direto quando a oferta era clara e a pessoa aceitou', async () => {
+    const casos: [string, string, number, number][] = [['Sim, pode fazer.', OFERTA, 1, 1], ['Sim', OFERTA, 2, 0], ['não', OFERTA, 1, 0], ['Sim', 'Quer que eu veja outras?', 1, 0], ['Sim', 'Quer que eu tire do funil?', 1, 0]]
+    for (const [pergunta, oferta, n, esperado] of casos) {
+      const { c, feitas } = montar(pergunta, oferta, [item(1), item(2)].slice(0, n))
+      await colocar.executar({ refs: ['O1'] }, c)
+      expect(feitas.length, pergunta + oferta).toBe(esperado)
+      expect(!!c.estado.pendente).toBe(!esperado)
+    }
+  })
+  it('executa o que já aguardava quando a IA prepara de novo após o sim', async () => {
+    const { c, feitas } = montar('sim', 'Tudo certo?', [item(1), item(2)])
+    c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'x', interacao: 'i1', em: c.agora }
+    await colocar.executar({ refs: ['O1'] }, c)
+    expect(feitas).toHaveLength(1)
+  })
+  it('troca a falsa conclusão pelo pedido de confirmação', () => {
+    const { c } = montar('Sim', OFERTA)
+    c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'incluir no funil: Item 1', interacao: 'i2', em: c.agora }
+    for (const t of ['Prontinho! Já coloquei no seu funil.', 'Já está no seu funil.']) expect(semFalsaConclusao(t, c)).toBe('Ainda não fiz, falta só a sua confirmação para incluir no funil: Item 1.\n\nPosso fazer?')
+    expect(semFalsaConclusao('Posso incluir no funil?', c)).toBe('Posso incluir no funil?')
+    c.executada = { feitos: [{}] }
+    expect(semFalsaConclusao('Já coloquei.', c)).toBe('Já coloquei.')
   })
 })
 
