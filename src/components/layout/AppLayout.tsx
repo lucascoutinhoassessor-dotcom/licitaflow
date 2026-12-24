@@ -45,7 +45,7 @@ const cartaoMenu = 'z-50 min-w-[15rem] rounded-xl border border-white/10 bg-side
 const itemMenu = 'flex min-h-11 cursor-pointer select-none items-center gap-3 rounded-lg px-3 text-sm text-sidebar-foreground/90 outline-none data-[highlighted]:bg-white/10 data-[highlighted]:text-white'
 
 function EmBreve() {
-  return <span className="ml-auto rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-sidebar-muted">em breve</span>
+  return <span className="ml-auto rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">em breve</span>
 }
 
 function ItemDoMenu({ item, ativo }: { item: ItemNav; ativo?: boolean }) {

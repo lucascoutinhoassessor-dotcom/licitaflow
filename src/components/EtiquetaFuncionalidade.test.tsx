@@ -26,7 +26,7 @@ describe('etiquetas não interferem nos controles de acesso originais', () => {
       expect(markup()).toContain('Beta')
       expect(markup()).toContain('<button>Controle</button>')
       mock.estado = 'em_breve'
-      expect(markup()).toContain('Em breve')
+      expect(markup()).toMatch(/<span class="[^"]*amber[^"]*">Em breve<\/span>/)
       expect(markup()).toContain('disabled=""')
       expect(markup()).not.toContain('Beta')
       mock.estado = 'oculto'

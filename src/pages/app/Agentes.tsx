@@ -61,7 +61,7 @@ export default function Agentes(){
         <p className="flex-1 text-sm text-muted-foreground">{a.descricao}</p>
         {problemas>0&&<p className="text-xs text-amber-700 dark:text-amber-300">{problemas} processo(s) com pendência</p>}
         {a.liberacao==='em_breve'
-          ? <span className="inline-flex min-h-10 items-center text-sm font-semibold text-muted-foreground">Em breve</span>
+          ? <span className="inline-flex min-h-10 items-center"><Badge cor="amarelo">Em breve</Badge></span>
           : <Link className="inline-flex min-h-10 items-center justify-between text-sm font-semibold text-primary" to={a.rota}>{a.acao}<ArrowRight className="h-4 w-4"/></Link>}
       </Card>
     })}

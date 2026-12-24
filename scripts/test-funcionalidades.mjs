@@ -59,6 +59,17 @@ ok(await ver(B,orgB,'processos')==='oculto'&&await ver(A,orgA,'processos')==='li
 ok(await falha(()=>como(A,"select public.admin_modulo_cliente('processos',$1,true)",[orgA])),'cliente não se libera sozinho')
 ok(Array.isArray((await como(M,'select public.admin_modulos() r'))[0].r.agentes.planos),'painel do master lê os planos')
 
+// "Saúde financeira do órgão" nasce configurada, com a mesma liberação dos Agentes de IA, sem sobrescrever o master.
+const T='recurso-agente-termometro',sqlT=readFileSync('supabase/migrations/20261223140000_saude_financeira_funcionalidade.sql','utf8')
+const regs=async()=>(await como(M,'select public.admin_modulos() r'))[0].r
+ok((await regs())[T]?.estado==='em_breve','saúde financeira já vem configurada no master')
+await q('delete from public.plataforma_modulos where id=$1',[T]);await db.exec(sqlT)
+const [ag,te]=[(await regs()).agentes,(await regs())[T]]
+ok(['estado','planos','orgs_teste'].every((k)=>JSON.stringify(ag[k])===JSON.stringify(te[k])),'saúde financeira copia estado, planos e clientes dos agentes')
+ok(await ver(B,orgB,T)==='liberado'&&await ver(A,orgA,T)==='oculto','saúde financeira abre só para quem tem os agentes')
+await como(M,"select public.admin_salvar_modulo($1,'oculto','{}')",[T]);await db.exec(sqlT)
+ok((await regs())[T].estado==='oculto','rodar de novo mantém a escolha do master')
+
 // Mercados especializados seguem as mesmas opções (funcionalidade "mercado-<id>").
 const cat=async(uid,org,id)=>(await como(uid,'select public.mercados_catalogo($1) r',[org]))[0].r.find((x)=>x.id===id)
 ok((await q("select estado from public.plataforma_modulos where id='mercado-imoveis'"))[0]?.estado==='oculto','mercado oculto vira funcionalidade oculta')

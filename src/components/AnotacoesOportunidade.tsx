@@ -48,7 +48,7 @@ export function AnotacoesOportunidade({ chave, className }: { chave: string | nu
   if (!chave || !org || liberacao === 'oculto') return null
   if (liberacao === 'em_breve') return (
     <Card className={cn('mb-5 p-4 opacity-70', className)}>
-      <h2 className="flex items-center gap-2 text-lg font-semibold"><NotebookPen className="h-5 w-5 text-primary" />Anotações <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">Em breve</span></h2>
+      <h2 className="flex items-center gap-2 text-lg font-semibold"><NotebookPen className="h-5 w-5 text-primary" />Anotações <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">Em breve</span></h2>
       <p className="mt-2 text-sm text-muted-foreground">O caderno de anotações da equipe estará disponível em breve.</p>
     </Card>
   )

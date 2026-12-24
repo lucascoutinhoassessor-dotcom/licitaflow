@@ -247,7 +247,7 @@ function BuscaDeFornecedores() {
                   <span className="text-xs text-muted-foreground">{formatarData(b.created_at)} · {b.resultado.fornecedores.length} fornecedores · {b.itens.length} itens{b.uf ? ` · ${b.uf}` : ''}</span>
                 </button>
                 {b.processo_id && cotador === 'liberado' && <Link to={`/app/agentes/cotador/${b.processo_id}`} title="Abrir no Cotador" className="rounded-md p-2 hover:bg-muted"><ExternalLink className="h-4 w-4" /></Link>}
-                {b.processo_id && cotador === 'em_breve' && <span className="text-xs text-muted-foreground">Cotador · Em breve</span>}
+                {b.processo_id && cotador === 'em_breve' && <Badge cor="amarelo">Cotador · Em breve</Badge>}
                 {podeEditar && <button type="button" title="Apagar busca" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-red-600" onClick={() => b.id && apagar(b.id)}><Trash2 className="h-4 w-4" /></button>}
               </div>
             ))}
