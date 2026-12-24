@@ -15,7 +15,7 @@ export interface EmpresaWhatsapp {
 export interface EnvioWhatsapp { id: string; empresa: string; origem: string; status: string; texto: string; erro: string | null; quando: string }
 export interface PainelWhatsapp { empresas: EmpresaWhatsapp[]; envios: EnvioWhatsapp[]; fila: number; enviadas_7d: number; erros_7d: number }
 export interface Conexao { conectado: boolean; numero: string | null; nome: string | null; qr: string | null; codigo: string | null; existe: boolean; respostas?: 'ligada' | 'pc' | 'outra' | 'falha' | null }
-export type OperacaoGrupo = 'criar' | 'sincronizar' | 'testar' | 'enviar' | 'pausar' | 'retomar' | 'remover'
+export type OperacaoGrupo = 'criar' | 'sincronizar' | 'testar' | 'enviar' | 'pausar' | 'retomar' | 'remover' | 'visual'
 
 async function chamar<T>(corpo: object): Promise<T> {
   const { data } = await supabase.auth.getSession()

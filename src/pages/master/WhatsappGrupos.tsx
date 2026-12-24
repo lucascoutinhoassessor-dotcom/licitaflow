@@ -208,6 +208,12 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
         pausar: 'Pausa registrada no WhatsApp atual.',
         retomar: 'Retomada registrada. Confira a situação no cadastro.',
         remover: 'Cadastro desvinculado. O histórico não foi apagado.',
+        visual: 'Imagem e descrição aplicadas no grupo.',
+      }
+      const visual = r as { imagem?: boolean; descricao?: boolean }
+      if (op === 'visual' && !(visual.imagem && visual.descricao)) {
+        setFalhaAcao(`${!visual.imagem && !visual.descricao ? 'A imagem e a descrição não foram aceitas' : !visual.imagem ? 'A descrição foi aplicada, mas a imagem não foi aceita' : 'A imagem foi aplicada, mas a descrição não foi aceita'} pelo WhatsApp. O grupo continua funcionando.`)
+        return
       }
       toast.success(msg[op]); setMensagem(null); await aoMudar()
     } catch {
@@ -249,6 +255,7 @@ function Empresas({ empresas, conectado, aoMudar }: { empresas: EmpresaWhatsapp[
               {!e.grupo && e.status !== 'pausado' && e.status !== 'pendente' && b('criar', 'Criar grupo')}
               {temGrupo && b('enviar', 'Mensagem')}
               {temGrupo && b('testar', 'Testar', 'fantasma')}
+              {temGrupo && b('visual', 'Aplicar imagem e descrição', 'fantasma')}
               {temGrupo && b('sincronizar', 'Pôr gente nova', 'fantasma')}
               {e.status === 'pausado' ? b('retomar', 'Retomar') : (e.status && e.status !== 'removido') && b('pausar', 'Pausar', 'fantasma')}
               {!e.status && b('pausar', 'Nunca criar', 'fantasma')}

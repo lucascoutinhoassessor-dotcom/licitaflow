@@ -48,6 +48,7 @@ export async function prepararBanco(grupo,dono,usuario,exemplos=false,{consultor
    const where=[]
    for(const [k,v] of url.searchParams){
      if(v.startsWith('in.('))where.push(campo(k)+' in ('+v.slice(4,-1).split(',').map(valor).join(',')+')')
+     if(v==='is.true')where.push(campo(k)+' is true')
      if(v.startsWith('eq.')||v.startsWith('gte.'))where.push(campo(k)+(v.startsWith('gte.')?'>=':'=')+valor(v==='eq.true'?true:v.slice(v.indexOf('.')+1)))
    }
    for(const [k,v] of url.searchParams){
@@ -60,7 +61,7 @@ export async function prepararBanco(grupo,dono,usuario,exemplos=false,{consultor
      return q('update '+table+' set '+set.join(',')+cond,valores)
    }
    if(op.method==='POST'){
-     return q('insert into '+table+'('+Object.keys(dados).map(campo).join(',')+') values('+Object.values(dados).map(valor).join(',')+') on conflict do nothing',valores)
+     return q('insert into '+table+'('+Object.keys(dados).map(campo).join(',')+') values('+Object.values(dados).map(valor).join(',')+') on conflict '+(url.searchParams.get('on_conflict')&&/merge-duplicates/.test(op.headers?.Prefer??'')?'('+campo(url.searchParams.get('on_conflict'))+') do update set '+Object.keys(dados).map(k=>campo(k)+'=excluded.'+k).join(','):'do nothing'),valores)
    }
    return q('select * from '+table+cond+(ordem?' order by '+ordem:'')+' limit '+Number(url.searchParams.get('limit')||20),valores)
  }

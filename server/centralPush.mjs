@@ -1,4 +1,4 @@
-import { escopoWhatsAppIndividual, eventoWhatsAppIndividual } from './centralWhatsAppIndividual.mjs'
+import { escopoWhatsAppIndividual, eventoWhatsAppIndividual, localizarEscopoWhatsApp } from './centralWhatsAppIndividual.mjs'
 import { eventoGrupoPiloto } from './centralGrupoPiloto.mjs'
 import { conversarPainel, criarRoteadorCentral, vincularCentral } from './centralPonte.mjs'
 import { criarCredencialCentral } from './centralCredencialGratuita.mjs'
@@ -39,11 +39,13 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
   if (admin !== true) return res.status(403).json({error:'Acesso restrito ao Master.'})
   if (corpo.acao === 'central_credencial_gratuita') return responder(await credencial.administrar(corpo))
   if (corpo.acao === 'wpp_central_piloto_individual') {
-    const escopo = escopoWhatsAppIndividual(env)
     const operacao=corpo.operacao
     const painel=corpo.origem==='master_whatsapp'
+    const achado=painel?await localizarEscopoWhatsApp(env,chamar,{org:String(corpo.org??'')}):{escopo:escopoWhatsAppIndividual(env)}
+    const escopo=achado.escopo
+    if(painel&&!escopo)return res.status(409).json({error:achado.motivo})
     const explicito=corpo.empresa===escopo?.empresa&&corpo.usuario===escopo?.usuario&&corpo.grupo===escopo?.grupo&&corpo.instancia===escopo?.instancia
-    if (!escopo || !['status','autorizar','autorizar_continuo','vincular','pausar','retomar','revogar','dados','assistente'].includes(operacao)
+    if (!escopo || !['status','autorizar','autorizar_continuo','vincular','pausar','retomar','revogar','dados','assistente','ligar'].includes(operacao)
         || corpo.org !== escopo.org || (!painel && !explicito))
       return res.status(409).json({error:'Piloto individual indisponível para este escopo.'})
     const dados={p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,p_grupo:escopo.grupo,p_instancia:escopo.instancia}
@@ -83,6 +85,53 @@ export async function despacharCentral(corpo,{req,res,chamar,env,servico,token,f
         proativas:a.proativas===true,oportunidades:Array.isArray(a.ferramentas)&&a.ferramentas.includes('oportunidades'),
         // O histórico devolve no máximo 30 registros.
         hoje:Array.isArray(atividade)?atividade.filter(i=>dia(i.criado_em)===dia(Date.now())).length:null}})
+    }
+    if (operacao==='ligar') {
+      if(!painel)return res.status(409).json({error:'Use o painel do Master.'})
+      const falhou=error=>res.status(409).json({error})
+      const situacao=()=>rpc('master_central_whatsapp_piloto_painel',{...dados,p_operacao:'status'},true).catch(()=>null)
+      let v=await situacao()
+      if(!v?.estado)return falhou('Não foi possível consultar o grupo. Tente de novo.')
+      if(v.estado==='grupo_indisponivel')return falhou('O grupo não está disponível. Confira o cadastro dele.')
+      const primeira=v.estado==='sem_autorizacao'
+      // 1. Respostas liberadas no cadastro do grupo.
+      await chamar('/rest/v1/consultora_grupos?on_conflict=org_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},
+        body:JSON.stringify({org_id:escopo.org,grupo:escopo.grupo,ativa:true,humano:false})})
+      // 2. Assistente ativo. As notificações proativas bloqueiam as respostas do grupo.
+      const lista=await rpc('master_central_assistentes',{p_org:escopo.org},true).catch(()=>null)
+      const a=Array.isArray(lista)?lista.find(x=>x?.empresa_id===escopo.empresa):null
+      if(!a||!Array.isArray(a.ferramentas))return falhou('Configure antes o assistente desta empresa em IA dos agentes.')
+      if(a.status!=='ativo'||a.proativas||!a.ferramentas.includes('oportunidades')) {
+        const salvo=await rpc('master_salvar_assistente',{p_empresa:escopo.empresa,p_config:{nome:a.nome,status:'ativo',personalidade:a.personalidade,
+          instrucoes:a.instrucoes,limite_diario:a.limite_diario,ferramentas:[...new Set([...a.ferramentas,'oportunidades'])],proativas:false,versao:a.versao}},true).catch(()=>null)
+        if(salvo?.empresa_id!==escopo.empresa)return falhou('Não foi possível ativar o assistente desta empresa.')
+        v=await situacao()
+      }
+      // 3. Autorização sem prazo e vínculo. O que venceu ou se desfez recomeça do zero.
+      if(['expirado','indisponivel'].includes(v?.estado)) {
+        await rpc('master_central_whatsapp_piloto',{...dados,p_ativa:false,p_expira:null},true)
+        v=await situacao()
+      }
+      if(['sem_autorizacao','revogado'].includes(v?.estado)) {
+        if(await rpc('master_central_whatsapp_continuo',dados,true).catch(()=>false)!==true)return falhou('Não foi possível autorizar o grupo. Confira o celular da pessoa e a situação da conta.')
+        v=await situacao()
+      }
+      if(v?.estado==='autorizado') {
+        const grant=await rpc('central_whatsapp_piloto_status',dados).catch(()=>null)
+        if(!grant?.ativo||!grant.revisao)return falhou('A conta não está liberada: confira se o teste venceu, o módulo Oportunidades e o celular da pessoa.')
+        const r=await vincularCentral({org:escopo.org,empresa:escopo.empresa,ativa:true,usuarios:[{id:escopo.usuario,ferramentas:['oportunidades'],chat:false}]},
+          {...deps,grupoPiloto:escopo.grupo,orgPiloto:escopo.org,piloto:escopo,revisao:grant.revisao}).catch(()=>null)
+        if(r?.status!==200)return falhou('O grupo foi autorizado, mas o vínculo não foi confirmado. Tente de novo.')
+        v=await situacao()
+      } else if(v?.estado==='pausado') {
+        await rpc('master_central_whatsapp_piloto_painel',{...dados,p_operacao:'retomar'},true).catch(()=>null)
+        v=await situacao()
+      }
+      if(v?.estado!=='vinculado')return falhou('O grupo ainda não ficou ligado. Consulte o piloto e tente de novo.')
+      // 4. Na primeira vez, libera os dados anunciados no botão; depois valem as escolhas do Master.
+      if(primeira)for(const assunto of ['certidoes','agenda','processos','projecoes'])
+        await rpc('master_central_whatsapp_dados',{p_org:escopo.org,p_empresa:escopo.empresa,p_usuario:escopo.usuario,p_assunto:assunto,p_autorizado:true},true).catch(()=>null)
+      return res.status(200).json(v)
     }
     if (operacao==='autorizar_continuo') {
       // Exige a migração candidata; sem ela o banco recusa e nada muda.

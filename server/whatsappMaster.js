@@ -4,7 +4,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { cifrar, decifrar } from './asaas.js'
 import { telefoneWhatsapp } from './notificacoes.js'
 import {
-  JID_GRUPO, conectarEvolution, desconectarEvolution, enviarTexto, estadoEvolution, montarEvolution, montarGrupoEmpresa,
+  JID_GRUPO, aplicarVisualGrupo, conectarEvolution, desconectarEvolution, enviarTexto, estadoEvolution, montarEvolution, montarGrupoEmpresa,
   participantes, sairDoGrupo,
 } from './evolution.js'
 import { garantirWebhookDireto } from './whatsappDireto.mjs'
@@ -172,6 +172,10 @@ async function grupoDaEmpresa(body, { cfg, linha, chamar, fetcher }) {
       if (novos.length) await participantes(cfg, jid, 'add', novos, fetcher)
       await atualizar({ participantes: [...new Set([...(grupo.participantes ?? []), ...novos])].sort() })
       return ok({ ok: true, adicionados: novos.length })
+    }
+    case 'visual': {
+      if (!jid || grupo.status !== 'criado') return erro('Crie o grupo desta empresa primeiro')
+      return ok({ ok: true, ...await aplicarVisualGrupo(cfg, jid, empresa.nome, fetcher) })
     }
     case 'testar':
     case 'enviar': {

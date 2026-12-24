@@ -33,9 +33,10 @@ const honrarUma=async (path,opt,serv=true)=>{
 let catalogo=0
 const compra={controle:'12345678000190-1-000001/2026',objeto:'Equipamentos de informática',uf:'RJ',orgao:'Ente local',valor:4500}
 const buscasLivres=[]
-let livre=false, porCanalDireto=null, roteiro=[], erroRoteiro=null, iaFora=false, demora=0, falhas=[], editalPdf=null, envios=null, receberDireto=null
+let ligado=false, livre=false, porCanalDireto=null, roteiro=[], erroRoteiro=null, iaFora=false, demora=0, falhas=[], editalPdf=null, envios=null, receberDireto=null
 const pedidosIA=[], ambienteIA={CREDENCIAIS_CHAVE:'c'.repeat(64)}
 const pesquisarCatalogo=async ({a:acesso,f})=>{
+ if(ligado){assert.equal(acesso.org_id,outro.org);assert.equal(acesso.grupo,alheio);return {lista:[compra],total:1,parcial:false,catalogo:true}}
  if(livre){assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);buscasLivres.push(f);return {lista:[compra],total:1,parcial:false,catalogo:true}}
  catalogo++;assert.equal(acesso.org_id,a.org);assert.equal(acesso.grupo,grupo);assert.equal(f.uf,'RJ');assert.equal(f.dia,1)
  assert.equal(f.categoria,'informatica');assert.equal(f.max,catalogo===2?5000:undefined)
@@ -266,6 +267,10 @@ try{
    }
    if(u.hostname!=='zap.teste.invalid')return fetcher(url,opt)
    assert.equal(opt.headers.apikey,'chave-evolution-teste')
+   if(ligado){
+    if(u.pathname.startsWith('/group/findGroupInfos'))return Response.json({id:alheio,size:2,participants:[{id:jid('5511999000333')},{id:jid(numeroServico)}]})
+    if(u.pathname.startsWith('/message/')){const b=JSON.parse(opt.body);assert.equal(b.number,alheio);enviados.push(b.text);return Response.json({key:{id:'3EB0'+randomUUID().replaceAll('-','').toUpperCase().slice(0,18),remoteJid:alheio,fromMe:true},status:'PENDING'})}
+   }
    if(u.pathname.startsWith('/group/findGroupInfos'))return Response.json({id:grupo,size:membros.length,participants:membros})
    if(u.pathname.startsWith('/instance/fetchInstances'))return Response.json([{name:instancia,connectionStatus:'open',ownerJid:jid(numeroServico)}])
    assert.ok(u.pathname.startsWith('/message/sendText/'))
@@ -321,7 +326,11 @@ try{
   assert.equal(visto.piloto.estado,'indisponivel')
   for(const limite of [0,61,'20',1.5])assert.equal((await doGrupo({limite})).c,400)
   cred.auth=false;assert.equal((await doGrupo({limite:50})).c,403);cred.auth=true
-  assert.equal((await doGrupo({limite:50,org:outro.org})).c,409)
+  // Outra conta com grupo: só o assistente dela muda. Conta sem grupo continua recusada.
+  assert.equal((await doGrupo({limite:50,org:outro.org})).j.assistente.limite,50)
+  assert.equal((await q('select limite_diario n from licitaflow_central.assistentes where empresa_id=$1',[a.empresa]))[0].n,60)
+  assert.equal((await doGrupo({limite:15,org:outro.org})).j.assistente.limite,15)
+  assert.equal((await doGrupo({limite:50,org:randomUUID()})).c,409)
   const salvo=(await doGrupo({limite:60})).j
   assert.equal(salvo.assistente.proativas,false);assert.equal(salvo.assistente.oportunidades,true);assert.equal(salvo.piloto.estado,'vinculado')
   assert.equal((await q('select limite_diario n from licitaflow_central.assistentes where id=$1',[assistenteOutro]))[0].n,15)
@@ -331,6 +340,39 @@ try{
   assert.equal((await receber(dobrada)).j.resultado,'repetida')
   assert.equal((await receber(dobrada)).j.resultado,'repetida')
   assert.equal(enviados.length,quantos)
+  // Outra conta, sem mexer em variáveis: um botão no Master liga o grupo dela, e cada grupo só enxerga a própria conta.
+  {
+   const outraConta=(operacao,x={})=>req('wpp_central_piloto_individual',{org:outro.org,origem:'master_whatsapp',operacao,...x})
+   const alvo=async t=>{const e=seguir(t);e.data={...e.data,key:{...e.data.key,remoteJid:alheio,participant:jid('5511999000333')}};const n=enviados.length,r=await receber(e);if(erroRoteiro)throw erroRoteiro;return {resultado:r.j.resultado,texto:enviados.slice(n).at(-1)}}
+   const [antesA]=await q('select * from licitaflow_central.piloto_whatsapp_individual where grupo=$1',[grupo])
+   await q("update licitaflow_central.assistentes set status='ativo',proativas=true,ferramentas=array['oportunidades','notificacao_proativa'] where empresa_id=$1",[outro.empresa])
+   await q('delete from public.consultora_grupos where org_id=$1',[outro.org])
+   // O conector sintético do outro grupo só existe para provar que a memória de terceiros é preservada.
+   await q('update licitaflow_central.conectores set revogado_em=now() where id=$1',[conectorOutro])
+   cred.auth=false;assert.equal((await outraConta('ligar')).c,403);cred.auth=true
+   await q("update public.profiles set telefone=null where id=$1",[outro.uid])
+   assert.match((await outraConta('ligar')).j.error,/Falta o celular/)
+   await q("update public.profiles set telefone='5511999000333' where id=$1",[outro.uid])
+   ligado=true
+   assert.equal((await alvo('Oi')).resultado,'ignorado')
+   const r=await outraConta('ligar');assert.equal(r.c,200,JSON.stringify(r.j));assert.equal(r.j.estado,'vinculado')
+   assert.equal((await outraConta('ligar')).j.estado,'vinculado')
+   const oi2=await alvo('Oi');assert.equal(oi2.resultado,'respondida');assert.match(oi2.texto,/Olá/)
+   assert.equal((await alvo('tem edital de cadeira em MG?')).resultado,'respondida')
+   assert.equal((await outraConta('pausar')).j.estado,'pausado')
+   assert.notEqual((await alvo('Oi')).resultado,'respondida')
+   assert.equal((await outraConta('ligar')).j.estado,'vinculado')
+   assert.equal((await outraConta('revogar')).c,200)
+   assert.notEqual((await alvo('Oi')).resultado,'respondida')
+   assert.equal((await outraConta('ligar')).j.estado,'vinculado')
+   assert.equal((await alvo('Oi')).resultado,'respondida')
+   assert.equal((await outraConta('revogar')).c,200)
+   ligado=false
+   await q('update licitaflow_central.conectores set revogado_em=null where id=$1',[conectorOutro])
+   assert.deepEqual((await q('select * from licitaflow_central.piloto_whatsapp_individual where grupo=$1',[grupo]))[0],antesA)
+   assert.equal((await receber(seguir('Oi'))).j.resultado,'respondida')
+   console.log('PASS ligar pelo Master: outra conta, sem variáveis, com recusa explicada, pausa, revogação e isolamento')
+  }
   console.log('PASS canal direto: senha, resposta sem ponte, celular do próprio número, eco ignorado, participantes, cota e pausa com aviso')
  }
  // Dados da empresa: nascem desligados, só o Master liga, e nunca saem de outra empresa.
