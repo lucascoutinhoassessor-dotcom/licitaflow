@@ -1,4 +1,4 @@
-import { Banknote, Gavel, Globe, Landmark, Sparkles, Type } from 'lucide-react'
+import { Banknote, Boxes, Gavel, Globe, Landmark, Sparkles, Type } from 'lucide-react'
 import { Campo, Input, Select } from '@/components/ui'
 import { MODALIDADES, MODOS_DISPUTA, TIPOS_ITEM, type FiltrosOportunidades as Filtros } from '@/lib/filtrosOportunidades'
 import { estadoPortal } from '@/lib/portaisVisibilidade'
@@ -17,7 +17,7 @@ export default function FiltrosOportunidades({ f, mudar, compras, orgaos: opcoes
   const set = (k: keyof Filtros, value: string | boolean | string[]) => mudar({...f,[k]:value})
   const marcar = (k: 'portais' | 'modalidades' | 'modosDisputa', id: string) => set(k,f[k].includes(id)?f[k].filter(x=>x!==id):[...f[k],id])
   const orgaos=opcoes??[...new Map(compras.map(c=>[c.orgaoEntidade.cnpj,c.orgaoEntidade])).values()].sort((a,b)=>a.razaoSocial.localeCompare(b.razaoSocial))
-  const alternar = (k: 'naoDivulgado' | 'exclusivo' | 'excluirSrp', texto: string) => <ChipFiltro ativo={f[k]} onClick={()=>set(k,!f[k])} className="w-full justify-start rounded-md px-3 text-left">{texto}</ChipFiltro>
+  const alternar = (k: 'naoDivulgado' | 'exclusivo' | 'excluirSrp' | 'agrupado', texto: string) => <ChipFiltro ativo={!!f[k]} onClick={()=>set(k,!f[k])} className="w-full justify-start rounded-md px-3 text-left">{texto}</ChipFiltro>
   const visivel = useAlgumFiltroVisivel()
   const { estados } = useFiltrosLiberados()
   const etiqueta = useEtiquetasFuncionalidades()
@@ -28,6 +28,10 @@ export default function FiltrosOportunidades({ f, mudar, compras, orgaos: opcoes
       <F id="filtro-tipo-item"><div className="grid grid-cols-3 gap-1.5">{TIPOS_ITEM.map(([id,nome])=><ChipFiltro key={id} ativo={f.tipoItem===id} onClick={()=>set('tipoItem',id)} className="rounded-md leading-tight">{nome.replace('Somente ','Só ')}</ChipFiltro>)}</div></F>
       <F id="filtro-excluir-palavras" className="mt-2"><Campo rotulo="Excluir editais com estas palavras" htmlFor="oportunidade-excluir" ajuda='Separe por ";" (ex.: locação; manutenção).'><Input id="oportunidade-excluir" maxLength={300} value={f.excluir} onChange={e=>set('excluir',e.target.value)} placeholder="locação; manutenção" /></Campo></F>
     </SecaoFiltro>}
+    <F id="filtro-agrupado"><SecaoFiltro icone={Boxes} cor="azul" titulo="Lote ou grupo" descricao="Desligado = todos os editais, inclusive os de lote e grupo">
+      {alternar('agrupado','Somente editais por lote ou grupo')}
+      <p className="px-1 pt-2 text-[11px] text-muted-foreground">Identificado pelo texto do edital e dos itens. Quando o órgão não escreve o lote ou grupo, o edital fica fora deste filtro.</p>
+    </SecaoFiltro></F>
     <F id="filtro-modo-disputa"><SecaoFiltro icone={Gavel} cor="violeta" titulo="Modo de disputa" descricao="Nenhum marcado = todos">
       <div className="grid grid-cols-2 gap-1.5">{MODOS_DISPUTA.map(([id,nome])=><ChipFiltro key={id} ativo={f.modosDisputa.includes(id)} onClick={()=>marcar('modosDisputa',id)} className="flex-wrap rounded-md">{nome}<EtiquetaFuncionalidade tipo={etiqueta(`modalidade-${id}`)} className="!px-1 !py-0" /></ChipFiltro>)}</div>
     </SecaoFiltro></F>

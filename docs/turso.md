@@ -58,6 +58,16 @@ rodavam e o que saía durante o dia só entrava na carga do dia seguinte.
    convertidos em lotes de até 50 por rodada, apenas com cota normal e tempo disponível. Filtros, itens e FTS
    continuam separados e pesquisáveis. A leitura aceita JSON antigo e gzip. A conversão mantém o rowid do edital.
 
+8. **Atas de registro de preço** (`server/atas-registro-preco.js`): uma página de 500 por rodada. Primeiro as novidades
+   do dia (`/v1/atas/atualizacao`, ~6 páginas, relidas 15 min depois de terminar); sobrando rodada, a carga das vigentes
+   (`/v1/atas`, ~966 páginas, ~480 mil atas em 24/12/2026; no mínimo 16 h). A carga escreve mais de 3 milhões de linhas e só anda com a
+   cota de escrita em nível normal. Canceladas e vencidas saem. Cursores: `atas_rp_dia`, `atas_rp_carga`. A ata não traz
+   UF nem fornecedor: a UF vem do edital de origem, se estiver na base, e os vencedores são consultados ao abrir a ata.
+   A aba (`recurso-atas-registro-preco`) nasce oculta; o servidor também exige a liberação.
+9. **Lote ou grupo** (`server/agrupamento.js`, tabela `editais_agrupados`): o PNCP não informa se a disputa é por lote, e
+   o `numeroGrupo` dos dados abertos do Compras.gov vem sempre 0. A marca sai do texto do objeto, das informações
+   complementares e dos itens; sem isso escrito, o edital aparece sem marca. Filtro: `filtro-agrupado` (nasce oculto).
+
 A carga pendente continua do mesmo cursor quando muda o dia. Uma carga nova só começa após a anterior terminar.
 
 Se o PNCP responder 429 (pedido para esperar), a coleta pausa por 5 minutos.

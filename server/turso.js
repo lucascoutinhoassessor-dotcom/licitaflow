@@ -12,6 +12,7 @@ import { limparObjetoPCP, PAGINAS_PCP, paginaIminenciaPCP } from './pcp-iminenci
 import { compraEnxuta, consultaFts, diaUtil, filtroDescricao, IDS_PORTAIS, portalDe, tempo, textoEdital, tipoPeloObjeto } from './turso-regras.js'
 import { chavesConsumo, cicloAtual, comandoSomar, configCota, nivelCota, peloMenos } from './turso-cota.js'
 import { CHAVE_RODADAS, registrarRodadaProgramada, situacaoRodadasProgramadas } from './turso-rodadas.js'
+import { agrupamentoDoEdital, agrupamentoDosItens, marcarAgrupamento, marcarAntigos, TABELA_AGRUPADOS } from './agrupamento.js'
 import { comHostAlternativoPncp } from './pncpHost.js'
 import { alvoRegional, cursorRegionalSeguinte, REGIONAL_INTERVALO } from './turso-regional.js'
 
@@ -82,6 +83,7 @@ export const ESQUEMA = [
   `create virtual table if not exists itens_fts using fts5(controle unindexed, texto, tokenize = 'unicode61 remove_diacritics 2')`,
   'create table if not exists coleta_estado (chave text primary key, valor text not null, atualizado_em text not null)',
   ...CACHE_BUSCA,
+  TABELA_AGRUPADOS,
   `insert into coleta_estado(chave, valor, atualizado_em) values('esquema', '${VERSAO_ESQUEMA}', datetime('now'))
     on conflict(chave) do update set valor = excluded.valor, atualizado_em = excluded.atualizado_em`,
 ]
@@ -378,7 +380,7 @@ export async function gravarEditais(turso, lista, agora = agoraIso(), metricas =
        select e.rowid, e.controle, ? from editais e
        where e.controle = ? and e.hash = ? and e.atualizado_pncp is ?
          and not exists(select 1 from editais_fts f where f.rowid = e.rowid)`, [n.texto, ...revisao],
-    ])
+    ], marcarAgrupamento(n.controle, agrupamentoDoEdital(n.texto, n.modalidade), 'edital'))
   }
   // Registro e índice precisam confirmar juntos. Se o índice falhar depois do insert,
   // a próxima rodada veria a mesma data da fonte e nunca tentaria indexar o edital de novo.
@@ -475,6 +477,7 @@ async function coletarItens(turso, e, fetcher) {
   const comandos = [['delete from itens where controle = ?', [e.controle]], ['delete from itens_fts where rowid = (select rowid from editais where controle = ?)', [e.controle]]]
   for (const l of linhasItens) comandos.push(['insert into itens(controle,numero,descricao,valor_unitario,beneficio,sigiloso,tipo,quantidade,unidade,valor_total,beneficio_nome,criterio,situacao,grupo,lote) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', l])
   if (unicos.length) comandos.push(['insert into itens_fts(rowid, controle, texto) select rowid, controle, ? from editais where controle = ?', [unicos.map((i) => i.descricao ?? '').join(' ').slice(0, 400000), e.controle]])
+  comandos.push(marcarAgrupamento(e.controle, agrupamentoDosItens(unicos, e.modalidade), 'itens'))
   comandos.push(['update editais set itens_completos = 1, itens_tentativas = 0, quantidade_itens = ?, tipo_itens = ?, itens_hash = ? where controle = ?', [unicos.length, tipos, hash, e.controle]])
   await turso.pipeline(comandos)
   return true
@@ -531,12 +534,18 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
   if (estado.indices_historico !== '1') await turso.pipeline([...INDICES_HISTORICO.map((s) => [s]), guardar('indices_historico', '1')])
   if (estado.otimizacao !== '1') await migrarOtimizacao(turso)
   if (estado.indice_uf !== '1') await turso.pipeline([[INDICE_UF], guardar('indice_uf', '1')])
+  if (estado.agrupados !== '1') await turso.pipeline([[TABELA_AGRUPADOS], guardar('agrupados', '1')])
   if (estado.pausado_ate && estado.pausado_ate > agoraIso()) return [{ pausado: estado.pausado_ate }]
   // Cota do mês (server/turso-cota.js): freia antes de o Turso bloquear o banco.
   const cota = nivelCota(estado, turso.cota ?? configCota(), { agora: hoje, pendente: turso.pendente?.() })
   if (cota.nivel === 'parado') {
     await turso.pipeline([guardar('cota_nivel', 'parado')], { descarregar: true })
     return [{ cota: 'parado', leituras: cota.usoLeituras, escritas: cota.usoEscritas }]
+  }
+  // Marca por lote/grupo nos editais abertos que entraram antes da regra (uma leva por rodada; poucas centenas de escritas).
+  if (!somenteIncremental && estado.agrupados_antigos !== 'fim') {
+    const { proximo } = await marcarAntigos(turso, estado.agrupados_antigos)
+    await turso.pipeline([guardar('agrupados_antigos', proximo), ...(proximo === 'fim' ? [['delete from cache_busca']] : [])])
   }
   // Reindexação gradual (órgão, CNPJ e número de volta à busca por palavra), só com escrita folgada.
   // Lê documentos compactados sem JSON no banco; o cache de buscas só é limpo no fim, para não multiplicar leituras.
@@ -805,7 +814,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     let total = 0, falhas = 0, esperou = false, usadas = 0
     const teto = Math.ceil(maxConsultas / 2)
     while (daTempo(8_000) && pncp.restantes() > 0 && usadas < teto) {
-      const fila = await turso.consultar('select controle, cnpj, ano, sequencial, itens_hash from editais where itens_completos <> 1 and itens_tentativas < 5 and encerramento >= ? and encerramento <= ? order by encerramento limit ?', [agoraIso(), ate30, Math.min(9, pncp.restantes(), teto - usadas)])
+      const fila = await turso.consultar('select controle, cnpj, ano, sequencial, modalidade, itens_hash from editais where itens_completos <> 1 and itens_tentativas < 5 and encerramento >= ? and encerramento <= ? order by encerramento limit ?', [agoraIso(), ate30, Math.min(9, pncp.restantes(), teto - usadas)])
       if (!fila.length) { if (esperou) break; esperou = true; await primeiras; continue }
       for (let k = 0; k < fila.length && daTempo(8_000) && pncp.restantes() > 0 && usadas < teto; k += 3) {
         const lote = fila.slice(k, k + 3)
@@ -934,7 +943,7 @@ export async function coletarRodada(turso, { prazo = Date.now() + 50_000, fetche
     const comandos = []
     if (velhos.length) {
       const marcas = velhos.map(() => '?').join(',')
-      comandos.push([`delete from itens where controle in (${marcas})`, velhos], [`delete from itens_fts where rowid in (select rowid from editais where controle in (${marcas}))`, velhos], [`delete from editais_fts where rowid in (select rowid from editais where controle in (${marcas}))`, velhos], [`delete from editais where controle in (${marcas})`, velhos])
+      comandos.push([`delete from itens where controle in (${marcas})`, velhos], [`delete from editais_agrupados where controle in (${marcas})`, velhos], [`delete from itens_fts where rowid in (select rowid from editais where controle in (${marcas}))`, velhos], [`delete from editais_fts where rowid in (select rowid from editais where controle in (${marcas}))`, velhos], [`delete from editais where controle in (${marcas})`, velhos])
     }
     if (semItens.length) {
       const marcas = semItens.map(() => '?').join(',')
@@ -1099,6 +1108,7 @@ export function montarFiltros(f, agora = agoraIso()) {
     if (historico) { onde.push('(e.encerramento < ? or coalesce(e.situacao, 1) = 1)'); args.push(agora) }
     else onde.push('coalesce(e.situacao, 1) = 1')
   }
+  if (f.agrupado === true) onde.push('e.controle in (select controle from editais_agrupados)')
   if (f.diasUteis === true && !porPublicacao) onde.push('e.dia_util = 1')
   if (f.excluirSrp === true) onde.push('e.srp = 0')
   if (modos.length) { onde.push(`e.modo_disputa in (${modos.map(() => '?').join(',')})`); args.push(...modos) }
@@ -1364,11 +1374,16 @@ export async function buscarTurso(turso, filtros, pagina = 1, tamanho = 20) {
   let contagem = porFiltro.get(chaveFiltro)
   if (contagem && Date.now() > contagem.expira) { porFiltro.delete(chaveFiltro); contagem = undefined }
   const comandos = [
-    [`select e.compra, e.situacao, e.modo_disputa, e.tipo_itens, e.tipo_objeto from editais e where ${onde.join(' and ')} order by ${ordem} limit ? offset ?`, [...args, tamanho + 1, (pagina - 1) * tamanho]],
+    [`select e.compra, e.situacao, e.modo_disputa, e.tipo_itens, e.tipo_objeto, (select g.tipo from editais_agrupados g where g.controle = e.controle) as agrupamento from editais e where ${onde.join(' and ')} order by ${ordem} limit ? offset ?`, [...args, tamanho + 1, (pagina - 1) * tamanho]],
     ['select chave, valor from coleta_estado'],
   ]
   if (!contagem) comandos.push(['select valor, expira from cache_busca where chave = ? and expira > ?', [chaveFiltro, agoraIso()]])
-  const [paginaLinhas, estadoLinhas, guardada] = await turso.lote(comandos)
+  // Entre a publicação do site e a primeira rodada da coleta a tabela pode ainda não existir.
+  const [paginaLinhas, estadoLinhas, guardada] = await turso.lote(comandos).catch(async (erro) => {
+    if (!/no such table: editais_agrupados/i.test(String(erro?.message))) throw erro
+    await turso.pipeline([[TABELA_AGRUPADOS]])
+    return turso.lote(comandos)
+  })
   const e = Object.fromEntries(estadoLinhas.map((l) => [l.chave, l.valor]))
   const cota = cotaTurso(turso, e)
   NIVEL.set(chaveNivel(turso), { em: Date.now(), leituras: cota.leituras, escritas: cota.escritasNivel })
@@ -1402,7 +1417,7 @@ export async function buscarTurso(turso, filtros, pagina = 1, tamanho = 20) {
   return {
     data: paginaLinhas.slice(0,tamanho).map((l) => {
       const c = lerCompra(l.compra), tipo = l.tipo_itens ?? l.tipo_objeto
-      return { ...c, situacaoCompraId:l.situacao ?? c.situacaoCompraId, ...(l.modo_disputa != null ? { modoDisputaId: l.modo_disputa } : {}), ...(tipo ? { materialOuServico: tipo } : {}), ...(!l.tipo_itens && l.tipo_objeto ? { tipoEstimado: true } : {}) }
+      return { ...c, situacaoCompraId:l.situacao ?? c.situacaoCompraId, ...(l.modo_disputa != null ? { modoDisputaId: l.modo_disputa } : {}), ...(tipo ? { materialOuServico: tipo } : {}), ...(!l.tipo_itens && l.tipo_objeto ? { tipoEstimado: true } : {}), ...(l.agrupamento ? { agrupamento: l.agrupamento } : {}) }
     }),
     // Órgãos vazios: o app pede a lista (acao=turso-orgaos) quando o usuário abre o seletor.
     totalRegistros: n, totalPaginas: total > L ? Math.max(Math.ceil(n / tamanho), pagina + Number(paginaLinhas.length > tamanho)) : Math.ceil(n / tamanho), orgaos: [], orgaosSobDemanda: true, historico, totalLimitado: (total ?? 0) > L,
