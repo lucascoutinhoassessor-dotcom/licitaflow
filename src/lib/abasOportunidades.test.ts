@@ -8,19 +8,20 @@ const permissoes = {
   'recurso-sem-vencedor': 'liberado',
   'recurso-sem-propostas': 'liberado',
   'recurso-localizar-edital': 'liberado',
+  'recurso-atas-registro-preco': 'liberado',
   'portal-oportunidades-pcp': 'liberado',
 }
 const rota = ROTA_OPORTUNIDADES
 
 describe('atalhos de Oportunidades', () => {
-  it('expõe quatro links e ícones distintos, sem criar novos módulos', () => {
+  it('expõe cinco links e ícones distintos, sem criar novos módulos', () => {
     const { itens } = comAtalhosOportunidades(grupo, permissoes)
-    expect(itens.map(i => i.rotulo)).toEqual(['Encontrar oportunidades', 'Itens sem vencedor', 'Sem propostas', 'Localizar edital'])
-    expect(new Set(itens.map(i => i.icone)).size).toBe(4)
+    expect(itens.map(i => i.rotulo)).toEqual(['Encontrar oportunidades', 'Itens sem vencedor', 'Sem propostas', 'Atas de registro de preço', 'Localizar edital'])
+    expect(new Set(itens.map(i => i.icone)).size).toBe(5)
     expect(NAV_PRINCIPAL.filter(i => i.rota.startsWith(rota)).map(i => i.rota)).toEqual([rota])
   })
 
-  it.each(['abertas', 'desertas', 'iminencia', 'localizar'] as const)('abre e marca apenas a opção %s', aba => {
+  it.each(['abertas', 'desertas', 'iminencia', 'atas', 'localizar'] as const)('abre e marca apenas a opção %s', aba => {
     const { itens } = comAtalhosOportunidades(grupo, permissoes)
     const params = parametrosDaAba(new URLSearchParams(), aba)
     expect(abaOportunidadesDaUrl(params)).toBe(aba)
@@ -50,7 +51,7 @@ describe('atalhos de Oportunidades', () => {
   })
 
   it('reusa a regra de liberação da aba e o requisito do portal para Sem propostas', () => {
-    const estados = { ...permissoes, 'recurso-sem-vencedor': 'oculto', 'recurso-localizar-edital': 'em_breve', 'portal-oportunidades-pcp': 'oculto' }
+    const estados = { ...permissoes, 'recurso-sem-vencedor': 'oculto', 'recurso-atas-registro-preco': 'oculto', 'recurso-localizar-edital': 'em_breve', 'portal-oportunidades-pcp': 'oculto' }
     expect(abasOportunidadesLiberadas(estados).map(([id]) => id)).toEqual(['abertas'])
     const { itens } = comAtalhosOportunidades(grupo, estados)
     expect(itens).toHaveLength(1)

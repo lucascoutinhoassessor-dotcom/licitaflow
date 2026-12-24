@@ -8,6 +8,7 @@ export const ABAS_OPORTUNIDADES = [
   ['abertas', 'Editais', null],
   ['desertas', 'Itens sem vencedor', 'recurso-sem-vencedor'],
   ['iminencia', 'Sem propostas', 'recurso-sem-propostas'],
+  ['atas', 'Atas de registro de preço', 'recurso-atas-registro-preco'],
   ['localizar', 'Localizar edital', 'recurso-localizar-edital'],
 ] as const
 export type AbaOportunidades = typeof ABAS_OPORTUNIDADES[number][0]

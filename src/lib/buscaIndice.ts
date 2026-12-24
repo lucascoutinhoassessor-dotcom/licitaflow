@@ -84,6 +84,8 @@ async function consultarIndice(f: FiltrosOportunidades,pagina:number,signal:Abor
  const {data:s}=await supabase.auth.getSession()
  if(s.session){const rapido=await pesquisarTurso(f,pagina,s.session.access_token,signal,org);if(rapido)return rapido}
  if(janelaEncerramento(f))throw new Error(ERRO_JANELA)
+ // O catálogo reserva não conhece lote/grupo: devolveria tudo como se o filtro não existisse.
+ if(f.agrupado)throw new Error('O filtro por lote ou grupo está indisponível agora. Tente de novo em alguns minutos ou tire esse filtro.')
  const pedido=supabase.rpc('buscar_oportunidades',{p_filtros:f,p_pagina:pagina,p_tamanho:20})
  const {data,error}=await pedido.abortSignal(signal)
  if(error){

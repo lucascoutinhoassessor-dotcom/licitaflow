@@ -19,6 +19,7 @@ export const CATALOGO_FILTROS: FiltroCatalogo[] = [
   { id: 'filtro-excluir-palavras', rotulo: 'Excluir palavras', descricao: 'Tirar editais que tenham certas palavras no objeto.', campos: ['excluir'] },
   { id: 'filtro-tipo-item', rotulo: 'Tipo de item', descricao: 'Somente materiais ou somente serviços.', campos: ['tipoItem'] },
   { id: 'filtro-modo-disputa', rotulo: 'Modo de disputa', descricao: 'Aberto, fechado, aberto-fechado etc.', campos: ['modosDisputa'] },
+  { id: 'filtro-agrupado', rotulo: 'Por lote ou grupo', descricao: 'Somente editais identificados como disputa por lote ou grupo.', campos: ['agrupado'] },
   { id: 'filtro-portais', rotulo: 'Portais de compras', descricao: 'Filtrar pelo portal de origem do edital.', campos: ['portais'] },
   { id: 'filtro-modalidades', rotulo: 'Modalidades', descricao: 'Pregão, dispensa, concorrência etc.', campos: ['modalidades'] },
   { id: 'filtro-orgao', rotulo: 'Órgão', descricao: 'Escolher um órgão encontrado na consulta.', campos: ['orgao'] },

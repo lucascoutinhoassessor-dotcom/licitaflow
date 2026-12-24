@@ -8,6 +8,7 @@ import { gunzipSync } from 'node:zlib'
 //   GET  ?acao=turso-situacao  (master)                                          → conectado? quantos editais? última coleta
 //   POST ?acao=turso-buscar    (usuário logado) {filtros, pagina}                → busca no mesmo formato do buscar_oportunidades
 //   POST ?acao=turso-orgaos    (usuário logado) {filtros}                        → órgãos do filtro (só quando o seletor abre)
+//   POST ?acao=turso-atas-registro (usuário logado, recurso liberado) {org, filtros, pagina} → atas de registro de preço vigentes
 //   GET  ?acao=turso-itens&controle= (usuário logado)                            → itens guardados de um edital (reserva da página)
 //   POST ?acao=turso-logs-registrar (usuário logado) {org, eventos}              → registro de uso, erros e lentidão (server/logs-uso.js)
 //   GET  ?acao=turso-logs&tipo=&horas=&usuario=&busca=&antes= (master)         → logs de uso dos clientes
@@ -17,6 +18,7 @@ import { novoReparo } from './auditoria-coleta.js'
 import { MODALIDADES_HISTORICO, BloqueioTurso, buscarTurso, clienteTurso, coletarRodada, CotaTurso, fetchPncp, FiltroInvalido, iminenciaPCPTurso, itensTurso, nivelConhecido, orgaosTurso, situacaoTurso } from './turso.js'
 import { peloMenos } from './turso-cota.js'
 import { MODALIDADES, comPrazoResumo, motivoResumo, perfilHoje, recorteResumoHoje, resumoHojeParcial } from './turso.js'
+import { buscarAtas, coletarAtas } from './atas-registro-preco.js'
 import { criarCacheResumoHoje } from './resumo-hoje-cache.js'
 import { consultarPerfilComPrazo, consultarPerfilNaEspera } from './resumo-hoje-perfil-prazo.js'
 import { criarCachePerfilHoje } from './resumo-hoje-perfil-cache.js'
@@ -74,7 +76,7 @@ function prepararJanelaEncerramento(filtros, estados) {
   return { criterioPrazo: 'janela_encerramento' }
 }
 
-export function criarHandler({ fetcher = fetch, env = process.env, validarSessao = usuarioLogado, rodarColeta = coletarRodada, rodarMercados = coletarMercados, sessaoCompleta = (b, a, t) => dadosDaSessao(b, a, t, fetcher) } = {}) {
+export function criarHandler({ fetcher = fetch, env = process.env, validarSessao = usuarioLogado, rodarColeta = coletarRodada, rodarMercados = coletarMercados, rodarAtas = coletarAtas, sessaoCompleta = (b, a, t) => dadosDaSessao(b, a, t, fetcher) } = {}) {
   const cachePerfilHoje = criarCachePerfilHoje()
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
@@ -106,10 +108,10 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         try {
           if (!soEditais || trabalho.pedido) {
             // Espera as duas atividades existentes antes de liberar a próxima rodada, mesmo se uma falhar.
-            const [mercado, editais] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais, ...(env.TURSO_PUBLICACOES_REGIONAIS_UFS ? { ufsRegionais:env.TURSO_PUBLICACOES_REGIONAIS_UFS } : {}) })])
+            const [mercado, editais, atas] = await Promise.allSettled([soEditais ? Promise.resolve({ ignorado: true }) : rodarMercados(sv, { turso }), rodarColeta(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher, somenteIncremental: soEditais, ...(env.TURSO_PUBLICACOES_REGIONAIS_UFS ? { ufsRegionais:env.TURSO_PUBLICACOES_REGIONAIS_UFS } : {}) }), soEditais ? Promise.resolve({ ignorado: true }) : rodarAtas(turso, { fetcher: fetcher === fetch ? fetchPncp : fetcher })])
             if (editais.status === 'rejected') throw editais.reason
             fim = resultadoDaColetaManual(editais.value)
-            resposta = { mercados: mercado.status === 'fulfilled' ? mercado.value : { erro: true }, feitos: editais.value }
+            resposta = { mercados: mercado.status === 'fulfilled' ? mercado.value : { erro: true }, feitos: editais.value, atas: atas.status === 'fulfilled' ? atas.value : { erro: true } }
           }
         } catch (e) {
           if (e instanceof BloqueioTurso || e instanceof CotaTurso) fim.p_motivo = 'cota'
@@ -368,6 +370,18 @@ export function criarHandler({ fetcher = fetch, env = process.env, validarSessao
         consulta.catch(() => undefined)
         if (excedeuLimite('turso-orgaos', usuario, 20)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto.' })
         return res.status(200).json({ orgaos: await consulta, ...janela })
+      }
+      if (acao === 'turso-atas-registro') {
+        if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido' })
+        if (!turso) return res.status(503).json({ error: 'A base de atas ainda não foi conectada.' })
+        const corpo = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}
+        const usuario = await sessao()
+        if (!usuario) return res.status(401).json({ error: 'Entre na sua conta' })
+        const estados = await portaisDaOrganizacao({ base, anon, token, org: corpo.org, fetcher })
+        if (estados['recurso-atas-registro-preco'] !== 'liberado') return res.status(403).json({ error: 'As atas de registro de preço não estão liberadas para esta conta.' })
+        if (excedeuLimite('turso-atas-registro', usuario, 60)) return res.status(429).json({ error: 'Muitas consultas em pouco tempo. Aguarde um minuto.' })
+        const filtros = corpo.filtros && typeof corpo.filtros === 'object' ? corpo.filtros : {}, pagina = Number(corpo.pagina) || 1
+        return res.status(200).json(await emCache('turso-atas-registro', JSON.stringify([filtros, pagina]), 60_000, () => buscarAtas(turso, filtros, pagina), 300))
       }
       if (acao === 'turso-itens') {
         const controle = String(req.query?.controle ?? '')

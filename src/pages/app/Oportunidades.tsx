@@ -21,6 +21,7 @@ import MenuFiltros from '@/components/MenuFiltros'
 import SeletorEstados from '@/components/SeletorEstados'
 import OportunidadesDesertas from '@/components/OportunidadesDesertas'
 import IminenciaDeserto from '@/components/IminenciaDeserto'
+import AtasRegistroPreco from '@/components/AtasRegistroPreco'
 import LocalizarEdital from '@/components/LocalizarEdital'
 import AtalhosOportunidades, { type AcaoAtalho } from '@/components/AtalhosOportunidades'
 import { RecursoLiberado } from '@/components/RecursoLiberado'
@@ -131,7 +132,7 @@ export default function Oportunidades() {
   const resultadoFiltrado=lista.length!==(q.data?.data?.length??0)
   const set=(k:keyof Filtros)=>(e:{target:{value:string}})=>setF(x=>({...x,[k]:e.target.value}))
   const fv=aplicarLiberacao(f,estados)
-  const extras=(fv.portais.length>0?1:0)+(fv.modalidades.length>0?1:0)+[fv.orgao,fv.minimo,fv.maximo,fv.itemMinimo,fv.itemMaximo,fv.maxItens,fv.naoDivulgado,fv.exclusivo,fv.excluirSrp,fv.excluir.trim(),fv.tipoItem,fv.modosDisputa.length].filter(Boolean).length
+  const extras=(fv.portais.length>0?1:0)+(fv.modalidades.length>0?1:0)+[fv.orgao,fv.minimo,fv.maximo,fv.itemMinimo,fv.itemMaximo,fv.maxItens,fv.naoDivulgado,fv.exclusivo,fv.excluirSrp,fv.excluir.trim(),fv.tipoItem,fv.agrupado,fv.modosDisputa.length].filter(Boolean).length
   function pesquisar(e?:FormEvent) {
     e?.preventDefault()
     try{validarFiltros(aplicarLiberacao(f,estados))}catch(erro){toast.error((erro as Error).message);return}
@@ -164,11 +165,11 @@ export default function Oportunidades() {
   }
   return <>
     <CabecalhoPagina titulo="Oportunidades" descricao="Encontre editais e consulte seus itens." acoes={<AtalhosOportunidades aoEscolher={usarAtalho} />} />
-    {abas.length>1&&<div role="tablist" aria-label="Tipo de oportunidade" className="mb-4 flex w-full rounded-full border bg-card p-1 sm:inline-flex sm:w-auto">
+    {abas.length>1&&<div role="tablist" aria-label="Tipo de oportunidade" className="mb-4 flex w-full overflow-x-auto rounded-full border bg-card p-1 sm:inline-flex sm:w-auto sm:max-w-full">
       {abas.map(([id,rotulo,recurso])=><button key={id} type="button" role="tab" aria-selected={aba===id} onClick={()=>{setAba(id);setAtalho(undefined)}}
         className={`min-h-9 min-w-0 flex-1 rounded-full px-2 py-1 text-xs font-semibold leading-tight transition-colors sm:flex-none sm:px-4 sm:text-sm ${aba===id?'bg-primary text-primary-foreground':'text-muted-foreground hover:text-foreground'}`}>{rotulo}<EtiquetaFuncionalidade tipo={etiqueta(recurso ?? 'oportunidades')} className="ml-1 !px-1 !py-0 !text-[9px]" /></button>)}
     </div>}
-    {aba==='desertas'?<OportunidadesDesertas atalho={atalho} />:aba==='iminencia'?<IminenciaDeserto aoVerDesertas={recursos.estado('recurso-sem-vencedor')==='liberado'?({busca,uf})=>{setAtalho(x=>({portal:'',vez:(x?.vez??0)+1,tipo:'4',busca,uf}));setAba('desertas')}:undefined} />:aba==='localizar'?<LocalizarEdital />:<>
+    {aba==='desertas'?<OportunidadesDesertas atalho={atalho} />:aba==='iminencia'?<IminenciaDeserto aoVerDesertas={recursos.estado('recurso-sem-vencedor')==='liberado'?({busca,uf})=>{setAtalho(x=>({portal:'',vez:(x?.vez??0)+1,tipo:'4',busca,uf}));setAba('desertas')}:undefined} />:aba==='atas'?<AtasRegistroPreco />:aba==='localizar'?<LocalizarEdital />:<>
     {org && estados === undefined && <p role="alert" className="mb-3 text-sm text-destructive">Não foi possível verificar os portais liberados. <button className="underline" onClick={()=>window.location.reload()}>Recarregar</button></p>}
     <Card className="mb-5 p-4">
       <form onSubmit={pesquisar} className="space-y-3">
@@ -229,7 +230,7 @@ export default function Oportunidades() {
           <h2 className="line-clamp-2 break-words text-sm font-semibold sm:text-base"><Link to={rotaOportunidade(c)} state={{compra:c}} className="text-sky-700 underline-offset-2 hover:underline dark:text-sky-300">{c.modalidadeNome} Nº {codigoComprasnet(c)?.numero??c.numeroCompra} – {c.orgaoEntidade.razaoSocial} / {c.unidadeOrgao.ufSigla}</Link></h2>
           <p className="mt-1 line-clamp-2 break-words text-sm text-muted-foreground">{c.objetoCompra}</p>
           <CategoriasObjeto objeto={c.objetoCompra} className="mt-2" />
-          <div className="mt-2.5 flex flex-wrap items-center gap-2"><Badge cor="verde">{c.modalidadeNome}</Badge>{c.srp===true&&<Badge cor="azul">Registro de preço</Badge>}{nomeModoDisputa(c.modoDisputaId)&&<Badge>{nomeModoDisputa(c.modoDisputaId)}</Badge>}{tipo&&<Badge title={tipo.detalhe}>{tipo.rotulo}</Badge>}<Badge>{c.valorTotalEstimado!=null?formatarMoeda(c.valorTotalEstimado):'Valor não divulgado'}</Badge></div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2"><Badge cor="verde">{c.modalidadeNome}</Badge>{c.srp===true&&<Badge cor="azul">Registro de preço</Badge>}{c.agrupamento&&<Badge cor="azul" title="Identificado pelo texto do edital ou dos itens">{c.agrupamento==='grupo'?'Por grupo':'Por lote'}</Badge>}{nomeModoDisputa(c.modoDisputaId)&&<Badge>{nomeModoDisputa(c.modoDisputaId)}</Badge>}{tipo&&<Badge title={tipo.detalhe}>{tipo.rotulo}</Badge>}<Badge>{c.valorTotalEstimado!=null?formatarMoeda(c.valorTotalEstimado):'Valor não divulgado'}</Badge></div>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">{c.situacaoCompraId != null && c.situacaoCompraId !== 1
             ? <Badge>{c.situacaoCompraNome || ({2:'Revogada',3:'Anulada',4:'Suspensa'} as Record<number,string>)[c.situacaoCompraId] || 'Consulte a situação no PNCP'}</Badge>
             : !prazo ? <Badge>Prazo não informado</Badge> : Date.parse(prazo)<=Date.now()

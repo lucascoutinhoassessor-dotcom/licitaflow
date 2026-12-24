@@ -29,6 +29,8 @@ export interface CompraPNCP {
   materialOuServico?: 'M' | 'S' | 'MS'
   /** true quando o tipo foi deduzido do objeto (itens ainda não coletados). */
   tipoEstimado?: boolean
+  /** Disputa por lote ou grupo, quando o texto do edital ou dos itens diz isso. Ausente = não identificado. */
+  agrupamento?: 'lote' | 'grupo'
 }
 
 export interface FiltrosPNCP { inicio: string; fim: string; modalidade: string; uf: string; situacao?: 'abertas' | 'publicacoes' }

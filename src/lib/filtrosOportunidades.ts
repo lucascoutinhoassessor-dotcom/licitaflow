@@ -16,6 +16,8 @@ export interface FiltrosOportunidades extends FiltrosPNCP {
   /** Termos que não podem aparecer no objeto, separados por ";". */
   excluir: string
   tipoItem: '' | 'M' | 'S'
+  /** Só editais identificados como disputa por lote ou grupo. */
+  agrupado?: boolean
   /** Vazio = todos os modos. */
   modosDisputa: string[]
   /** Período do prazo de propostas, AAAA-MM-DD; vazio = sem limite. */
@@ -37,7 +39,7 @@ export function ufsDe(f: Pick<FiltrosOportunidades, 'uf' | 'ufs'>): string[] {
 }
 /** Troca os estados mantendo `uf` em dia (um estado só: o próprio; vários ou nenhum: vazio). */
 export const comUfs = (ufs: string[]) => { const l = UFS.filter((u) => ufs.includes(u)); return { ufs: l, uf: l.length === 1 ? l[0] : '' } }
-export const filtrosExtras = { modalidades: [] as string[], portais: [] as string[], busca: '', orgao: '', minimo: '', maximo: '', itemMinimo: '', itemMaximo: '', maxItens: '', naoDivulgado: false, exclusivo: false, excluirSrp: false, excluir: '', tipoItem: '' as '' | 'M' | 'S', modosDisputa: [] as string[], aberturaDe: '', aberturaAte: '', diasUteis: false, inverter: false, ufs: [] as string[] }
+export const filtrosExtras = { modalidades: [] as string[], portais: [] as string[], busca: '', orgao: '', minimo: '', maximo: '', itemMinimo: '', itemMaximo: '', maxItens: '', naoDivulgado: false, exclusivo: false, excluirSrp: false, excluir: '', tipoItem: '' as '' | 'M' | 'S', agrupado: false, modosDisputa: [] as string[], aberturaDe: '', aberturaAte: '', diasUteis: false, inverter: false, ufs: [] as string[] }
 
 /** Buscas antigas com todas as opções marcadas passam ao novo padrão sem restrição. */
 export function normalizarSelecoes<T extends Pick<FiltrosOportunidades, 'modalidades' | 'portais'>>(f: T): T {
@@ -182,6 +184,7 @@ export function resumoFiltros(f: FiltrosOportunidades, modalidadesPossiveis: num
   if (f.itemMinimo || f.itemMaximo) add(`Valor do item ${faixa(f.itemMinimo, f.itemMaximo)}`, { itemMinimo: '', itemMaximo: '' })
   if (f.maxItens) add(`Até ${f.maxItens} ${f.maxItens === '1' ? 'item' : 'itens'}`, { maxItens: '' })
   if (f.tipoItem) add(TIPOS_ITEM.find((t) => t[0] === f.tipoItem)?.[1] ?? f.tipoItem, { tipoItem: '' })
+  if (f.agrupado) add('Por lote ou grupo', { agrupado: false })
   if (f.modosDisputa.length) add(`Disputa: ${f.modosDisputa.map((m) => MODOS_DISPUTA.find((x) => x[0] === m)?.[1] ?? m).join(', ')}`, { modosDisputa: [] })
   if (f.naoDivulgado) add('Valor não divulgado', { naoDivulgado: false })
   if (f.exclusivo) add('Item exclusivo ME/EPP', { exclusivo: false })

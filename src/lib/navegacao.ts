@@ -24,6 +24,7 @@ import {
   ListX,
   FileX2,
   FileSearch,
+  ScrollText,
   Tag,
   MapPinned,
   Scale,
@@ -207,7 +208,7 @@ const TAREFAS_LEGADO: ItemNav = { rota: '/app/tarefas', rotulo: 'Tarefas', icone
 /** Lista plana de todos os módulos (usada pela página "em breve"). */
 export const NAV_PRINCIPAL: ItemNav[] = [PAINEL, ...GRUPOS_NAV.flatMap((g) => g.itens), IA, ...NAV_CONTA, TAREFAS_LEGADO]
 
-const ICONES_ABAS = { abertas: Radar, desertas: ListX, iminencia: FileX2, localizar: FileSearch }
+const ICONES_ABAS = { abertas: Radar, desertas: ListX, iminencia: FileX2, atas: ScrollText, localizar: FileSearch }
 
 /** Atalhos do módulo existente, só depois de passar pelo controle de acesso do menu. */
 export function comAtalhosOportunidades(grupo: GrupoNav, estados: Estados): GrupoNav {
