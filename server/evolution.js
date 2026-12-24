@@ -104,6 +104,28 @@ export const participantes = (cfg, jid, acao, fones, fetcher = fetch) =>
 
 export const sairDoGrupo = (cfg, jid, fetcher = fetch) => evo(cfg, `group/leaveGroup/${inst(cfg)}?${doGrupo(jid)}`, { method: 'DELETE', fetcher })
 
+// Todo grupo nasce com a mesma apresentação. A Evolution baixa a imagem deste endereço público.
+const IMAGEM_GRUPO = 'https://licitaforce.com.br/icons/icone-512.png'
+export const descricaoGrupo = (empresa) => preencher(`Canal da {empresa} com a Consultora do LicitaForce.
+
+Pergunte do seu jeito, por exemplo:
+• Tem oportunidades para amanhã?
+• Quais documentos esse edital pede?
+• Inclui essa licitação no meu funil
+• Quais certidões estão vencendo?
+
+As respostas aparecem para todos do grupo. Não envie senhas por aqui.
+https://licitaforce.com.br`, empresa, 500)
+
+/** Descrição e imagem padrão. Nenhuma falha impede o grupo de funcionar; devolve o que o WhatsApp aceitou. */
+export async function aplicarVisualGrupo(cfg, jid, empresa, fetcher = fetch, { descricao = true } = {}) {
+  const tentar = (rota, body) => evo(cfg, `group/${rota}/${inst(cfg)}?${doGrupo(jid)}`, { method: 'POST', body, fetcher, timeoutMs: 15000 }).then(() => true, () => false)
+  return {
+    descricao: descricao ? await tentar('updateGroupDescription', { description: descricaoGrupo(empresa) }) : true,
+    imagem: await tentar('updateGroupPicture', { image: IMAGEM_GRUPO }),
+  }
+}
+
 /** Troca {empresa} e limita o nome do grupo a 100 caracteres (limite do WhatsApp). */
 export function preencher(modelo, empresa, max = 4000) {
   const t = String(modelo ?? '').replaceAll('{empresa}', String(empresa ?? '').trim()).replace(/[ \t]+/g, ' ').trim()
@@ -119,7 +141,8 @@ export async function montarGrupoEmpresa(cfg, linha, { empresa, telefones }, fet
   const fones = [...new Set([...(telefones ?? []), master].filter(Boolean))]
   if (!(telefones ?? []).length) throw new Error('Ninguém da empresa tem celular no perfil')
   const nome = preencher(linha?.nome_grupo || 'LicitaForce · {empresa}', empresa, 100)
-  const jid = await criarGrupo(cfg, { nome, participantes: fones, descricao: 'Avisos do LicitaForce para a sua empresa.' }, fetcher)
+  const jid = await criarGrupo(cfg, { nome, participantes: fones, descricao: descricaoGrupo(empresa) }, fetcher)
+  await aplicarVisualGrupo(cfg, jid, empresa, fetcher, { descricao: false })
   if (master) await participantes(cfg, jid, 'promote', [master], fetcher).catch(() => undefined)
   const convite = await conviteGrupo(cfg, jid, fetcher)
   if (linha?.boas_vindas) await enviarTexto(cfg, jid, preencher(linha.boas_vindas, empresa), fetcher).catch(() => undefined)

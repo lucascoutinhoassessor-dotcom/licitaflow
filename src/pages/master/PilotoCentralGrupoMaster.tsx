@@ -7,7 +7,7 @@ const estados={sem_autorizacao:'Sem autorização',autorizado:'Autorizado, sem v
   pausado:'Pausado',revogado:'Revogado',expirado:'Autorização expirada',indisponivel:'Indisponível',grupo_indisponivel:'Grupo indisponível'}
 type Estado=keyof typeof estados
 type Vista={estado:Estado;assistenteConfigurado?:boolean;expiraEm?:string|null;atividadeEm?:string|null;entregaEm?:string|null}
-type Operacao='status'|'autorizar'|'autorizar_continuo'|'vincular'|'pausar'|'retomar'|'revogar'
+type Operacao='status'|'autorizar'|'autorizar_continuo'|'vincular'|'pausar'|'retomar'|'revogar'|'ligar'
 
 const assuntos={certidoes:'Certidões',agenda:'Agenda',processos:'Processos',projecoes:'Finanças'}
 type Dado={assunto:keyof typeof assuntos;autorizado:boolean;disponivel:boolean}
@@ -55,6 +55,8 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const [vista,setVista]=useState<Vista>()
   const [carregando,setCarregando]=useState(false)
   const [erro,setErro]=useState(false)
+  const [avisoLigar,setAvisoLigar]=useState('')
+  const [motivoFora,setMotivoFora]=useState('')
   const [confirmar,setConfirmar]=useState(false)
   const [dados,setDados]=useState<Dado[]>()
   const [avisoDados,setAvisoDados]=useState('')
@@ -67,7 +69,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const chamada=async (operacao:Operacao|'dados'|'assistente',extra:{assunto?:string;autorizado?:boolean;limite?:number}={})=>{
     const r=await fetchComSessao('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({acao:'wpp_central_piloto_individual',origem:'master_whatsapp',org,operacao,...extra})})
-    if(!r.ok)throw new Error('Piloto indisponível')
+    if(!r.ok){const e=await r.json().catch(()=>null);throw new Error(typeof e?.error==='string'?e.error:'Piloto indisponível')}
     return r.json()
   }
   function mostrarAssistente(r:{assistente?:Assistente;piloto?:Vista|null;ia?:IA|null;recebidas?:Recebida[]|null}){
@@ -77,7 +79,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   }
   useEffect(()=>{
     let vivo=true
-    chamada('assistente').then(r=>{if(vivo)mostrarAssistente(r)}).catch(()=>{if(vivo)setSemAssistente(true)})
+    chamada('assistente').then(r=>{if(vivo)mostrarAssistente(r)}).catch(e=>{if(vivo){setSemAssistente(true);setMotivoFora(e instanceof Error?e.message:'')}})
     return ()=>{vivo=false}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[org])
@@ -98,6 +100,18 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
       setVista(status)
     } catch {
       setVista(undefined);setErro(true)
+    } finally {setCarregando(false)}
+  }
+  async function ligar(){
+    setCarregando(true);setErro(false);setConfirmar(false);setAvisoLigar('')
+    try {
+      setVista(await chamada('ligar'))
+      setAvisoLigar('Pronto! O assistente já responde neste grupo.')
+      setDados(undefined);setSemAssistente(false)
+      mostrarAssistente(await chamada('assistente'))
+    } catch(e) {
+      const m=e instanceof Error?e.message:'Não foi possível ligar.'
+      setAvisoLigar(a=>a||m)
     } finally {setCarregando(false)}
   }
   async function mudarDados(assunto?:Dado['assunto'],autorizado?:boolean){
@@ -121,7 +135,7 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
   const motivos=assistente?motivosParado(assistente,vista):[]
   return <div className="mt-3 space-y-2">
     {!assistente&&<p role="status" className="rounded-lg border p-3"><strong>Assistente deste grupo:</strong> {semAssistente
-      ?'este não é o grupo ligado ao assistente, ou a consulta falhou. Recarregue para tentar de novo.':'consultando…'}</p>}
+      ?motivoFora&&motivoFora!=='Piloto indisponível'?motivoFora:'a consulta falhou. Recarregue para tentar de novo.':'consultando…'}</p>}
     {assistente&&<div className="space-y-2 rounded-lg border p-3">
       <strong>Assistente deste grupo</strong>
       <p>{assistente.empresa??'Empresa do grupo'}{assistente.hoje!==null&&` · ${assistente.hoje}${assistente.hoje>=30?' ou mais':''} de ${assistente.limite} perguntas hoje`}</p>
@@ -138,6 +152,11 @@ export function PilotoCentralGrupoMaster({ org }: { org:string }) {
       <Button type="button" disabled={carregando||!limiteOk} onClick={()=>void salvarLimite()}>Salvar</Button>
       {avisoLimite&&<p role="status">{avisoLimite}</p>}
     </div>}
+    {vista?.estado!=='vinculado'&&<div className="space-y-2 rounded-lg border p-3">
+      <Button type="button" disabled={carregando} onClick={()=>void ligar()}>Ligar assistente neste grupo</Button>
+      <p className="text-xs text-muted-foreground">Autoriza sem prazo, vincula e ativa o assistente com a conta desta empresa. Na primeira vez, libera Certidões, Agenda, Processos e Finanças para a pessoa do grupo; você pode desligar cada um abaixo. As notificações proativas deste assistente são desligadas, porque bloqueiam as respostas.</p>
+    </div>}
+    {avisoLigar&&<p role="status">{avisoLigar}</p>}
     {vista&&<Badge>{estados[vista.estado]}</Badge>}
     {vista?.expiraEm&&<p>{semPrazo(vista.expiraEm)?'Autorização sem prazo, até você revogar.':`Autorização até ${formatarDataHora(vista.expiraEm)}.`}</p>}
     {vista&&<p>Atividade: {vista.atividadeEm?formatarDataHora(vista.atividadeEm):'não observada'}. Entrega confirmada: {vista.entregaEm?formatarDataHora(vista.entregaEm):'não observada'}.</p>}

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cifrar } from './asaas.js'
-import { conectarEvolution, estadoEvolution, evo, montarGrupoEmpresa, preencher, processarWhatsapp } from './evolution.js'
+import { aplicarVisualGrupo, conectarEvolution, estadoEvolution, evo, montarGrupoEmpresa, preencher, processarWhatsapp } from './evolution.js'
 import { garantirWebhookDireto, senhaWhatsappDireto } from './whatsappDireto.mjs'
 import { dadosConfig, executarWhatsappMaster, urlEvolution } from './whatsappMaster.js'
 
@@ -78,6 +78,14 @@ describe('Evolution API', () => {
     expect(corpos['group/create']).toMatchObject({ subject: 'LicitaForce · Acme Ltda', participants: ['5521987654321', '5511999990000'] })
     expect(corpos['group/updateParticipant']).toEqual({ action: 'promote', participants: ['5511999990000'] })
     expect(corpos['message/sendText']).toEqual({ number: '120363012345678901@g.us', text: 'Olá, Acme Ltda!\u2060' })
+    expect(corpos['group/create']).toMatchObject({ description: expect.stringMatching(/^Canal da Acme Ltda com a Consultora[^]*funil/) })
+    expect(corpos['group/updateGroupPicture']).toEqual({ image: 'https://licitaforce.com.br/icons/icone-512.png' })
+  })
+
+  it('a falha da imagem não impede o grupo e aparece no resultado', async () => {
+    const fetcher = vi.fn(async (url: string) => url.includes('updateGroupPicture') ? resposta({}, 500) : resposta({ id: '120363012345678901@g.us' }))
+    await expect(montarGrupoEmpresa(cfg, {}, { empresa: 'X', telefones: ['5521987654321'] }, fetcher as never)).resolves.toMatchObject({ jid: '120363012345678901@g.us' })
+    expect(await aplicarVisualGrupo(cfg, '120363012345678901@g.us', 'X', fetcher as never)).toEqual({ descricao: true, imagem: false })
   })
 
   it('não cria grupo de empresa sem celular', async () => {

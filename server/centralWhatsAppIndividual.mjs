@@ -17,6 +17,41 @@ export function escopoWhatsAppIndividual(env){
     ?escopo:null
 }
 
+/**
+ * Conta, empresa e pessoa de um grupo, descobertas no cadastro: o Master liga qualquer grupo sem mexer em variáveis.
+ * Só localiza; quem autoriza continua sendo o banco. O grupo definido nas variáveis segue como estava.
+ */
+export async function localizarEscopoWhatsApp(env,chamar,{org,grupo}){
+  if(env.VERCEL_ENV!=='production'||env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO!=='1')return {motivo:'O assistente de grupos está desligado neste ambiente.'}
+  const fixo=escopoWhatsAppIndividual(env)
+  if(fixo&&(org?fixo.org===org:fixo.grupo===grupo))return {escopo:fixo}
+  const instancia=env.LF_CENTRAL_WHATSAPP_PILOTO_INSTANCIA
+  if(!INSTANCIA.test(instancia??'')||!(org?UUID.test(org):GRUPO.test(grupo??'')))return {motivo:'Grupo não reconhecido.'}
+  const [g]=await chamar(`/rest/v1/whatsapp_grupos?select=org_id,grupo_jid&status=eq.criado&${org?'org_id=eq.'+org:'grupo_jid=eq.'+grupo}`)??[]
+  if(!g||!UUID.test(g.org_id)||!GRUPO.test(g.grupo_jid??''))return {motivo:'Crie o grupo desta empresa primeiro.'}
+  const [empresas,membros]=await Promise.all([
+    chamar(`/rest/v1/empresas?select=id&org_id=eq.${g.org_id}&ativa=is.true&limit=2`),
+    chamar(`/rest/v1/memberships?select=user_id&org_id=eq.${g.org_id}&limit=50`)])
+  if(empresas?.length!==1)return {motivo:empresas?.length?'Esta conta tem mais de uma empresa ativa; por enquanto o assistente atende contas com uma só.':'Esta conta não tem empresa ativa.'}
+  const ids=(membros??[]).map(m=>m.user_id).filter(i=>UUID.test(i))
+  const pessoas=ids.length?(await chamar(`/rest/v1/profiles?select=id,telefone&id=in.(${ids.join(',')})`)??[])
+    .filter(p=>[10,11,12,13].includes(String(p.telefone??'').replace(/\D/g,'').length)):[]
+  if(pessoas.length!==1)return {motivo:pessoas.length?'Mais de uma pessoa desta conta tem celular; por enquanto o assistente conversa com uma só.'
+    :'Falta o celular da pessoa desta conta, em Configurações → Seu perfil.'}
+  return {escopo:{org:g.org_id,empresa:empresas[0].id,usuario:pessoas[0].id,grupo:g.grupo_jid,instancia}}
+}
+export const envDoEscopo=(env,s)=>({...env,LF_CENTRAL_FREE_PILOT_ORG:s.org,LF_CENTRAL_WHATSAPP_PILOTO_EMPRESA:s.empresa,
+  LF_CENTRAL_WHATSAPP_PILOTO_USUARIO:s.usuario,LF_CENTRAL_GRUPO_PILOTO:s.grupo})
+/** Variáveis para atender a mensagem deste grupo. Sem autorização ativa no banco, nada muda. */
+export async function envDoGrupo(env,chamar,grupo){
+  if(!GRUPO.test(grupo??'')||grupo===env.LF_CENTRAL_GRUPO_PILOTO)return env
+  const {escopo:s}=await localizarEscopoWhatsApp(env,chamar,{grupo})
+  if(!s)return env
+  const grant=await chamar('/rest/v1/rpc/central_whatsapp_piloto_status',{method:'POST',body:JSON.stringify({
+    p_org:s.org,p_empresa:s.empresa,p_usuario:s.usuario,p_grupo:s.grupo,p_instancia:s.instancia})})
+  return mesmoEscopoWhatsAppIndividual(grant,s)&&grant.ativo===true?envDoEscopo(env,s):env
+}
+
 export function mesmoEscopoWhatsAppIndividual(v, s){
   return !!v&&!!s&&['org','empresa','usuario','grupo','instancia'].every(k=>v[k]===s[k])
 }

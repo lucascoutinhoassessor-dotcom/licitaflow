@@ -5,6 +5,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { atender, criarRelayCentral, selecionarEventoConsultora } from '../scripts/consultora-docker.mjs'
 import { processarConsultora } from './consultora.js'
 import { MARCA_SISTEMA, evo, montarEvolution } from './evolution.js'
+import { envDoGrupo } from './centralWhatsAppIndividual.mjs'
 
 const DESTINO = 'https://licitaforce.com.br/api/push'
 const PONTE_DO_PC = /^http:\/\/consultora:8787\//
@@ -86,6 +87,12 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
   if (!servico || !instanciaOk.test(instancia) || !iguais(senha, senhaWhatsappDireto(servico, instancia)))
     return { status: 403, json: { error: 'Não autorizado' } }
   // Daqui em diante sempre 200: a Evolution repete o aviso quando recebe erro, e repetir geraria respostas dobradas.
+  // A credencial gratuita continua restrita à conta definida nas variáveis.
+  const envOriginal = env
+  if (ev.event === 'messages.upsert' && env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO === '1') {
+    const localizar = () => envDoGrupo(envOriginal, chamar, ev.data?.key?.remoteJid)
+    env = await localizar().catch(localizar).catch((e) => { registrar('WhatsApp direto:', 'grupo_nao_localizado', e?.name ?? ''); return envOriginal })
+  }
   const doAssistente = env.LF_CENTRAL_WHATSAPP_INDIVIDUAL_ATIVO === '1' && !!env.LF_CENTRAL_GRUPO_PILOTO && ev.data?.key?.remoteJid === env.LF_CENTRAL_GRUPO_PILOTO
   // O Master vê o que aconteceu com a última mensagem; só a etapa, nunca o conteúdo.
   const anotar = (etapa) => doAssistente ? chamar('/rest/v1/rpc/central_whatsapp_evento', { method: 'POST', body: JSON.stringify({ p_grupo: env.LF_CENTRAL_GRUPO_PILOTO, p_etapa: etapa }) }).catch(() => null) : null
@@ -143,7 +150,7 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
         const [{ eventoWhatsAppIndividual }, { criarRoteadorCentral }, { criarCredencialCentral }] = await Promise.all([
           import('./centralWhatsAppIndividual.mjs'), import('./centralPonte.mjs'), import('./centralCredencialGratuita.mjs')])
         const rotear = criarRoteadorCentral({ chamar: chamarCentral, segredo: servico, fetcher, pesquisarCatalogo,
-          perfilCotaGratuita: criarCredencialCentral({ chamar, env }).obter, grupoPiloto: env.LF_CENTRAL_GRUPO_PILOTO })
+          perfilCotaGratuita: criarCredencialCentral({ chamar, env: envOriginal }).obter, grupoPiloto: env.LF_CENTRAL_GRUPO_PILOTO })
         // A origem já foi autenticada acima; a credencial da ponte do PC dá lugar a uma descartável, desta chamada.
         const r = await eventoWhatsAppIndividual(body, { chave: chaveInterna, chamar, rotear, agora,
           env: { ...env, LF_CENTRAL_PILOT_TOKEN_SHA256: createHash('sha256').update(chaveInterna).digest('hex') } })
