@@ -11,7 +11,7 @@ export function filtrosCatalogo(f, agora = new Date()) {
   const primeiro = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() + 1, 1, 12))
   const intervalos = [[hoje,hoje],[soma(hoje,1),soma(hoje,1)],[segunda,soma(segunda,6)],
     [primeiro,new Date(Date.UTC(hoje.getUTCFullYear(),hoje.getUTCMonth()+2,0,12))],[hoje,soma(hoje,7-dow)]]
-  const [de,ate] = intervalos[f.dia] || []
+  const [de,ate] = f.de && f.ate ? [new Date(f.de+'T12:00:00Z'), new Date(f.ate+'T12:00:00Z')] : intervalos[f.dia] || []
   return {
     situacao:'abertas', busca:f.categoria==='informatica'||informatica.test(norm(f.termo)) ? 'informatica; computador; notebook; monitor; mouse; teclado; periferico; impressora' : f.termo || '',
     uf:f.uf || '', ufs:f.uf ? [f.uf] : [], modalidades:f.modalidade ? [String(f.modalidade)] : [], portais:f.portal ? [f.portal] : [],
@@ -36,7 +36,7 @@ const valido = x => x && Array.isArray(x.data) && Number.isSafeInteger(x.totalPa
 // O total não muda; só a ordem do que é mostrado. "Hoje" ou "esta semana" seguem a ordem original.
 export async function consultarOportunidadesWhatsApp(f, lerPagina, agora = new Date()) {
   const r = await consultarBase(f, lerPagina, agora)
-  if (f.dia != null || !r.lista.length) return r
+  if (f.dia != null || f.de || !r.lista.length) return r
   const folgado = x => Date.parse(x.encerramento) - agora.getTime() >= FOLGA
   if (r.lista.slice(0, 3).every(folgado)) return r
   let bons = r.lista.filter(folgado)
