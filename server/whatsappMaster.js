@@ -8,6 +8,7 @@ import {
   participantes, sairDoGrupo,
 } from './evolution.js'
 import { garantirWebhookDireto } from './whatsappDireto.mjs'
+import { conferirConexao, gruposParaProva } from './whatsappVigia.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ok = (json = { ok: true }) => ({ status: 200, json })
@@ -107,12 +108,19 @@ export async function executarWhatsappMaster(body, { chamar, fetcher = fetch, en
   try {
     if (body.acao === 'wpp_status' || body.acao === 'wpp_conectar') {
       const r = body.acao === 'wpp_conectar' ? await conectarEvolution(cfg, fetcher) : await estadoEvolution(cfg, fetcher)
+      // "Conferir conexão": prova de verdade e refaz a conexão travada, sem precisar entrar no servidor.
+      let situacao = null
+      if (body.acao === 'wpp_conectar' && r.conectado && !new URL(cfg.url).hostname.endsWith('.trycloudflare.com')) {
+        situacao = (await conferirConexao(cfg, await gruposParaProva(chamar), { fetcher })).situacao
+        if (situacao === 'precisa_qr') Object.assign(r, { conectado: false }, await conectarEvolution(cfg, fetcher).catch(() => ({})))
+        else if (situacao === 'travado' || situacao === 'fora_do_ar') return erro('A conexão está travada e não voltou sozinha. No Render, abra licitaforce-whatsapp e clique em Manual Deploy → Restart service.', 502)
+      }
       const agora = new Date().toISOString()
       const numero = r.numero ?? (r.conectado ? linha.numero_conectado : null)
       await gravar({ verificado_em: agora, numero_conectado: r.conectado ? numero : null, conectado_em: r.conectado ? (linha.conectado_em ?? agora) : null })
       // Conectado num servidor hospedado: a Evolution passa a entregar as mensagens direto ao site.
       const respostas = r.conectado ? await garantirWebhookDireto(cfg, { servico, fetcher }).catch(() => 'falha') : null
-      return ok({ respostas, conectado: !!r.conectado, numero, nome: r.nome ?? null, qr: r.qr ?? null, codigo: r.codigo ?? null, existe: r.existe ?? true })
+      return ok({ respostas, situacao, conectado: !!r.conectado, numero, nome: r.nome ?? null, qr: r.qr ?? null, codigo: r.codigo ?? null, existe: r.existe ?? true })
     }
     if (body.acao === 'wpp_desconectar') {
       await desconectarEvolution(cfg, fetcher).catch((e) => { if (e.status !== 404) throw e })

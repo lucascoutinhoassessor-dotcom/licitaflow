@@ -142,3 +142,10 @@ uma falha. Sem IA, sem limite ou com falha, as regras locais respondem ao que é
   primeiro que responder. Marque ao menos três, incluindo um Flash Lite.
 - **Falha da IA:** o Master mostra o motivo (limite do provedor, sobrecarga, demora, chave ou resposta vazia).
 - **Ainda não:** grupos com mais de duas pessoas, áudio, concorrentes, fornecedores, metas e preços por descrição.
+
+### Vigia da conexão
+
+`server/whatsappVigia.mjs` confere a Evolution hospedada: estado ao vivo e uma consulta a um grupo, que só responde com o
+WhatsApp de verdade conectado. Sem resposta, ou sem nenhuma mensagem por 2 horas (6 à noite), a conexão é refeita sozinha.
+Se não voltar em 30 minutos, os administradores da plataforma recebem aviso no celular. Roda de hora em hora junto do vigia
+das cargas e a cada 10 minutos com a migration `20261225030000_vigia_whatsapp.sql`. "Conferir conexão" no Master faz o mesmo na hora.
