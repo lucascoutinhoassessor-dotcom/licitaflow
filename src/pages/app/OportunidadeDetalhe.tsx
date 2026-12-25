@@ -55,8 +55,13 @@ const GerarDocumento = lazy(() => import('@/components/GerarDocumento').then(m =
 export default function OportunidadeDetalhe() {
   const { cnpj = '', ano = '', seq = '' } = useParams()
   const local = useLocation()
-  const estado = local.state as { compra?: CompraPNCP } | null
+  const estado = local.state as { compra?: CompraPNCP; processo?: string } | null
   const navigate = useNavigate()
+  // Guardado na abertura: os atalhos da própria página (#itens…) trocam o endereço e apagariam a origem.
+  const [processoOrigem] = useState(estado?.processo)
+  const voltarAoProcesso = processoOrigem ? <Link to={`/app/processos/${processoOrigem}`} replace className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+    <ArrowLeft className="h-4 w-4" /> Voltar ao processo
+  </Link> : null
   const { podeEditar } = useOrg()
   const { estado: estadoModulo } = useModulos()
   const { estado: estadoRecurso } = useRecursos()
@@ -154,6 +159,7 @@ export default function OportunidadeDetalhe() {
     if (!modoRecuperacao) return <Carregando texto="Consultando a compra…" />
     const fonte = `https://www.pncp.gov.br/app/editais/${cnpj}/${ano}/${seq}`
     return <>
+      {voltarAoProcesso}
       <Card className="mb-5 p-5 text-sm" role="status">
         <h1 className="font-semibold">Consulta da compra demorando</h1>
         <p className="mt-1 text-muted-foreground">O PNCP ainda não retornou os dados desta compra. Isso não significa que a compra não exista.</p>
@@ -173,9 +179,9 @@ export default function OportunidadeDetalhe() {
   }
 
   if (direta) return <section id="contratacao" className="min-w-0 scroll-mt-20">
-    <Link to="/app/oportunidades" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+    {voltarAoProcesso ?? <Link to="/app/oportunidades" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="h-4 w-4" /> Voltar às oportunidades
-    </Link>
+    </Link>}
     <Card className="mb-5 p-5 sm:p-7">
       <Badge>Contratação direta</Badge>
       <h1 className="mt-2 text-xl font-bold">{compra.modalidadeNome?.trim() || (compra.modalidadeId === 9 ? 'Inexigibilidade' : 'Dispensa')} Nº {codigoComprasnet(compra)?.numero ?? compra.numeroCompra}</h1>
@@ -235,9 +241,9 @@ export default function OportunidadeDetalhe() {
 
   return (
     <>
-      <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/app/oportunidades'))} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      {voltarAoProcesso ?? <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/app/oportunidades'))} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" /> Voltar às oportunidades
-      </button>
+      </button>}
 
       <Card className="mb-5 p-5 text-center sm:p-8">
         <p className="flex items-center justify-center gap-2 text-sm font-semibold text-muted-foreground"><IconePortal id={portalCompra(compra)[0]} nome={portalCompra(compra)[1]} className="h-5 w-5" />{portalCompra(compra)[1]}</p>

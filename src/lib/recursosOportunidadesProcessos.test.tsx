@@ -4,6 +4,7 @@ import { StaticRouter } from 'react-router-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import CompraDetalhe from '@/pages/app/CompraDetalhe'
 import LocalizarEdital from '@/components/LocalizarEdital'
+import { BotaoEditalProcesso } from '@/components/BotaoEditalProcesso'
 import OportunidadeDetalhe from '@/pages/app/OportunidadeDetalhe'
 import { combinarEstadoMonitor, RECURSOS_OPORTUNIDADES_PROCESSOS, recursosDosSelosAtivos } from './recursosOportunidadesProcessos'
 
@@ -240,4 +241,34 @@ it('dispensa explicitamente sem disputa usa a vista direta e a permissão para a
   expect(html).toContain('Ver contratação no PNCP')
   expect(html).not.toContain('Arquivos oficiais de teste')
   expect(html).not.toContain('acompanhamento-compra')
+})
+
+it('Edital do processo abre a oportunidade no LicitaForce e só sai para o portal quando não há alternativa', () => {
+  const botao = (pncp_controle: string | null, link_edital: string | null) => renderToStaticMarkup(<StaticRouter location="/"><BotaoEditalProcesso processo={{ id: 'p1', pncp_controle, link_edital }} /></StaticRouter>)
+  const pncp = 'https://pncp.gov.br/app/editais/59593430000107/2025/47'
+  for (const html of [botao(controlePae, pncp), botao(controlePae, null), botao(null, pncp)]) {
+    expect(html).toContain('href="/app/oportunidades/59593430000107/2025/47"')
+    expect(html).not.toContain('_blank')
+  }
+  const outro = 'https://portal.example.org/edital/1'
+  expect(botao(null, outro)).toContain(`href="${outro}"`)
+  dados.estados['/app/oportunidades'] = 'oculto'
+  expect(botao(controlePae, pncp)).toContain(`href="${pncp}"`)
+  dados.estados['recurso-abrir-edital-portal'] = 'oculto'
+  expect(botao(controlePae, pncp)).toBe('')
+})
+
+it('quem chega pelo processo volta ao processo, inclusive se o PNCP falhar', () => {
+  const abrir = (state?: object) => renderToStaticMarkup(<StaticRouter location={{ pathname: '/59593430000107/2025/47', state }}><Routes>
+    <Route path="/:cnpj/:ano/:seq" element={<OportunidadeDetalhe />} />
+  </Routes></StaticRouter>)
+  for (const oficial of [pncpPae, { ...pncpPae, modalidadeId: 6, modalidadeNome: 'Pregão', modoDisputaId: 1 }]) {
+    dados.dados['oportunidade'] = { ...oficial, numeroCompra: '30', objetoCompra: 'Livros', unidadeOrgao: { municipioNome: 'São Paulo', ufSigla: 'SP' } }
+    expect(abrir({ processo: 'p1' })).toContain('href="/app/processos/p1"')
+    expect(abrir({ processo: 'p1' })).not.toContain('Voltar às oportunidades')
+    expect(abrir()).toContain('Voltar às oportunidades')
+  }
+  dados.dados = {}
+  dados.falhouPncp = true
+  expect(abrir({ processo: 'p1' })).toContain('Voltar ao processo')
 })

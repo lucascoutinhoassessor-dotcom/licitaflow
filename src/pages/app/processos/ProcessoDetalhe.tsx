@@ -23,6 +23,7 @@ import { ArrowLeft, Calculator, Check, ExternalLink, FileSearch, FileSignature, 
 import { toast } from 'sonner'
 import { Abas, Badge, Button, Campo, Card, Carregando, Input, Modal, Select, Textarea, Vazio } from '@/components/ui'
 import { BadgeEtapa, BadgePrazo } from '@/components/Situacoes'
+import { BotaoEditalProcesso } from '@/components/BotaoEditalProcesso'
 import { PrazoForm } from '@/components/PrazoForm'
 import { ETAPAS, ETAPAS_FINAIS, MODALIDADES, TIPOS_PRAZO, descontoSobreReferencia, margemSobrePreco, precoLimite, totalItens, type Etapa } from '@/lib/dominio'
 import { formatarData, formatarDataHora, formatarMoeda } from '@/lib/format'
@@ -425,11 +426,7 @@ export default function ProcessoDetalhe() {
             <SeletorEtapa processo={p} aoMudar={mudarEtapa} />
           )}
           {podeEditar && estadoRecurso('recurso-puxar-dados-edital') === 'liberado' && <PuxarDadosEdital processo={p} className="h-9" />}
-          {p.link_edital && estadoRecurso('recurso-abrir-edital-portal') === 'liberado' && (
-            <a href={p.link_edital} target="_blank" rel="noopener noreferrer">
-              <Button variante="contorno" tamanho="sm" className="h-9"><ExternalLink className="h-4 w-4" /> Edital</Button>
-            </a>
-          )}
+          <BotaoEditalProcesso processo={p} />
           {p.pncp_controle && agentes && estadoRecurso('recurso-agente-leitor') === 'liberado' && (
             <Link to={rotaLeitor(p.pncp_controle)}><Button variante="contorno" tamanho="sm" className="h-9"><FileSearch className="h-4 w-4" /> Ler com IA</Button></Link>
           )}
