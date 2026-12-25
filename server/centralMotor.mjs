@@ -123,13 +123,26 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
           if((!usadas.length&&!await selar(publicas))||!await consultaOk(f))return {nao_liberado:true}
           try{const {escopo:_,...dado}=await servicos[f]({args});return dado}catch{return {indisponivel:true}}
         }
+        const inicioIA=Date.now()
         const ctx={escopo,interacao:p_interacao,pergunta,agora:agora(),estado:memoria.estado,perfil:memoria.perfil,assuntos:new Set(),
           empresa:await lerEmpresa().catch(()=>({palavras:[]})),citada,dito:[pergunta,citada??'',...memoria.estado.msgs.filter(m=>m.p==='u').map(m=>m.t)].join(' '),
           pesquisar:consultar('oportunidades'),precos:consultar('precos'),pca:consultar('pca'),banco:bancoAgentes,
           edital:async controle=>{
             const {prepararDocumentos}=await import('./agentes.js')
-            const buscar=comHostAlternativoPncp(fetcher), prazo=AbortSignal.any([signal,AbortSignal.timeout(20_000)])
-            return prepararDocumentos(controle,(url,op={})=>buscar(url,{...op,signal:op.signal?AbortSignal.any([prazo,op.signal]):prazo}))
+            const buscar=comHostAlternativoPncp(fetcher), prazo=AbortSignal.any([signal,AbortSignal.timeout(30_000)])
+            return prepararDocumentos(controle,(url,op={})=>buscar(url,{...op,signal:op.signal?AbortSignal.any([prazo,op.signal]):prazo}),{abrirZip:true})
+          },
+          lerImagem:async({sistema,pedido,anexos})=>{
+            // Sobra tempo para a IA escrever a resposta depois da leitura.
+            const resta=Math.min(35_000,inicioIA+68_000-Date.now())
+            if(resta<4000)return null
+            const {conversarIA,ordenarParaTeste}=await import('./iaCliente.js')
+            const prazo=AbortSignal.any([signal,AbortSignal.timeout(resta)])
+            const modelo=ia.provedor==='google'?ordenarParaTeste('google',[...new Set([ia.modelo,...(ia.modelosPermitidos??[])])])[0]:ia.modelo
+            const r=await conversarIA({...ia,modelo,sistema,mensagens:[{papel:'usuario',texto:pedido}],anexos,maxTokens:3000,pausa:500,respostaRapida:true,
+              fetcher:(url,op={})=>fetcher(url,{...op,signal:op.signal?AbortSignal.any([prazo,op.signal]):prazo})})
+            ctx.usoImagem={entrada:(ctx.usoImagem?.entrada??0)+(r.entrada??0),saida:(ctx.usoImagem?.saida??0)+(r.saida??0)}
+            return r.texto
           },
           dados:(p_assunto,p_filtro)=>chamar('central_whatsapp_dados',{p_interacao,p_assunto,p_filtro:p_filtro??null}).catch(()=>null),
           agir:(p_tipo,p_dados)=>chamar('central_whatsapp_acao',{p_interacao,p_tipo,p_dados})}

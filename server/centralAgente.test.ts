@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, conferirPergunta, garantirAcao, intervaloPedido, trechosDoEdital } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, conferirPergunta, garantirAcao, intervaloPedido, lerDigitalizados, trechosDoEdital } from './centralAgente.mjs'
 import { filtrosCatalogo } from './centralFiltrosCatalogo.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
@@ -97,6 +97,26 @@ describe('conversa da Consultora no WhatsApp', () => {
     it('a referência interna não aparece para a pessoa', () => {
       expect(limparResposta('Sobre essa licitação (material de expediente / O21), veja (O3).')).toBe('Sobre essa licitação (material de expediente), veja.')
     })
+  })
+  it('lê documento digitalizado pela imagem e diz o que ficou sem leitura', async () => {
+    const pdf = (id: string, n = 100) => ({ type: 'document', title: `${id} — Edital`, source: { type: 'base64', media_type: 'application/pdf', data: 'A'.repeat(n) } })
+    const docs = [{ id: 'D1', titulo: 'Edital', escaneado: true }, { id: 'D2', titulo: 'Anexo', escaneado: true }]
+    const pedidos: any[] = [], ler = FERRAMENTAS_WHATSAPP.find((f) => f.nome === 'ler_edital')!
+    const c = { ...ctx(), pergunta: 'analisa esse edital', banco: async () => Response.json([]), edital: async () => ({ documentos: docs, blocos: [{ type: 'text', text: 'x' }, pdf('D1'), pdf('D2', 17 * 1024 * 1024)] }),
+      lerImagem: async (p: any) => { pedidos.push(p); return 'Edital, pág. 2: exige FGTS e CNDT.' } } as any
+    c.estado.itens = [{ ref: 'O1', controle: '12345678000190-1-000001/2026', objeto: 'Toner' }]
+    const r: any = await ler.executar({ ref: 'O1', tema: 'analise' }, c)
+    expect(r).toMatchObject({ lido: true, lido_da_imagem: '[D1 — Edital]\nEdital, pág. 2: exige FGTS e CNDT.', documentos_nao_lidos: [{ documento: 'Anexo' }] })
+    expect(r.orientacao).toMatch(/lido da imagem/)
+    expect(pedidos[0].anexos).toHaveLength(1); expect(pedidos[0].pedido).toMatch(/ME\/EPP/)
+    c.lerImagem = async () => { throw new Error('tempo') }
+    expect(await ler.executar({ ref: 'O1' }, c)).toMatchObject({ lido: false, documentos_nao_lidos: [{ documento: 'Edital' }, { documento: 'Anexo' }], leitura_completa: expect.stringContaining('/leitor') })
+    expect(await lerDigitalizados([], 'prazos', async () => 'x'.repeat(50))).toBeNull()
+  })
+  it('abre o edital publicado em ZIP e ignora o que não é PDF', async () => {
+    const { zipSync, strToU8 } = await import('fflate'), { pdfsDoZip } = await import('./agentes.js')
+    const z = zipSync({ 'pasta/Anexo.pdf': strToU8('%PDF-1 a'), 'Edital 10.pdf': strToU8('%PDF-1 b'), 'falso.pdf': strToU8('nada'), 'proposta.docx': strToU8('PK'), '__MACOSX/x.pdf': strToU8('%PDF') })
+    expect((await pdfsDoZip(z)).map((x: { titulo: string }) => x.titulo)).toEqual(['Edital 10.pdf', 'Anexo.pdf'])
   })
   it('só trata como confirmação uma resposta afirmativa', () => {
     for (const t of ['sim', 'Pode sim', 'ok', 'confirmo', 'isso, coloca', 'beleza', '👍', 'Sim, quero e depois me passa a relação das documentações exigidas']) expect(confirmou(t), t).toBe(true)

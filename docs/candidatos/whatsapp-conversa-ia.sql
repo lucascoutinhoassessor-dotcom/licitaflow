@@ -1,3 +1,4 @@
+-- Depois de aplicar (ou reaplicar) este arquivo, rode supabase/migrations/20261225140000_modalidade_whatsapp.sql.
 -- CANDIDATO. Não colocar em supabase/migrations: depende de piloto-whatsapp-individual.sql e whatsapp-dados-empresa.sql.
 -- Memória da conversa, ações confirmadas e registro da última mensagem do assistente do WhatsApp.
 -- Pode ser aplicado mais de uma vez. Não libera nada: valem as mesmas liberações por assunto do Master.

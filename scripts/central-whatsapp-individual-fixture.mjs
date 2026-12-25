@@ -488,6 +488,22 @@ try{
   roteiro=[[['colocar_no_funil',{refs:['O1']}]],c=>{const [r]=resultado(c);assert.equal(r.feitos[0].situacao,'feito agora');assert.match(r.ver_em,/processos$/);return 'Prontinho! Já coloquei no seu funil.'}]
   assert.equal((await porCanalDireto('Sim, pode fazer.')).texto.replace(/\u2060/g,''),'Prontinho! Já coloquei no seu funil.')
   assert.equal((await noFunil()).length,1)
+  // A modalidade vem do catálogo: corrige o que entrou como "outra" e vale para as próximas inclusões.
+  const modalidade=async()=>(await q('select modalidade from public.processos where pncp_controle=$1',[compra.controle]))[0].modalidade
+  const noCatalogo=(c,m)=>q("insert into public.oportunidades_indice(controle,modalidade,objeto,orgao_cnpj,orgao_nome,uf,portal_id,compra) values($1,$2,'x','12345678000190','x','RJ','x','{}')",[c,m])
+  await noCatalogo(compra.controle,8)
+  await q("insert into public.processos(org_id,empresa_id,objeto,pncp_controle,modalidade) values($1,$2,'Incluído à mão',$3,'outra')",[a.org,a.empresa,'12345678000190-1-000777/2026'])
+  await noCatalogo('12345678000190-1-000777/2026',6)
+  assert.equal(await modalidade(),'outra')
+  const sqlModalidade=readFileSync('supabase/migrations/20261225140000_modalidade_whatsapp.sql','utf8')
+  await db.exec(sqlModalidade);await db.exec(sqlModalidade)
+  assert.equal(await modalidade(),'dispensa')
+  assert.equal((await q("select modalidade from public.processos where pncp_controle='12345678000190-1-000777/2026'"))[0].modalidade,'outra') // só mexe no que a Consultora incluiu
+  await q('delete from public.processos where pncp_controle=any($1)',[[compra.controle,'12345678000190-1-000777/2026']])
+  await q('update public.oportunidades_indice set modalidade=6 where controle=$1',[compra.controle])
+  roteiro=['Quer que eu coloque *Equipamentos de informática* no seu funil?'];await porCanalDireto('e essa?')
+  roteiro=[[['colocar_no_funil',{refs:['O1']}]],'Pronto, coloquei no seu funil.'];await porCanalDireto('sim')
+  assert.equal(await modalidade(),'pregao_eletronico')
   // Vários assuntos juntos, só desta empresa; o que o Master desligou não chega à IA.
   await liberar('agenda',false)
   roteiro=[[['dados_da_empresa',{assunto:'certidoes',filtro:'vencidas'}],['dados_da_empresa',{assunto:'projecoes'}],['dados_da_empresa',{assunto:'agenda'}],['listar_tarefas',{}],['listar_contratos',{}]],
