@@ -149,20 +149,38 @@ export async function abrirPdf(bytes, limiteCaracteres) {
   return { texto, paginas: pdf.numPages, lidas, escaneado: util < 40 * Math.max(1, Math.min(lidas, pdf.numPages)) }
 }
 
-async function baixar(url, fetcher) {
+/** PDFs de um ZIP publicado como edital, com teto de tamanho e quantidade (arquivo de fora não é confiável). */
+export async function pdfsDoZip(bytes) {
+  const { unzipSync, strFromU8 } = await import('fflate')
+  let total = 0, n = 0
+  const dentro = unzipSync(bytes, { filter: (a) => {
+    if (!/\.pdf$/i.test(a.name) || /(^|\/)(__MACOSX|\.)/.test(a.name) || a.originalSize > MAX_BYTES || total + a.originalSize > 2 * MAX_BYTES || n >= 12) return false
+    total += a.originalSize; n++
+    return true
+  } })
+  return Object.entries(dentro).filter(([, b]) => strFromU8(b.subarray(0, 4), true) === '%PDF')
+    .map(([nome, b]) => ({ titulo: nome.split('/').pop().slice(0, 200), bytes: b, prioridade: prioridadeEdital(nome, '') ?? 99 }))
+    .sort((a, b) => a.prioridade - b.prioridade)
+}
+
+async function baixar(url, fetcher, abrirZip) {
   const r = await fetcher(url, { headers: { 'User-Agent': 'licitaforce-leitor' }, signal: AbortSignal.timeout(30000) })
   if (!r.ok) return { erro: 'O arquivo não pôde ser aberto no PNCP.' }
   if (Number(r.headers.get('content-length')) > MAX_BYTES) return { erro: 'Arquivo acima de 20 MB.' }
   const bytes = new Uint8Array(await r.arrayBuffer())
   if (bytes.length > MAX_BYTES) return { erro: 'Arquivo acima de 20 MB.' }
   const inicio = String.fromCharCode(...bytes.slice(0, 4))
+  if (inicio.startsWith('PK') && abrirZip) {
+    const pdfs = await pdfsDoZip(bytes).catch(() => [])
+    if (pdfs.length) return { pdfs }
+  }
   if (inicio.startsWith('PK')) return { erro: 'Arquivo compactado (ZIP): abra no PNCP e envie o PDF separado.' }
   if (inicio !== '%PDF') return { erro: 'O arquivo não é PDF (pode ser Word ou planilha).' }
   return { bytes }
 }
 
 /** Baixa os arquivos da compra e monta o que vai para o Claude. Tudo que fica de fora aparece em `documentos`. */
-export async function prepararDocumentos(controle, fetcher = fetchPncpResiliente) {
+export async function prepararDocumentos(controle, fetcher = fetchPncpResiliente, { abrirZip = false } = {}) {
   const m = CONTROLE.exec(controle)
   if (!m) throw Object.assign(new Error('Número de controle PNCP inválido.'), { status: 400 })
   const [, cnpj, seq, ano] = m
@@ -179,8 +197,12 @@ export async function prepararDocumentos(controle, fetcher = fetchPncpResiliente
     .sort((a, b) => a.prioridade - b.prioridade)
   if (!candidatos.length) throw Object.assign(new Error('Esta compra não tem edital ou anexos publicados no PNCP.'), { status: 404 })
 
-  const escolhidos = candidatos.slice(0, MAX_DOCS)
-  const baixados = await Promise.all(escolhidos.map((d) => baixar(d.url, fetcher).catch(() => ({ erro: 'Não foi possível baixar este arquivo.' }))))
+  let escolhidos = candidatos.slice(0, MAX_DOCS)
+  let baixados = await Promise.all(escolhidos.map((d) => baixar(d.url, fetcher, abrirZip).catch(() => ({ erro: 'Não foi possível baixar este arquivo.' }))))
+  if (baixados.some((b) => b.pdfs)) {
+    const pares = escolhidos.flatMap((d, i) => baixados[i].pdfs ? baixados[i].pdfs.map((x) => [{ ...d, titulo: x.titulo }, { bytes: x.bytes }]) : [[d, baixados[i]]]).slice(0, MAX_DOCS)
+    escolhidos = pares.map((p) => p[0]); baixados = pares.map((p) => p[1])
+  }
   const documentos = []
   const blocos = []
   let caracteres = 0

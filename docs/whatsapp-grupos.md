@@ -136,7 +136,8 @@ uma falha. Sem IA, sem limite ou com falha, as regras locais respondem ao que é
 - **Nada em silêncio:** mensagem do computador, temporária ou atrasada até uma hora é respondida; áudio e arquivo recebem
   um pedido para escrever. Textos do sistema levam um sinal invisível, para ele não responder a si mesmo.
 - **Edital:** se o Leitor ainda não leu, os documentos do PNCP são abertos na hora e só os trechos do assunto vão para a
-  IA, com a página. PDF escaneado não é lido por aqui, e a resposta diz isso.
+  IA, com a página. PDF digitalizado é lido da imagem pela mesma
+  IA (exige Gemini, Claude ou ChatGPT na conexão) e edital em ZIP é aberto; Word e planilha não. A leitura pode passar de um minuto.
 - **Espera:** passou de 7 segundos, o grupo recebe um aviso de que a análise está em andamento.
 - **Gemini lento ou sobrecarregado:** depois de 6 segundos, o próximo modelo marcado na conexão começa em paralelo e vale o
   primeiro que responder. Marque ao menos três, incluindo um Flash Lite.
