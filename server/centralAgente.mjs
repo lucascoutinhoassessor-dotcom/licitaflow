@@ -57,6 +57,16 @@ const obj = (properties, required = []) => ({ type: 'object', properties, requir
 const s = (description, extra = {}) => ({ type: 'string', description, ...extra })
 const n = (description) => ({ type: 'number', description })
 const PERIODO = { hoje: 0, amanha: 1, proxima_semana: 2, proximo_mes: 3, esta_semana: 4 }
+const dataValida = (x) => /^\d{4}-\d\d-\d\d$/.test(x ?? '') && Number.isFinite(Date.parse(x + 'T12:00:00Z')) && new Date(x + 'T12:00:00Z').toISOString().slice(0, 10) === x
+const dataBr = (x) => x.split('-').reverse().join('/')
+/** Datas pedidas pela pessoa, nunca antes de hoje: { de, ate } ou { erro }. */
+export function intervaloPedido(inicial, final, agora) {
+  const de = inicial || final, ate = final || inicial
+  if (!dataValida(de) || !dataValida(ate) || de > ate) return { erro: 'Datas inválidas. Use AAAA-MM-DD, com a inicial antes da final.' }
+  const hoje = new Date(agora).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
+  if (ate < hoje) return { erro: `Esse período já passou (hoje é ${dataBr(hoje)}). Se a pessoa falou só o mês ou o dia, considere a próxima vez que ele acontece.` }
+  return { de: de < hoje ? hoje : de, ate }
+}
 const MODALIDADE = { concorrencia_eletronica: 4, concorrencia_presencial: 5, pregao_eletronico: 6, pregao_presencial: 7, dispensa: 8, inexigibilidade: 9, credenciamento: 12 }
 const ESFERA = { federal: 'F', estadual: 'E', municipal: 'M', distrital: 'D' }
 const PORTAIS = ['comprasnet', 'pcp', 'licitacoes-e', 'licitanet', 'bll', 'bnc', 'bbmnet', 'licitardigital', 'banrisul']
@@ -173,7 +183,8 @@ export const FERRAMENTAS_WHATSAPP = [
   {
     nome: 'buscar_oportunidades', usa: 'oportunidades', descricao: 'Busca licitações abertas reais no catálogo do LicitaForce. Use uma chamada por estado ou assunto. O período é a data da sessão ou do fim das propostas.',
     parametros: obj({ termo: s('Produto ou serviço; várias alternativas separadas por ;'), segmento_da_empresa: { type: 'boolean', description: 'true para usar as palavras-chave cadastradas da empresa no lugar do termo' },
-      uf: s('Sigla do estado'), municipio: s('Município'), periodo: s('Período', { enum: Object.keys(PERIODO) }), modalidade: s('Modalidade', { enum: Object.keys(MODALIDADE) }),
+      uf: s('Sigla do estado'), municipio: s('Município'), periodo: s('Período relativo', { enum: Object.keys(PERIODO) }),
+      data_inicial: s('AAAA-MM-DD. Para mês pelo nome, dia exato ou intervalo, use data_inicial e data_final no lugar de periodo; um dia só: a mesma data nas duas'), data_final: s('AAAA-MM-DD, último dia incluído'), modalidade: s('Modalidade', { enum: Object.keys(MODALIDADE) }),
       esfera: s('Esfera', { enum: Object.keys(ESFERA) }), portal: s('Portal', { enum: PORTAIS }), valor_minimo: n('Valor mínimo em reais'), valor_maximo: n('Valor máximo em reais') }),
     async executar(a, ctx) {
       const f = {}
@@ -184,7 +195,11 @@ export const FERRAMENTAS_WHATSAPP = [
       const uf = String(a.uf ?? '').toUpperCase()
       if (/^[A-Z]{2}$/.test(uf)) f.uf = uf
       if (curto(a.municipio, 80)) f.municipio = curto(a.municipio, 80)
-      if (Object.hasOwn(PERIODO, a.periodo ?? '')) f.dia = PERIODO[a.periodo]
+      if (a.data_inicial || a.data_final) {
+        const p = intervaloPedido(a.data_inicial, a.data_final, ctx.agora)
+        if (p.erro) return { erro: p.erro }
+        Object.assign(f, p)
+      } else if (Object.hasOwn(PERIODO, a.periodo ?? '')) f.dia = PERIODO[a.periodo]
       if (Object.hasOwn(MODALIDADE, a.modalidade ?? '')) f.modalidade = MODALIDADE[a.modalidade]
       if (Object.hasOwn(ESFERA, a.esfera ?? '')) f.esfera = ESFERA[a.esfera]
       if (PORTAIS.includes(a.portal)) f.portal = a.portal
@@ -194,7 +209,8 @@ export const FERRAMENTAS_WHATSAPP = [
       if (!Array.isArray(r?.lista) || !Number.isSafeInteger(r.total)) return { indisponivel: true, motivo: 'A busca falhou agora. Isto não quer dizer que não existam licitações.' }
       const mostrando = lembrar(ctx, r.lista)
       ctx.achados = { total: r.total, itens: mostrando }
-      return { total: r.total, total_e_minimo: !!r.totalLimitado, cobertura_parcial: !!r.parcial, ultima_coleta: brasilia(r.referencia) ?? 'não informada',
+      return { ...(r.data_alvo ? { periodo_consultado: r.data_fim ? `${dataBr(r.data_alvo)} a ${dataBr(r.data_fim)}` : dataBr(r.data_alvo) } : f.de ? { periodo_consultado: f.de === f.ate ? dataBr(f.de) : `${dataBr(f.de)} a ${dataBr(f.ate)}` } : {}),
+        total: r.total, total_e_minimo: !!r.totalLimitado, cobertura_parcial: !!r.parcial, ultima_coleta: brasilia(r.referencia) ?? 'não informada',
         ...(a.segmento_da_empresa && f.termo ? { palavras_usadas: f.termo } : {}), mostrando, lista_completa: PAINEL + 'oportunidades' }
     },
   },
@@ -370,6 +386,7 @@ COMO CONVERSAR
 - Converse como uma boa consultora: cordial, direta, natural, no tom da pessoa. Entenda erros de escrita, abreviações, indiretas e mensagens picadas usando o histórico.
 - Cumprimento recebe cumprimento, com uma abertura curta e útil. Não se apresente de novo, não mostre menu e não diga que é uma IA, a não ser que perguntem. Nunca diga ser humana.
 - Use o que já foi dito. "E em São Paulo?" repete a busca anterior trocando só o estado. Não pergunte o que já sabe.
+- Se a pessoa disser um mês, um dia ou um intervalo ("para janeiro", "dia 28", "depois do dia 10"), busque exatamente essas datas e mostre só o que cai nelas. Mês sem ano é o próximo que vai acontecer. Não confunda o mês com Rio de Janeiro. Nunca responda sobre um período que você não consultou; se não houver nada nele, diga isso antes de oferecer outra data.
 - Se faltar algo essencial, faça uma pergunta só. Se der para começar com uma suposição razoável, consulte e diga o que supôs.
 - Seja breve: poucas linhas; listas de até 5 itens com objeto, órgão, local, valor, prazo e link. Formatação do WhatsApp: *negrito* e •, sem tabelas nem títulos.
 

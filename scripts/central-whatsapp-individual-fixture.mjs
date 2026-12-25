@@ -463,6 +463,9 @@ try{
   const rj=await porCanalDireto('isso, mas só no Rio de Janeiro')
   assert.deepEqual(buscasLivres.at(-1),{termo:'toner; papel A4',uf:'RJ',dia:1})
   assert.match(rj.texto,/licitaforce\.com\.br\/app\/oportunidades\/12345678000190\/2026\/1/);assert.doesNotMatch(rj.texto,/golpe/)
+  roteiro=[c=>{const props=JSON.stringify(c.tools);assert.match(props,/data_inicial/);return [['buscar_oportunidades',{uf:'RJ',data_inicial:'2099-01-01',data_final:'2099-01-31'}]]},c=>{assert.equal(resultado(c)[0].periodo_consultado,'01/01/2099 a 31/01/2099');return 'Em janeiro há uma.'}]
+  assert.match((await porCanalDireto('e para janeiro?')).texto,/janeiro/)
+  assert.deepEqual(buscasLivres.at(-1),{uf:'RJ',de:'2099-01-01',ate:'2099-01-31'})
   // Duas buscas no mesmo pedido.
   roteiro=[[['buscar_oportunidades',{segmento_da_empresa:true,periodo:'amanha',uf:'SP'}],['buscar_oportunidades',{segmento_da_empresa:true,periodo:'amanha',uf:'MG'}]],c=>{assert.equal(resultado(c).length,2);assert.match(JSON.stringify(c.contents),/Rio de Janeiro/);return 'Em SP e MG há uma em cada.'}]
   await porCanalDireto('e em São Paulo e Minas?')

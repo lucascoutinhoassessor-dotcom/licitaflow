@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, garantirAcao, trechosDoEdital } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, garantirAcao, intervaloPedido, trechosDoEdital } from './centralAgente.mjs'
+import { filtrosCatalogo } from './centralFiltrosCatalogo.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
 const ctx = () => ({ agora: Date.now(), pergunta: 'oi', interacao: 'i1', estado: { msgs: [], itens: [], seq: 0, pendente: null }, perfil: {}, assuntos: new Set(),
   empresa: { nome: 'Acme', palavras: ['toner'] }, escopo: { org: 'o', empresa: 'e' }, pesquisar: async () => ({ total: 0, lista: [] }) })
 
 describe('conversa da Consultora no WhatsApp', () => {
+  it('busca o mês, o dia ou o intervalo pedido, e recusa o que já passou', async () => {
+    const agora = Date.parse('2026-12-25T02:30:00Z') // ainda 24/12 em Brasília
+    expect(intervaloPedido('2027-01-01', '2027-01-31', agora)).toEqual({ de: '2027-01-01', ate: '2027-01-31' })
+    expect(intervaloPedido('2026-12-28', undefined, agora)).toEqual({ de: '2026-12-28', ate: '2026-12-28' })
+    expect(intervaloPedido('2026-12-01', '2026-12-31', agora)).toEqual({ de: '2026-12-24', ate: '2026-12-31' })
+    expect(intervaloPedido('2026-01-01', '2026-01-31', agora).erro).toMatch(/já passou/)
+    for (const [a, b] of [['2027-02-30', '2027-03-01'], ['janeiro', undefined], ['2027-02-01', '2027-01-01']]) expect(intervaloPedido(a, b, agora).erro).toMatch(/inválidas/)
+    const pedidos: Record<string, unknown>[] = []
+    const c = { ...ctx(), agora, pesquisar: async (f: Record<string, unknown>) => { pedidos.push(f); return { total: 0, lista: [] } } }
+    const buscar = FERRAMENTAS_WHATSAPP.find((f) => f.nome === 'buscar_oportunidades')!
+    const r = await buscar.executar({ uf: 'RJ', modalidade: 'dispensa', periodo: 'hoje', data_inicial: '2027-01-01', data_final: '2027-01-31' }, c as never)
+    expect(pedidos).toEqual([{ uf: 'RJ', de: '2027-01-01', ate: '2027-01-31', modalidade: 8 }])
+    expect(r).toMatchObject({ periodo_consultado: '01/01/2027 a 31/01/2027', total: 0 })
+    expect(filtrosCatalogo(pedidos[0], new Date(agora))).toMatchObject({ aberturaDe: '2027-01-01', aberturaAte: '2027-01-31', uf: 'RJ' })
+    expect(await buscar.executar({ data_inicial: '2020-01-01', data_final: '2020-01-31' }, c as never)).toHaveProperty('erro')
+    expect(pedidos).toHaveLength(1)
+  })
   it('só trata como confirmação uma resposta afirmativa', () => {
     for (const t of ['sim', 'Pode sim', 'ok', 'confirmo', 'isso, coloca', 'beleza', '👍']) expect(confirmou(t), t).toBe(true)
     for (const t of ['não', 'não pode', 'espera', 'sim?', 'quais são?', 'deixa pra depois', 'obrigado', 'e em SP']) expect(confirmou(t), t).toBe(false)
