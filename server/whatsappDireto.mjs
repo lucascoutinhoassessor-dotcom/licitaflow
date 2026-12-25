@@ -6,6 +6,7 @@ import { atender, criarRelayCentral, selecionarEventoConsultora } from '../scrip
 import { processarConsultora } from './consultora.js'
 import { MARCA_SISTEMA, evo, montarEvolution } from './evolution.js'
 import { envDoGrupo } from './centralWhatsAppIndividual.mjs'
+import { sinalDeVida } from './whatsappVigia.mjs'
 
 const DESTINO = 'https://licitaforce.com.br/api/push'
 const PONTE_DO_PC = /^http:\/\/consultora:8787\//
@@ -107,6 +108,8 @@ export async function receberWhatsappDireto(ev, { senha, chamar, env, servico, f
     const [linha] = (await chamar('/rest/v1/whatsapp_config?select=*&id=eq.true')) ?? []
     const cfg = montarEvolution(linha, env, { exigirAtivo: true })
     if (!cfg || cfg.instancia !== instancia) { sinal('whatsapp_desligado'); return fim('desligado') }
+    // Mensagem chegando é a prova de que a conexão está viva (server/whatsappVigia.mjs).
+    if (agora() - (Date.parse(linha.verificado_em ?? '') || 0) > 300000) await sinalDeVida(chamar, agora()).catch(() => null)
     const inst = encodeURIComponent(instancia)
     const api = (rota, body) => evo(cfg, rota, { fetcher, ...(body ? { method: 'POST', body } : {}) })
     const grupoInfo = (grupo) => api(`group/findGroupInfos/${inst}?groupJid=${encodeURIComponent(grupo)}`)

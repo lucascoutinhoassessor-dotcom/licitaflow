@@ -119,6 +119,8 @@ function Servidor({ config, aoSalvar }: { config: ConfigWhatsapp; aoSalvar: () =
       <Button variante="contorno" carregando={ocupado} disabled={!config.url || !config.tem_chave} onClick={() => void fazer(async () => setConexao(await statusWhatsapp()))}>Atualizar status</Button>
       {conectado && <Button variante="perigo" carregando={ocupado} onClick={() => { if (confirm('Desconectar o número? O envio para os grupos para até você conectar de novo.')) void fazer(async () => { await desconectarWhatsapp(); setConexao(null) }, 'Número desconectado.') }}>Desconectar</Button>}
     </div>
+    {conexao?.situacao === 'reconectado' && <p role="status" className="text-sm">A conexão estava travada e foi refeita agora.</p>}
+    {conexao?.situacao === 'ok' && <p role="status" className="text-sm">Conexão testada: o WhatsApp respondeu.</p>}
     {conexao?.respostas && <p role="status" className="text-sm">{textoRespostas[conexao.respostas]}</p>}
     {esperandoLeitura && <div className="flex flex-col items-center gap-2 rounded-xl border p-4 text-center">
       <img src={conexao.qr!} alt="QR Code para conectar o WhatsApp" className="h-56 w-56 rounded bg-white p-2" />

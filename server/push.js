@@ -15,6 +15,7 @@ import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notifi
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
 import { vigiarCargas } from './vigiaCargas.js'
+import { vigiarWhatsapp } from './whatsappVigia.mjs'
 import { previaMensagens, publicarMensagensIA } from './mensagensIA.js'
 import { previaEngajamentoIA, publicarEngajamento, redigirComChave } from './engajamentoIA.js'
 import { chaveDosAgentes } from './iaPlataforma.js'
@@ -248,12 +249,24 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
         const r = await atualizarEnderecoEvolution({ url: corpo.url, chave: req.headers.apikey, chamar, fetcher })
         return res.status(r.status).json(r.json)
       }
+      // Conexão do WhatsApp: prova de verdade, reconecta sozinho e avisa os masters se não voltar.
+      if (corpo.acao === 'whatsapp-vigia') {
+        const coleta = String(req.headers['x-coleta'] ?? '')
+        if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
+        try {
+          return res.status(200).json(await vigiarWhatsapp({ token: coleta, chamar, env, fetcher }))
+        } catch (e) {
+          return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível conferir o WhatsApp' })
+        }
+      }
       // Vigia das cargas do GitHub (pg_cron de hora em hora): dispara a carga atrasada e avisa os masters.
       if (corpo.acao === 'vigia-cargas') {
         const coleta = String(req.headers['x-coleta'] ?? '')
         if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
         try {
-          return res.status(200).json(await vigiarCargas({ token: coleta, chamar, env, fetcher }))
+          const [cargas] = await Promise.all([vigiarCargas({ token: coleta, chamar, env, fetcher }),
+            vigiarWhatsapp({ token: coleta, chamar, env, fetcher }).catch((e) => console.warn('WhatsApp vigia:', e.name))])
+          return res.status(200).json(cargas)
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível conferir as cargas' })
         }
