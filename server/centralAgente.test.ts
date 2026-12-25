@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, garantirAcao, intervaloPedido, trechosDoEdital } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, conferirPergunta, garantirAcao, intervaloPedido, trechosDoEdital } from './centralAgente.mjs'
 import { filtrosCatalogo } from './centralFiltrosCatalogo.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
@@ -23,6 +23,33 @@ describe('conversa da Consultora no WhatsApp', () => {
     expect(filtrosCatalogo(pedidos[0], new Date(agora))).toMatchObject({ aberturaDe: '2027-01-01', aberturaAte: '2027-01-31', uf: 'RJ' })
     expect(await buscar.executar({ data_inicial: '2020-01-01', data_final: '2020-01-31' }, c as never)).toHaveProperty('erro')
     expect(pedidos).toHaveLength(1)
+  })
+  it('nunca inclui uma licitação diferente da que a pessoa leu', async () => {
+    const it_ = (k: number, objeto: string, valor: number) => ({ ref: 'O' + k, controle: `0039445200010${k}-1-02650${k}/2026`, objeto, orgao: 'Órgão ' + k, valor })
+    const certa = it_(1, 'Aquisição de material permanente', 2495.68), errada = it_(2, 'Aquisição de Material de Acondicionamento e Embalagem', 65371.77)
+    const feitas: string[] = []
+    const novo = (pergunta: string, ultima: string) => { const c = ctx(); return { ...c, pergunta, interacao: 'i2', agir: async (_t: string, d: { controle: string }) => { feitas.push(d.controle); return { estado: 'feito' } }, executada: undefined,
+      estado: { ...c.estado, itens: [certa, errada], msgs: [{ p: 'a', t: ultima, em: c.agora - 1000 }], pendente: { tipo: 'funil', dados: [errada], descricao: 'incluir no funil: x', interacao: 'i1', em: c.agora - 1000 } as unknown } } }
+    const falouDaCerta = 'Posso incluir a de material permanente (R$\u00a02.495,68) no seu funil?'
+    // A pergunta citou uma e o sistema guardou outra: o "sim" não executa, e a nova pergunta mostra a que está guardada.
+    const c = novo('sim', falouDaCerta), executar = FERRAMENTAS_WHATSAPP.find((f) => f.nome === 'executar_acao_confirmada')!
+    expect(await executar.executar({}, c as never)).toMatchObject({ nada_foi_feito_ainda: true })
+    expect(feitas).toEqual([])
+    const r = conferirPergunta('Pronto, incluí!', c as never)
+    expect(r).toContain('Acondicionamento'); expect(r).toContain('65.371,77'); expect(r).toContain('Órgão 2')
+    // Mesma proteção quando a IA só escreve que fez.
+    const d = novo('sim', falouDaCerta)
+    expect(conferirPergunta(await garantirAcao('Prontinho, incluí no funil!', d as never), d as never)).toContain('65.371,77')
+    expect(feitas).toEqual([])
+    // Depois da pergunta certa, o "sim" executa.
+    const e = novo('sim', r)
+    await executar.executar({}, e as never)
+    expect(feitas).toEqual([errada.controle])
+    // Ao preparar: texto sobre outra é trocado; texto certo fica como está; texto sem dizer qual ganha o detalhe.
+    const g = novo('a de 2 mil', 'Qual delas?'); g.interacao = 'i1'
+    expect(conferirPergunta(falouDaCerta, g as never)).not.toContain('2.495,68')
+    expect(conferirPergunta('Incluo a de R$ 65.371,77?', g as never)).toBe('Incluo a de R$ 65.371,77?')
+    expect(conferirPergunta('Posso incluir?', g as never)).toMatch(/^Posso incluir\?[\s\S]*65\.371,77/)
   })
   it('só trata como confirmação uma resposta afirmativa', () => {
     for (const t of ['sim', 'Pode sim', 'ok', 'confirmo', 'isso, coloca', 'beleza', '👍']) expect(confirmou(t), t).toBe(true)
