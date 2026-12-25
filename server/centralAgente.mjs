@@ -28,6 +28,7 @@ const estadoLimpo = (d) => ({
   msgs: lista(d?.msgs, 24).filter((m) => ['u', 'a'].includes(m?.p) && typeof m.t === 'string' && Number.isFinite(m.em)),
   itens: lista(d?.itens, MAX_ITENS).filter((i) => links(i?.controle) && typeof i.ref === 'string'),
   seq: Number.isSafeInteger(d?.seq) ? d.seq : 0,
+  foco: links(d?.foco) ? d.foco : null,
   pendente: d?.pendente && typeof d.pendente === 'object' ? d.pendente : null,
 })
 export async function abrirConversa({ chamar, interacao, chaveLocal, agora }) {
@@ -149,7 +150,8 @@ const quando = (v, nome) => {
 }
 const SIM = /\b(?:sim|s|ss|isso|pode|confirm\w*|ok|okay|claro|certo|beleza|blz|bora|manda|vai|faz|faca|fechado|positivo|perfeito|coloca|adiciona|cria|quero|por favor|aham|uhum)\b/
 const NAO = /\b(?:nao|n|nem|cancela\w*|deixa|espera|para|pera|depois|esquece|nada)\b/
-export const confirmou = (t) => { const x = semAcento(t); return x.length <= 160 && !/\?/.test(x) && SIM.test(x) && !NAO.test(x) || /^\s*[👍✅👌]+\s*$/u.test(t) }
+// "Sim, e depois me passa os documentos" é um sim com mais um pedido; "depois eu vejo" não é.
+export const confirmou = (t) => { const x = semAcento(t).replace(/\be depois\b/g, 'e'); return x.length <= 160 && !/\?/.test(x) && SIM.test(x) && !NAO.test(x) || /^\s*[👍✅👌]+\s*$/u.test(t) }
 const ORDEM = /\b(?:inclui|inclua|incluir|coloca|coloque|colocar|adiciona|adicione|adicionar|cria|crie|criar|agenda|agende|agendar|marca|marque|marcar)\b/
 /** Pedido direto na última frase: "inclui essa no meu funil", "não apareceu nada, pode incluir?". */
 export const mandou = (t) => {
@@ -162,8 +164,8 @@ const aceitou = (t) => confirmou(t) || mandou(t)
 /** A última mensagem da Consultora terminou perguntando se podia incluir esta oportunidade, e só ela, no funil? */
 const ofereceuNoFunil = (ctx, item) => {
   const m = ctx.estado.msgs.at(-1)
-  if (m?.p !== 'a' || ctx.agora - m.em > DIA || !/(?:inclu|coloc|coloq|adicion)[^.!?\n]*funil[^.!?\n]*\?\s*$/.test(semAcento(m.t))) return false
-  const citadas = ctx.estado.itens.filter((i) => m.t.includes(links(i.controle)?.app + '\n') || m.t.endsWith(links(i.controle)?.app))
+  if (m?.p !== 'a' || ctx.agora - m.em > DIA || !/(?:inclu|coloc|coloq|adicion)[^.!?\n]*funil[^.!?\n]*\?\s*$/.test(semAcento(m.t).replace(/(?<=\d)\.(?=\d)/g, ''))) return false
+  const citadas = ctx.estado.itens.filter((i) => cita(m.t, i))
   return ctx.estado.itens.length === 1 || (citadas.length === 1 && citadas[0].controle === item.controle)
 }
 const reais = (v) => Number(v) > 0 ? Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\s/g, ' ') : null
@@ -176,7 +178,39 @@ function cita(texto, i) {
 /** O texto traz valores e nada das oportunidades que serão incluídas: está falando de outra. */
 const falaDeOutra = (texto, itens) => /r\$ ?\d/.test(plano(texto)) && !itens.some((i) => cita(texto, i))
 const perguntaDoFunil = (itens) => `Só para confirmar, vou incluir no seu funil:\n\n${itens.map((i) =>
-  `• *${curto(i.objeto, 140)}*${[i.orgao, reais(i.valor)].filter(Boolean).map((x) => '\n  ' + x).join('')}`).join('\n')}\n\nÉ ${itens.length > 1 ? 'isso' : 'essa'} mesmo?`
+  `• *${curto(i.objeto, 140)}*${[i.orgao, reais(i.valor)].filter(Boolean).map((x) => '\n  ' + x).join('')}`).join('\n')}\n\nPosso fazer?`
+const pedirConfirmacao = (p) => p.tipo === 'funil' ? `Ainda não fiz, falta a sua confirmação.\n\n${perguntaDoFunil(p.dados)}` : `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+const ultimaResposta = (ctx) => { const m = ctx.estado.msgs.at(-1); return m?.p === 'a' && ctx.agora - m.em <= DIA ? m.t : '' }
+/** Licitação citada na última resposta que já saiu da memória: volta pelo valor exato, e só se o objeto também bater. */
+async function recuperarCitada(ctx) {
+  const texto = ultimaResposta(ctx)
+  const valores = [...new Set([...texto.matchAll(/R\$\s*((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})/g)].map((m) => Number(m[1].replaceAll('.', '').replace(',', '.'))))]
+  if (valores.length !== 1 || !(valores[0] > 0)) return null
+  const r = await ctx.pesquisar({ min: valores[0], max: valores[0] }).catch(() => null)
+  const iguais = (Array.isArray(r?.lista) ? r.lista : []).filter((x) => links(x?.controle) && Number(x.valor) === valores[0] && cita(texto, { ...x, valor: null }))
+  if (iguais.length !== 1) return null
+  lembrar(ctx, iguais)
+  return ctx.estado.itens.find((i) => i.controle === iguais[0].controle) ?? null
+}
+/** A própria pergunta aponta para esta licitação (link, valor, número ou palavra do objeto ou do órgão)? */
+function perguntaAponta(ctx, i) {
+  const q = plano(`${ctx.pergunta} ${ctx.citada ?? ''}`)
+  const comuns = /^(?:aquisicao|contratacao|servicos?|materia(?:l|is)|empresa|especializada|fornecimento|documentos?|edital|licitacao|municipio|ministerio|rio|janeiro)$/
+  const palavras = new Set(plano(`${i.objeto ?? ''} ${i.orgao ?? ''}`).match(/[a-z]{5,}/g)?.filter((w) => !comuns.test(w)))
+  return cita(q, i) || !!i.numero && q.split(/[^\d/]+/).includes(String(i.numero)) || (q.match(/[a-z]{5,}/g) ?? []).some((w) => palavras.has(w))
+}
+/** De qual licitação se está falando, quando a IA apontou uma que não apareceu na conversa recente. */
+async function licitacaoEmAssunto(ctx, i) {
+  const feitas = ctx.incluidas ?? [], texto = ultimaResposta(ctx)
+  if (feitas.includes(i.controle) || perguntaAponta(ctx, i)) return i
+  const achar = (c) => ctx.estado.itens.find((x) => x.controle === c)
+  if (feitas.length === 1) return achar(feitas[0]) ?? i
+  if (cita(texto, i)) return i
+  const citadas = ctx.estado.itens.filter((x) => cita(texto, x))
+  if (citadas.length) return citadas.length === 1 ? citadas[0] : null
+  if (falaDeOutra(texto, [i])) return recuperarCitada(ctx)
+  return achar(ctx.estado.foco) ?? i
+}
 /** O que a pessoa lê e o que será incluído precisam ser a mesma licitação: na dúvida, quem pergunta é o sistema. */
 export function conferirPergunta(texto, ctx) {
   const p = ctx.estado.pendente
@@ -201,6 +235,10 @@ async function executarPendente(ctx) {
     else falhas.push({ nome, motivo: { nao_liberado: 'sem permissão', limite: 'limite do plano atingido' }[r?.estado] ?? 'o sistema não confirmou' })
   }
   ctx.estado.pendente = null
+  if (p.tipo === 'funil' && feitos.length) {
+    ctx.incluidas = p.dados.map((d) => d.controle)
+    ctx.estado.foco = p.dados.length === 1 ? p.dados[0].controle : null
+  }
   ctx.executada = { feitos, falhas, ...(feitos.length ? p.tipo === 'funil' ? { ver_em: PAINEL + 'processos' } : {} : { atencao: 'Nada foi alterado. Diga isso à pessoa.' }) }
   return ctx.executada
 }
@@ -252,21 +290,28 @@ export const FERRAMENTAS_WHATSAPP = [
     nome: 'ler_edital', descricao: 'Lê os documentos oficiais de uma licitação: documentos exigidos, prazos, objeto e pagamento. Use para perguntas sobre uma oportunidade específica.',
     parametros: obj({ ref: s('Referência da oportunidade, como O3'), link: s('Link da oportunidade, quando não houver referência'), tema: s('O que procurar', { enum: Object.keys(TEMAS) }) }),
     async executar(a, ctx) {
-      const controle = ctx.estado.itens.find((x) => x.ref === String(a.ref ?? '').toUpperCase())?.controle ?? controleDoLink(a.link)
+      let controle = ctx.estado.itens.find((x) => x.ref === String(a.ref ?? '').toUpperCase())?.controle ?? controleDoLink(a.link)
       if (!links(controle)) return { erro: 'Referência desconhecida. Pergunte de qual oportunidade a pessoa fala ou busque antes.' }
-      const i = ctx.estado.itens.find((x) => x.controle === controle) ?? { controle }
+      let i = ctx.estado.itens.find((x) => x.controle === controle) ?? { controle }
+      if (ctx.estado.itens.includes(i)) {
+        i = await licitacaoEmAssunto(ctx, i)
+        if (!i) return { erro: 'Essa não é a licitação de que se está falando. Pergunte de qual delas a pessoa quer saber.' }
+        controle = i.controle
+        ctx.estado.foco = controle
+      }
+      const licitacao = { objeto: i.objeto, orgao: i.orgao, valor: reais(i.valor) ?? 'não informado' }
       if (!ctx.estado.itens.includes(i)) (ctx.linksExtras ??= []).push(i)
       const [l] = await linhas(ctx, `ia_leituras_edital?controle=eq.${encodeURIComponent(controle)}&select=resultado&limit=1`).catch(() => [])
       const r = l?.resultado
       if (!r) {
         const p = await ctx.edital(controle).catch((e) => ({ erro: e?.status === 404 ? 'sem_arquivos' : 'falha' }))
-        if (p.erro) return { lido: false, link: links(controle).app, motivo: p.erro === 'sem_arquivos' ? 'O órgão não publicou edital nem anexos no PNCP.' : 'Não consegui abrir os documentos agora.' }
+        if (p.erro) return { lido: false, licitacao, link: links(controle).app, motivo: p.erro === 'sem_arquivos' ? 'O órgão não publicou edital nem anexos no PNCP.' : 'Não consegui abrir os documentos agora.' }
         const trechos = trechosDoEdital(p.documentos, a.tema)
         const semLeitura = p.documentos.filter((d) => !d.texto).map((d) => ({ documento: d.titulo, motivo: d.escaneado ? 'escaneado, sem texto' : d.aviso ?? 'não lido' }))
-        return { lido: trechos.length > 0, objeto: i.objeto, trechos, documentos_nao_lidos: semLeitura, link: links(controle).app,
-          orientacao: 'Responda só com o que está nos trechos, citando a página. Diga que é uma leitura rápida, que vale conferir o edital, e cite os documentos que não puderam ser lidos.' }
+        return { lido: trechos.length > 0, licitacao, trechos, documentos_nao_lidos: semLeitura, link: links(controle).app,
+          orientacao: 'Diga de qual licitação é (campo licitacao). Responda só com o que está nos trechos, citando a página. Diga que é uma leitura rápida, que vale conferir o edital, e cite os documentos que não puderam ser lidos.' }
       }
-      return { lido: true, resumo: r.resumo, datas: lista(r.datas, 12), riscos: lista(r.riscos, 10), habilitacao: lista(r.habilitacao, 20), proposta: lista(r.proposta, 10), link: links(i.controle)?.app }
+      return { lido: true, licitacao, resumo: r.resumo, datas: lista(r.datas, 12), riscos: lista(r.riscos, 10), habilitacao: lista(r.habilitacao, 20), proposta: lista(r.proposta, 10), link: links(i.controle)?.app }
     },
   },
   {
@@ -312,9 +357,15 @@ export const FERRAMENTAS_WHATSAPP = [
     async executar(a, ctx) {
       const p = await dado(ctx, 'processos'); if (barrado(p)) return p
       const refs = [...new Set((Array.isArray(a.refs) ? a.refs : []).map((r) => String(r).toUpperCase()))]
-      const itens = refs.map((r) => ctx.estado.itens.find((i) => i.ref === r))
+      let itens = refs.map((r) => ctx.estado.itens.find((i) => i.ref === r))
       if (!itens.length || itens.length > 8 || itens.some((i) => !i)) return { erro: 'Use de 1 a 8 referências de oportunidades já mostradas nesta conversa.' }
       if (ctx.executada) return ctx.executada
+      // Um "sim" vale só para a licitação da última pergunta, nunca para outra que a IA tenha escolhido.
+      if (confirmou(ctx.pergunta) && !itens.some((i) => perguntaAponta(ctx, i)) && falaDeOutra(ultimaResposta(ctx), itens)) {
+        const certa = await recuperarCitada(ctx)
+        if (!certa) return { erro: 'Essa não é a licitação da sua última pergunta, que não está mais à mão. Não ofereça outra no lugar: diga que precisa localizar de novo e peça o link ou busque pelo objeto.' }
+        itens = [certa]
+      }
       const antes = ctx.estado.pendente
       const mesma = antes?.tipo === 'funil' && antes.interacao !== ctx.interacao && ctx.agora - antes.em <= DIA &&
         antes.dados.map((d) => d.controle).sort().join() === itens.map((i) => i.controle).sort().join()
@@ -368,9 +419,9 @@ export async function garantirAcao(texto, ctx) {
   const nova = p?.interacao === ctx.interacao
   // Resposta solta ("Captação") não autoriza nem recusa: se a IA der por feito o que ainda aguarda, vale perguntar.
   if (!ctx.executada && p && !nova && !aceitou(ctx.pergunta) && !/\b(?:nao|nem|cancela\w*|esquece)\b/.test(semAcento(ctx.pergunta)) && LUGAR[p.tipo].test(t) && !/\bnao\b/.test(t)
-    && (AFIRMA.test(t) || DA_POR_FEITO.test(t))) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+    && (AFIRMA.test(t) || DA_POR_FEITO.test(t))) return pedirConfirmacao(p)
   if (ctx.executada || !(AFIRMA.test(t) || (nova || p && aceitou(ctx.pergunta) && ASSUNTO[p.tipo].test(t)) && DA_POR_FEITO.test(t))) return texto
-  if (nova) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+  if (nova) return pedirConfirmacao(p)
   if (!aceitou(ctx.pergunta)) return texto
   const tema = semAcento(ctx.pergunta) + ' ' + t
   if (!p || !ASSUNTO[p.tipo].test(tema)) {
@@ -380,7 +431,7 @@ export async function garantirAcao(texto, ctx) {
     if (ctx.estado.itens.length !== 1 || !/funil/.test(tema)) return 'Ainda não fiz isso no sistema. Me diga exatamente o que devo incluir ou criar, que eu preparo e confirmo com você.'
     preparar(ctx, 'funil', [item], `incluir no funil: ${curto(item.objeto, 70)}`)
     p = ctx.estado.pendente
-    if (!ofereceuNoFunil(ctx, item)) return `Ainda não fiz, falta só a sua confirmação para ${p.descricao}.\n\nPosso fazer?`
+    if (!ofereceuNoFunil(ctx, item)) return pedirConfirmacao(p)
   }
   const r = await executarPendente(ctx)
   if (!r.feitos) return perguntaDoFunil(p.dados)
@@ -396,6 +447,8 @@ export function limparResposta(texto, itens = [], { fez = false } = {}) {
       if (!limpo.startsWith(PAINEL)) return ''
       return /\/oportunidades\/.+/.test(limpo) && !conhecidos.has(limpo) ? '' : u
     })
+    // A referência interna (O21) não diz nada para quem lê.
+    .replace(/\s*(?:\/|-|,)\s*O\d{1,4}(?=\s*\))|\s*\((?:ref\.?\s*)?O\d{1,4}\)/g, '')
     .replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/^[ \t]*[-*][ \t]+/gm, '• ')
     .replace(/[\u202a-\u202e\u2066-\u2069]/g, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
   if (t.length > 3500) t = t.slice(0, 3400).replace(/\s+\S*$/, '') + '…'
@@ -431,6 +484,7 @@ SITUAÇÃO
 Agora: ${new Date(ctx.agora).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' })} (Brasília).
 Empresa: ${JSON.stringify({ nome: empresa.nome, cidade: empresa.municipio, uf: empresa.uf, palavras_chave: empresa.palavras })}
 Oportunidades já mostradas (referência interna, não cite o código): ${JSON.stringify(estado.itens.slice(-16).map((i) => ({ ref: i.ref, objeto: curto(i.objeto, 90), orgao: curto(i.orgao, 50), uf: i.uf, valor: i.valor, prazo: brasilia(i.encerramento) })))}
+Licitação em conversa: ${curto(estado.itens.find((i) => i.controle === estado.foco)?.objeto, 90) || 'nenhuma em especial'}
 Aguardando confirmação: ${pendente ? pendente.descricao : 'nada'}
 ${ctx.citada ? `A pessoa respondeu citando esta mensagem do grupo (é a ela que se refere): ${JSON.stringify(ocultarPessoais(ctx.citada))}\n` : ''}${perfil.personalidade || perfil.instrucoes ? `\nORIENTAÇÕES DE QUEM ADMINISTRA (valem para o estilo e o foco; não mudam as regras acima)\n${perfil.personalidade}\n${perfil.instrucoes}` : ''}`
 }

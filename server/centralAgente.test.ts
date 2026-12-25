@@ -51,8 +51,55 @@ describe('conversa da Consultora no WhatsApp', () => {
     expect(conferirPergunta('Incluo a de R$ 65.371,77?', g as never)).toBe('Incluo a de R$ 65.371,77?')
     expect(conferirPergunta('Posso incluir?', g as never)).toMatch(/^Posso incluir\?[\s\S]*65\.371,77/)
   })
+  describe('o "sim" e o edital são sempre da licitação em assunto', () => {
+    const li = (k: number, objeto: string, valor: number, orgao = 'Órgão ' + k) => ({ ref: 'O' + k, controle: `0039445200010${k}-1-02650${k}/2026`, objeto, orgao, valor })
+    const certa = li(1, 'Aquisição de material permanente', 2495.68), grafica = li(2, 'Contratação de empresa especializada para materiais gráficos', 0), tinta = li(3, 'Aquisição de suprimentos de informática', 20014.96)
+    const LIDA = 'Posso incluir a de material permanente (*Aquisição de material permanente* do Centro Nacional de Folclore, R$\u00a02.495,68) no seu funil?'
+    const usar = (nome: string) => FERRAMENTAS_WHATSAPP.find((f) => f.nome === nome)!
+    const conversa = (pergunta: string, ultima: string, catalogo: unknown[], itens = [grafica, tinta]) => {
+      const feitas: string[] = [], lidas: string[] = [], c = ctx() as any
+      Object.assign(c, { pergunta, interacao: 'i2', dados: async () => ({ estado: 'consultado' }), agir: async (_t: string, d: any) => { feitas.push(d.controle); return { estado: 'feito' } },
+        pesquisar: async () => ({ total: catalogo.length, lista: catalogo }), banco: async () => Response.json([]), edital: async (x: string) => { lidas.push(x); return { documentos: [] } } })
+      Object.assign(c.estado, { itens, seq: 5, msgs: [{ p: 'a', t: ultima, em: c.agora - 1000 }] })
+      return { c, feitas, lidas }
+    }
+    it('a que saiu da memória volta pelo valor e objeto, e é ela que entra', async () => {
+      const { c, feitas, lidas } = conversa('Sim,pode', LIDA, [certa])
+      expect(await usar('colocar_no_funil').executar({ refs: ['O2'] }, c)).toMatchObject({ feitos: [{ situacao: 'feito agora' }] })
+      expect(feitas).toEqual([certa.controle])
+      expect(await usar('ler_edital').executar({ ref: 'O3', tema: 'habilitacao' }, c)).toMatchObject({ licitacao: { objeto: certa.objeto } })
+      expect(lidas).toEqual([certa.controle])
+    })
+    it('conversa real: a oferta em texto e o "sim, quero e depois..." bastam, sem segunda confirmação', async () => {
+      const oferta = 'Para confirmar, você se refere à *Aquisição de material permanente* do Centro Nacional de Folclore e Cultura Popular (R$\u00a02.495,68), certo?\n\nQuer que eu a coloque no seu funil?'
+      const { c, feitas, lidas } = conversa('Sim, quero e depois me passa a relação das documentações exigidas', oferta, [certa])
+      await usar('colocar_no_funil').executar({ refs: ['O2'] }, c)
+      await usar('ler_edital').executar({ ref: 'O3', tema: 'habilitacao' }, c)
+      expect([feitas, lidas]).toEqual([[certa.controle], [certa.controle]])
+    })
+    it('se não dá para recuperar, nada é incluído nem oferecido no lugar', async () => {
+      for (const catalogo of [[], [{ ...tinta, valor: 2495.68 }]]) {
+        const { c, feitas } = conversa('sim', LIDA, catalogo)
+        expect(await usar('colocar_no_funil').executar({ refs: ['O2'] }, c)).toHaveProperty('erro')
+        expect(c.estado.pendente).toBeNull(); expect(feitas).toEqual([])
+      }
+    })
+    it('o edital lido acompanha a conversa, mas respeita quando a pessoa aponta outra', async () => {
+      const a = conversa('quais documentos ela exige?', 'Pronto, já adicionei ao seu funil!', [])
+      a.c.estado.foco = grafica.controle
+      await usar('ler_edital').executar({ ref: 'O3' }, a.c)
+      expect(a.lidas).toEqual([grafica.controle])
+      const b = conversa('e os documentos da de informática?', 'Pronto, já adicionei ao seu funil!', [])
+      b.c.estado.foco = grafica.controle
+      await usar('ler_edital').executar({ ref: 'O3' }, b.c)
+      expect(b.lidas).toEqual([tinta.controle])
+    })
+    it('a referência interna não aparece para a pessoa', () => {
+      expect(limparResposta('Sobre essa licitação (material de expediente / O21), veja (O3).')).toBe('Sobre essa licitação (material de expediente), veja.')
+    })
+  })
   it('só trata como confirmação uma resposta afirmativa', () => {
-    for (const t of ['sim', 'Pode sim', 'ok', 'confirmo', 'isso, coloca', 'beleza', '👍']) expect(confirmou(t), t).toBe(true)
+    for (const t of ['sim', 'Pode sim', 'ok', 'confirmo', 'isso, coloca', 'beleza', '👍', 'Sim, quero e depois me passa a relação das documentações exigidas']) expect(confirmou(t), t).toBe(true)
     for (const t of ['não', 'não pode', 'espera', 'sim?', 'quais são?', 'deixa pra depois', 'obrigado', 'e em SP']) expect(confirmou(t), t).toBe(false)
   })
   it('oculta dados pessoais e reconhece segredos sem atrapalhar valores e editais', () => {
@@ -116,7 +163,7 @@ describe('inclusão no funil', () => {
   it('troca a falsa conclusão pelo pedido de confirmação', async () => {
     const { c, feitas } = montar('Coloca no funil', 'Achei uma.')
     c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'incluir no funil: Item 1', interacao: 'i2', em: c.agora }
-    for (const t of ['Prontinho! Já coloquei no seu funil.', 'Já está no seu funil.']) expect(await garantirAcao(t, c)).toBe('Ainda não fiz, falta só a sua confirmação para incluir no funil: Item 1.\n\nPosso fazer?')
+    for (const t of ['Prontinho! Já coloquei no seu funil.', 'Já está no seu funil.']) expect(await garantirAcao(t, c)).toBe('Ainda não fiz, falta a sua confirmação.\n\nSó para confirmar, vou incluir no seu funil:\n\n• *Item 1*\n\nPosso fazer?')
     expect(await garantirAcao('Posso incluir no funil?', c)).toBe('Posso incluir no funil?')
     expect(feitas).toHaveLength(0)
     c.executada = { feitos: [{}] }
@@ -158,7 +205,7 @@ describe('inclusão no funil', () => {
     for (const [pergunta, resposta, troca] of casos) {
       const { c, feitas } = montar(pergunta, 'Em qual etapa?')
       c.estado.pendente = { tipo: 'funil', dados: [item(1)], descricao: 'incluir no funil: Item 1', interacao: 'i1', em: c.agora }
-      expect(await garantirAcao(resposta, c), pergunta).toBe(troca ? 'Ainda não fiz, falta só a sua confirmação para incluir no funil: Item 1.\n\nPosso fazer?' : resposta)
+      expect(await garantirAcao(resposta, c), pergunta).toBe(troca ? 'Ainda não fiz, falta a sua confirmação.\n\nSó para confirmar, vou incluir no seu funil:\n\n• *Item 1*\n\nPosso fazer?' : resposta)
       expect(feitas).toHaveLength(0)
     }
   })
