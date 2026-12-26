@@ -16,7 +16,7 @@ const ferramentasConhecidas=['oportunidades','edital','precos','pca']
 import { FALAS, interpretarConversa } from './centralConversa.mjs'
 import { SEGMENTO } from './centralIntencoes.mjs'
 import { ASSUNTOS_WHATSAPP, formatarDadosEmpresa } from './centralDadosEmpresa.mjs'
-import { FERRAMENTAS_WHATSAPP, abrirConversa, contemSegredo, conversarComAgente, lembrar, motivoDaFalha, resumirAchados } from './centralAgente.mjs'
+import { FERRAMENTAS_WHATSAPP, abrirConversa, contemSegredo, conversarComAgente, lembrar, motivoDaFalha, responderSemIA, resumirAchados } from './centralAgente.mjs'
 
 export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatalogo = pesquisarCentralCatalogo,
   fetcher = fetch, agora = Date.now, versao, registrarModelo, umaTentativaModelo = false, perfilCotaGratuita, pilotoOportunidades=false, envPca = ambientePca() } = {}) {
@@ -111,12 +111,15 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
     // sozinhas quando não há IA, quando o limite dela acabou ou quando ela falha.
     // O Master vê por que a IA não respondeu; só a etapa, nunca o conteúdo.
     const sinalIA=p_etapa=>bancoAgentes('rpc/central_whatsapp_evento',{metodo:'POST',corpo:{p_grupo:grupo,p_etapa}}).catch(()=>null)
-    let memoria=null, agente=null, reservou=false, iaFalhou=false
+    let memoria=null, agente=null, reservou=false, iaFalhou=false, iaNoLimite=false
     if(pilotoOportunidades&&!planoReferencia){
       memoria=await abrirConversa({chamar,interacao:p_interacao,chaveLocal:JSON.stringify([escopo.org,escopo.empresa,canal,ator]),agora:agora()})
       const ia=contemSegredo(pergunta)?null:await chaveDosAgentes({banco:bancoAgentes,segredo:segredoAgentes,org:escopo.org}).catch(()=>null)
       reservou=!!ia&&await chamar('central_reservar_modelo',{p_interacao,p_provedor:ia.provedor,p_modelo:ia.modelo}).catch(()=>false)===true
-      if(ia&&!reservou)await sinalIA('ia_limite_mensal')
+      iaNoLimite=!!ia&&!reservou
+      const acoes={dados:(p_assunto,p_filtro)=>chamar('central_whatsapp_dados',{p_interacao,p_assunto,p_filtro:p_filtro??null}).catch(()=>null),
+        agir:(p_tipo,p_dados)=>chamar('central_whatsapp_acao',{p_interacao,p_tipo,p_dados})}
+      if(iaNoLimite)await sinalIA('ia_limite_mensal')
       if(reservou&&await chamar('central_fisica',{p_interacao,p_num:1,p_fim:false,p_http:null,p_motivo:null,p_uso:{}}).catch(()=>false)===true){
         const publicas=['oportunidades','precos','pca'].filter(f=>ferramentas.includes(f))
         const consultar=f=>async args=>{
@@ -144,8 +147,8 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
             ctx.usoImagem={entrada:(ctx.usoImagem?.entrada??0)+(r.entrada??0),saida:(ctx.usoImagem?.saida??0)+(r.saida??0)}
             return r.texto
           },
-          dados:(p_assunto,p_filtro)=>chamar('central_whatsapp_dados',{p_interacao,p_assunto,p_filtro:p_filtro??null}).catch(()=>null),
-          agir:(p_tipo,p_dados)=>chamar('central_whatsapp_acao',{p_interacao,p_tipo,p_dados})}
+          dados:acoes.dados,
+          agir:acoes.agir}
         let motivoIA='ia_sem_texto'
         const dita=await conversarComAgente({pergunta,ia,ctx,fetcher,signal,ferramentas:FERRAMENTAS_WHATSAPP.filter(f=>!f.usa||publicas.includes(f.usa))}).catch(e=>{motivoIA=motivoDaFalha(e);return null})
         await sinalIA(dita?'ia_respondeu':motivoIA)
@@ -155,6 +158,12 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
         // Uma ação já executada é sempre informada, mesmo que a IA caia antes de escrever a resposta.
         const feito=ctx.executada?.feitos.length?'Pronto:\n'+ctx.executada.feitos.map(x=>'• '+x.nome+' ('+x.situacao+')').join('\n'):null
         if(dita||feito||usadas.length)agente={texto:dita?.texto??feito??resumirAchados(ctx.achados)??FALAS.instavel,assuntos:[...ctx.assuntos]}
+      }
+      // Sem a IA, a conversa continua na licitação em assunto: as regras por palavra leriam "prazo de entrega" como agenda.
+      if((iaNoLimite||iaFalhou)&&!agente){
+        const ctx={escopo,interacao:p_interacao,pergunta,agora:agora(),estado:memoria.estado,assuntos:new Set(),citada,...acoes}
+        const texto=await responderSemIA(ctx,{limite:iaNoLimite}).catch(()=>null)
+        if(texto)agente={texto,assuntos:[...ctx.assuntos]}
       }
     }
     // Sem a IA: frases comuns são resolvidas aqui. O que sobrar segue para o planejador
@@ -237,7 +246,7 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       contaConsulta:({ferramentas})=>selar(ferramentas),
       servicos}):{codigo:'indisponivel',texto:reservaRecusada?'Não consegui reservar o uso de IA para esta pergunta. Você pode consultar os dados no painel.':'Não consegui interpretar a pergunta agora. Tente novamente em instantes.'}
     if(pilotoOportunidades&&!consultado&&((r.codigo==='indisponivel'&&!planejou)||(r.codigo==='esclarecer'&&!planoLocal&&!r.memoria)))
-      r={codigo:'conversa',texto:iaFalhou?FALAS.instavel:FALAS.naoEntendi}
+      r={codigo:'conversa',texto:iaFalhou?FALAS.instavel:iaNoLimite?FALAS.limiteIA:FALAS.naoEntendi}
     // A IA também reconhece assuntos da conta: a resposta passa pela mesma liberação do Master.
     if(pilotoOportunidades&&!interno&&r.codigo==='encaminhada'){
       const assunto=r.assunto==='minhas_empresas'?'empresas':r.assunto==='funil'?'processos':r.assunto==='empresas'?null:r.assunto
