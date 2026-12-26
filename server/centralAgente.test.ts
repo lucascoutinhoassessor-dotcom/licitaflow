@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, conferirPergunta, garantirAcao, intervaloPedido, lerDigitalizados, trechosDoEdital } from './centralAgente.mjs'
+import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, responderSemIA, conferirPergunta, garantirAcao, intervaloPedido, lerDigitalizados, trechosDoEdital } from './centralAgente.mjs'
 import { filtrosCatalogo } from './centralFiltrosCatalogo.mjs'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
@@ -7,6 +7,27 @@ const ctx = () => ({ agora: Date.now(), pergunta: 'oi', interacao: 'i1', estado:
   empresa: { nome: 'Acme', palavras: ['toner'] }, escopo: { org: 'o', empresa: 'e' }, pesquisar: async () => ({ total: 0, lista: [] }) })
 
 describe('conversa da Consultora no WhatsApp', () => {
+  it('sem a IA, continua na licitação em conversa em vez de tratar a frase como pedido novo', async () => {
+    const agora = Date.now(), link = { municipio: 'Rio de Janeiro', uf: 'RJ', encerra: '2099-12-28T08:00:00' }
+    const itens = [
+      { ref: 'O1', controle: '00394452000103-1-026532/2026', objeto: 'Aquisição de ferramental para manutenção', orgao: 'ESCOLA DE COMANDO E ESTADO-MAIOR DO EXERCITO', valor: 14124.52, ...link },
+      { ref: 'O2', controle: '00394452000103-1-000002/2026', objeto: 'Aquisição de toner para impressoras', orgao: 'COLEGIO MILITAR', valor: 9000, ...link }]
+    const falar = (pergunta: string, foco: string | null = itens[0].controle, em = agora) => responderSemIA({ ...ctx(), agora, pergunta, dados: async () => ({ estado: 'consultado', itens: [] }),
+      estado: { msgs: [{ p: 'a', t: 'Documentos exigidos: ...', em }], itens, seq: 2, foco, pendente: null } } as never, { limite: true })
+    for (const p of ['Qual é o prazo de entrega e o local?', 'E o local de entrega e o prazo de entrega?', 'É a de ferramental para manutenção', 'A de 14 mil onde que é a entrega?', 'e a forma de pagamento?']) {
+      const r = await falar(p)
+      expect(r, p).toMatch(/ferramental/)
+      expect(r, p).not.toMatch(/toner/)
+    }
+    // A frase descreve outra: troca o assunto.
+    expect(await falar('qual o prazo de entrega da de toner?')).toMatch(/toner/)
+    expect(await falar('Adiciona a de ferramental para manutenção no meu funil', null)).toMatch(/vou incluir no seu funil[\s\S]*ferramental/)
+    // Pedidos novos, assuntos da empresa e conversa antiga seguem o caminho normal.
+    for (const p of ['minha agenda de hoje', 'certidões vencidas', 'pregões de limpeza em SP', 'valor até 20 mil', 'boa tarde', 'qual o valor de notebook?', 'quando vence minha certidão?']) expect(await falar(p), p).toBeNull()
+    expect(await falar('qual o prazo de entrega?', itens[0].controle, agora - 13 * 3600_000)).toBeNull()
+    // Sem saber de qual se fala, não chuta.
+    expect(await falar('qual o prazo de entrega?', null)).toBeNull()
+  })
   it('busca o mês, o dia ou o intervalo pedido, e recusa o que já passou', async () => {
     const agora = Date.parse('2026-12-25T02:30:00Z') // ainda 24/12 em Brasília
     expect(intervaloPedido('2027-01-01', '2027-01-31', agora)).toEqual({ de: '2027-01-01', ate: '2027-01-31' })

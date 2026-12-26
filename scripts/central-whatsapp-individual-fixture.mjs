@@ -573,6 +573,18 @@ try{
   await q("update public.ia_chaves_agentes set limite_mensal=1");const total=pedidosIA.length
   roteiro=[];assert.match((await porCanalDireto('boa tarde')).texto,/Olá!/);assert.equal(pedidosIA.length,total)
   assert.equal((await conversas()).length,1)
+  // Conversa real: sem a IA, a pergunta continua na licitação em assunto (nada de agenda, processos ou busca nova).
+  {
+   const quando=Date.now(), item=(ref,controle,objeto,orgao,valor)=>({ref,controle,objeto,orgao,municipio:'Rio de Janeiro',uf:'RJ',valor,encerra:'2099-12-28T08:00:00'})
+   const estado=[item('O1','00394452000103-1-026532/2026','Aquisição de ferramental para manutenção','ESCOLA DE COMANDO E ESTADO-MAIOR DO EXERCITO',14124.52),item('O2','00394452000103-1-000002/2026','Aquisição de toner','COLEGIO MILITAR',9000)]
+   await q("update licitaflow_central.whatsapp_conversas set dados=dados||$1::jsonb",[JSON.stringify({itens:estado,seq:2,foco:estado[0].controle,pendente:null,msgs:[{p:'u',t:'quais os documentos exigidos?',em:quando},{p:'a',t:'Os documentos são estes.',em:quando}]})])
+   for(const frase of ['Qual é o prazo de entrega e o local?','E o local de entrega e o prazo de entrega?','É a de ferramental para manutenção','A de 14 mil onde que é a entrega?']){
+    const {texto}=await porCanalDireto(frase)
+    assert.match(texto,/ferramental para manutenção/);assert.match(texto,/limite de uso/);assert.doesNotMatch(texto,/toner|compromisso|agenda/i)
+   }
+   assert.match((await porCanalDireto('Adiciona a de ferramental para manutenção no meu funil')).texto,/vou incluir no seu funil[\s\S]*ferramental/)
+   assert.equal(pedidosIA.length,total)
+  }
   for(const f of ['central_whatsapp_conversa(text,uuid,jsonb)','central_whatsapp_acao(text,uuid,text,jsonb)','central_whatsapp_evento(text,text)'])
    assert.deepEqual((await q("select has_function_privilege('anon','public."+f+"','execute') a,has_function_privilege('authenticated','public."+f+"','execute') b"))[0],{a:false,b:false})
   console.log('PASS IA: conversa com memória, várias ferramentas, ação só confirmada, permissões, falhas avisadas e nada em silêncio')
