@@ -94,7 +94,7 @@ interface Pagina {
 const TIPOS: Record<string, string> = {
   lance_enviado: 'Lance enviado', lance_simulado: 'Simulação', lance_recusado: 'Lance recusado', recusa_intervalo: 'Portal pediu para aguardar',
   lance_incerto: 'Envio incerto', item_ligado: 'Ligou', item_desligado: 'Desligou', estrategia: 'Mudou estratégia', limite: 'Chegou ao mínimo',
-  parar_tudo: 'Parar tudo', modo_simulacao: 'Modo simulação', sala_atrasada: 'Sala atrasada', sessao_portal: 'Sessão do portal',
+  lance_aprendido: 'Aprendeu o lance', parar_tudo: 'Parar tudo', modo_simulacao: 'Modo simulação', sala_atrasada: 'Sala atrasada', sessao_portal: 'Sessão do portal',
   portal_login: 'Login no portal', portal_conexao: 'Conexão com o portal', configuracao: 'Configuração', ajuste_master: 'Ajuste do master', ajuste_recebido: 'Ajuste aplicado',
   erro_programa: 'Erro do programa', vigia_chat: 'Vigia do chat', atualizacao: 'Atualização', programa_aberto: 'Programa aberto',
 }

@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('pav', {
   irParaDisputas: (id) => ipcRenderer.invoke('irParaDisputas', id),
   mostrarPortal: (id) => ipcRenderer.invoke('mostrarPortal', id),
   esconderPortal: (id) => ipcRenderer.invoke('esconderPortal', id),
+  abrirAmostras: () => ipcRenderer.invoke('abrirAmostras'),
   ocultarPortal: (ligado) => ipcRenderer.invoke('ocultarPortal', ligado),
   abrirSala: (portal, chave) => ipcRenderer.invoke('abrirSala', { portal, chave }),
   atualizarPropostas: (id) => ipcRenderer.invoke('atualizarPropostas', id),

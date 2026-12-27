@@ -19,7 +19,15 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
       aoLogin: () => { ativo(); callbacks.aoLogin?.() },
       aoChave: (...args) => { ativo(); callbacks.aoChave?.(...args) },
       aoEventos: (...args) => { ativo(); callbacks.aoEventos?.(...args) },
+      // Cada janela tem o seu processo: duas salas abertas não podem misturar itens.
+      ...(callbacks.contexto ? { contexto: () => { const c = callbacks.contexto(); c.janela = wc.id; return c } } : {}),
+      ...(callbacks.aoEnvio ? { aoEnvio: (p) => callbacks.aoEnvio(wc.id, p), aoRespostaEnvio: (...args) => callbacks.aoRespostaEnvio?.(wc.id, ...args) } : {}),
     })
+    if (callbacks.aoPagina) {
+      wc.on('did-navigate', (_e, url) => callbacks.aoPagina(wc.id, url, false))
+      wc.on('did-navigate-in-page', (_e, url, principal) => { if (principal !== false) callbacks.aoPagina(wc.id, url, true) })
+      wc.on('page-title-updated', (_e, titulo) => callbacks.aoTitulo?.(wc.id, titulo))
+    }
     alvos.set(wc.id, { win, parar })
     wc.setWindowOpenHandler(({ url, disposition, features }) => {
       if (!/^https:\/\//.test(url)) return { action: 'deny' }
@@ -69,7 +77,8 @@ function acompanharJanelas(janela, conector, monitorar, callbacks, aoAtivo, part
         else if (win === janela) callbacks.aoSemSessao?.()
       } catch { /* navegação em andamento */ }
     })
-    win.on('closed', () => { parar?.(); alvos.delete(wc.id) })
+    const idJanela = wc.id
+    win.on('closed', () => { parar?.(); alvos.delete(idJanela); callbacks.aoFechada?.(idJanela) })
   }
   ligar(janela)
   return () => {

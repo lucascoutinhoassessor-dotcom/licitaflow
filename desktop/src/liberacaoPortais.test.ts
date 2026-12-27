@@ -11,17 +11,17 @@ async function com(estados: Record<string, string>) {
 }
 
 describe('liberação dos portais no programa', () => {
-  it('sem regra no Master: Compras.gov.br liberado, os outros em breve (sem abrir)', async () => {
+  it('sem regra no Master: todos os portais liberados', async () => {
     const l = await com({ 'pregao-ao-vivo': 'liberado' })
     expect(l.estado('comprasgov')).toBe('liberado')
-    for (const id of ['pcp', 'bll', 'bnc', 'licitanet']) expect(l.estado(id)).toBe('em_breve')
+    for (const id of ['pcp', 'bll', 'bnc', 'licitanet']) expect(l.estado(id)).toBe('liberado')
   })
   it('segue o Master: liberado por plano/cliente, em breve ou oculto', async () => {
     const l = await com({ 'pregao-ao-vivo': 'liberado', 'recurso-pav-portal-pcp': 'liberado', 'recurso-pav-portal-bll': 'oculto', 'recurso-pav-portal-comprasgov': 'em_breve' })
     expect(l.estado('pcp')).toBe('liberado')
     expect(l.estado('bll')).toBe('oculto')
     expect(l.estado('comprasgov')).toBe('em_breve')
-    expect(l.estado('bnc')).toBe('em_breve')
+    expect(l.estado('bnc')).toBe('liberado')
   })
   it('programa não liberado para a conta: nenhum portal aparece', async () => {
     const l = await com({ 'pregao-ao-vivo': 'oculto', 'recurso-pav-portal-pcp': 'liberado' })
