@@ -56,5 +56,5 @@ it('considera portas compartilhadas, rotas individuais e dependências sem conce
 it('segue o mesmo padrão do programa para portais sem regra salva',()=>{
   const f=funcoesParaAtivar({'pregao-ao-vivo':'liberado'})
   expect(f.find(x=>x.id==='recurso-pav-portal-comprasgov')?.estado).toBe('liberado')
-  expect(f.find(x=>x.id==='recurso-pav-portal-pcp')?.estado).toBe('em_breve')
+  expect(f.find(x=>x.id==='recurso-pav-portal-pcp')?.estado).toBe('liberado')
 })

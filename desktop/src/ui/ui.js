@@ -59,6 +59,10 @@ function desenhar(s) {
     if (!p.aberto && p.treinamento) acoes.append(botao('Treinamento', 'secundario', (e) => agir(() => window.pav.abrirPortal(p.id, 'treinamento'), e.target)))
     c.append(acoes)
     if (p.soAcompanha) c.append(el('span', 'mudo nota-portal', 'Acompanha a sala, o chat e a classificação. Lances automáticos: em breve.'))
+    if (p.lanceAprendido) {
+      c.append(el('span', 'mudo nota-portal', 'Acompanha a sala que estiver aberta. Para a máquina dar lances, dê o primeiro lance de cada item à mão na janela do portal.'))
+      c.append(botao('Amostras da sala', 'link', (e) => agir(() => window.pav.abrirAmostras(), e.target)))
+    }
     portais.append(c)
   }
 

@@ -15,13 +15,13 @@ export interface EventoPav {
 }
 export type Portal = 'comprasgov' | 'bll' | 'bnc' | 'licitanet' | 'pcp'
 
-/** lances: a máquina já envia lances nesse portal (nos outros, o programa acompanha a sala e a classificação). */
-export const PORTAIS: Record<Portal, { nome: string; disponivel: boolean; lances: boolean }> = {
+/** lances: a máquina envia lances nesse portal; aposPrimeiro: só depois do primeiro lance manual de cada item. */
+export const PORTAIS: Record<Portal, { nome: string; disponivel: boolean; lances: boolean; aposPrimeiro?: boolean }> = {
   comprasgov: { nome: 'Compras.gov.br', disponivel: true, lances: true },
-  bll: { nome: 'BLL Compras', disponivel: true, lances: false },
-  bnc: { nome: 'BNC', disponivel: true, lances: false },
-  licitanet: { nome: 'Licitanet', disponivel: true, lances: false },
-  pcp: { nome: 'Portal de Compras Públicas', disponivel: true, lances: false },
+  bll: { nome: 'BLL Compras', disponivel: true, lances: true, aposPrimeiro: true },
+  bnc: { nome: 'BNC', disponivel: true, lances: true, aposPrimeiro: true },
+  licitanet: { nome: 'Licitanet', disponivel: true, lances: true, aposPrimeiro: true },
+  pcp: { nome: 'Portal de Compras Públicas', disponivel: true, lances: true, aposPrimeiro: true },
 }
 
 export const ROTULO_EVENTO: Record<TipoEvento, string> = {

@@ -1,7 +1,7 @@
 // LicitaForce Pregão ao Vivo — processo principal.
 // Janela principal (login no LicitaForce, sessões e eventos) + uma janela por portal, onde o usuário faz o
 // login e resolve o captcha com as próprias mãos. O programa acompanha a sala e manda os eventos ao site.
-const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, net, powerMonitor, powerSaveBlocker, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, net, powerMonitor, powerSaveBlocker, safeStorage, shell, webContents } = require('electron')
 const os = require('node:os')
 const path = require('node:path')
 const { criarNuvem } = require('./nuvem.cjs')
@@ -10,6 +10,7 @@ const { acompanharJanelas, carregamentoInterrompido } = require('./janelasPortal
 const config = require('./config.cjs')
 const comprasgov = require('./conectores/comprasgov.cjs')
 const { bll, bnc, licitanet, pcp } = require('./conectores/generico.cjs')
+const { criarAprendiz, semSegredos, nomesDosCampos } = require('./aprendizLance.cjs')
 const { criarMaquina, moeda } = require('./maquina.cjs')
 const { criarEstrategias } = require('./estrategias.cjs')
 const { criarDemo, CHAVE_DEMO, ITENS_DEMO } = require('./demo.cjs')
@@ -26,7 +27,7 @@ const { mensagemErroDeConexao } = require('./conexao.cjs')
 const { criarVigiaConexao } = require('./vigiaConexao.cjs')
 const sessaoPortal = require('./sessaoPortal.cjs')
 const tokenPortal = require('./tokenPortal.cjs')
-const PAGINA_LOGIN = /loginPortal|\/login|acesso\.gov\.br|sso\.|captcha/i
+const PAGINA_LOGIN = /loginPortal|openid-connect|\/realms\/|\/login|acesso\.gov\.br|sso\.|captcha/i
 let som = null
 let sino = null // sino do app: avisos do vigia dos pregões, os mesmos do sino do site
 
@@ -100,7 +101,7 @@ function estadoUi() {
     conta: nuvem?.org ? { org: nuvem.org } : null,
     status, sessoes: nuvem?.sessoes ?? [], recentes: recentes.slice(0, 80),
     portais: [
-      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: portalLiberado(c.id), acesso: nuvem?.estadoPortal(c.id) ?? 'indisponivel', aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, conexao: portais.get(c.id)?.conexao?.estado ?? 'ok', treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false })),
+      ...Object.values(CONECTORES).filter((c) => c.id !== 'demo').map((c) => ({ id: c.id, nome: c.nome, disponivel: portalLiberado(c.id), acesso: nuvem?.estadoPortal(c.id) ?? 'indisponivel', aberto: portais.has(c.id), logado: !!portais.get(c.id)?.logado, oculto: !!portais.get(c.id)?.oculto, conexao: portais.get(c.id)?.conexao?.estado ?? 'ok', treinamento: !!c.entradas.treinamento, soAcompanha: c.lances === false, lanceAprendido: !!c.lanceAprendido })),
       ...PORTAIS_FUTUROS.map((p) => ({ ...p, disponivel: false })),
     ],
     pendentes: nuvem?.pendentes() ?? 0,
@@ -153,12 +154,13 @@ function propostasUi() {
 function guiaUi() {
   const regs = [...portais].filter(([id]) => portalLiberado(id)).map(([, reg]) => reg)
   const itens = regs.flatMap((r) => [...r.ctx.estado.values()])
+  const ligada = [...portais].some(([id, r]) => portalLiberado(id) && [...r.ctx.estado.values()].some((it) => it.chave && estrategias?.de(id, it.chave, it.item).ligado))
   return {
     conta: !!nuvem?.org,
     portalAberto: regs.length > 0,
     portalLogado: regs.some((r) => r.logado),
     salaAberta: itens.some((it) => it.sala),
-    maquinaLigada: itens.some((it) => it.chave && estrategias?.de(CONECTORES.comprasgov.id, it.chave, it.item).ligado),
+    maquinaLigada: ligada,
   }
 }
 
@@ -266,13 +268,21 @@ function abrirPortal(idConector, ambiente = 'producao') {
   // Agente de navegador comum (alguns portais recusam o "Electron" no identificador).
   janela.webContents.setUserAgent(janela.webContents.getUserAgent().replace(/\s(Electron|licitaforce[^/]*)\/\S+/gi, ''))
   const ctx = { estado: new Map(), apis: new Map(), empresas: [] }
-  const reg = { janela, ativo: janela.webContents, logado: false, ctx, parar: null, ambiente, oculto: false, mostradoPeloUsuario: false, vistoParticipacoes: 0, conexao: criarVigiaConexao() }
+  const aprende = !!conector.lanceAprendido
+  if (aprende) { ctx.aprendiz = criarAprendiz(); ctx.chavesPagina = new Map(); ctx.chavesVistas = new Map() }
+  const reg = { janela, ativo: janela.webContents, logado: false, ctx, parar: null, ambiente, oculto: false, mostradoPeloUsuario: false, vistoParticipacoes: 0, conexao: criarVigiaConexao({ relogio: idConector === 'comprasgov' }) }
   portais.set(idConector, reg)
   const amostrar = criarAmostrador(path.join(app.getPath('userData'), 'descoberta', idConector))
 
   // Escondida, a janela volta sozinha quando o portal pede o usuário (login de novo, captcha, gov.br).
   // O portal é uma SPA: a ida ao login pode ser só uma troca de rota (did-navigate-in-page), sem recarregar.
   const pediuLogin = (_e, url) => {
+    // Nos portais em que o login não pode ser conferido na página, voltar à tela de login encerra a sessão.
+    if (aprende && reg.logado && conector.paginaDoPortal(url) && PAGINA_LOGIN.test(url)) {
+      reg.logado = false
+      ctx.aprendiz.esquecer()
+      atualizarUi()
+    }
     if (reg.oculto && PAGINA_LOGIN.test(url)) {
       const ligados = [...ctx.estado.values()].filter((it) => it.chave && estrategias.de(idConector, it.chave, it.item).ligado).length
       anotarConta({ tipo: 'portal_login', nivel: ligados ? 'erro' : 'info', portal: idConector,
@@ -312,7 +322,37 @@ function abrirPortal(idConector, ambiente = 'producao') {
         esconderPortal(idConector)
         atualizarUi()
       }
+      if (aprende) conferirAprendizado(idConector, reg)
     },
+    ...(aprende ? {
+      aoEnvio: (janelaId, pedido) => {
+        // O login (que leva a senha) nunca é observado.
+        if (PAGINA_LOGIN.test(pedido.url) || /senha|password/i.test(String(pedido.corpo ?? ''))) return false
+        ctx.janela = janelaId
+        const chave = conector.chaveDaJanela(ctx)
+        const visto = ctx.aprendiz.observar(pedido, { chave, janela: janelaId, estado: ctx.estado })
+        if (config.descoberta && chave) amostrar(visto ? { tipo: 'envio_lance', url: pedido.url, corpo: semSegredos(visto) } : { tipo: 'envio', url: pedido.url, corpo: nomesDosCampos(pedido) })
+        return ctx.aprendiz.esperando(janelaId, pedido.id)
+      },
+      aoRespostaEnvio: (janelaId, id, codigo, corpo) => {
+        ctx.aprendiz.respondeu(janelaId, id, codigo, corpo)
+        conferirAprendizado(idConector, reg)
+      },
+      aoPagina: (janelaId, url, mesmaPagina) => {
+        const chave = conector.chaveDaUrl(url)
+        if (chave) ctx.chavesPagina.set(janelaId, chave)
+        else if (!mesmaPagina) { ctx.chavesPagina.delete(janelaId); ctx.chavesVistas.delete(janelaId) }
+        if (!mesmaPagina && janelaId === reg.ativo?.id) reg.conexao.navegou()
+      },
+      // BLL e BNC: o número do edital está no título da página (o endereço traz um código que muda a cada acesso).
+      aoTitulo: (janelaId, titulo) => { const chave = conector.chaveDoTitulo(titulo); if (chave) ctx.chavesPagina.set(janelaId, chave) },
+      aoFechada: (janelaId) => {
+        ctx.aprendiz.esquecer(janelaId); ctx.chavesPagina.delete(janelaId); ctx.chavesVistas.delete(janelaId)
+        // Sala aberta num popup que fechou: volta a olhar a janela principal do portal.
+        if (!janela.isDestroyed() && (!reg.ativo || reg.ativo.isDestroyed())) reg.ativo = janela.webContents
+        reg.conexao.navegou()
+      },
+    } : {}),
     aoLogin: () => reg.reconhecerLogin(),
     // Nos portais em fase de acompanhamento, a sessão nasce com o primeiro evento da sala (não a cada processo aberto).
     aoChave: (chave) => { if (!conector.sessaoSoComEventos) comecar(conector, chave).catch((e) => falha(e)) },
@@ -345,6 +385,26 @@ function abrirPortal(idConector, ambiente = 'producao') {
   janela.on('closed', () => { clearTimeout(reg.timerLista); clearTimeout(reg.salaAbrindo?.timer); reg.parar?.(); portais.delete(idConector); atualizarUi() })
   carregar(reg, conector.entradas[ambiente] ?? conector.entradas.producao)
   atualizarUi()
+}
+
+/** O lance que o usuário deu à mão apareceu na sala: a máquina já sabe enviar naquele item. */
+function conferirAprendizado(idConector, reg) {
+  for (const a of reg.ctx.aprendiz.conferir(reg.ctx.estado)) {
+    const nome = CONECTORES[idConector].nome
+    const texto = `Seu lance de ${moeda(a.valor)} no item ${a.item} foi confirmado na sala do ${nome}. A máquina já pode dar os próximos lances deste item.`
+    anotarConta({ tipo: 'lance_aprendido', nivel: 'info', portal: idConector, chave: a.chave, item: a.item, texto })
+    recentes.unshift({ tipo: 'aviso', item: a.item, autor: 'Máquina de lances', texto, quando: new Date().toISOString(), cita_cliente: false, prazo: null, sessao: tituloGuardado(idConector, a.chave) ?? CONECTORES[idConector].tituloDaChave(a.chave) })
+    recentes.splice(200)
+    if (Notification.isSupported()) new Notification({ silent: true, title: `${nome}: item ${a.item} pronto`, body: texto, icon: icone }).show()
+    avaliar(idConector); atualizarUi()
+  }
+}
+
+/** Janela que dá o lance: nos portais em que ele é aprendido, a mesma em que o usuário deu o primeiro. */
+function janelaDoLance(idConector, reg, chave, item) {
+  const m = reg.ctx.aprendiz?.modelo(chave, item)
+  if (m) { const wc = webContents.fromId(m.janela); return wc && !wc.isDestroyed() ? wc : null }
+  return reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
 }
 
 /** O portal recusou a sessão (401): guarda a marca do token recusado para não reconhecê-lo de novo. */
@@ -431,7 +491,8 @@ function vigiarConexao() {
       reg.conexao.recarregou(agora)
       registrar('conexao', id, 'recarregando a janela do portal, tentativa', reg.conexao.tentativas)
       const wc = reg.ativo && !reg.ativo.isDestroyed() && CONECTORES[id].paginaDoPortal?.(reg.ativo.getURL()) ? reg.ativo : reg.janela.webContents
-      try { wc.reload() } catch (e) { registrar('conexao', e) }
+      // Recarrega pelo endereço nos outros portais: um reload comum poderia repetir o envio de um formulário.
+      try { if (CONECTORES[id].lanceAprendido) wc.loadURL(wc.getURL()).catch((e) => { if (!carregamentoInterrompido(e)) registrar('conexao', id, e) }); else wc.reload() } catch (e) { registrar('conexao', e) }
       // Três tentativas sem voltar: avisa o usuário (a máquina não dá lance sem a sala).
       if (reg.conexao.tentativas >= 3 && !reg.avisouSemSinal) {
         reg.avisouSemSinal = true
@@ -519,12 +580,13 @@ function anunciarSala(idConector, chave) {
   reg.anunciadas.add(chave)
   if (reg.salaAbrindo?.chave === chave) { clearTimeout(reg.salaAbrindo.timer); reg.salaAbrindo = null }
   // Sala reconhecida: a janela do portal sai da frente (o usuário configura tudo aqui).
-  if (reg.logado && !reg.mostradoPeloUsuario && !reg.oculto) esconderPortal(idConector)
+  // Onde o primeiro lance é dado à mão, a janela do portal continua à vista e com o foco.
+  if (reg.logado && !reg.mostradoPeloUsuario && !reg.oculto && !conector.lanceAprendido) esconderPortal(idConector)
   const titulo = tituloGuardado(idConector, chave) ?? conector.tituloDaChave(chave)
   if (Notification.isSupported()) new Notification({ silent: true, title: 'Sala de disputa reconhecida', body: `${titulo}
 Os itens já estão na máquina de lances do Pregão ao Vivo.`, icon: icone }).show()
   enviarUi('tocar', { forte: false })
-  if (principal && !principal.isDestroyed()) { principal.show(); principal.focus() }
+  if (!conector.lanceAprendido && principal && !principal.isDestroyed()) { principal.show(); principal.focus() }
   atualizarUi()
   enviarUi('irParaDisputa', { portal: idConector, chave })
 }
@@ -883,7 +945,7 @@ async function lerItensMonitorados(p, conta, chaveCursor, anterior, wc, reg, ago
 }
 
 // ---------- máquina de lances (ciclo em maquina.cjs) ----------
-function registrarLance({ titulo, item, chave, valor, enviado, texto }) {
+function registrarLance({ portal = 'comprasgov', titulo, item, chave, valor, enviado, texto }) {
   if (chave === CHAVE_DEMO) {
     demo?.aplicarLance(item, valor)
     texto = `Demonstração: a máquina deu lance de ${moeda(valor)} no item ${item}.`
@@ -896,7 +958,7 @@ function registrarLance({ titulo, item, chave, valor, enviado, texto }) {
   recentes.splice(200)
   if (!enviado) registrar('maquina', chave, item, texto)
   // Lance de verdade também vai para a linha do tempo no LicitaForce.
-  const s = enviado ? nuvem?.sessaoPorChave('comprasgov', chave) : null
+  const s = enviado ? nuvem?.sessaoPorChave(portal, chave) : null
   if (s && s.situacao === 'acompanhando') {
     nuvem.enfileirar(s.id, [{ tipo: 'lance', item, autor: 'Máquina de lances', texto: `Lance enviado pela máquina: ${moeda(valor)}`, quando: e.quando, prazo: null, cita_cliente: false,
       impressao: require('node:crypto').createHash('sha1').update(`maquina|${chave}|${item}|${valor}|${e.quando}`).digest('hex') }])
@@ -1019,6 +1081,13 @@ function registrarIpc() {
     if (!reg) throw new Error('Abra o portal primeiro.')
     reg.mostradoPeloUsuario = false
     esconderPortal(String(id), true)
+  })
+  // Amostras do que as salas mandaram (só neste computador), para o cliente enviar ao suporte se quiser.
+  ipcMain.handle('abrirAmostras', async () => {
+    const pasta = path.join(app.getPath('userData'), 'descoberta')
+    require('node:fs').mkdirSync(pasta, { recursive: true })
+    const erro = await shell.openPath(pasta)
+    if (erro) throw new Error('Não foi possível abrir a pasta das amostras.')
   })
   ipcMain.handle('ocultarPortal', (_e, ligado) => { estrategias.definirOcultarPortal(ligado !== false); atualizarUi() })
   ipcMain.handle('abrirSala', (_e, { portal, chave }) => {
@@ -1182,21 +1251,24 @@ app.whenReady().then(async () => {
   setInterval(() => void som.atualizar(), 10 * 60_000)
   maquina = criarMaquina({
     estrategias,
-    executar: (idPortal, codigo) => {
+    executar: (idPortal, codigo, { chave, item } = {}) => {
       // Segunda barreira, imediatamente antes de qualquer envio já agendado pelo motor.
       if (!portalLiberado(idPortal)) return Promise.resolve({ ok: false, status: 0, mensagem: 'O portal não está liberado para esta conta.' })
       const reg = portais.get(idPortal)
       if (!reg || reg.janela.isDestroyed()) return Promise.resolve({ ok: false, status: 0, mensagem: 'A janela do portal está fechada.' })
-      const alvo = reg.ativo && !reg.ativo.isDestroyed() ? reg.ativo : reg.janela.webContents
+      const alvo = janelaDoLance(idPortal, reg, chave, item)
+      if (!alvo) return Promise.resolve({ ok: false, status: 0, mensagem: 'A janela da sala está fechada.' })
       return alvo.executeJavaScript(codigo, true)
     },
-    validarSessao: async (idPortal, chave) => {
+    validarSessao: async (idPortal, chave, item) => {
       if (!portalLiberado(idPortal)) return false
       if (!nuvem.org || estrategias.conta !== nuvem.org.id || !estrategias.temAjuste) return false
       const reg = portais.get(idPortal), sessao = nuvem?.sessaoPorChave(idPortal, chave)
       if (!reg?.logado || !sessao || sessao.situacao !== 'acompanhando') return false
-      const wc = reg.ativo
+      const wc = CONECTORES[idPortal].lanceAprendido ? janelaDoLance(idPortal, reg, chave, item) : reg.ativo
       if (!wc || wc.isDestroyed() || !CONECTORES[idPortal].paginaDoPortal?.(wc.getURL())) return false
+      // Sala no mesmo endereço em que o lance manual foi dado, e fora da tela de login.
+      if (CONECTORES[idPortal].lanceAprendido) return !wc.isLoading() && !PAGINA_LOGIN.test(wc.getURL()) && (reg.ctx.chavesPagina.get(wc.id) ?? chave) === chave
       const presente = await wc.executeJavaScript("Boolean(sessionStorage.getItem('accessToken'))")
       if (!presente) {
         reg.logado = false

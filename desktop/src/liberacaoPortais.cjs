@@ -2,16 +2,16 @@
 const IDS_PORTAIS = Object.freeze(['comprasgov', 'bll', 'bnc', 'licitanet', 'pcp'])
 const VALIDADE_MS = 150_000
 const ENTITLEMENT_KEY = 'recurso-pav-portal-'
-const PADRAO_SEM_REGRA = Object.freeze({ comprasgov: 'liberado' })
+const PADRAO_SEM_REGRA = Object.freeze(Object.fromEntries(IDS_PORTAIS.map((id) => [id, 'liberado'])))
 const CONFIRMACAO_PORTAIS = 'Não foi possível confirmar a liberação do portal. Confira a conexão e tente de novo.'
 
 function estadoPortalDaConta(estados, id) {
   if (!IDS_PORTAIS.includes(id) || !estados) return 'oculto'
   if (estados['pregao-ao-vivo'] !== 'liberado') return 'oculto'
   const chave = ENTITLEMENT_KEY + id
-  // Sem regra no Master: só o Compras.gov.br segue liberado; os outros portais ficam "em breve" (aparecem, sem abrir)
-  // até o Master liberar por plano ou por cliente em Funcionalidades.
-  if (!Object.prototype.hasOwnProperty.call(estados, chave)) return PADRAO_SEM_REGRA[id] ?? 'em_breve'
+  // Sem regra no Master: todos os portais liberados. O Master pode pôr "em breve" ou ocultar cada um, por plano ou
+  // por cliente, em Funcionalidades.
+  if (!Object.prototype.hasOwnProperty.call(estados, chave)) return PADRAO_SEM_REGRA[id] ?? 'oculto'
   const valor = estados[chave]
   return valor === 'liberado' || valor === 'em_breve' ? valor : 'oculto'
 }
