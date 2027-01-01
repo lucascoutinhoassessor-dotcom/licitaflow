@@ -143,6 +143,16 @@ class Publicacao(unittest.TestCase):
         m.gravar_dia(d)
         self.assertEqual(m.publicar_empresas(['2026-10'], date(2026, 12, 11))['pulados'], ['2026-10'])
 
+    def test_dia_primeiro_nao_falha_por_falta_do_mes_novo(self):
+        from unittest.mock import patch
+        for hoje, esperado in ((date(2027, 1, 1), ['2026-12']), (date(2027, 1, 2), ['2026-12', '2027-01'])):
+            with patch.object(m, 'hoje_brt', return_value=hoje), patch.object(m, 'coletar', return_value=[]), \
+                 patch.object(m, 'dias_ausentes', return_value=[]), patch.object(m, 'baixar_itens_seges', return_value=[]), \
+                 patch.object(m, 'publicar', return_value={}), \
+                 patch.object(m, 'publicar_empresas', return_value={'pulados': []}) as empresas:
+                m.diario()
+            self.assertEqual(empresas.call_args.args[0], esperado)
+
     def test_meses_fechados_ficam_e_abertos_sao_refeitos(self):
         m.MESES_SAIDA.mkdir(parents=True)
         for mes in m.meses_entre(date(2024, 1, 1), date(2026, 10, 1)):

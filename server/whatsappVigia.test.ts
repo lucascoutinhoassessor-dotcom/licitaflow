@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cifrar } from './asaas.js'
+import { garantirWebhookDireto } from './whatsappDireto.mjs'
 import { conferirConexao, silencioMaximo, vigiarWhatsapp } from './whatsappVigia.mjs'
 
 const env = { SUPABASE_SERVICE_ROLE_KEY: 'servico-de-teste' }
@@ -86,6 +87,26 @@ describe('vigia do WhatsApp', () => {
     const e = evolution({ viva: false, erroGrupo: 'forbidden' })
     expect(await conferirConexao(cfg, [G], { fetcher: e.f, esperar })).toEqual({ situacao: 'ok' })
     expect(e.mexeu()).toBe(false)
+  })
+  it('conexão viva, mas o site deixou de receber as mensagens: religa a entrega e os grupos', async () => {
+    const b = banco(ha(20)), e = evolution()
+    const gravados: Record<string, unknown>[] = []
+    const f = (async (url: string, op: { method?: string; body?: string } = {}) => {
+      const rota = new URL(url).pathname
+      if (op.method === 'POST' && /\/(webhook|settings)\/set\//.test(rota)) { gravados.push(JSON.parse(op.body!)); return json({}) }
+      if (rota.startsWith('/webhook/find/')) return json({ enabled: false, url: '' })
+      if (rota.startsWith('/settings/find/')) return json({ groupsIgnore: true })
+      return (e.f as unknown as (u: string, o: object) => Promise<Response>)(url, op)
+    }) as unknown as typeof fetch
+    const garantirEntrega = (c: never) => garantirWebhookDireto(c, { servico: 's', fetcher: f })
+    const r = await vigiarWhatsapp({ token: 'a'.repeat(40), chamar: b.chamar, env, fetcher: f, agora: () => TARDE, esperar, registrar: () => undefined, garantirEntrega } as never)
+    expect(r).toEqual({ situacao: 'ok', silencio: false })
+    expect(gravados).toMatchObject([{ webhook: { enabled: true, events: ['MESSAGES_UPSERT'] } }, { groupsIgnore: false }])
+  })
+  it('falha ao conferir a entrega não derruba o vigia', async () => {
+    const garantirEntrega = async () => { throw new Error('fora') }
+    const r = await vigiarWhatsapp({ token: 'a'.repeat(40), chamar: banco(ha(20)).chamar, env, fetcher: evolution().f, agora: () => TARDE, esperar, registrar: () => undefined, garantirEntrega } as never)
+    expect(r.situacao).toBe('ok')
   })
   it('servidor no computador da pessoa não é mexido', async () => {
     const e = evolution({ viva: false })

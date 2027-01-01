@@ -12,7 +12,7 @@ sys.path.insert(0, str(scripts))
 spec = spec_from_file_location('seg_mercado_artefatos', scripts / 'coletar-candidata-homologadas.py')
 modulo = module_from_spec(spec)
 spec.loader.exec_module(modulo)
-coletar = modulo.coletar
+coletar_janela = modulo.coletar_janela
 
 def calcular(payload, hoje, cache):
     inicio = date.fromisoformat(payload['de'])
@@ -20,8 +20,7 @@ def calcular(payload, hoje, cache):
         raise ValueError('intervalo')
     if (hoje.year*12+hoje.month)-(inicio.year*12+inicio.month) > 1:
         raise ValueError('intervalo')
-    meses = sorted({str(inicio)[:7],str(hoje)[:7]})
-    return coletar(meses,str(inicio),str(hoje),cache)
+    return coletar_janela(str(inicio),str(hoje),cache)
 
 class handler(BaseHTTPRequestHandler):
     def responder(self, status, corpo):

@@ -10,6 +10,9 @@ ORIGEM='https://repositorio.dados.gov.br/seges/comprasgov/pncp'
 TIPOS=('item_resultado','compra')
 MAX_BYTES=24*1024*1024
 
+class SemPartes(ValueError):
+    """A fonte respondeu, mas não há resultado verificado no recorte."""
+
 class SemRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
@@ -74,14 +77,45 @@ def coletar(meses,de,ate,cache,baixador=baixar):
         y=baixador(cache,m,'compra')
         if y is None:raise ValueError('Partição sem arquivo de compras para reconciliar')
         resultados.append(x);compras.append(y)
-    if not resultados:raise ValueError('Nenhuma partição oficial disponível')
+    if not resultados:raise SemPartes('Nenhuma partição oficial disponível')
     p=reconcile(resultados,de,ate,compras)
     if p['national_coverage_proved'] or not p['days'] or len(p['days'])!=len(p['daily_indicators']):
-        raise ValueError('Recorte sem pares verificados')
+        raise SemPartes('Recorte sem pares verificados')
     return {'panorama':{'versao':1,'escopo':'parcial','dias':p['days'],
                        'reconciliacao':{'fonte':'SEGES/PNCP','de':de,'ate':ate,
                                         'resultados':p['archives'],'compras':p['purchase_archives']}},
             'indicadores':{'versao':1,'dias':p['daily_indicators']}}
+
+def mes_anterior(m):
+    a,n=map(int,particao(m))
+    return f'{a-1}-12' if n==1 else f'{a}-{n-1:02d}'
+
+def coletar_janela(de,ate,cache,baixador=baixar):
+    """Recorte do mês anterior até hoje. Cada mês é sempre montado com os MESMOS arquivos: o do próprio mês e o do
+    anterior, onde ficam as compras publicadas antes e homologadas depois (cerca de 2/3 do mês). Ler só os arquivos
+    da janela fazia os números do mês encolherem na virada, e a validação recusava a carga o mês inteiro."""
+    ini,fim=date.fromisoformat(de),date.fromisoformat(ate)
+    meses=[f'{n//12}-{n%12+1:02d}' for n in range(ini.year*12+ini.month-1,fim.year*12+fim.month)]
+    if not 1<=len(meses)<=2:raise ValueError('Período incremental inválido')
+    lidos={}
+    def uma_vez(c,m,t):
+        if (m,t) not in lidos:lidos[m,t]=baixador(c,m,t)
+        return lidos[m,t]
+    dias,indicadores,resultados,compras=[],[],[],[]
+    for i,m in enumerate(meses):
+        ultimo=fim if i==len(meses)-1 else date.fromisoformat(meses[i+1]+'-01')-timedelta(1)
+        # Sem o arquivo do mês anterior o número sairia menor do que o real: melhor manter a versão ativa.
+        if uma_vez(cache,mes_anterior(m),'item_resultado') is None:raise ValueError('Partição anterior ausente')
+        try:r=coletar([mes_anterior(m),m],max(de,m+'-01'),str(ultimo),cache,uma_vez)
+        except SemPartes:
+            if i==0:raise
+            continue   # começo do mês: ainda sem resultado publicado
+        p=r['panorama'];dias+=p['dias'];indicadores+=r['indicadores']['dias']
+        for alvo,k in ((resultados,'resultados'),(compras,'compras')):
+            alvo+=[h for h in p['reconciliacao'][k] if h not in alvo]
+    return {'panorama':{'versao':1,'escopo':'parcial','dias':dias,
+                       'reconciliacao':{'fonte':'SEGES/PNCP','de':de,'ate':ate,'resultados':resultados,'compras':compras}},
+            'indicadores':{'versao':1,'dias':indicadores}}
 
 if __name__=='__main__':
     p=argparse.ArgumentParser()

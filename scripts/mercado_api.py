@@ -570,7 +570,8 @@ def diario() -> None:
     pasta = Path(os.environ.get('MERCADO_ITENS_CACHE', '/tmp/compra-item-seges'))
     itens = baixar_itens_seges(meses_para_catalogo(date.fromisoformat(meses[0] + '-01'), hoje), pasta)
     print(json.dumps(publicar(hoje, itens, meses), ensure_ascii=False))
-    empresas = publicar_empresas(meses, hoje)
+    # No dia 1º o mês novo ainda não tem nenhum dia fechado: não há índice a montar, e isso não é falha.
+    empresas = publicar_empresas([m for m in meses if f'{m}-01' < hoje.isoformat()], hoje)
     print(json.dumps(empresas, ensure_ascii=False))
     if empresas['pulados']:
         raise RuntimeError('Índice de empresas incompleto')

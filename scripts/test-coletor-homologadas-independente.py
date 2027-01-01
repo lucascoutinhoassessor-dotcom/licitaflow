@@ -26,4 +26,27 @@ class Coleta(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    with self.assertRaisesRegex(ValueError,'sem arquivo de compras'):
     m.coletar(['2026-11'],'2026-11-01','2026-11-20',d,lambda _c,_m,t:'res.zip' if t=='item_resultado' else None)
+ def janela(self,de,ate,ausentes=(),vazios=()):
+  baixados=[];chamadas=[]
+  def baixador(_c,m,t):
+   baixados.append((m,t));return None if m in ausentes else f'{m}-{t}'
+  def reconcile(res,ini,fim,compras):
+   chamadas.append((res,ini,fim))
+   dias=[] if ini[:7] in vazios else [{'day':ini}]
+   return {'national_coverage_proved':False,'days':dias,'daily_indicators':dias,'archives':list(res),'purchase_archives':list(compras)}
+  with patch.object(m,'reconcile',side_effect=reconcile):return m.coletar_janela(de,ate,'x',baixador),baixados,chamadas
+ def test_virada_do_mes_usa_os_mesmos_arquivos(self):
+  _,_,antes=self.janela('2026-11-01','2026-12-31')
+  r,baixados,depois=self.janela('2026-12-01','2027-01-10')
+  dez=['2026-11-item_resultado','2026-12-item_resultado']
+  self.assertEqual(antes[1],(dez,'2026-12-01','2026-12-31'))
+  self.assertEqual(depois[0],antes[1])
+  self.assertEqual([d['day'] for d in r['panorama']['dias']],['2026-12-01','2027-01-01'])
+  self.assertEqual(len(r['panorama']['reconciliacao']['resultados']),3)
+  self.assertEqual(len(baixados),len(set(baixados)))
+ def test_dia_primeiro_sem_arquivo_nem_resultado_do_mes_novo(self):
+  r,_,_=self.janela('2026-12-01','2027-01-01',ausentes=('2027-01',),vazios=('2027-01',))
+  self.assertEqual([d['day'] for d in r['panorama']['dias']],['2026-12-01'])
+ def test_arquivo_anterior_ausente_nao_publica_numero_menor(self):
+  with self.assertRaisesRegex(ValueError,'anterior ausente'):self.janela('2026-12-01','2027-01-10',ausentes=('2026-11',))
 if __name__=='__main__':unittest.main()

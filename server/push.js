@@ -52,6 +52,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
     const anon = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY
     const servico = env.SUPABASE_SERVICE_ROLE_KEY
     if (!base || !anon || !servico) return res.status(503).json({ error: 'Configuração Supabase ausente no servidor' })
+    const garantirEntrega = async (cfg) => (await import('./whatsappDireto.mjs')).garantirWebhookDireto(cfg, { servico, fetcher })
     const token = req.headers.authorization
 
     async function chamar(path, options = {}, comServico = true) {
@@ -255,7 +256,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
         const coleta = String(req.headers['x-coleta'] ?? '')
         if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
         try {
-          return res.status(200).json(await vigiarWhatsapp({ token: coleta, chamar, env, fetcher }))
+          return res.status(200).json(await vigiarWhatsapp({ token: coleta, chamar, env, fetcher, garantirEntrega }))
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível conferir o WhatsApp' })
         }
@@ -267,7 +268,7 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
         if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
         try {
           const [cargas] = await Promise.all([vigiarCargas({ token: coleta, chamar, env, fetcher }),
-            vigiarWhatsapp({ token: coleta, chamar, env, fetcher }).catch((e) => console.warn('WhatsApp vigia:', e.name)),
+            vigiarWhatsapp({ token: coleta, chamar, env, fetcher, garantirEntrega }).catch((e) => console.warn('WhatsApp vigia:', e.name)),
             vigiarSaude({ token: coleta, chamar, env, fetcher }).catch((e) => console.warn('Saúde vigia:', e.name, e.status ?? ''))])
           return res.status(200).json(cargas)
         } catch (e) {
