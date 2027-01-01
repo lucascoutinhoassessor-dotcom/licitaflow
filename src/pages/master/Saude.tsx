@@ -13,6 +13,8 @@ import { Aviso, Badge, Button, CabecalhoPagina, Card, Carregando, Input } from '
 const ICONE: Record<EstadoItem, typeof CheckCircle2> = { ok: CheckCircle2, atencao: AlertTriangle, falha: XCircle }
 const COR: Record<EstadoItem, string> = { ok: 'text-emerald-600 dark:text-emerald-400', atencao: 'text-amber-600 dark:text-amber-400', falha: 'text-rose-600 dark:text-rose-400' }
 
+const SEM_CONFIG: ConfigSaude = { tabela: false, chave: null, autocorrecao: false, ref: null, verificado_em: null, corrigido_em: null, correcao: null, faltas: [] }
+
 /** Master → Saúde do sistema: confere banco e configurações e corrige sozinho o que for seguro. */
 export default function Saude() {
   const qc = useQueryClient()
@@ -47,6 +49,8 @@ export default function Saude() {
     />
     {q.isLoading && <Carregando />}
     {q.isError && <Aviso>{(q.error as Error).message}</Aviso>}
+    {/* Mesmo sem diagnóstico, dá para cadastrar a chave: ela pode ser justamente o que falta para a verificação funcionar. */}
+    {q.isError && !d && <div className="mt-5"><ChaveECorrecao config={SEM_CONFIG} ocupado={ocupado} executar={executar} /></div>}
     {d && config && <div className="space-y-5">
       <Card className={cn('flex flex-wrap items-center gap-4 p-5', tudoOk ? 'border-emerald-500/40' : d.resumo.falhas ? 'border-rose-500/40' : 'border-amber-500/40')}>
         <HeartPulse className={cn('h-10 w-10 shrink-0', tudoOk ? 'text-emerald-500' : d.resumo.falhas ? 'text-rose-500' : 'text-amber-500')} />
@@ -184,17 +188,18 @@ function ChaveECorrecao({ config, ocupado, executar }: { config: ConfigSaude; oc
         {config.chave.origem === 'painel' && <Button tamanho="sm" variante="fantasma" carregando={ocupado === 'saude_remover_chave'} onClick={() => confirm('Remover a chave? A correção automática será desligada.') && void executar('saude_remover_chave', {}, () => 'Chave removida.')}>Remover</Button>}
       </div>}
     {config.chave?.recusada && <div className="mb-4"><Aviso>O Supabase recusou esta chave: ela venceu ou foi revogada. A correção automática fica parada até você colar uma nova abaixo. Ela substitui a atual.</Aviso></div>}
-    {(!config.chave || config.chave.recusada) && <form onSubmit={salvar} className="mb-4 space-y-2">
+    <form onSubmit={salvar} className="mb-4 space-y-2">
+        {config.chave && <p className="text-sm font-medium">Trocar a chave</p>}
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Abra <a className="text-primary hover:underline" href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener noreferrer">supabase.com → Account → Access Tokens</a> com a conta dona do projeto.</li>
           <li>Clique em <b>Generate new token</b>, dê o nome "LicitaForce saúde" e copie.</li>
-          <li>Cole aqui. A chave é conferida no Supabase, guardada cifrada e nunca volta para a tela.</li>
+          <li>Cole aqui. A chave é conferida no Supabase, guardada cifrada e nunca volta para a tela.{config.chave ? ' Ela substitui a atual.' : ''}</li>
         </ol>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input type="password" autoComplete="off" placeholder="sbp_…" value={token} onChange={(e) => setToken(e.target.value)} aria-label="Chave de acesso do Supabase" />
           <Button type="submit" disabled={!token.trim()} carregando={ocupado === 'saude_salvar_chave'}>Salvar chave</Button>
         </div>
-      </form>}
+      </form>
     <label className={cn('flex items-start gap-3 rounded-xl border p-3', !config.chave && 'opacity-60')}>
       <input type="checkbox" role="switch" className="mt-1 h-4 w-4" disabled={!config.chave || !config.tabela || ocupado === 'saude_autocorrecao'} checked={config.autocorrecao}
         onChange={(e) => void executar('saude_autocorrecao', { ligar: e.target.checked }, (r) => (r.config?.autocorrecao ? 'Correção automática ligada.' : 'Correção automática desligada.'))} />
