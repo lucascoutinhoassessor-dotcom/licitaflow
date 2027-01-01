@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { confirmou, contemSegredo, conversarComAgente, FERRAMENTAS_WHATSAPP, limparResposta, motivoDaFalha, mandou, ocultarPessoais, responderSemIA, conferirPergunta, garantirAcao, intervaloPedido, lerDigitalizados, trechosDoEdital } from './centralAgente.mjs'
-import { filtrosCatalogo } from './centralFiltrosCatalogo.mjs'
+import { comNovaTentativa, filtrosCatalogo, termoDasPalavras } from './centralFiltrosCatalogo.mjs'
+import { montarFiltros } from './turso.js'
 import { abrirMensagem } from './whatsappDireto.mjs'
 
 const ctx = () => ({ agora: Date.now(), pergunta: 'oi', interacao: 'i1', estado: { msgs: [], itens: [], seq: 0, pendente: null }, perfil: {}, assuntos: new Set(),
@@ -44,6 +45,32 @@ describe('conversa da Consultora no WhatsApp', () => {
     expect(filtrosCatalogo(pedidos[0], new Date(agora))).toMatchObject({ aberturaDe: '2027-01-01', aberturaAte: '2027-01-31', uf: 'RJ' })
     expect(await buscar.executar({ data_inicial: '2020-01-01', data_final: '2020-01-31' }, c as never)).toHaveProperty('erro')
     expect(pedidos).toHaveLength(1)
+  })
+  it('busca pelo perfil com muitas palavras-chave cabe no limite da base', async () => {
+    const palavras = Array.from({ length: 10 }, (_, i) => `manutenção preventiva e corretiva de máquina ${i}`)
+    expect(() => montarFiltros(filtrosCatalogo({ termo: palavras.join('; ') }))).toThrow(/Filtros inválidos/)
+    const pedidos: Record<string, unknown>[] = []
+    const c = { ...ctx(), empresa: { nome: 'Acme', palavras }, pesquisar: async (f: Record<string, unknown>) => { pedidos.push(f); return { total: 0, lista: [] } } }
+    const buscar = FERRAMENTAS_WHATSAPP.find((f) => f.nome === 'buscar_oportunidades')!
+    expect(await buscar.executar({ segmento_da_empresa: true, portal: 'comprasnet' }, c as never)).toMatchObject({ total: 0 })
+    expect(pedidos[0].portal).toBe('comprasnet')
+    expect(() => montarFiltros(filtrosCatalogo(pedidos[0]))).not.toThrow()
+    expect(termoDasPalavras(['a'.repeat(301), 'toner', 'papel'])).toBe('toner; papel')
+    await buscar.executar({ valor_minimo: 10, valor_maximo: 5 }, c as never)
+    expect(pedidos[1]).toMatchObject({ min: 5, max: 10 })
+    // Filtro recusado não é "instabilidade".
+    expect(await buscar.executar({ termo: 'de' }, { ...c, pesquisar: async () => ({ filtro_invalido: true }) } as never)).toHaveProperty('erro')
+  })
+  it('falha passageira da base ganha uma segunda tentativa; as outras não', async () => {
+    const falhar = (vezes: number) => { let n = 0; return { f: async () => { if (++n <= vezes) throw new Error('502'); return 'ok' }, total: () => n } }
+    const a = falhar(1), b = falhar(2), d = falhar(1), e = falhar(1)
+    expect(await comNovaTentativa(a.f, { pausa: 0 })).toBe('ok')
+    await expect(comNovaTentativa(b.f, { pausa: 0 })).rejects.toThrow('502')
+    expect(b.total()).toBe(2)
+    await expect(comNovaTentativa(d.f, { pausa: 0, repetir: () => false })).rejects.toThrow()
+    let t = 0
+    await expect(comNovaTentativa(e.f, { pausa: 0, agora: () => (t += 20_000) })).rejects.toThrow()
+    expect([d.total(), e.total()]).toEqual([1, 1])
   })
   it('nunca inclui uma licitação diferente da que a pessoa leu', async () => {
     const it_ = (k: number, objeto: string, valor: number) => ({ ref: 'O' + k, controle: `0039445200010${k}-1-02650${k}/2026`, objeto, orgao: 'Órgão ' + k, valor })

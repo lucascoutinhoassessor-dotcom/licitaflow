@@ -3,6 +3,24 @@ const soma = (d, dias) => { const n = new Date(d); n.setUTCDate(n.getUTCDate() +
 const brasilia = 'America/Sao_Paulo'
 const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 const informatica = /^(?:(?:produtos|equipamentos|suprimentos|materiais) de )?informatica$/
+/** Palavras-chave da empresa num termo só. A base recusa mais de 300 letras: entram, na ordem, as que couberem. */
+export function termoDasPalavras(palavras, limite = 300) {
+  let termo = ''
+  for (const p of palavras) {
+    const novo = termo ? termo + '; ' + p : p
+    if (novo.length <= limite) termo = novo
+  }
+  return termo
+}
+/** Uma segunda chance para falha passageira da base. Filtro recusado, cota e busca demorada não se repetem. */
+export async function comNovaTentativa(buscar, { sinal, repetir = () => true, limite = 12_000, pausa = 400, agora = Date.now } = {}) {
+  const inicio = agora()
+  try { return await buscar() } catch (e) {
+    if (sinal?.aborted || !repetir(e) || agora() - inicio > limite) throw e
+    await new Promise((r) => setTimeout(r, pausa))
+    return buscar()
+  }
+}
 export function filtrosCatalogo(f, agora = new Date()) {
   // A tela usa as fronteiras dos dias de Brasília para abertura / fim de propostas.
   const hoje = new Date(agora.toLocaleDateString('sv-SE', { timeZone: brasilia }) + 'T12:00:00Z')

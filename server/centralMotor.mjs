@@ -6,6 +6,8 @@ import { conversarIA } from './iaCliente.js'
 import {credencialGratuitaValida, criarPlanejamentoGratuito, planoPrecoDireto} from './centralCotaGratuita.mjs'
 import { buscarCompras, filtrarLinhas, lerFiltrosPreco, linhaDeCompra, precoValido, precosPorUnidade } from './precos.js'
 import { pesquisarCentralCatalogo } from './centralCatalogo.mjs'
+import { comNovaTentativa, termoDasPalavras } from './centralFiltrosCatalogo.mjs'
+import { CotaTurso, FiltroInvalido } from './turso.js'
 import { comHostAlternativoPncp } from './pncpHost.js'
 import { executarOrquestrador, planejarComSdk, projetarMemoriaDuravel } from './centralOrquestrador.mjs'
 
@@ -68,9 +70,10 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
       if(args.termo===SEGMENTO){
         palavras=await lerPalavras()
         if(!palavras.length)return {indisponivel:true}
-        f={...args,termo:palavras.join('; ')}
+        f={...args,termo:termoDasPalavras(palavras)}
       }
-      const dado=await pesquisarCatalogo({a:{org_id:escopo.org,grupo},interacao:p_interacao,chamar,fetcher:comPrazo,f,agora:new Date(agora())})
+      const dado=await comNovaTentativa(()=>pesquisarCatalogo({a:{org_id:escopo.org,grupo},interacao:p_interacao,chamar,fetcher:comPrazo,f,agora:new Date(agora())}),
+        {sinal:signal,repetir:e=>!(e instanceof FiltroInvalido||e instanceof CotaTurso||e?.bloqueado)})
       if(!dado||dado.refinar||dado.indisponivel)return {indisponivel:true}
       if(Array.isArray(dado.lista))mostradas=dado.lista
       consultado ||= Array.isArray(dado.lista)&&Number.isSafeInteger(dado.total)
@@ -124,7 +127,13 @@ export function criarMotorCentral({ bancoAgentes, segredoAgentes, pesquisarCatal
         const publicas=['oportunidades','precos','pca'].filter(f=>ferramentas.includes(f))
         const consultar=f=>async args=>{
           if((!usadas.length&&!await selar(publicas))||!await consultaOk(f))return {nao_liberado:true}
-          try{const {escopo:_,...dado}=await servicos[f]({args});return dado}catch{return {indisponivel:true}}
+          try{const {escopo:_,...dado}=await servicos[f]({args});return dado}catch(e){
+            if(e instanceof FiltroInvalido)return {filtro_invalido:true}
+            // O motivo fica no registro do servidor e a etapa aparece no Master; a pergunta nunca é gravada.
+            console.warn('Consultora WhatsApp:',f,e?.name,e?.status??'',String(e?.message??'').slice(0,120))
+            await sinalIA(e instanceof CotaTurso||e?.bloqueado?'busca_limite':'busca_falhou')
+            return {indisponivel:true}
+          }
         }
         const inicioIA=Date.now()
         const ctx={escopo,interacao:p_interacao,pergunta,agora:agora(),estado:memoria.estado,perfil:memoria.perfil,assuntos:new Set(),
