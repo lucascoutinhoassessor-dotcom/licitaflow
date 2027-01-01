@@ -14,7 +14,7 @@ export interface Diagnostico {
 export interface Correcao { em: string; resultados: { arquivo: string; ok: boolean; erro?: string; ms: number }[]; restantes: number; bloqueio: string | null; origem?: string }
 export interface ConfigSaude {
   tabela: boolean
-  chave: { origem: 'painel' | 'vercel'; final: string } | null
+  chave: { origem: 'painel' | 'vercel'; final: string; recusada?: boolean } | null
   autocorrecao: boolean
   ref: string | null
   verificado_em: string | null

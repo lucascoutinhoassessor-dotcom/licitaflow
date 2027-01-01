@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { cifrar } from './asaas.js'
 import { lerMigracoes } from './migracoes.js'
-import { _zerarFreio, atenderSaude, chaveEfetiva, manifesto, MIGRACAO_SAUDE, objetoDaFalta, refDoProjeto, registrarFalta, verificarConfiguracoes } from './saude.js'
+import { _zerarFreio, atenderSaude, lerConfig, vigiarSaude, chaveEfetiva, manifesto, MIGRACAO_SAUDE, objetoDaFalta, refDoProjeto, registrarFalta, verificarConfiguracoes } from './saude.js'
 
 const REF = 'abcdefghijklmnopqrst'
 const TOKEN = 'sbp_' + 'a1'.repeat(20)
@@ -11,7 +11,7 @@ const ultima = () => manifesto().filter((m) => m.objetos.length).at(-1)!
 
 interface Chamada { url: string; corpo?: string }
 /** Banco simulado: config de saúde, tabelas de configuração e o que existe no banco (para a API de gestão). */
-function cenario({ config = { id: true, autocorrecao: false, faltas: [] } as Record<string, unknown> | null, presentes = todos(), tokenValido = true } = {}) {
+function cenario({ config = { id: true, autocorrecao: false, faltas: [] } as Record<string, unknown> | null, presentes = todos(), tokenValido = true, tokensRecusados = [] as string[], gestaoForaDoAr = 0 } = {}) {
   const chamadasRest: Chamada[] = []
   const chamadasGestao: Chamada[] = []
   let cfg = config
@@ -30,8 +30,10 @@ function cenario({ config = { id: true, autocorrecao: false, faltas: [] } as Rec
   }
   let existe = new Set(presentes)
   const fetcher = async (url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) => {
+    if (url === `${ENV.SUPABASE_URL}/rest/v1/`) return Response.json({ definitions: { processos: { properties: { id: {} } } } })
     chamadasGestao.push({ url, corpo: init.body })
-    if (!tokenValido) return new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 })
+    if (gestaoForaDoAr-- > 0) return new Response('{}', { status: 503 })
+    if (!tokenValido || tokensRecusados.some((t) => init.headers?.Authorization === `Bearer ${t}`)) return new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 })
     if (url.endsWith('/database/query')) {
       const q = JSON.parse(init.body!).query as string
       if (q.startsWith('select k from')) return Response.json([...existe].map((k) => ({ k })))
@@ -141,7 +143,7 @@ describe('saúde do sistema', () => {
     const recusada = cenario({ tokenValido: false })
     await expect(atenderSaude({ body: { acao: 'saude_salvar_chave', token: TOKEN }, env: ENV, rest: recusada.rest, eu, ehMaster: true, fetcher: recusada.fetcher })).rejects.toMatchObject({ status: 403 })
     const r = await atenderSaude({ body: { acao: 'saude_salvar_chave', token: TOKEN }, env: ENV, rest: c.rest, eu, ehMaster: true, fetcher: c.fetcher })
-    expect(r.config.chave).toEqual({ origem: 'painel', final: TOKEN.slice(-4) })
+    expect(r.config.chave).toEqual({ origem: 'painel', final: TOKEN.slice(-4), recusada: false })
     expect(String(c.config()!.token_cifrado)).not.toContain(TOKEN)
   })
 
@@ -187,5 +189,98 @@ describe('saúde do sistema', () => {
     const r = await atenderSaude({ body: { acao: 'saude_sql', arquivo: MIGRACAO_SAUDE }, env: ENV, rest: c.rest, eu, ehMaster: true, fetcher: c.fetcher })
     expect(r.sql).toContain('plataforma_saude')
     await expect(atenderSaude({ body: { acao: 'saude_sql', arquivo: '../../.env' }, env: ENV, rest: c.rest, eu, ehMaster: true, fetcher: c.fetcher })).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('chave recusada ou API de gestão fora do ar', () => {
+  const RESERVA = 'sbp_' + 'b2'.repeat(20)
+  const comChave = (extra = {}) => ({ id: true, autocorrecao: true, faltas: [], token_cifrado: cifrar(TOKEN, ENV), token_final: 'a1a1', ...extra })
+  const faltando = () => todos().filter((o) => !ultima().objetos.includes(o))
+  const aplicou = (c: ReturnType<typeof cenario>) => c.chamadasGestao.some((x) => x.corpo && !(JSON.parse(x.corpo).query as string).startsWith('select k from'))
+  const pedir = (c: ReturnType<typeof cenario>, body: Record<string, unknown>, env: Record<string, string> = ENV) => atenderSaude({ body, env, rest: c.rest, eu, ehMaster: true, fetcher: c.fetcher })
+
+  it('chave vencida: a página abre com a conferência parcial, aponta a falha e aceita a chave nova', async () => {
+    const c = cenario({ config: comChave(), tokensRecusados: [TOKEN] })
+    const r = await pedir(c, { acao: 'saude_verificar' })
+    expect(r.diagnostico).toMatchObject({ modo: 'parcial', chave: { estado: 'recusada' } })
+    expect(r.config.chave).toEqual({ origem: 'painel', final: 'a1a1', recusada: true })
+    expect(r.correcao).toBeNull()
+    expect(r.diagnostico.configuracoes.find((i: { id: string }) => i.id === 'autocorrecao').estado).toBe('falha')
+    expect(JSON.stringify(r)).not.toContain(TOKEN)
+
+    const nova = await pedir(c, { acao: 'saude_salvar_chave', token: RESERVA })
+    expect(nova.config.chave).toEqual({ origem: 'painel', final: 'b2b2', recusada: false })
+    expect((await pedir(c, { acao: 'saude_verificar' })).diagnostico.modo).toBe('completo')
+  })
+
+  it('"Corrigir agora" com a chave vencida explica o motivo e não altera nada', async () => {
+    const c = cenario({ config: comChave(), tokensRecusados: [TOKEN] })
+    await expect(pedir(c, { acao: 'saude_corrigir' })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('recusada') })
+  })
+
+  it('API cai logo depois de aplicar: a correção feita é registrada e devolvida, não vira "nada foi alterado"', async () => {
+    const c = cenario({ config: comChave(), presentes: faltando() })
+    let aplicada = false
+    const fetcher = (async (url: string, init: { body?: string } = {}) => {
+      if (aplicada && url.includes('api.supabase.com')) return new Response('{}', { status: 503 })
+      const r = await c.fetcher(url, init as RequestInit)
+      if (init.body && !(JSON.parse(init.body).query as string).startsWith('select k from')) aplicada = true
+      return r
+    }) as unknown as typeof fetch
+    const r = await atenderSaude({ body: { acao: 'saude_corrigir' }, env: ENV, rest: c.rest, eu, ehMaster: true, fetcher })
+    expect(r.correcao.resultados[0].ok).toBe(true)
+    expect(c.chamadasRest.some((x) => x.url === '/rest/v1/plataforma_logs')).toBe(true)
+  })
+
+  it('passa para a chave da Vercel quando a do painel vence, e ainda corrige', async () => {
+    const c = cenario({ config: comChave(), presentes: faltando(), tokensRecusados: [TOKEN] })
+    const r = await pedir(c, { acao: 'saude_verificar' }, { ...ENV, SUPABASE_ACCESS_TOKEN: RESERVA })
+    expect(r.diagnostico).toMatchObject({ modo: 'completo', chave: { estado: 'ok', recusadas: [{ origem: 'painel', final: 'a1a1' }] } })
+    expect(r.correcao.resultados[0].ok).toBe(true)
+    expect(r.config.chave).toEqual({ origem: 'vercel', final: 'b2b2', recusada: false })
+  })
+
+  it('falha passageira: repete a leitura; se persistir, fica parcial sem acusar a chave nem corrigir', async () => {
+    const uma = cenario({ config: comChave(), gestaoForaDoAr: 1 })
+    expect((await pedir(uma, { acao: 'saude_verificar' })).diagnostico.modo).toBe('completo')
+    const fora = cenario({ config: comChave(), presentes: faltando(), gestaoForaDoAr: 99 })
+    const r = await pedir(fora, { acao: 'saude_verificar' })
+    expect(r.diagnostico).toMatchObject({ modo: 'parcial', chave: { estado: 'indisponivel' } })
+    expect(r.config.chave.recusada).toBe(false)
+    expect(aplicou(fora)).toBe(false)
+  })
+
+  it('chave de serviço recusada não vira "sessão expirada"', async () => {
+    await expect(lerConfig(async () => { throw Object.assign(new Error('Invalid API key'), { status: 401 }) })).rejects.toMatchObject({ status: 503, message: expect.stringContaining('SUPABASE_SERVICE_ROLE_KEY') })
+  })
+
+  const ronda = (c: ReturnType<typeof cenario>) => vigiarSaude({ token: 'f'.repeat(32), chamar: c.rest, env: ENV, fetcher: c.fetcher, esperaMs: 0 })
+  const avisos = (c: ReturnType<typeof cenario>) => c.chamadasRest.filter((x) => x.url.endsWith('/vigia_cargas_avisar')).map((x) => JSON.parse(x.corpo!))
+
+  it('ronda: aplica o que falta só com a correção automática ligada', async () => {
+    const ligada = cenario({ config: comChave(), presentes: faltando() })
+    expect(await ronda(ligada)).toEqual({ situacao: 'ok', aplicadas: 1 })
+    expect(ligada.config()!.correcao).toMatchObject({ origem: 'vigia (de hora em hora)' })
+    expect(avisos(ligada)).toEqual([])
+    const desligada = cenario({ config: comChave({ autocorrecao: false }), presentes: faltando() })
+    expect(await ronda(desligada)).toEqual({ situacao: 'ok', aplicadas: 0 })
+    expect(aplicou(desligada)).toBe(false)
+  })
+
+  it('ronda: avisa os masters quando a chave vence, sem mostrar a chave', async () => {
+    const c = cenario({ config: comChave(), tokensRecusados: [TOKEN] })
+    expect(await ronda(c)).toEqual({ situacao: 'recusada', aplicadas: 0 })
+    expect(avisos(c)).toHaveLength(1)
+    expect(avisos(c)[0].p_chave).toMatch(/^saude:chave:\d{4}-\d{2}-\d{2}$/)
+    expect(JSON.stringify(avisos(c))).not.toContain(TOKEN)
+  })
+
+  it('ronda: exige o token do agendador e não repete uma verificação recente', async () => {
+    const c = cenario({ config: comChave() })
+    const negar = async (p: string, i?: { method?: string; body?: string }) => { if (p.includes('lembretes_autorizar')) throw new Error('Token inválido'); return c.rest(p, i) }
+    await expect(vigiarSaude({ token: 'x', chamar: negar, env: ENV, fetcher: c.fetcher })).rejects.toThrow('Token')
+    expect(await ronda(cenario({ config: comChave({ verificado_em: new Date().toISOString() }) }))).toEqual({ situacao: 'recente' })
+    expect(await ronda(cenario())).toEqual({ situacao: 'sem_chave' })
+    expect(c.chamadasGestao).toEqual([])
   })
 })

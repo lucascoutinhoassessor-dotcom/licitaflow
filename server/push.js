@@ -15,6 +15,7 @@ import { entregarNotificacoes, enviarWhatsapp, telefoneWhatsapp } from './notifi
 import { cifrar, decifrar } from './asaas.js'
 import { enviarResumoAgentes } from './pushAgentes.js'
 import { vigiarCargas } from './vigiaCargas.js'
+import { vigiarSaude } from './saude.js'
 import { vigiarWhatsapp } from './whatsappVigia.mjs'
 import { previaMensagens, publicarMensagensIA } from './mensagensIA.js'
 import { previaEngajamentoIA, publicarEngajamento, redigirComChave } from './engajamentoIA.js'
@@ -260,12 +261,14 @@ export function criarHandler({ webpush = webpushPadrao, fetcher = fetch, pesquis
         }
       }
       // Vigia das cargas do GitHub (pg_cron de hora em hora): dispara a carga atrasada e avisa os masters.
+      // Na mesma ronda: conexão do WhatsApp e saúde do banco (com correção, se o master ligou).
       if (corpo.acao === 'vigia-cargas') {
         const coleta = String(req.headers['x-coleta'] ?? '')
         if (!/^[0-9a-f]{32,128}$/.test(coleta)) return res.status(401).json({ error: 'Não autorizado' })
         try {
           const [cargas] = await Promise.all([vigiarCargas({ token: coleta, chamar, env, fetcher }),
-            vigiarWhatsapp({ token: coleta, chamar, env, fetcher }).catch((e) => console.warn('WhatsApp vigia:', e.name))])
+            vigiarWhatsapp({ token: coleta, chamar, env, fetcher }).catch((e) => console.warn('WhatsApp vigia:', e.name)),
+            vigiarSaude({ token: coleta, chamar, env, fetcher }).catch((e) => console.warn('Saúde vigia:', e.name, e.status ?? ''))])
           return res.status(200).json(cargas)
         } catch (e) {
           return res.status(/token/i.test(e.message) ? 401 : 502).json({ error: 'Não foi possível conferir as cargas' })

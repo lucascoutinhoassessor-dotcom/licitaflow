@@ -52,7 +52,7 @@ export default function Saude() {
         <HeartPulse className={cn('h-10 w-10 shrink-0', tudoOk ? 'text-emerald-500' : d.resumo.falhas ? 'text-rose-500' : 'text-amber-500')} />
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold">{tudoOk ? 'Configurações e estrutura verificadas' : [d.resumo.falhas && `${d.resumo.falhas} falha(s)`, d.resumo.atencao && `${d.resumo.atencao} ponto(s) de atenção`].filter(Boolean).join(' · ')}</p>
-          <p className="text-sm text-muted-foreground">Verificado em {formatarDataHora(d.verificado_em)} · conferência do banco {d.modo === 'completo' ? 'completa' : 'parcial (só tabelas e colunas; cole a chave abaixo para a completa)'}.</p>
+          <p className="text-sm text-muted-foreground">Verificado em {formatarDataHora(d.verificado_em)} · conferência do banco {d.modo === 'completo' ? 'completa' : 'parcial (só tabelas e colunas; a completa precisa da chave de acesso funcionando)'}.</p>
         </div>
       </Card>
       {q.data?.correcao && <ResultadoCorrecao correcao={q.data.correcao} />}
@@ -62,7 +62,7 @@ export default function Saude() {
       <Card id="banco-de-dados" className="scroll-mt-24 p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Database className="h-5 w-5 text-primary" />Banco de dados</h2>
-          {d.plano.aplicar.length > 0 && <Button carregando={ocupado === 'saude_corrigir'} disabled={!config.chave} title={config.chave ? undefined : 'Cole a chave de acesso do Supabase acima'}
+          {d.plano.aplicar.length > 0 && <Button carregando={ocupado === 'saude_corrigir'} disabled={!config.chave || config.chave.recusada} title={!config.chave ? 'Cole a chave de acesso do Supabase acima' : config.chave.recusada ? 'A chave foi recusada: cole uma nova acima' : undefined}
             onClick={() => executar('saude_corrigir', {}, (r) => r.correcao ? `${r.correcao.resultados.filter((x) => x.ok).length} atualização(ões) aplicada(s).` : null)}>
             <Wrench className="h-4 w-4" /> Corrigir agora ({d.plano.aplicar.length})
           </Button>}
@@ -71,7 +71,7 @@ export default function Saude() {
           ? <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />Todas as {d.migracoes.aplicadas} atualizações conferidas estão aplicadas{d.migracoes.sem_verificacao ? ` (${d.migracoes.sem_verificacao} só mudam dados ou funções existentes e não têm como ser conferidas)` : ''}.</p>
           : <>
             <p className="mb-3 text-sm text-muted-foreground">Estas atualizações do banco não foram aplicadas em produção. Enquanto faltarem, as funções que dependem delas aparecem como indisponíveis para os clientes.</p>
-            {!config.chave && d.plano.aplicar.length > 0 && <div className="mb-3"><Aviso tipo="info">"Corrigir agora" só funciona depois de salvar a <a href="#chave-supabase" className="font-medium underline">chave de acesso do Supabase</a> no quadro acima. Sem a chave, aplique cada uma à mão, na ordem da lista: "Copiar SQL", depois "Abrir SQL Editor", cole e clique em Run.</Aviso></div>}
+            {(!config.chave || config.chave.recusada) && d.plano.aplicar.length > 0 && <div className="mb-3"><Aviso tipo="info">"Corrigir agora" só funciona depois de salvar a <a href="#chave-supabase" className="font-medium underline">chave de acesso do Supabase</a> no quadro acima. Sem a chave, aplique cada uma à mão, na ordem da lista: "Copiar SQL", depois "Abrir SQL Editor", cole e clique em Run.</Aviso></div>}
             {d.plano.bloqueio && <div className="mb-3"><Aviso tipo="info">A atualização <b>{nomeMigracao(d.plano.bloqueio).nome}</b> está meio aplicada. Ela e as seguintes não são aplicadas sozinhas (rodar de novo poderia falhar ou duplicar dados): abra o SQL e confira no Supabase.</Aviso></div>}
             <ul className="space-y-3">{d.migracoes.problemas.map((m) => <MigracaoPendente key={m.arquivo} m={m} ref_={config.ref} />)}</ul>
           </>}
@@ -178,12 +178,13 @@ function ChaveECorrecao({ config, ocupado, executar }: { config: ConfigSaude; oc
     <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><KeyRound className="h-5 w-5 text-primary" />Correção automática</h2>
     <p className="mb-4 text-sm text-muted-foreground">Com a chave de acesso do Supabase, o painel confere o banco por completo e aplica as atualizações do próprio LicitaForce que faltarem, uma por vez e em transação (se der erro, nada fica pela metade). Cada correção fica registrada em Logs.</p>
     {config.chave
-      ? <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-        <Badge cor="verde">Chave ativa</Badge>
+      && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+        <Badge cor={config.chave.recusada ? 'vermelho' : 'verde'}>{config.chave.recusada ? 'Chave recusada' : 'Chave ativa'}</Badge>
         <span>terminada em <b className="font-mono">{config.chave.final}</b> · {config.chave.origem === 'painel' ? 'salva neste painel (cifrada)' : 'variável SUPABASE_ACCESS_TOKEN da Vercel'}</span>
         {config.chave.origem === 'painel' && <Button tamanho="sm" variante="fantasma" carregando={ocupado === 'saude_remover_chave'} onClick={() => confirm('Remover a chave? A correção automática será desligada.') && void executar('saude_remover_chave', {}, () => 'Chave removida.')}>Remover</Button>}
-      </div>
-      : <form onSubmit={salvar} className="mb-4 space-y-2">
+      </div>}
+    {config.chave?.recusada && <div className="mb-4"><Aviso>O Supabase recusou esta chave: ela venceu ou foi revogada. A correção automática fica parada até você colar uma nova abaixo. Ela substitui a atual.</Aviso></div>}
+    {(!config.chave || config.chave.recusada) && <form onSubmit={salvar} className="mb-4 space-y-2">
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Abra <a className="text-primary hover:underline" href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener noreferrer">supabase.com → Account → Access Tokens</a> com a conta dona do projeto.</li>
           <li>Clique em <b>Generate new token</b>, dê o nome "LicitaForce saúde" e copie.</li>
@@ -199,7 +200,7 @@ function ChaveECorrecao({ config, ocupado, executar }: { config: ConfigSaude; oc
         onChange={(e) => void executar('saude_autocorrecao', { ligar: e.target.checked }, (r) => (r.config?.autocorrecao ? 'Correção automática ligada.' : 'Correção automática desligada.'))} />
       <span className="text-sm">
         <span className="font-medium">Corrigir sozinho</span>
-        <span className="block text-muted-foreground">Aplica as atualizações que faltarem quando o painel master é aberto (a cada 30 minutos) e quando um cliente esbarra numa função sem a atualização. Atualizações meio aplicadas nunca são reaplicadas sozinhas.</span>
+        <span className="block text-muted-foreground">Aplica as atualizações que faltarem de hora em hora, quando o painel master é aberto e quando um cliente esbarra numa função sem a atualização. Atualizações meio aplicadas nunca são reaplicadas sozinhas.</span>
       </span>
     </label>
     {config.corrigido_em && <p className="mt-2 text-xs text-muted-foreground">Última correção: {formatarDataHora(config.corrigido_em)}{config.correcao?.origem ? ` · ${config.correcao.origem}` : ''}.</p>}
