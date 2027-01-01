@@ -13,6 +13,7 @@ import { PECAS } from '@/lib/juridico'
 import { ETAPAS, ETAPAS_ATIVAS, ETAPAS_FINAIS, MODALIDADES, type Etapa } from '@/lib/dominio'
 import { formatarDataHora, formatarMoeda } from '@/lib/format'
 import { resumoProcessos } from '@/lib/contagemProcessos'
+import { porAbertura, recentesPrimeiro } from '@/lib/ordemProcessos'
 import { cn } from '@/lib/utils'
 import { useLista, useNomeEmpresa, useSalvar } from '@/hooks/useDados'
 import { useModulos, useRecursos } from '@/hooks/useModulos'
@@ -461,7 +462,7 @@ export default function Processos() {
   const trilho = useRef<HTMLDivElement>(null)
   const fantasmaRef = useRef<HTMLDivElement>(null)
   const fimDoArraste = useRef(0)
-  const q = useLista<Processo>('processos', { ordem: ['data_abertura', true] })
+  const q = useLista<Processo>('processos', { ordem: ['created_at', false] })
   const { salvar } = useSalvar('processos', ['processo_eventos'])
   const lixeira = useAcoesLixeira()
   const colunasQ = useLista<ProcessoColuna>('processo_colunas', { porEmpresa: false, ordem: ['ordem', true] })
@@ -480,13 +481,14 @@ export default function Processos() {
   const arquivados = (q.data ?? []).filter((p) => p.arquivado_em).length
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase()
-    return (q.data ?? []).filter(
+    const filtrados = (q.data ?? []).filter(
       (p) =>
         (mostrarArquivados || !p.arquivado_em) &&
         (!modalidade || p.modalidade === modalidade) &&
         (!t || `${p.objeto} ${p.orgao_nome} ${p.numero} ${p.uasg}`.toLowerCase().includes(t)),
     )
-  }, [q.data, busca, modalidade, mostrarArquivados])
+    return visao === 'kanban' ? recentesPrimeiro(filtrados) : porAbertura(filtrados)
+  }, [q.data, busca, modalidade, mostrarArquivados, visao])
 
   const extras = colunasQ.data ?? []
   const deEtapa = (e: Etapa): ColunaKanban => ({ chave: e, nome: ETAPAS[e], cor: HEX_ETAPA[e] })
