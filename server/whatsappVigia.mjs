@@ -63,7 +63,7 @@ export const gruposParaProva = async (chamar) =>
   ((await chamar('/rest/v1/whatsapp_grupos?select=grupo_jid&status=eq.criado&grupo_jid=not.is.null&limit=3')) ?? []).map((g) => g.grupo_jid).filter(Boolean)
 
 /** Rodada do agendador. verificado_em guarda o último sinal de vida: mensagem recebida ou reconexão provada. */
-export async function vigiarWhatsapp({ token, chamar, env = process.env, fetcher = fetch, agora = Date.now, esperar = pausa, registrar = console.info }) {
+export async function vigiarWhatsapp({ token, chamar, env = process.env, fetcher = fetch, agora = Date.now, esperar = pausa, registrar = console.info, garantirEntrega }) {
   const rpc = (nome, corpo) => chamar(`/rest/v1/rpc/${nome}`, { method: 'POST', body: JSON.stringify(corpo) })
   await rpc('lembretes_autorizar', { p_token: token })
   const [linha] = (await chamar('/rest/v1/whatsapp_config?select=*&id=eq.true')) ?? []
@@ -77,6 +77,11 @@ export async function vigiarWhatsapp({ token, chamar, env = process.env, fetcher
   const r = await conferirConexao(cfg, await gruposParaProva(chamar), { fetcher, esperar, forcar: silencio })
   registrar('WhatsApp vigia:', r.situacao, silencio ? 'silencio' : '')
   if (r.situacao === 'reconectado') await gravar()
+  // Conexão viva não basta: sem o aviso de mensagens (ou com grupos ignorados), o assistente fica mudo sem erro nenhum.
+  if (garantirEntrega && ['ok', 'reconectado'].includes(r.situacao)) {
+    const entrega = await garantirEntrega(cfg).catch((e) => { registrar('WhatsApp vigia:', 'entrega_falhou', e?.status ?? e?.name); return 'falha' })
+    if (entrega === 'outra') registrar('WhatsApp vigia:', 'entrega_outro_sistema')
+  }
   const aviso = TEXTOS[r.situacao]
   // Uma falha isolada pode ser só o servidor reiniciando; avisa quando não há sinal há mais de 30 minutos.
   if (aviso && inicio - sinal > 30 * MIN)
