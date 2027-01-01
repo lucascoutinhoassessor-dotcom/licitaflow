@@ -21,7 +21,18 @@ Sem a chave de acesso, a conferência do banco é **parcial**: só tabelas e col
    - É guardada cifrada (AES-GCM, com `CREDENCIAIS_CHAVE`) e nunca volta para a tela; só os 4 últimos caracteres aparecem.
    - Se a tabela `plataforma_saude` ainda não existir, ela é criada nesse momento (migração `20261208090000_saude_plataforma.sql`).
 3. **Corrigir agora** aplica as atualizações que faltam, em ordem, cada uma numa transação. Se uma falhar, nada dela fica pela metade, e as seguintes não são aplicadas.
-4. Com **Corrigir sozinho** ligado, o servidor aplica o que faltar quando o painel master é aberto (a cada 30 minutos) e quando um cliente esbarra numa função sem a atualização. Nesse caso, a tela do cliente recarrega os dados e mostra "Ajustamos o sistema automaticamente". Há um intervalo mínimo de 5 minutos entre correções.
+4. Com **Corrigir sozinho** ligado, o servidor aplica o que faltar de hora em hora (minuto 41, na mesma ronda do vigia das cargas, sem ninguém com o painel aberto), quando o painel master é aberto (a cada 30 minutos) e quando um cliente esbarra numa função sem a atualização. Nesse caso, a tela do cliente recarrega os dados e mostra "Ajustamos o sistema automaticamente". Há um intervalo mínimo de 5 minutos entre correções.
+
+### Quando a chave vence
+
+Chave recusada não derruba a página nem as verificações:
+
+- Se houver `SUPABASE_ACCESS_TOKEN` na Vercel além da chave do painel, o servidor passa para a outra sozinho e mostra qual foi recusada.
+- Sem reserva, a conferência cai para a parcial, nada é corrigido, e o quadro **Correção automática** mostra "Chave recusada" com o campo para colar a nova.
+- A ronda de hora em hora avisa os masters (sino e push, com e-mail de reserva), no máximo uma vez por dia.
+- Se a API de gestão só estiver fora do ar, a leitura é repetida uma vez e a conferência daquela rodada fica parcial. Não é preciso trocar a chave.
+
+O sistema não consegue renovar a chave sozinho: só o dono da conta gera uma nova no Supabase.
 
 Toda correção fica registrada em **Logs** (tipo `correcao`, ou `incidente` quando falha) e na **Auditoria**.
 
@@ -29,7 +40,7 @@ Toda correção fica registrada em **Logs** (tipo `correcao`, ou `incidente` qua
 
 | Variável | Para quê |
 | --- | --- |
-| `SUPABASE_ACCESS_TOKEN` | Alternativa a colar a chave no painel. A chave do painel tem prioridade. |
+| `SUPABASE_ACCESS_TOKEN` | Alternativa a colar a chave no painel. A chave do painel tem prioridade; esta vira reserva. |
 | `SUPABASE_PROJECT_REF` | Só se o `SUPABASE_URL` for um domínio próprio. Normalmente o projeto é identificado pelo endereço `<ref>.supabase.co`. |
 | `SAUDE_AUTOCORRECAO=1` | Liga a correção automática enquanto a tabela `plataforma_saude` ainda não existe. |
 
