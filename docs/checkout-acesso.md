@@ -17,3 +17,7 @@ Referências da integração: [Pix](https://docs.asaas.com/docs/cobrancas-via-pi
 A tentativa de pagamento com cartão reserva a fatura atomicamente. Recusas explícitas permitem corrigir os dados; um timeout mantém a reserva. Após dois minutos, uma nova consulta ao Asaas que confirme a fatura ainda pendente permite tentar novamente. Pagamentos confirmados nunca são cobrados de novo por essa ação. A recorrência utiliza o cartão registrado no Asaas; falha nessa atualização fica visível para conferência.
 
 Referência do cartão: [pagar cobrança existente](https://docs.asaas.com/reference/pagar-uma-cobranca-com-cartao-de-credito) e [cartão nas assinaturas](https://docs.asaas.com/docs/criando-assinatura-com-cartao-de-credito).
+
+## Vendas pelo agente do CallBotAI
+
+Em **Master → Integrações → CallBotAI**, cole o endereço criado no CallBotAI (Atendimento WhatsApp → Links → Confirmação automática de pagamento). O link enviado pelo agente chega com `?sck=cb-…`; o código fica no navegador por 30 dias e é gravado com o pedido em `gateway_eventos` (`callbotai:<pedido>`). A primeira fatura paga e o estorno dela são avisados ao CallBotAI só com o código e a situação. Pagamentos do Asaas de teste, renovações, créditos de IA e módulos não são avisados. Código em `server/callbotai.js`.

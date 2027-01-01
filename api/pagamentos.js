@@ -4,6 +4,7 @@ import {AMBIENTES,asaas,chaveDoOutroAmbiente,cifrar,CICLO_ASAAS,corpoAssinatura,
 import {emailCupomAcesso,emailTeste,enviarEmail,montarSmtp} from '../server/email.js'
 import {enviarAcessoPago} from '../server/acesso-pago.js'
 import {URL_SITE} from '../server/email.js'
+import {guardarOrigem,salvarCallbotai,situacaoCallbotai} from '../server/callbotai.js'
 import {previaCupom} from '../server/cupom-publico.js'
 
 // Bloqueios que um cupom de dias resolve: libera o acesso na hora (o teste passa a contar até a nova data).
@@ -248,6 +249,11 @@ export default async function handler(req,res) {
       if(!Array.isArray(lista.data) || lista.data.some(sub=>sub?.externalReference!==id)) return res.status(502).json({error:'O Asaas não confirmou o resultado para esta referência.'})
       const estados=lista.data.map(sub=>sub.deleted===true?'EXCLUIDA':['ACTIVE','EXPIRED','INACTIVE'].includes(sub.status)?sub.status:'NAO_INFORMADO')
       return res.json({ambiente,referencia:id,valor_centavos:pedido.valor_centavos,criado_em:pedido.created_at,estados,resultado_parcial:lista.hasMore===true})
+    }
+    if(body.acao==='callbotai_status') return res.json(await situacaoCallbotai(sv))
+    if(body.acao==='callbotai_salvar') {
+      await salvarCallbotai(sv,body.url,env)
+      return res.json({ok:true})
     }
     if(body.acao==='asaas_testar') {
       const {linha,cfg:emUso}=await carregarAsaas()
@@ -498,6 +504,7 @@ export default async function handler(req,res) {
         if(plano?.[preco]!==emRevisao.valor_centavos) return res.status(409).json({error:ASAAS_REVISAO_MSG})
         const vinculada=await vincularAssinaturaEmRevisao({...emRevisao,org_id:body.org},cfg)
         if(!vinculada) return res.status(409).json({error:ASAAS_REVISAO_MSG})
+        await guardarOrigem(sv,vinculada.id,body.origem_venda)
         return res.json({id:vinculada.id,url:vinculada.link_pagamento,valor_centavos:vinculada.valor_centavos,reaproveitada:true})
       }
       // Pedido ainda não pago: mesmo plano e ciclo reaproveita a cobrança; outro plano/ciclo substitui o pedido.
@@ -517,6 +524,7 @@ export default async function handler(req,res) {
         const cupomPedido=String(body.cupom ?? '').trim().toUpperCase()
         const [jaComCupom]=cupomPedido?await sv(`/rest/v1/cupom_resgates?select=id&assinatura_id=eq.${existente.id}&cupom=eq.${encodeURIComponent(cupomPedido)}`):[]
         if(existente.plano_id===String(body.plano ?? '') && existente.ciclo===ciclo && (!cupomPedido || jaComCupom)) {
+          await guardarOrigem(sv,existente.id,body.origem_venda)
           return res.json({id:existente.id,url:existente.link_pagamento,valor_centavos:existente.valor_centavos,reaproveitada:true})
         }
         if(escolha) return res.status(409).json({error:'Já há um pedido em aberto nesta organização. Confira esse pedido antes de criar outro com plano ou ciclo diferente.'})
@@ -542,6 +550,7 @@ export default async function handler(req,res) {
       const id=await rpc('preparar_assinatura',{p_org:body.org,p_plano:String(body.plano ?? ''),p_ciclo:String(body.ciclo ?? ''),p_forma:formaSolicitada,p_documento:String(body.documento ?? '')})
       let [a]=await patchSv(`/rest/v1/assinaturas?id=eq.${id}&reservado_em=is.null`,{reservado_em:new Date().toISOString()})
       if(!a) return res.status(409).json({error:'Pedido em processamento em outra sessão'})
+      await guardarOrigem(sv,a.id,body.origem_venda)
       if(cupom) {
         const desconto=cupom.tipo==='percentual'?Math.round(a.valor_centavos*cupom.valor/100):cupom.valor
         ;[a]=await patchSv(`/rest/v1/assinaturas?id=eq.${a.id}`,{valor_centavos:Math.max(100,a.valor_centavos-desconto)})

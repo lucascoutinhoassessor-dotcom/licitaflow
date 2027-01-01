@@ -2,6 +2,7 @@
 // Idempotente: cada evento é gravado uma vez (id do evento); reenvios do Asaas são ignorados com 200.
 import {credenciaisAmbiente,decifrar,mesmoToken} from '../server/asaas.js'
 import {enviarAcessoPago} from '../server/acesso-pago.js'
+import {avisarCallbotai} from '../server/callbotai.js'
 
 // Primeiro pagamento confirmado da assinatura: e-mail de acesso liberado (uma vez). Nunca derruba o webhook.
 const boasVindas = enviarAcessoPago
@@ -40,6 +41,7 @@ export default async function handler(req,res) {
       if(['PAYMENT_CONFIRMED','PAYMENT_RECEIVED'].includes(evento) && body.payment && !['ia:','mod:'].some(p=>String(body.payment.externalReference??'').startsWith(p))) await boasVindas(sv,body.payment,env)
       return res.json({recebido:true,duplicado:true})
     }
+    const real=daProducao || (legado && g?.ambiente==='production')
     let resultado='ignorado'
     try {
       if(evento.startsWith('PAYMENT_') && body.payment) {
@@ -56,6 +58,8 @@ export default async function handler(req,res) {
     }
     if(resultado==='acesso liberado') resultado+=await boasVindas(sv,body.payment,env)
     await sv('/rest/v1/gateway_eventos?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({resultado:String(resultado).slice(0,200)})}).catch(()=>{})
+    // Pagamento de teste nunca vira venda no CallBotAI.
+    if(real && body.payment) await avisarCallbotai(sv,evento,body.payment,env)
     // Sempre 200 para eventos válidos: o Asaas pausa a fila depois de erros repetidos.
     return res.json({recebido:true,resultado})
   } catch(e) {

@@ -7,6 +7,7 @@ import { Aviso, Badge, Button, CabecalhoPagina, Card, Carregando } from '@/compo
 import { InstalarApp } from '@/components/InstalarApp'
 import { pagamentoAPI, NOMES_GATEWAY } from '@/lib/pagamentos'
 import { AsaasConfig } from '@/components/AsaasConfig'
+import { CallbotaiConfig } from '@/components/CallbotaiConfig'
 import { EmailConfig } from '@/components/EmailConfig'
 import TursoStatus from '@/components/TursoStatus'
 import PreviaCargaMercado from '@/components/PreviaCargaMercado'
@@ -24,6 +25,7 @@ export default function Integracoes() {
     {import.meta.env.VITE_MERCADO_CARGA_DINAMICA==='1' ? <AtualizacaoDadosMercado/> : <PreviaCargaMercado/>}
     <VigiaCargas/>
     <div id="asaas" className="mb-6 scroll-mt-24"><AsaasConfig/></div>
+    <div className="mb-6"><CallbotaiConfig/></div>
     <div id="smtp" className="mb-6 scroll-mt-24"><EmailConfig/></div>
     <CoberturaOportunidades/>
     <h2 className="mb-3 font-semibold">Links de cobrança avulsa</h2>

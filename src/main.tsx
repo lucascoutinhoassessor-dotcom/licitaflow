@@ -12,10 +12,14 @@ import { iniciarRegistroUso } from './lib/registroUso'
 import { recarregarParaVersaoNova } from './components/LimiteDeErro'
 import { LimiteErro } from './components/LimiteErro'
 import { avisarFaltaNoBanco } from './lib/faltaBanco'
+import { guardarOrigemVenda } from './lib/origemVenda'
 import { instalarMarca } from './lib/marcaDagua'
 
 // Marca secreta no código publicado: prova de cópia (src/lib/marcaDagua.ts).
 instalarMarca()
+
+// Link de venda do CallBotAI: guarda o código antes de a pessoa passar pelo cadastro.
+guardarOrigemVenda(window.location.search)
 
 // Propostas do botão favorito do Compras.gov.br chegam depois do # do endereço. Guarda antes do login,
 // que pode trocar de página e perder o #; a página /app/importar-propostas lê daqui.

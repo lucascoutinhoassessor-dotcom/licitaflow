@@ -1,6 +1,9 @@
 import { supabase } from './supabase'
+import { origemVenda } from './origemVenda'
 export const NOMES_GATEWAY: Record<string,string> = {stripe:'Stripe',asaas:'Asaas',mercadopago:'Mercado Pago',infinitepay:'InfinitePay'}
 export async function pagamentoAPI(dados: Record<string,unknown>) {
+  const origem_venda=dados.acao==='assinar'?origemVenda():undefined
+  if(origem_venda) dados={...dados,origem_venda}
   const {data}=await supabase.auth.getSession()
   if(!data.session) throw new Error('Entre na sua conta novamente.')
   const r=await fetch('/api/pagamentos',{method:'POST',headers:{Authorization:`Bearer ${data.session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify(dados)})
