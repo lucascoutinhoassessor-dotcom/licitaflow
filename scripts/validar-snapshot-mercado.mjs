@@ -19,7 +19,8 @@ const hash = value => createHash('sha256').update(value).digest('hex')
 // são trilha de auditoria; não substituem a autenticação e a origem fixa do produtor.
 function reconciliacaoCompleta(doc, coverage, prior) {
   const r = doc.reconciliacao
-  const hashes = a => Array.isArray(a) && a.length > 0 && a.length <= 2 &&
+  // Até três arquivos: o do mês atual, o do anterior e o que antecede a janela.
+  const hashes = a => Array.isArray(a) && a.length > 0 && a.length <= 3 &&
     new Set(a).size === a.length && a.every(h => /^[a-f0-9]{64}$/.test(h))
   return r?.fonte === 'SEGES/PNCP' && day(r.de) && day(r.ate) && r.de <= r.ate &&
     Date.parse(r.ate) - Date.parse(r.de) <= 62 * 86400_000 &&

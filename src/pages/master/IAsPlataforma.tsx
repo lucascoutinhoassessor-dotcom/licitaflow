@@ -107,7 +107,12 @@ function FormConexao({ provedor, salva, destino, aoSalvar }: { provedor: Provedo
         setModelo(padrao)
         setModelos([...new Set([padrao, ...modelos.filter((m) => lista.includes(m))])].filter(Boolean))
       } else if (acao === 'testar') setDiagnostico((r.resultados ?? []).map((x: { modelo: string; ok: boolean; erro?: string }) => `${x.modelo}: ${x.ok ? 'conexão confirmada' : x.erro}`).join('\n'))
-      else { setChave(''); toast.success(acao === 'salvar' ? 'Conexão da plataforma salva.' : 'Conexão desativada.'); await aoSalvar() }
+      else {
+        setChave('')
+        if (acao === 'salvar' && !ativa) toast.warning('Conexão salva, mas desativada: a IA não responde por ela. Ligue o botão de ativar e salve de novo.')
+        else toast.success(acao === 'salvar' ? 'Conexão salva e ativa.' : 'Conexão desativada.')
+        await aoSalvar()
+      }
     } catch (e) { setErro(e instanceof Error ? e.message : 'Não foi possível salvar.') } finally { setOcupado('') }
   }
   return <Card id={`conexao-${provedor}`} className="scroll-mt-24 space-y-4 p-5">
@@ -122,7 +127,7 @@ function FormConexao({ provedor, salva, destino, aoSalvar }: { provedor: Provedo
       <p className="mt-2"><LinkProvedor href={portal.documentacao}>{portal.ajuda}</LinkProvedor></p>
     </details>
     <Campo rotulo={salva ? 'Nova chave (opcional para trocar)' : 'Chave de API'} htmlFor={`master-chave-${provedor}`}>
-      <InputSenha id={`master-chave-${provedor}`} value={chave} onChange={(e) => { setChave(e.target.value); setDisponiveis([]); setModelos([]); setAtiva(false) }} autoComplete="off" spellCheck={false} placeholder={PROVEDORES_IA[provedor].exemplo} />
+      <InputSenha id={`master-chave-${provedor}`} value={chave} onChange={(e) => { setChave(e.target.value); setDisponiveis([]); setModelos([]) }} autoComplete="off" spellCheck={false} placeholder={PROVEDORES_IA[provedor].exemplo} />
     </Campo>
     {provedor === 'google' && <details className="text-sm"><summary>Vertex AI: projeto e região opcionais</summary><div className="mt-3 space-y-2"><Input value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder="ID do projeto" aria-label="ID do projeto da plataforma" /><Input value={regiao} onChange={(e) => setRegiao(e.target.value)} placeholder="Região" aria-label="Região da plataforma" /></div></details>}
     <Button variante="contorno" carregando={ocupado === 'modelos'} disabled={!!ocupado || (!chave.trim() && !salva)} onClick={() => executar('modelos')}>Consultar modelos desta chave</Button>
