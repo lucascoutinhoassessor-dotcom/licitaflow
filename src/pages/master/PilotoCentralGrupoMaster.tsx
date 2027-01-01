@@ -32,6 +32,7 @@ const etapas:Record<string,string>={respondida:'respondida',repetida:'repetida, 
   aviso_enviado:'aviso de análise enviado',aviso_falhou:'aviso de análise não foi enviado pelo WhatsApp',
   ia_respondeu:'resposta escrita pela IA',ia_limite_mensal:'IA não usada: limite mensal da conexão ou outra cota atingida',
   ia_limite_provedor:'IA falhou: limite ou crédito no provedor',ia_ocupada:'IA falhou: provedor sobrecarregado',ia_demorou:'IA falhou: demorou demais',
+  busca_falhou:'a busca de licitações falhou na base',busca_limite:'busca não feita: limite mensal da base de editais',
   ia_chave_recusada:'IA falhou: chave recusada pelo provedor',ia_sem_texto:'IA falhou: resposta vazia',ia_erro:'IA falhou: erro no provedor'}
 
 /** O que impede o assistente de responder agora, em ordem de quem resolve primeiro. */

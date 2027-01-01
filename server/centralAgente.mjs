@@ -2,6 +2,7 @@
 // Pessoa, empresa e permissões vêm do turno já conferido pelo banco, nunca do texto. Ações só rodam depois de um "sim".
 import { links } from './centralFerramentasCatalogo.mjs'
 import { rodarAssistente } from './assistente.js'
+import { termoDasPalavras } from './centralFiltrosCatalogo.mjs'
 
 const HORA = 3600_000, DIA = 24 * HORA
 // Uma conversa com várias buscas passa fácil de 16 licitações; perder a que está em assunto faz a IA apontar para outra.
@@ -284,7 +285,7 @@ export const FERRAMENTAS_WHATSAPP = [
       const f = {}
       if (a.segmento_da_empresa && !curto(a.termo, 200)) {
         if (!ctx.empresa.palavras.length) return { sem_segmento: true, motivo: 'A empresa ainda não tem palavras-chave. Pergunte o que ela vende ou indique ' + PAINEL + 'empresas' }
-        f.termo = ctx.empresa.palavras.join('; ')
+        f.termo = termoDasPalavras(ctx.empresa.palavras)
       } else if (curto(a.termo, 200)) f.termo = curto(a.termo, 200)
       const uf = String(a.uf ?? '').toUpperCase()
       if (/^[A-Z]{2}$/.test(uf)) f.uf = uf
@@ -299,8 +300,10 @@ export const FERRAMENTAS_WHATSAPP = [
       if (PORTAIS.includes(a.portal)) f.portal = a.portal
       if (Number(a.valor_minimo) > 0) f.min = Number(a.valor_minimo)
       if (Number(a.valor_maximo) > 0) f.max = Number(a.valor_maximo)
+      if (f.min > f.max) [f.min, f.max] = [f.max, f.min]
       const r = await ctx.pesquisar(f)
-      if (!Array.isArray(r?.lista) || !Number.isSafeInteger(r.total)) return { indisponivel: true, motivo: 'A busca falhou agora. Isto não quer dizer que não existam licitações.' }
+      if (r?.filtro_invalido) return { erro: 'Filtro não aceito. Use um termo mais curto e específico, ou busque sem termo. Não diga que há instabilidade.' }
+      if (!Array.isArray(r?.lista) || !Number.isSafeInteger(r.total)) return { indisponivel: true, motivo: 'A busca no catálogo do LicitaForce falhou agora. O problema não é do portal nem do órgão, e trocar de portal não resolve. Isto não quer dizer que não existam licitações.' }
       const mostrando = lembrar(ctx, r.lista)
       ctx.achados = { total: r.total, itens: mostrando }
       return { ...(r.data_alvo ? { periodo_consultado: r.data_fim ? `${dataBr(r.data_alvo)} a ${dataBr(r.data_fim)}` : dataBr(r.data_alvo) } : f.de ? { periodo_consultado: f.de === f.ate ? dataBr(f.de) : `${dataBr(f.de)} a ${dataBr(f.ate)}` } : {}),
@@ -507,6 +510,8 @@ COMO TRABALHAR
 - Consulte as ferramentas antes de afirmar qualquer dado. Combine quantas forem necessárias no mesmo pedido e entregue a conclusão, não só a lista.
 - Ao recomendar, diga o critério (prazo, valor, combinação com o segmento, certidões em dia) e o que não pôde verificar.
 - Nunca invente oportunidade, valor, data, concorrente ou link. Se a ferramenta falhou, diga que não conseguiu consultar agora; isso é diferente de não existir. Resultado parcial deve ser dito como parcial.
+- Os portais (Comprasnet, BLL, Licitanet e outros) são só um filtro do catálogo do LicitaForce: você não acessa o site deles. Nunca diga que um portal está fora do ar ou instável.
+- "Tem alguma do portal X?" mantém o produto, o estado e o período da busca em conversa e troca só o portal. Sem busca em conversa, use segmento_da_empresa junto com o portal; se não achar nada, busque só pelo portal e diga que ampliou.
 - Se algo não estiver liberado, diga isso com naturalidade, sem detalhes técnicos.
 - Ações (funil, tarefa, compromisso): primeiro prepare, depois peça confirmação, e só execute após o sim. Só diga que fez o que a ferramenta confirmou. Nunca pergunte se pode fazer uma ação sem antes chamar a ferramenta que a prepara. Confira se a referência é mesmo a da licitação de que a pessoa fala (objeto, órgão e valor) e cite os três ao pedir a confirmação; se ela não está na lista abaixo, busque de novo antes. Se a pessoa pediu mais alguma coisa na mesma mensagem, atenda também. "nada_foi_feito_ainda" significa que NÃO foi feito.
 - Análise de concorrentes, preços por descrição, fornecedores e metas ainda não podem ser consultados por aqui: diga isso e indique ${PAINEL}analise-empresas (concorrentes), ${PAINEL}analise-mercado (mercado), ${PAINEL}agentes/cotador (preços), ${PAINEL}agentes/fornecedores ou ${PAINEL}metas.
