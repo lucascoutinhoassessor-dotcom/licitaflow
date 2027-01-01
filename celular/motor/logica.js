@@ -73,6 +73,21 @@ export function devidosDe(alvos, estado, agora = new Date(), max = POR_CICLO) {
     .map((x) => x.a)
 }
 
+/**
+ * O portal respondeu 429 (consultas demais): vale para o aparelho todo, não para uma compra. A leitura inteira para
+ * por 5, 10, 20 e no máximo 30 minutos (ou o tempo que o próprio portal pedir, até 1 hora). Insistir só renova o bloqueio.
+ */
+export const portalLimitou = (r) => (Array.isArray(r) ? r : []).some((x) => x?.status === 429)
+export function novaPausa(anterior, r, agora = Date.now()) {
+  const seguidas = (anterior?.seguidas ?? 0) + 1
+  const pedido = Math.max(0, ...(Array.isArray(r) ? r : []).map((x) => (x?.status === 429 && Number(x.esperar)) || 0)) * 1000
+  return { seguidas, em: agora, ate: agora + Math.min(60 * MIN, Math.max(pedido, Math.min(30 * MIN, 5 * MIN * 2 ** (seguidas - 1)))) }
+}
+/** Ainda em pausa? O teto de 1 hora protege de um relógio do celular que voltou no tempo. */
+export const emPausa = (pausa, agora = Date.now()) => !!pausa?.ate && agora < pausa.ate && pausa.ate - agora <= 60 * MIN
+/** Na hora seguinte a uma pausa o celular lê uma compra por ciclo, para não bater no limite de novo. */
+export const porCiclo = (pausa, agora = Date.now()) => (pausa?.ate && agora >= pausa.ate && agora - pausa.ate < 60 * MIN ? 1 : POR_CICLO)
+
 /** Modelos de endereço do chat a testar (o que já deu certo primeiro). */
 export const modelosChat = (modelo) => (modelo ? [modelo, ...vigiaChat.CANDIDATOS.filter((m) => m !== modelo)] : [...vigiaChat.CANDIDATOS])
 
@@ -141,7 +156,7 @@ export function lerItens(respostas, anterior, { empresas = [], agora = new Date(
 /** Compras sem leitura há mais de 90 dias saem do estado guardado no celular. */
 export function limparEstado(estado, agora = new Date()) {
   const limite = agora.getTime() - 90 * 24 * 3600e3
-  return Object.fromEntries(Object.entries(estado ?? {}).filter(([, v]) => (v?.lidoEm ?? 0) >= limite))
+  return Object.fromEntries(Object.entries(estado ?? {}).filter(([, v]) => Math.max(v?.lidoEm ?? 0, v?.quadroLidoEm ?? 0, v?.itensLidoEm ?? 0) >= limite))
 }
 
 /** Título curto de uma compra (UASG · número/ano) quando o LicitaForce ainda não tem um. */

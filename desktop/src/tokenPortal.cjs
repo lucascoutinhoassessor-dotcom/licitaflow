@@ -101,7 +101,13 @@ function codigoLerComSessao(lista, { limiteCorpo = 1_500_000, marcarGrande = fal
         const item = { url, ok: r.ok, status, corpo: corpo.length > ${limiteCorpo} ? '' : corpo };
         if (${marcarGrande ? 'true' : 'false'}) item.grande = corpo.length > ${limiteCorpo};
         if (ren) item.renovacao = ren.motivo;
+        if (status === 429) {
+          const s = Number(r.headers && r.headers.get && r.headers.get('Retry-After'));
+          if (s > 0) item.esperar = Math.min(s, 3600);
+        }
         saida.push(item);
+        // O portal pediu para esperar: os endereços seguintes só aumentariam o bloqueio.
+        if (status === 429) break;
       } catch (e) { saida.push({ url, ok: false, status: 0, erro: String((e && e.message) || e).slice(0, 200) }); }
     }
     return saida;

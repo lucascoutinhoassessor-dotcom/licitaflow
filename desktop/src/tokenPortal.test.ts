@@ -44,6 +44,13 @@ describe('leitura com a sessão do portal', () => {
     expect(vigiaChat.sessaoRecusada(r)).toBe(false)
   })
 
+  it('para no primeiro 429, sem pedir os endereços seguintes', async () => {
+    const p = pagina({ accessToken: jwt(agoraSeg() + 3600), refreshToken: jwt(agoraSeg() + 7200) }, () => ({ status: 429 }))
+    const r = await p.rodar(vigiaChat.codigoLerChat([URL_CHAT, URL_CHAT + '/itens/1']))
+    expect(r).toEqual([expect.objectContaining({ ok: false, status: 429 })])
+    expect(p.chamadas).toHaveLength(1)
+  })
+
   it('renova antes de vencer, sem esperar o 401', async () => {
     const novo = jwt(agoraSeg() + 900)
     const p = pagina({ accessToken: jwt(agoraSeg() + 60), refreshToken: jwt(agoraSeg() + 7200) }, (url) =>
