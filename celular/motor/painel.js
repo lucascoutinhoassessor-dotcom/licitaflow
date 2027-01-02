@@ -186,8 +186,21 @@ async function lerCompras() {
   const estado = ler('estado:' + org, { modelo: null, compras: {} })
   estado.compras = L.limparEstado(estado.compras, agora)
   const ctx = { empresas: st.empresas, agora }
+  const avisarPausa = () => {
+    if (L.leituraVencida(ler(chaveUltimaLeitura(usuario, org), null))) st.leituraFalhou = true
+    mudarStatus(`O Compras.gov.br limitou as consultas. O celular volta a ler sozinho às ${new Date(estado.pausa.ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`)
+  }
+  if (L.emPausa(estado.pausa)) { avisarPausa(); return }
+  // O portal limitou: guarda o que já foi lido desta compra, sem contar falha dela, e para a rodada inteira.
+  const pausar = (alvo, ant, r) => {
+    estado.pausa = L.novaPausa(estado.pausa, r)
+    estado.compras[alvo.chave] = ant
+    gravar('estado:' + org, estado)
+    void registrarPausa(alvo, estado.pausa, { org, usuario, aparelho })
+    avisarPausa()
+  }
   let tentativas = 0, confirmadas = 0, portalInvalido = false, falhaLicitaForce = false
-  for (const alvo of L.devidosDe(alvos, estado.compras, agora)) {
+  for (const alvo of L.devidosDe(alvos, estado.compras, agora, L.porCiclo(estado.pausa))) {
     if (!emVigia()) return
     tentativas++
     const ant = { ...(estado.compras[alvo.chave] ?? {}) }
@@ -200,6 +213,7 @@ async function lerCompras() {
         if (q?.eventos.length) await enviar(alvo, q.eventos)
         if (!emVigia()) return
         Object.assign(ant, { quadroLidoEm: agora.getTime() }, q ? { quadroVistos: q.quadroVistos, quadroPerguntas: q.quadroPerguntas } : {})
+        if (L.portalLimitou(r)) return pausar(alvo, ant, r)
       }
       if (alvo.itens.length && L.itensDevidos(ant, agora)) {
         const r = await lerNoPortal(L.codigoItens(alvo))
@@ -209,8 +223,9 @@ async function lerCompras() {
         if (it?.eventos.length) await enviar(alvo, it.eventos)
         if (!emVigia()) return
         Object.assign(ant, { itensLidoEm: agora.getTime() }, it ? { itens: it.itens } : {})
+        if (L.portalLimitou(r)) return pausar(alvo, ant, r)
       }
-      let lido = null
+      let lido = null, limitado = null
       const tentados = []
       for (const modelo of L.modelosChat(estado.modelo)) {
         const r = await lerNoPortal(L.codigoChat(modelo, alvo))
@@ -218,8 +233,12 @@ async function lerCompras() {
         if (L.sessaoRecusada(r)) return sessaoCaiu()
         tentados.push({ modelo, r })
         lido = r && L.lerChat(r, ant, { ...ctx, vazioVale: L.vazioValeChat(modelo, estado.modelo, tentados) })
-        if (lido) { estado.modelo = modelo; break }
+        if (L.portalLimitou(r)) limitado = r
+        if (lido) estado.modelo = modelo
+        // Com o limite atingido não adianta testar o outro endereço.
+        if (lido || limitado) break
       }
+      if (!lido && limitado) return pausar(alvo, ant, limitado)
       if (!lido) void registrarFalhaChat(alvo, tentados, { org, usuario, aparelho })
       if (lido) {
         const lidaEm = agoraISO()
@@ -241,6 +260,8 @@ async function lerCompras() {
         st.logadoAntes = true
         st.leituraFalhou = false
         gravar(chaveUltimaLeitura(usuario, org), lidaEm)
+        if (limitado) return pausar(alvo, ant, limitado)
+        if (estado.pausa) estado.pausa = { ...estado.pausa, seguidas: 0 }
       } else {
         portalInvalido = true
         Object.assign(ant, { lidoEm: agora.getTime(), falhas: (ant.falhas ?? 0) + 1 })
@@ -279,6 +300,15 @@ async function registrarFalhaChat(alvo, tentados, { org, usuario, aparelho }) {
     const versao = String(nativo?.versao?.() ?? '').slice(0, 20) || null
     const impressao = crypto.randomUUID().replace(/-/g, '')
     await sb.rpc('pav_registrar', { p_org: org, p_registros: [{ org_id: org, user_id: usuario, versao, nivel: 'erro', tipo: 'vigia_chat', portal: 'comprasgov', chave: alvo.chave, texto, dados: { aparelho, celular: true, painel: typeof __REVISAO_PAINEL__ === 'string' ? __REVISAO_PAINEL__ : '' }, quando: new Date(agora).toISOString(), impressao }] })
+  } catch { /* registro é só diagnóstico */ }
+}
+
+// Limite do portal: um registro por pausa, como lentidão (não é defeito da leitura nem da compra).
+async function registrarPausa(alvo, pausa, { org, usuario, aparelho }) {
+  try {
+    const versao = String(nativo?.versao?.() ?? '').slice(0, 20) || null
+    const minutos = Math.round((pausa.ate - pausa.em) / 60_000)
+    await sb.rpc('pav_registrar', { p_org: org, p_registros: [{ org_id: org, user_id: usuario, versao, nivel: 'lento', tipo: 'vigia_chat', portal: 'comprasgov', chave: alvo.chave, texto: `celular: o Compras.gov.br limitou as consultas (HTTP 429). Pausa de ${minutos} min; volta sozinho.`, dados: { aparelho, celular: true, seguidas: pausa.seguidas }, quando: new Date(pausa.em).toISOString(), impressao: crypto.randomUUID().replace(/-/g, '') }] })
   } catch { /* registro é só diagnóstico */ }
 }
 
